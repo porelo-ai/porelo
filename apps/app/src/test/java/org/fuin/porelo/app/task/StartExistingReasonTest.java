@@ -110,6 +110,84 @@ class StartExistingReasonTest {
     }
 
     @Test
+    void aStoppedUnattendedTaskWhoseCertificateEndedIsRefusedAtTheResume(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED);
+        runner.answering("container inspect", "c0ffeec0ffee");
+        unattended(context);
+        org.fuin.porelo.app.model.TaskState.certifiedUntil(
+                context.paths().tasks().taskRecord(CONTAINER),
+                java.time.Instant.parse("2026-01-01T00:00:00Z"));
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.CERTIFICATION_REFUSED);
+        assertThat(said(dir)).contains("its certificate ended at 2026-01-01T00:00:00Z");
+        assertThat(runner.lines())
+                .as("nothing was started again")
+                .noneMatch(line -> line.startsWith("podman start"));
+    }
+
+    @Test
+    void aStoppedTaskWhoseCertificateHasNotEndedIsResumed(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED);
+        runner.answering("container inspect", "c0ffeec0ffee");
+        unattended(context);
+        org.fuin.porelo.app.model.TaskState.certifiedUntil(
+                context.paths().tasks().taskRecord(CONTAINER),
+                java.time.Instant.now().plus(java.time.Duration.ofHours(1)));
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isNotEqualTo(StartRefusal.CERTIFICATION_REFUSED);
+    }
+
+    @Test
+    void aResumeClearsTheEndItsRecordKept(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED);
+        runner.answering("container inspect", "c0ffeec0ffee");
+        final Path record = context.paths().tasks().workRecord(CONTAINER);
+        Files.createDirectories(record.getParent());
+        Files.writeString(
+                record,
+                "{\"task\": \""
+                        + CONTAINER
+                        + "\", \"project\": \"p\", \"startedAt\": \"2026-01-01T00:00:00Z\","
+                        + " \"endedAt\": \"2026-01-01T01:00:00Z\", \"end\": \"stopped\"}");
+
+        Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.code()).as("it was resumed: %s", said(dir)).isZero();
+        assertThat(new TaskRunRecords(context).current(CONTAINER))
+                .as("a driven task brought back after a stop is open again")
+                .containsEntry("endedAt", null)
+                .containsEntry("end", null);
+    }
+
+    /** The task's saved copy says its agent runs it with nobody attached. */
+    private static void unattended(final PoreloContext context) throws IOException {
+        Files.writeString(
+                context.paths().tasks().taskRecord(CONTAINER).resolve(TaskProfile.FILE),
+                "{\"version\": 1, \"mode\": \""
+                        + TaskMode.UNATTENDED.wire()
+                        + "\", \"startedAt\": \"2026-01-01T00:00:00Z\"}");
+    }
+
+    @Test
     void aRunningTaskIsRefusedAsRunningWithAContinuationLine(@TempDir final Path dir)
             throws Exception {
         final PoreloContext context = context(dir);

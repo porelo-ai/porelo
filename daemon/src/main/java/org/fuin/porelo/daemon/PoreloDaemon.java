@@ -285,7 +285,8 @@ public final class PoreloDaemon {
                 sweep,
                 reviews == null
                         ? ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns())
-                        : reviews);
+                        : reviews,
+                true);
         return server;
     }
 
@@ -300,6 +301,8 @@ public final class PoreloDaemon {
      * @param signIns The daemon's one sign-in registry.
      * @param sweep What releases this server's kept readings once their keep time has passed.
      * @param reviews The daemon's one set of the review's parts.
+     * @param bringingBack Whether this is the person's server, which brings back what a restart of
+     *     the host interrupted; a task's own socket does not.
      */
     static void register(
             VarlinkServer server,
@@ -308,9 +311,11 @@ public final class PoreloDaemon {
             TaskControl control,
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep,
-            ReviewParts reviews) {
+            ReviewParts reviews,
+            boolean bringingBack) {
         // Each area registers its own methods, from its own file.
-        TaskMethods.register(server, context, inventory, control, signIns, sweep, reviews);
+        TaskMethods.register(
+                server, context, inventory, control, signIns, sweep, reviews, bringingBack);
         ProjectMethods.register(server, context, inventory, control);
         EgressMethods.register(server, context, inventory, control);
         VaultMethods.register(server, context, inventory, control);

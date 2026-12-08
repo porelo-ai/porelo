@@ -506,12 +506,17 @@ final class TaskStartMethods {
         };
     }
 
-    /** Registers this part's methods. */
+    /**
+     * Registers this part's methods, and the passes that bring back what a restart of the host
+     * interrupted, which start tasks as Start does.
+     */
     static void register(
             VarlinkServer server,
             PoreloContext context,
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
-            ReviewParts reviews) {
+            ReviewParts reviews,
+            ReadingSweep sweep,
+            boolean bringingBack) {
         server.method(
                 "Prepare", (parameters, replies) -> handlePrepare(context, parameters, replies));
 
@@ -550,6 +555,39 @@ final class TaskStartMethods {
         server.method(
                 "BeginRun",
                 (parameters, replies) -> replies.last(reviews.begun(text(parameters, "task"))));
+
+        // Only the person's server brings tasks back, once for the daemon: a task's own socket
+        // never makes one, whose pass would be a second at the same time.
+        final @Nullable RestartPasses passes =
+                bringingBack
+                        ? new RestartPasses(
+                                context,
+                                (parameters, replies, begun) ->
+                                        TaskStart.answer(
+                                                context,
+                                                signIns,
+                                                reviews,
+                                                certificates,
+                                                parameters,
+                                                replies,
+                                                begun))
+                        : null;
+        server.method(
+                "LiftStartsHold",
+                (parameters, replies) ->
+                        TaskLifecycleMethods.handleLiftStartsHold(
+                                context,
+                                parameters,
+                                replies,
+                                passes == null ? () -> {} : passes::nudge));
+        if (passes != null) {
+            // At the sweep: a task waiting for the vault comes back after the unlock by itself.
+            sweep.add(passes::nudge);
+            // Shut with the server that made it.
+            sweep.closing(passes::close);
+            // And now: a porelod restarted while a pass ran, or after a lift at the command line.
+            passes.nudge();
+        }
 
         server.method(
                 "Start",

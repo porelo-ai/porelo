@@ -12,7 +12,7 @@ would change the answer.
 | A start at a terminal goes into a running task | as `attach` does; an option of creation is refused by name; a script still gets 65 | [entry](#a-start-at-a-terminal-goes-into-a-running-task) |
 | A host playbook reads Porelo as a contract | `vault status` by exit code, `--json` answers; the machine file holds a host's keys, and the host installs every agent and starts no task | [entry](#a-host-playbook-reads-porelo-as-a-contract) |
 | Waiting for a person is never inferred from silence | working and idle are observed from output; waiting only where something declares it; no status channel out of the container | [entry](#waiting-for-a-person-is-never-inferred-from-silence) |
-| Nothing comes back by itself after a reboot | only `start` brings a task back; no surprise restarts, no vault prompt at boot | [entry](#nothing-comes-back-by-itself-after-a-reboot) |
+| Nothing comes back by itself after a reboot | only `start` or the person's Go on brings a task back; no surprise restarts, no vault prompt at boot | [entry](#nothing-comes-back-by-itself-after-a-reboot) |
 | After a restart of the host unattended starts wait for the person | no start that runs an agent with nobody attached until the person's `porelo lift restart`; attended starts go on | [entry](#after-a-restart-of-the-host-unattended-starts-wait-for-the-person) |
 | Only the last session is recorded, and a failed continuation is forgotten | a failed continuation is forgotten and the next start is fresh (not yet built) | [entry](#only-the-last-session-is-recorded-and-a-failed-continuation-is-forgotten) |
 | A session id is an identifier, not a credential | it may go on a command line; it authorizes nothing | [entry](#a-session-id-is-an-identifier-not-a-credential) |
@@ -37,7 +37,7 @@ would change the answer.
 | What carries an agent's words is kept for a period | `task.log` and a session's recording cut after 30 days, even while the task lives; a setting | [entry](#what-carries-an-agents-words-is-kept-for-a-period) |
 | A kernel of its own for a task is measured before it is decided | adopted only on measured answers: it works, the ruleset still fails closed, its cost | [entry](#a-kernel-of-its-own-for-a-task-is-measured-before-it-is-decided) |
 | A view of a task is guarded by Porelo's token, not by VNC's password | switched on per project, only through Porelo's relay, a strong one-time token before a byte reaches VNC | [entry](#a-view-of-a-task-is-guarded-by-porelos-token-not-by-vncs-password) |
-| A run left to itself comes back from a restart stopped | its session kept and shown as interrupted; only a task somebody drove comes back with `--restarted` | [entry](#a-run-left-to-itself-comes-back-from-a-restart-stopped) |
+| A run left to itself comes back from a restart at the person's Go on | it waits, HELD, until `porelo lift restart`, then comes back with its session; a task somebody drove comes back with `--restarted` | [entry](#a-run-left-to-itself-comes-back-from-a-restart-at-the-persons-go-on) |
 | A task's terminal is tmux, and a person's own settings come after Porelo's | `$XDG_CONFIG_HOME/porelo/tmux.conf` read after Porelo's; `history-limit` and `default-terminal` set again after it | [entry](#a-tasks-terminal-is-tmux-and-a-persons-own-settings-come-after-porelos) |
 | A task's session runs as root, and every pane drops to the agent | the tmux server is root's, on a socket only root reaches; each window drops to the agent through `setpriv`; `SETUID` and `SETGID` added back; every exec of the agent's names `--user agent` | [entry](#a-tasks-session-runs-as-root-and-every-pane-drops-to-the-agent) |
 | An agent in a task appears to every Porelo service as its task | never by a name it gives; only what the signed project file's `mcp` section grants and what is marked for agents; no key or token in its hands; porelod proves it by the task's socket, a service outside porelod by the task's key and certificate (not yet built) | [entry](#an-agent-in-a-task-appears-to-every-porelo-service-as-its-task) |
@@ -383,12 +383,13 @@ repository's acceptance step that the agent reaches work without being asked any
 
 ## Nothing comes back by itself after a reboot
 
-A task that a reboot took down comes back only through `start` - at the terminal or over the socket - never on its
-own; `task list` shows that the machine took it down. On a shared machine nothing restarts by surprise, and nobody is
-prompted for the vault at boot with nobody there to answer.
+A task that a reboot took down comes back only through `start` - at the terminal or over the socket - or at the
+person's Go on, never on its own; `task list` shows that the machine took it down. On a shared machine nothing restarts
+by surprise, and nobody is prompted for the vault at boot with nobody there to answer.
 A program that starts tasks must therefore ask the person again after a reboot: a stock of keys certified ahead is kept
 by its end, not by the reboot, and the vault it needs is shut until the person opens it. It waits for the person's Go
-on too: see [the next entry](#after-a-restart-of-the-host-unattended-starts-wait-for-the-person).
+on too: see [the next entry](#after-a-restart-of-the-host-unattended-starts-wait-for-the-person). Go on is the person's
+word: it brings back what the restart interrupted, and nothing comes back before it.
 
 ## After a restart of the host unattended starts wait for the person
 
@@ -1588,13 +1589,15 @@ Central keeps the old artifacts as they were, with no relocation, and a released
 released under. A reader of the old paths would have stayed in the code for good, for machines that are set up again
 in minutes.
 
-## A run left to itself comes back from a restart stopped
+## A run left to itself comes back from a restart at the person's Go on
 
-A task started with a prompt and left to run is not started again by `porelo task start --restarted` or by anything
-else after the machine restarted. It stays stopped, `task list` shows it as interrupted by the restart, and its
-session is kept, so its next `task start` continues the conversation. A run nobody watches that came back by itself
-would spend tokens and push work at a moment nobody chose. A task somebody drove at a terminal comes back with
-`--restarted`, since that person is the one who asks for it.
+A task started with a prompt and left to run is not started again by `porelo task start --restarted`, and nothing
+starts it by itself after the machine restarted. It waits, `HELD`, with its session kept, until the person says Go on
+with `porelo lift restart`; that one word brings back every such task the restart interrupted, each with its own
+rights, certificate and conversation. A run nobody watches that came back by itself would spend tokens and push work at
+a moment nobody chose; the Go on is the person choosing it. A task the person stopped, or one that had ended, never
+comes back. A task somebody drove at a terminal comes back with `--restarted` or by going into it, since that person
+is the one who asks for it.
 
 ## A task's terminal is tmux, and a person's own settings come after Porelo's
 

@@ -1,0 +1,343 @@
+package org.fuin.porelo.daemon;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.RestartReturns;
+import org.fuin.porelo.app.task.StartsHolds;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Pins how the daemon brings back what a restart of the host interrupted: a task is back once its
+ * run began, a refusal that may clear leaves it waiting, one pass runs at a time, and only the
+ * person's server makes the passes.
+ */
+class RestartPassesTest {
+
+    private static final String NIGHT = "porelo-p-night";
+
+    private static final String OTHER_BOOT = "66666666-7777-8888-9999-000000000000";
+
+    @TempDir Path dir;
+
+    @Test
+    void aTaskIsBackOnceItsRunBeganAndNotWhenTheRunEnds() throws Exception {
+        final PoreloContext context = context();
+        final CountDownLatch runEnds = new CountDownLatch(1);
+        final RestartPasses passes =
+                new RestartPasses(
+                        context,
+                        (parameters, replies, begun) -> {
+                            begun.run();
+                            try {
+                                // The agent's whole run: nothing waits for it.
+                                runEnds.await(30, TimeUnit.SECONDS);
+                            } catch (InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                            }
+                        });
+        try {
+            final RestartReturns.Outcome outcome = passes.started(night(context));
+
+            assertThat(outcome).isEqualTo(new RestartReturns.Outcome(true, ""));
+        } finally {
+            runEnds.countDown();
+        }
+    }
+
+    @Test
+    void aStartThatEndsBeforeAnyRunIsReadFromItsAnswer() throws Exception {
+        final PoreloContext context = context();
+
+        assertThat(
+                        outcomeOf(
+                                        context,
+                                        (parameters, replies, begun) -> {
+                                            throw new VarlinkException(
+                                                    "org.fuin.porelo.Tasks1.StartsHeld",
+                                                    Map.of("holds", List.of()));
+                                        })
+                                .later())
+                .as("another hold may clear")
+                .isTrue();
+        assertThat(
+                        outcomeOf(
+                                        context,
+                                        (parameters, replies, begun) -> {
+                                            throw new VarlinkException(
+                                                    "org.fuin.porelo.Tasks1.VaultLocked", Map.of());
+                                        })
+                                .later())
+                .as("a locked vault may clear")
+                .isTrue();
+        assertThat(
+                        outcomeOf(
+                                context,
+                                (parameters, replies, begun) ->
+                                        replies.last(
+                                                Map.of(
+                                                        "exitCode",
+                                                        69,
+                                                        "reason",
+                                                        "vault_locked",
+                                                        "output",
+                                                        List.of()))))
+                .as("the same, answered as a value")
+                .matches(RestartReturns.Outcome::later);
+        final RestartReturns.Outcome refused =
+                outcomeOf(
+                        context,
+                        (parameters, replies, begun) -> {
+                            throw new VarlinkException(
+                                    "org.fuin.porelo.Tasks1.NoSuchTask", Map.of("task", NIGHT));
+                        });
+        assertThat(refused.back()).isFalse();
+        assertThat(refused.later()).as("any other refusal is not tried again").isFalse();
+        assertThat(
+                        outcomeOf(
+                                context,
+                                (parameters, replies, begun) ->
+                                        replies.last(
+                                                Map.of(
+                                                        "exitCode",
+                                                        0,
+                                                        "action",
+                                                        "RUNNING",
+                                                        "output",
+                                                        List.of()))))
+                .as("up already, by another start")
+                .isEqualTo(new RestartReturns.Outcome(true, ""));
+        assertThat(
+                        outcomeOf(
+                                context,
+                                (parameters, replies, begun) ->
+                                        replies.last(
+                                                Map.of(
+                                                        "exitCode",
+                                                        0,
+                                                        "action",
+                                                        "RESUME",
+                                                        "output",
+                                                        List.of()))))
+                .as("up with no agent run: nothing came back")
+                .matches(outcome -> !outcome.back() && !outcome.later());
+    }
+
+    @Test
+    void aPassRunsAtASweepAndBringsATaskBackAfterTheUnlock() throws Exception {
+        final PoreloContext context = lifted();
+        final AtomicInteger starts = new AtomicInteger();
+        final RestartPasses passes =
+                new RestartPasses(
+                        context,
+                        (parameters, replies, begun) -> {
+                            starts.incrementAndGet();
+                            begun.run();
+                        });
+        try {
+            // The vault is locked: the task waits.
+            Files.writeString(vaultFile(context), "locked");
+            new org.fuin.porelo.app.base.TaskHelpers(
+                            List.of(
+                                    new org.fuin.porelo.app.base.TaskHelpers.Helper(
+                                            "gate",
+                                            List.of("echo", "marker"),
+                                            Map.of(),
+                                            org.fuin.porelo.app.base.TaskHelpers.BEFORE)))
+                    .writeTo(context.paths().tasks().taskRecord(NIGHT));
+            passes.nudge();
+            settled(passes);
+            assertThat(starts).hasValue(0);
+
+            Files.delete(vaultFile(context));
+            passes.nudge();
+            settled(passes);
+
+            assertThat(starts).as("the sweep brought it back").hasValue(1);
+            assertThat(
+                            new RestartReturns(context)
+                                    .standings(new TaskInventory(context).tasks())
+                                    .get(NIGHT)
+                                    .state())
+                    .isEqualTo(RestartReturns.State.BACK);
+        } finally {
+            passes.close();
+        }
+    }
+
+    @Test
+    void passesThatAreClosedStartNothing() throws Exception {
+        final PoreloContext context = lifted();
+        final AtomicInteger starts = new AtomicInteger();
+        final RestartPasses passes =
+                new RestartPasses(
+                        context, (parameters, replies, begun) -> starts.incrementAndGet());
+        passes.close();
+
+        passes.nudge();
+        Thread.sleep(200);
+
+        assertThat(starts).hasValue(0);
+    }
+
+    @Test
+    void onlyThePersonsServerBringsTasksBackAndATaskSocketNeverDoes() throws Exception {
+        final PoreloContext task = lifted();
+        final ReadingSweep taskSweep = new ReadingSweep(java.time.Duration.ofMinutes(10));
+        final PoreloContext person = lifted(dir.resolve("person"));
+        final ReadingSweep personSweep = new ReadingSweep(java.time.Duration.ofMinutes(10));
+        try {
+            register(task, taskSweep, false);
+            register(person, personSweep, true);
+            taskSweep.sweep();
+            personSweep.sweep();
+
+            // The person's server's pass found what waits and could not start it here: it is named.
+            eventually(
+                    () ->
+                            assertThat(
+                                            new RestartReturns(person)
+                                                    .standings(new TaskInventory(person).tasks())
+                                                    .get(NIGHT)
+                                                    .state())
+                                    .isEqualTo(RestartReturns.State.NOT_BACK));
+            Thread.sleep(300);
+            assertThat(
+                            new RestartReturns(task)
+                                    .standings(new TaskInventory(task).tasks())
+                                    .get(NIGHT)
+                                    .state())
+                    .as("a task's socket made no pass")
+                    .isEqualTo(RestartReturns.State.WAITING);
+        } finally {
+            taskSweep.close();
+            personSweep.close();
+        }
+    }
+
+    private static void register(
+            final PoreloContext context, final ReadingSweep sweep, final boolean bringingBack) {
+        TaskStartMethods.register(
+                new VarlinkServer(
+                        context.paths().xdg().runtime().resolve("unused.sock"),
+                        PoreloDaemon.INTERFACE),
+                context,
+                org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
+                ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
+                sweep,
+                bringingBack);
+    }
+
+    private static void eventually(final Runnable check) throws InterruptedException {
+        AssertionError last = null;
+        for (int tries = 0; tries < 100; tries++) {
+            try {
+                check.run();
+                return;
+            } catch (AssertionError ex) {
+                last = ex;
+                Thread.sleep(100);
+            }
+        }
+        throw last;
+    }
+
+    /** Waits for the pass the last nudge started to end. */
+    private static void settled(final RestartPasses passes) throws InterruptedException {
+        for (int tries = 0; tries < 100 && passes.passing(); tries++) {
+            Thread.sleep(50);
+        }
+    }
+
+    private static Path vaultFile(final PoreloContext context) throws IOException {
+        final Path file = context.paths().vault().vaultFile();
+        Files.createDirectories(file.getParent());
+        return file;
+    }
+
+    private static RestartReturns.Outcome outcomeOf(
+            final PoreloContext context, final RestartPasses.Start start) {
+        return new RestartPasses(context, start).started(night(context));
+    }
+
+    private static TaskInventory.Task night(final PoreloContext context) {
+        return new TaskInventory(context)
+                .tasks().stream()
+                        .filter(task -> NIGHT.equals(task.name()))
+                        .findFirst()
+                        .orElseThrow();
+    }
+
+    /** An account after a restart of the host whose person has said Go on. */
+    private PoreloContext lifted() throws IOException {
+        return lifted(dir);
+    }
+
+    private PoreloContext lifted(final Path root) throws IOException {
+        final PoreloContext context = context(root);
+        final StartsHolds holds = new StartsHolds(context);
+        holds.lift(StartsHolds.RESTART, holds.holds().getFirst().id(), "test");
+        return context;
+    }
+
+    private PoreloContext context() throws IOException {
+        return context(dir);
+    }
+
+    private static PoreloContext context(final Path root) throws IOException {
+        Files.createDirectories(root);
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_CONFIG_HOME" -> root.resolve("config").toString();
+                                    case "XDG_DATA_HOME" -> root.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> root.resolve("state").toString();
+                                    case "XDG_RUNTIME_DIR" -> root.resolve("r").toString();
+                                    default -> null;
+                                },
+                        root);
+        final FakeCommandRunner runner =
+                new FakeCommandRunner()
+                        .answering(
+                                "ps",
+                                NIGHT
+                                        + "\tExited (137)\t\t\tp\tguarded\tr\t\t"
+                                        + "1".repeat(12)
+                                        + "\n");
+        final PoreloContext context =
+                new PoreloContext(runner, new PoreloPaths(xdg, root.resolve("bin")), args -> 0);
+        final Path saved = context.paths().tasks().taskRecord(NIGHT);
+        Files.createDirectories(saved);
+        Files.writeString(
+                saved.resolve(org.fuin.porelo.wire.TaskProfile.FILE),
+                "{\"version\": 1, \"mode\": \"unattended\","
+                        + " \"startedAt\": \"2026-01-01T00:00:00Z\"}");
+        final Path record = context.paths().tasks().workRecord(NIGHT);
+        Files.createDirectories(record.getParent());
+        Files.writeString(
+                record,
+                "{\"task\": \""
+                        + NIGHT
+                        + "\", \"project\": \"p\", \"startedAt\": \"2026-01-01T00:00:00Z\"}");
+        final Path kept = context.paths().tasks().startsLetGo();
+        Files.createDirectories(kept.getParent());
+        Files.writeString(kept, "{\"boot\": \"" + OTHER_BOOT + "\", \"initStart\": 1}");
+        return context;
+    }
+}

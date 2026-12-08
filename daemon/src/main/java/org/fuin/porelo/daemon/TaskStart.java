@@ -39,6 +39,7 @@ final class TaskStart {
     private final org.fuin.porelo.app.task.CertificateWaits certificates;
     private final Map<String, Object> parameters;
     private final VarlinkServer.Replies replies;
+    private final Runnable begun;
     private final StartReplies progress;
     private final StartAnswer answer;
     private @Nullable StartRefusal why;
@@ -54,13 +55,15 @@ final class TaskStart {
             final ReviewParts reviews,
             final org.fuin.porelo.app.task.CertificateWaits certificates,
             final Map<String, Object> parameters,
-            final VarlinkServer.Replies replies) {
+            final VarlinkServer.Replies replies,
+            final Runnable begun) {
         this.context = context;
         this.signIns = signIns;
         this.reviews = reviews;
         this.certificates = certificates;
         this.parameters = parameters;
         this.replies = replies;
+        this.begun = begun;
         this.progress = new StartReplies(replies, flag(parameters, "steps"));
         this.answer =
                 replies.streaming()
@@ -90,7 +93,32 @@ final class TaskStart {
             final Map<String, Object> parameters,
             final VarlinkServer.Replies replies)
             throws IOException {
-        new TaskStart(context, signIns, reviews, certificates, parameters, replies).run();
+        answer(context, signIns, reviews, certificates, parameters, replies, () -> {});
+    }
+
+    /**
+     * Answers one {@code Start} call, telling when a run of its agent begins, so a caller that does
+     * not wait for the run's end knows the task works again.
+     *
+     * @param context The machine.
+     * @param signIns The daemon's one sign-in registry.
+     * @param reviews The daemon's one set of the review's parts.
+     * @param certificates The daemon's one set of certificate waits.
+     * @param parameters The call's parameters.
+     * @param replies Where the answer goes.
+     * @param begun Called on the run's own thread each time a run begins.
+     * @throws IOException If a reply cannot be sent.
+     */
+    static void answer(
+            final PoreloContext context,
+            final org.fuin.porelo.app.vault.AgentSignInRuns signIns,
+            final ReviewParts reviews,
+            final org.fuin.porelo.app.task.CertificateWaits certificates,
+            final Map<String, Object> parameters,
+            final VarlinkServer.Replies replies,
+            final Runnable begun)
+            throws IOException {
+        new TaskStart(context, signIns, reviews, certificates, parameters, replies, begun).run();
     }
 
     private void run() throws IOException {
@@ -228,7 +256,12 @@ final class TaskStart {
                         .certifiedAhead(certifiedAhead(parameters))
                         .at(runPlace)
                         .startingRuns(reviews::begin)
+                        .whenRunBegins(begun)
                         .nameHeld(nameNote(unnamed));
+        if (parameters.get("minutes") == null) {
+            // A task brought back from its inbox keeps the limit its own start recorded.
+            launch.keepingRecordedLimit();
+        }
         if (replies.streaming()) {
             // The run's own lines as it writes them, apart from Porelo's.
             launch.followRun(line -> progress.stream().send(Map.of("runLine", line)));

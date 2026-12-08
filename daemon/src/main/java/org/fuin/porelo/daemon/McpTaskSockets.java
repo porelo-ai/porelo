@@ -255,7 +255,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             try {
                 server.allow(endpoint);
                 server.reporting(org.fuin.porelo.app.base.PoreloVersion.version());
-                PoreloDaemon.register(server, context, inventory, control, signIns, sweep, reviews);
+                PoreloDaemon.register(
+                        server, context, inventory, control, signIns, sweep, reviews, false);
                 // Registered on a task's own socket alone, and answered only while its file allows.
                 server.method(
                         "SignFor",

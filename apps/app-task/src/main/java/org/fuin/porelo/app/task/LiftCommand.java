@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.model.TaskInventory;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Spec;
@@ -14,7 +15,9 @@ import picocli.CommandLine.Spec;
  * Lifts what keeps this account's unattended starts back: the person's Go on.
  *
  * <p>Needs neither porelod nor an open vault: after a restart of the host the person may say it
- * before anything else runs, and it reads and writes only the account's own lasting state.
+ * before anything else runs. Where porelod answers, it lifts the hold and brings the tasks back;
+ * where none does, this command lifts the hold in the account's own lasting state, lists the tasks
+ * through the container runtime and brings them back itself.
  */
 @Command(
         name = "lift",
@@ -63,12 +66,23 @@ public class LiftCommand implements Callable<Integer> {
                 return 0;
             }
             final StartsHolds.Hold hold = standing.getFirst();
+            final org.fuin.porelo.wire.varlink.@org.jspecify.annotations.Nullable VarlinkClient
+                    porelod = porelod();
+            if (porelod != null) {
+                try (porelod) {
+                    return liftedByPorelod(porelod, hold, out, err);
+                } catch (IOException | RuntimeException ex) {
+                    err.println("porelo: porelod did not answer the lift: " + ex.getMessage());
+                    err.flush();
+                    return 70;
+                }
+            }
             try {
                 switch (holds.lift(hold.kind(), hold.id(), "the person, at the command line")) {
                     case LIFTED -> {
                         out.println("unattended starts of this account go on");
                         out.flush();
-                        return 0;
+                        return broughtBack(holds.listed(), out, err);
                     }
                     case NOT_HELD -> {
                         err.println("porelo: the hold changed while it was lifted; run it again");
@@ -87,6 +101,186 @@ public class LiftCommand implements Callable<Integer> {
                 return 70;
             }
             return 70;
+        }
+
+        /**
+         * Asks porelod to lift the hold, which lists the tasks the restart interrupted and brings
+         * them back at once.
+         */
+        private int liftedByPorelod(
+                final org.fuin.porelo.wire.varlink.VarlinkClient client,
+                final StartsHolds.Hold hold,
+                final PrintWriter out,
+                final PrintWriter err) {
+            final java.util.Map<String, Object> answer;
+            try {
+                answer =
+                        client.call(
+                                org.fuin.porelo.wire.varlink.TasksContract.INTERFACE
+                                        + ".LiftStartsHold",
+                                java.util.Map.of("kind", hold.kind(), "id", hold.id()));
+            } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
+                final String name = String.valueOf(ex.getErrorName());
+                if (name.endsWith(".NotHeld")) {
+                    err.println("porelo: the hold changed while it was lifted; run it again");
+                    err.flush();
+                    return 75;
+                }
+                err.println("porelo: porelod could not lift it: " + ex.getMessage());
+                err.flush();
+                return 70;
+            }
+            out.println("unattended starts of this account go on");
+            final List<String> listed =
+                    answer.get("listed") instanceof List<?> names
+                            ? names.stream().map(String::valueOf).toList()
+                            : List.of();
+            if (!listed.isEmpty()) {
+                out.println(
+                        "porelod brings back what the restart interrupted: "
+                                + String.join(", ", listed));
+            }
+            out.flush();
+            return 0;
+        }
+
+        /**
+         * Says what the lift put on the list and brings it back here, where no porelod runs to do
+         * it.
+         */
+        private int broughtBack(
+                final List<String> listed, final PrintWriter out, final PrintWriter err) {
+            if (listed.isEmpty()) {
+                return 0;
+            }
+            final RestartReturns returns = new RestartReturns(context);
+            try {
+                returns.bringBack(this::startedHere);
+            } catch (IOException ex) {
+                err.println(
+                        "porelo: what the restart interrupted could not be brought back: "
+                                + ex.getMessage());
+                err.flush();
+                return 70;
+            }
+            final java.util.Map<String, RestartReturns.Standing> standings =
+                    returns.standings(new TaskInventory(context).tasks());
+            int notBack = 0;
+            for (final String name : listed) {
+                final RestartReturns.Standing standing = standings.get(name);
+                if (standing == null) {
+                    continue;
+                }
+                if (standing.state() == RestartReturns.State.NOT_BACK) {
+                    notBack++;
+                }
+                out.println(
+                        String.format(
+                                "%-10s%s%s",
+                                standing.state()
+                                        .name()
+                                        .toLowerCase(java.util.Locale.ROOT)
+                                        .replace('_', ' '),
+                                name,
+                                standing.why().isEmpty() ? "" : ": " + standing.why()));
+            }
+            out.flush();
+            return notBack == 0 ? 0 : 1;
+        }
+
+        /**
+         * One task brought back as the person's own detached start of it would, returning once its
+         * agent's run has begun, never when it ends.
+         */
+        private RestartReturns.Outcome startedHere(final TaskInventory.Task task) {
+            final String project = task.project();
+            final String repository = task.repository();
+            final String shortName = task.shortName();
+            if (project == null || repository == null || shortName == null) {
+                return new RestartReturns.Outcome(
+                        false, "nothing recorded which project or repository it was");
+            }
+            final java.io.StringWriter said = new java.io.StringWriter();
+            final java.util.concurrent.CompletableFuture<RestartReturns.Outcome> outcome =
+                    new java.util.concurrent.CompletableFuture<>();
+            final picocli.CommandLine start =
+                    TaskRunCommand.startThrough(
+                            spec.root().commandLine(),
+                            context,
+                            () -> outcome.complete(new RestartReturns.Outcome(true, "")));
+            start.setOut(new PrintWriter(said));
+            start.setErr(new PrintWriter(said));
+            Thread.ofPlatform()
+                    .daemon()
+                    .name("porelo-lift-start")
+                    .start(
+                            () -> {
+                                final int code;
+                                try {
+                                    code =
+                                            start.execute(
+                                                    "task",
+                                                    "start",
+                                                    shortName,
+                                                    "-p",
+                                                    project,
+                                                    "-r",
+                                                    repository,
+                                                    "--detach",
+                                                    "--no-input");
+                                } catch (RuntimeException ex) {
+                                    outcome.complete(
+                                            new RestartReturns.Outcome(
+                                                    false, "its start failed: " + ex.getMessage()));
+                                    return;
+                                }
+                                outcome.complete(ended(code, said.toString()));
+                            });
+            try {
+                return outcome.get();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return new RestartReturns.Outcome(false, "its start was interrupted");
+            } catch (java.util.concurrent.ExecutionException ex) {
+                return new RestartReturns.Outcome(false, "its start failed: " + ex.getMessage());
+            }
+        }
+
+        /** Connects to porelod, or answers {@code null} where none answers. */
+        private org.fuin.porelo.wire.varlink.@org.jspecify.annotations.Nullable VarlinkClient
+                porelod() {
+            final java.nio.file.Path socket = context.paths().daemonSocket();
+            if (!java.nio.file.Files.exists(socket)) {
+                return null;
+            }
+            try {
+                return new org.fuin.porelo.wire.varlink.VarlinkClient(
+                        socket, java.time.Duration.ofSeconds(2));
+            } catch (RuntimeException ex) {
+                return null;
+            }
+        }
+
+        /**
+         * What a start that ended before its run began came to: a locked vault and another hold may
+         * clear by themselves, anything else is its reason and stays.
+         */
+        static RestartReturns.Outcome ended(final int code, final String said) {
+            final String why =
+                    said.lines()
+                            .filter(line -> line.startsWith("porelo: "))
+                            .reduce((first, last) -> last)
+                            .map(line -> line.substring("porelo: ".length()))
+                            .orElse("its start exited with " + code);
+            if (code == 0) {
+                // Ended without a run: nothing ran again, so nothing came back.
+                return new RestartReturns.Outcome(false, "its start ran no agent");
+            }
+            if (code == StartRefusal.STARTS_HELD.exitCode()
+                    || code == StartRefusal.VAULT_LOCKED.exitCode() && said.contains("vault")) {
+                return RestartReturns.Outcome.later(why);
+            }
+            return new RestartReturns.Outcome(false, why);
         }
     }
 }

@@ -99,6 +99,12 @@ A restart of the machine stops the containers and ends no work record. `porelo t
 `porelo panic` write the end of such a task's record as a stop of a running task does; when the end cannot be
 written, the stop says why and exits 70.
 
+Your Go on also brings back the unattended tasks the restart interrupted, with their own rights, certificate and
+conversation; a task you stopped, or one that had ended, stays down, and one you drove waits for you. The lift lists
+the tasks through the container runtime and, when porelod answers, asks porelod to bring them back; without porelod
+the command does it itself. Each task in `List`, `Watch`, `Records` and `porelo task status --json` says how it stands
+(`afterRestart`).
+
 See [lift](commands-details.md#lift).
 
 ### The socket

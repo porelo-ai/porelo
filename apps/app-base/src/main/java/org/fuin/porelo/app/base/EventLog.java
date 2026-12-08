@@ -76,6 +76,12 @@ public final class EventLog {
     /** The person lifted a hold of the account's unattended starts; the detail names it and who. */
     public static final String STARTS_LIFTED = "starts-lifted";
 
+    /** A task a restart of the host interrupted came back at the person's Go on. */
+    public static final String TASK_BACK = "task-back";
+
+    /** A task a restart of the host interrupted could not come back; the detail says why. */
+    public static final String TASK_NOT_BACK = "task-not-back";
+
     /**
      * A hash the anchor holds, and when it was anchored.
      *

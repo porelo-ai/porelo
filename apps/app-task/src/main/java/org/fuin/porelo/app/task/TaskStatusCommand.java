@@ -58,7 +58,8 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
             names = "--json",
             description =
                     "Prints name, state, running, project, repository, parameters, then task, container, model, modelLabel and"
-                            + " modelFrom as one JSON object, for a"
+                            + " modelFrom, then afterRestart where a restart of the host took the"
+                            + " task, endedAt and resumedAt, as one JSON object, for a"
                             + " program. A task that is not there is state 'absent', exit 0.")
     private boolean json;
 
@@ -525,6 +526,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
             // As List says it; left out for a task that hands nothing back, or nothing yet.
             final TaskResult.Taken result = task.result();
             if (result != null) report.put("result", result.asMap());
+            afterRestart(report, task);
         }
         // Left out when there is none, so what a program reads of an absent task stays as it was.
         final var usage = new TaskUsage(context).read(name);
@@ -532,6 +534,30 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         out.println(org.fuin.porelo.wire.Json.write(report));
         out.flush();
         return 0;
+    }
+
+    /**
+     * Adds how the task stands after a restart of the host, left out for a task no restart took,
+     * and its record's endedAt and resumedAt, so a program reads one task's state after a restart
+     * without List.
+     */
+    private void afterRestart(
+            final java.util.Map<String, Object> report, final TaskInventory.Task task) {
+        final RestartReturns.Standing standing =
+                new RestartReturns(context).standings(List.of(task)).get(task.name());
+        if (standing != null) {
+            report.put("afterRestart", standing.state().name());
+            if (!standing.why().isEmpty()) report.put("afterRestartWhy", standing.why());
+        }
+        try {
+            final java.util.Map<String, Object> record =
+                    new TaskRunRecords(context).current(task.name());
+            report.put("endedAt", record.get("endedAt"));
+            if (record.get("resumedAt") != null) report.put("resumedAt", record.get("resumedAt"));
+        } catch (java.io.IOException ex) {
+            // A record that does not read says nothing of its end, as one that is not there.
+            report.put("endedAt", null);
+        }
     }
 
     private static @org.jspecify.annotations.Nullable String blankToNull(

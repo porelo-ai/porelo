@@ -68,6 +68,7 @@ public final class TaskState {
                     TaskCertificates.FILE,
                     CERTIFIERS,
                     CERTIFIED_UNTIL,
+                    RunLimit.RECORDED,
                     "dnsmasq.servers",
                     "ruleset.nft",
                     "sidecar.json",
@@ -135,6 +136,27 @@ public final class TaskState {
         } catch (IOException | java.time.format.DateTimeParseException ex) {
             return "";
         }
+    }
+
+    /**
+     * Says when a task's certificate ended, if it has.
+     *
+     * @param container The task's container.
+     * @return When it ended, or {@code null} when the task has no certificate or it has not ended.
+     */
+    public @org.jspecify.annotations.Nullable String certificateEnd(final String container) {
+        for (final Path state :
+                List.of(
+                        context.paths().tasks().containerState(container),
+                        context.paths().tasks().taskRecord(container))) {
+            final String until = certifiedUntil(state);
+            if (!until.isEmpty()) {
+                return java.time.Instant.parse(until).isBefore(java.time.Instant.now())
+                        ? until
+                        : null;
+            }
+        }
+        return null;
     }
 
     /**

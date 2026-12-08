@@ -39,8 +39,9 @@ class LiftCommandTest {
         assertThat(out.toString()).contains("unattended starts of this account go on");
         assertThat(new StartsHolds(context).holds()).isEmpty();
         assertThat(runner.lines())
-                .as("no daemon and no vault is asked; only the event log's journal hears it")
-                .allMatch(line -> line.startsWith("logger "));
+                .as(
+                        "no daemon and no vault is asked; only the journal hears it and the tasks are listed")
+                .allMatch(line -> line.startsWith("logger ") || line.startsWith("podman ps "));
     }
 
     @Test

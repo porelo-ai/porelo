@@ -27,6 +27,16 @@ public record TaskPaths(PoreloPaths paths) {
         return paths.xdg().state().resolve("starts-let-go.json");
     }
 
+    /**
+     * Returns where the account keeps the tasks a restart of the host interrupted, with the boot
+     * they belong to and how each came back; a lock file lies beside it.
+     *
+     * @return The file, in this account's lasting state.
+     */
+    public Path afterRestart() {
+        return paths.xdg().state().resolve("after-restart.json");
+    }
+
     /** Committed ownership, retained even when a task's ordinary state is removed. */
     public Path identity(String container) {
         return paths.xdg().state().resolve("task-identities").resolve(container + ".json");

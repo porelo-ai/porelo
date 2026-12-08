@@ -56,6 +56,9 @@ public final class StartsHolds {
 
     private final MachineBoots boots;
 
+    /** The tasks this instance's last lift put on the account's list. */
+    private List<String> listed = List.of();
+
     /**
      * One hold.
      *
@@ -194,7 +197,10 @@ public final class StartsHolds {
                         throw new IOException("the boot of this host cannot be read");
                     }
                     final MachineBoots.Boot present = boots.current();
-                    write(present, null);
+                    // The list first and the lift after it, under the list's lock: a pass that
+                    // finds the hold lifted finds the list, and a lift that cannot be kept leaves
+                    // none.
+                    listed = new RestartReturns(context).lifting(id, () -> write(present, null));
                     LOGGED.remove(key());
                     EventLog.record(
                             context,
@@ -204,6 +210,29 @@ public final class StartsHolds {
                             "kind " + kind + ", id " + id + ", by " + by);
                     return Lifted.LIFTED;
                 });
+    }
+
+    /**
+     * Returns the tasks this instance's last lift put on the account's list of tasks to bring back.
+     *
+     * @return Their container names; empty before a lift or when none was interrupted.
+     */
+    public List<String> listed() {
+        return listed;
+    }
+
+    /**
+     * Returns the boot the person last let go on, as a hold of it would be named.
+     *
+     * @return The id a lift of that boot named, or {@code null} when none is kept or it does not
+     *     read.
+     */
+    public @Nullable String liftedBoot() {
+        try {
+            return idOf(read().boot());
+        } catch (IOException ex) {
+            return null;
+        }
     }
 
     /**

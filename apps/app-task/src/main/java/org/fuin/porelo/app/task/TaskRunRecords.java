@@ -454,6 +454,12 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                         return Boolean.FALSE;
                     }
                     final Map<String, Object> record = read(file);
+                    if ("HELD".equals(record.get("afterRestart"))
+                            || "WAITING".equals(record.get("afterRestart"))) {
+                        // A task gone does not wait to come back.
+                        record.remove("afterRestart");
+                        record.remove("afterRestartWhy");
+                    }
                     ending(record, REMOVED, container);
                     kept(record, seen, false);
                     write(file, record);
@@ -491,13 +497,44 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
             return found;
         }
+        final Map<String, RestartReturns.Standing> standings = standings();
         // Under the writers' lock: a removal between the listing and the reading would move a
         // record away, and its totals with it.
-        return locked(() -> since(directory, project, since));
+        return locked(() -> since(directory, project, since, standings));
+    }
+
+    /**
+     * How a restart of the host left the account's tasks, as List says it: read before the writers'
+     * lock is taken, and only where a restart's hold stands or a list is kept.
+     */
+    private Map<String, RestartReturns.Standing> standings() {
+        final RestartReturns returns = new RestartReturns(context);
+        return returns.mayStand()
+                ? returns.standings(new TaskInventory(context).tasks())
+                : Map.of();
+    }
+
+    private static void standing(
+            final Map<String, Object> record,
+            final String task,
+            final Map<String, RestartReturns.Standing> standings) {
+        final RestartReturns.Standing standing = standings.get(task);
+        if (standing == null) {
+            return;
+        }
+        record.put("afterRestart", standing.state().name());
+        record.put("afterRestartWhy", standing.why().isEmpty() ? null : standing.why());
+        if (standing.resumedAt() != null) {
+            record.put("resumedAt", standing.resumedAt());
+        }
     }
 
     private List<Map<String, Object>> since(
-            final Path directory, final String project, final Instant since) throws IOException {
+            final Path directory,
+            final String project,
+            final Instant since,
+            final Map<String, RestartReturns.Standing> standings)
+            throws IOException {
         final List<Map<String, Object>> found = new ArrayList<>();
         final HoldJournal holds = new HoldJournal(context.paths().gate().reviewHolds());
         final List<Path> files;
@@ -526,6 +563,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             if (!file.getFileName().toString().contains(RETAINED)
                     && record.get("task") instanceof String task) {
                 live(record, task, holds);
+                standing(record, task, standings);
             }
             found.add(record);
         }
@@ -579,6 +617,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                 || !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
             return java.util.Optional.empty();
         }
+        final Map<String, RestartReturns.Standing> standings = standings();
         return locked(
                 () -> {
                     final List<Path> files;
@@ -614,6 +653,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                                         record,
                                         task,
                                         new HoldJournal(context.paths().gate().reviewHolds()));
+                                standing(record, task, standings);
                             }
                             return java.util.Optional.of(record);
                         }
@@ -707,6 +747,80 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                         }
                     }
                     return open;
+                });
+    }
+
+    /**
+     * Says whether a task's record is open: its task has not ended, been stopped or removed since
+     * its last run began.
+     *
+     * @param container Its container name.
+     * @return true when its record has no end; false for an ended one or none.
+     * @throws IOException If its record cannot be read.
+     */
+    public boolean open(final String container) throws IOException {
+        if (!TaskUsage.validTask(container)) {
+            return false;
+        }
+        return locked(
+                () -> {
+                    final Path file = file(container);
+                    return Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                            && read(file).get("endedAt") == null;
+                });
+    }
+
+    /**
+     * Keeps how a task stands after a restart of the host on its record, so Records answers it
+     * through a restart of porelod and after the task was removed.
+     *
+     * @param container Its container name.
+     * @param state HELD, WAITING, BACK, NOT_BACK or PERSON, or {@code null} for a task that leaves
+     *     the list: nothing is kept of it then.
+     * @param why Why, for a person; "" for none.
+     * @param resumedAt When it came back, or {@code null}.
+     * @throws IOException If it cannot be written.
+     */
+    public void afterRestart(
+            final String container,
+            final @Nullable String state,
+            final String why,
+            final @Nullable String resumedAt)
+            throws IOException {
+        update(
+                container,
+                record -> {
+                    if (state == null) {
+                        record.remove("afterRestart");
+                        record.remove("afterRestartWhy");
+                        record.remove("resumedAt");
+                        return;
+                    }
+                    record.put("afterRestart", state);
+                    record.put("afterRestartWhy", why.isEmpty() ? null : why);
+                    if (resumedAt != null) {
+                        record.put("resumedAt", resumedAt);
+                    }
+                });
+    }
+
+    /**
+     * Reads the record of a task that is there, as it is stored now.
+     *
+     * @param container Its container name.
+     * @return The record, or an empty map for a task without one.
+     * @throws IOException If its record cannot be read.
+     */
+    public Map<String, Object> current(final String container) throws IOException {
+        if (!TaskUsage.validTask(container)) {
+            return Map.of();
+        }
+        return locked(
+                () -> {
+                    final Path file = file(container);
+                    return Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                            ? read(file)
+                            : Map.<String, Object>of();
                 });
     }
 

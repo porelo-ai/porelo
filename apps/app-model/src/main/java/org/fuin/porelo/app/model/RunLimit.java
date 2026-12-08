@@ -18,6 +18,12 @@ public final class RunLimit {
     /** What the current run was given. */
     public static final String GIVEN = "run-limit.json";
 
+    /**
+     * The limit a task's start gave its runs, in minutes, kept apart from the run's own record so a
+     * task brought back after a restart of the host keeps it.
+     */
+    public static final String RECORDED = "run-minutes";
+
     /** Written when porelo ended the run because its limit passed. */
     static final String ENDED = "ended-by-limit.json";
 
@@ -89,6 +95,48 @@ public final class RunLimit {
                 + MOST
                 + ", not "
                 + (given instanceof String text ? "'" + text + "'" : given);
+    }
+
+    /**
+     * Keeps the limit a task's start gave its runs, in its runtime state and in its durable record
+     * where it has one.
+     *
+     * @param states The task's state directories, the runtime one and the durable one.
+     * @param minutes The limit.
+     * @throws IOException If one that exists cannot be written.
+     */
+    public static void recordMinutes(java.util.List<Path> states, int minutes) throws IOException {
+        for (final Path state : states) {
+            if (Files.isDirectory(state)) {
+                Files.writeString(state.resolve(RECORDED), Integer.toString(minutes));
+            }
+        }
+    }
+
+    /**
+     * Reads the limit a task's start gave its runs.
+     *
+     * @param states The task's state directories, the runtime one first and the durable one after.
+     * @return The minutes of the first that reads, or {@code null} when none is recorded.
+     */
+    public static @Nullable Integer recordedMinutes(java.util.List<Path> states) {
+        for (final Path state : states) {
+            try {
+                final Integer minutes =
+                        wholeMinutes(
+                                Long.valueOf(
+                                        Files.readString(
+                                                        state.resolve(RECORDED),
+                                                        StandardCharsets.UTF_8)
+                                                .strip()));
+                if (minutes != null) {
+                    return minutes;
+                }
+            } catch (IOException | NumberFormatException ex) {
+                // Not recorded here: the next one says.
+            }
+        }
+        return null;
     }
 
     /**

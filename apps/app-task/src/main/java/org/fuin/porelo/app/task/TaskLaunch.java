@@ -2407,6 +2407,21 @@ public final class TaskLaunch {
             return existingRefused(
                     reporter, container, project.name(), StartRefusal.STARTS_HELD, null, heldBack);
         }
+        // Where a stopped unattended task resumes its certificate is read first: one that ended
+        // does not come back to run on its word.
+        final @Nullable String certificateEnded =
+                runsUnattended() || !goingIn && continuesFromInbox(container)
+                        ? new TaskState(context).certificateEnd(container)
+                        : null;
+        if (certificateEnded != null) {
+            return existingRefused(
+                    reporter,
+                    container,
+                    project.name(),
+                    StartRefusal.CERTIFICATION_REFUSED,
+                    null,
+                    "its certificate ended at " + certificateEnded);
+        }
         final org.fuin.porelo.wire.TaskProfile profile = keptProfile(container);
         final Path runtime = context.paths().tasks().containerState(container);
         if (!java.nio.file.Files.isDirectory(runtime) && new TaskState(context).saved(container)) {
@@ -2593,6 +2608,11 @@ public final class TaskLaunch {
         try {
             final TaskControl.Resumed resumed = new TaskControl(context).resume(container);
             final int code = ResumeLines.render(resumed, container, out, reporting(err), null);
+            if (code == 0) {
+                // Brought back, it works again: an end a stop wrote no longer holds, so a restart
+                // of the host after this finds it interrupted, not stopped.
+                new TaskRunRecords(context).runStarted(container);
+            }
             // Only once it runs again: its container takes the move, and its gate serves the fetch.
             final String unmoved =
                     code == 0 && resumedAt != null && resumedAt.beginsRun()
@@ -3065,6 +3085,30 @@ public final class TaskLaunch {
      */
     public TaskLaunch startingRuns(final RunStarts starts) {
         launchState.runStarts = java.util.Objects.requireNonNull(starts, "starts");
+        return this;
+    }
+
+    /**
+     * Says what is called once each time a run begins, so a caller that does not wait for the run's
+     * end knows when the task works again.
+     *
+     * @param begins Called on the run's own thread, once its limit is recorded and its log is its
+     *     own.
+     * @return This launch.
+     */
+    public TaskLaunch whenRunBegins(final Runnable begins) {
+        launchState.runBegins = java.util.Objects.requireNonNull(begins, "begins");
+        return this;
+    }
+
+    /**
+     * Has a run of a task from its inbox keep the limit its start recorded, when none was given
+     * now.
+     *
+     * @return This launch.
+     */
+    public TaskLaunch keepingRecordedLimit() {
+        launchState.recordedLimit = true;
         return this;
     }
 
@@ -6530,6 +6574,17 @@ public final class TaskLaunch {
         final Path state = context.paths().tasks().containerState(container);
         final String run = java.util.UUID.randomUUID().toString();
         try {
+            RunLimit.recordMinutes(
+                    java.util.List.of(state, context.paths().tasks().taskRecord(container)),
+                    launchState.request.minutes());
+        } catch (java.io.IOException ex) {
+            warn(
+                    notices,
+                    StartLines.PREFIX
+                            + "could not record this task's run limit: "
+                            + ex.getMessage());
+        }
+        try {
             RunLimit.started(
                     state,
                     launchState.request.minutes(),
@@ -6543,6 +6598,7 @@ public final class TaskLaunch {
         }
         // Begun: its log is this run's and its limit open, so a start from now on finds it running.
         launchState.runBegun = true;
+        launchState.runBegins.run();
         // A run answers for itself: the last run's declared end and its handed-back file are not
         // this run's, as a stopped task brought back clears them; a run refused before this point
         // leaves them.
@@ -6877,6 +6933,16 @@ public final class TaskLaunch {
             StartNotices notices) {
         NoAgent.requireAgent(context, container);
         launchState.inboxPrompt = prompt;
+        if (launchState.recordedLimit && prompt != null) {
+            final @Nullable Integer recorded =
+                    RunLimit.recordedMinutes(
+                            java.util.List.of(
+                                    context.paths().tasks().containerState(container),
+                                    context.paths().tasks().taskRecord(container)));
+            if (recorded != null) {
+                launchState.request = launchState.request.toBuilder().minutes(recorded).build();
+            }
+        }
         final org.fuin.porelo.wire.TaskProfile profile =
                 org.fuin.porelo.wire.TaskProfile.readFrom(
                         context.paths().tasks().containerState(container));

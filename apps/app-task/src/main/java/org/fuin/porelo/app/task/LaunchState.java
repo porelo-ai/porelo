@@ -38,6 +38,12 @@ final class LaunchState {
 
     boolean runBegun;
 
+    /** Called once each time a run begins; nothing by default. */
+    Runnable runBegins = () -> {};
+
+    /** Whether a run of a task from its inbox keeps the limit its start recorded. */
+    boolean recordedLimit;
+
     /** Whether the last run was left open because the machine goes down: nothing ends it here. */
     boolean leftOpen;
 

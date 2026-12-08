@@ -2619,11 +2619,38 @@ its own state; another boot, or a record that does not read, is a hold. The firs
 nothing.
 
 The lift keeps the present boot and lets this account alone go on; another account's hold on the same host stands. It
-reads and writes only the account's own state, so it needs neither porelod nor an open vault, and ends 0 also when
-nothing is held. Over the socket it is `LiftStartsHold(kind, id)`, refused `NotHeld` when that hold no longer stands
+needs neither porelod nor an open vault, and ends 0 also when nothing is held. It writes the account's own state and
+asks the runtime which tasks exist, to list those the restart interrupted. Over the socket it is `LiftStartsHold(kind, id)`, refused `NotHeld` when that hold no longer stands
 (a second restart set another) and `NotLiftable` for a kind a person does not lift; neither a task's endpoint nor an
 MCP client offers it. The event log records a hold when it is first read (`starts-held`) and each lift
 (`starts-lifted`, with who).
+
+The lift also brings back what the restart interrupted. Before the hold reads as lifted, it lists every task of the
+account whose container does not run and whose work record has no end - one that was running when the host went down;
+a stop, a panic, a run's own end and a removal write that end. An unattended task on the list comes back as a start of
+it by name would bring it back: its container, helpers and kept tokens, then its agent from its inbox, continuing its
+session, never its first prompt again; nothing is certified, asked or drawn from a stock, and its caller key makes no
+claim; the run limit is the one its start recorded, and a certificate that ended refuses it. Where porelod answers,
+`porelo lift restart` asks porelod's `LiftStartsHold`, so porelod lists and brings the tasks back at once, and again
+when it starts and at every sweep; only where no porelod answers does the command lift, list and bring them back
+itself and name each. A task counts as back once its container runs again and its agent's run from the inbox has
+begun, never when that run ends; a pass claims one task at a time, reading its container and its record again just
+before it starts it, so a task stopped, removed or started by hand meanwhile is not started. A task a person drove is not started: nobody is at its terminal,
+and `porelo task attach` or `porelo task start --restarted` brings it back as before. `LiftStartsHold` answers the
+names it listed.
+
+Each task a restart took says how it stands, as `afterRestart` with its reason (`afterRestartWhy`) in `List`, `Watch`,
+`Records` and `porelo task status --json`, which also answers the record's `endedAt` and `resumedAt`; `Records`
+answers the same standing `List` does, also while the hold stands: `HELD` before the Go on, `WAITING` on the list,
+`BACK` once it runs again (`resumedAt` says when), `NOT_BACK` with the reason it could not, and `PERSON` for a task a
+person drove. A task with no work record is `NOT_BACK` from the start, with its event. A task stays on the list, and
+waits with its reason on its record, while the vault is locked or another hold stands, or when its start was refused
+for a reason that may clear (a locked vault, a hold); it comes back after the unlock without a new Go on. It leaves the
+list, and its record keeps no standing, when it is stopped, removed or started by a person. A second restart before
+the pass keeps it waiting: nothing comes back until its Go on. The list is kept with the boot it belongs to, in a file
+only the account owns; a list of another boot, or one that is a link or another account's, brings nothing back. A task that cannot come back - its certificate ended, its start refused - is named and not tried again; the
+person's own start is the way. Two lifts, or a porelod restarted in between, bring nothing back twice. The event log
+records each `task-back` and `task-not-back`.
 
 ## keep
 

@@ -62,9 +62,35 @@ final class TaskMethods {
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep,
             ReviewParts reviews) {
+        register(server, context, inventory, control, signIns, sweep, reviews, false);
+    }
+
+    /**
+     * Registers this area's methods; the person's server also brings back what a restart of the
+     * host interrupted.
+     *
+     * @param server Where.
+     * @param context The machine.
+     * @param inventory The daemon's one task inventory.
+     * @param control The daemon's one task control.
+     * @param signIns The daemon's one sign-in registry.
+     * @param sweep What releases this server's kept readings once their keep time has passed.
+     * @param reviews The daemon's one set of the review's parts.
+     * @param bringingBack Whether this is the person's server, which brings tasks back once for the
+     *     daemon; a task's own socket never does.
+     */
+    static void register(
+            VarlinkServer server,
+            PoreloContext context,
+            TaskInventory inventory,
+            TaskControl control,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
+            ReadingSweep sweep,
+            ReviewParts reviews,
+            boolean bringingBack) {
         TaskLifecycleMethods.register(server, context, inventory, control, sweep, reviews);
         TaskLogMethods.register(server, context);
         TaskUploadMethods.register(server, context);
-        TaskStartMethods.register(server, context, signIns, reviews);
+        TaskStartMethods.register(server, context, signIns, reviews, sweep, bringingBack);
     }
 }

@@ -33,6 +33,7 @@ final class ReadingSweep implements AutoCloseable {
     private final List<Release> releases = new CopyOnWriteArrayList<>();
     private final java.io.PrintStream errors;
     private final ScheduledFuture<?> scheduled;
+    private final List<Runnable> closings = new CopyOnWriteArrayList<>();
     private boolean closed;
 
     /**
@@ -79,6 +80,15 @@ final class ReadingSweep implements AutoCloseable {
     }
 
     /**
+     * Adds what is done once when this sweep ends, as the server that started it closes.
+     *
+     * @param closing What is done at the end.
+     */
+    void closing(final Runnable closing) {
+        closings.add(closing);
+    }
+
+    /**
      * Releases every kind once; one that fails keeps neither the others nor the next sweep, and is
      * named once by the class of what it threw, never its message, which may carry what it held.
      */
@@ -111,5 +121,9 @@ final class ReadingSweep implements AutoCloseable {
         closed = true;
         scheduled.cancel(false);
         releases.clear();
+        for (final Runnable closing : closings) {
+            closing.run();
+        }
+        closings.clear();
     }
 }
