@@ -43,6 +43,7 @@ import org.fuin.porelo.app.project.ProjectsCommand;
 import org.fuin.porelo.app.project.PruneCommand;
 import org.fuin.porelo.app.project.VaultClearCommand;
 import org.fuin.porelo.app.task.BuildCommand;
+import org.fuin.porelo.app.task.LiftCommand;
 import org.fuin.porelo.app.task.PanicCommand;
 import org.fuin.porelo.app.task.TaskCommand;
 import org.fuin.porelo.app.task.TaskRunCommand;
@@ -93,6 +94,7 @@ import picocli.CommandLine.Spec;
             PruneCommand.class,
             TightenCommand.class,
             PanicCommand.class,
+            LiftCommand.class,
             KeepCommand.class,
             DaemonCommand.class,
             ServiceCommand.class,

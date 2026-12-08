@@ -112,6 +112,11 @@ final class TaskStart {
         // A task that already exists is brought back, not created again - the same call the CLI
         // makes first, so a stopped task answers the same over the socket as at a terminal.
         final TaskLaunch.Existing existing = launch.startExisting(answer, false);
+        startsHeld(launch);
+        // A new task's hold before the host keys, the vault and the credentials are asked.
+        if (existing == null && launch.heldBeforeAnything()) {
+            startsHeld(launch);
+        }
         refuseBroughtBack(existing, launch);
         if (existing == null && refusedBeforeAnythingIsMade(starting, asked, launch)) {
             return;
@@ -121,6 +126,7 @@ final class TaskStart {
         containerNameRefused(launch.containerNameTaken());
         callerKeyRefused(launch.callerKeyUsed());
         credentialRefused(launch.credentialRefusal());
+        startsHeld(launch);
         if (existing == null && code != 0) {
             refuseTyped(launch, code);
         }
@@ -584,6 +590,24 @@ final class TaskStart {
         }
         throw new VarlinkException(
                 "org.varlink.service.InvalidParameter", Map.of("parameter", "callerKey"));
+    }
+
+    /**
+     * Refuses a start the account's held starts kept back, as the contract's StartsHeld naming the
+     * holds; nothing was made of it.
+     */
+    static void startsHeld(final TaskLaunch launch) {
+        final List<org.fuin.porelo.app.task.StartsHolds.Hold> holds = launch.startsHeld();
+        if (holds.isEmpty()) {
+            return;
+        }
+        throw new VarlinkException(
+                INTERFACE + ".StartsHeld",
+                Map.of(
+                        "holds",
+                        holds.stream()
+                                .map(org.fuin.porelo.app.task.StartsHolds.Hold::asMap)
+                                .toList()));
     }
 
     /** Maps the common start gate to the daemon's typed refusals. */

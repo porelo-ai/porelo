@@ -13,6 +13,7 @@ would change the answer.
 | A host playbook reads Porelo as a contract | `vault status` by exit code, `--json` answers; the machine file holds a host's keys, and the host installs every agent and starts no task | [entry](#a-host-playbook-reads-porelo-as-a-contract) |
 | Waiting for a person is never inferred from silence | working and idle are observed from output; waiting only where something declares it; no status channel out of the container | [entry](#waiting-for-a-person-is-never-inferred-from-silence) |
 | Nothing comes back by itself after a reboot | only `start` brings a task back; no surprise restarts, no vault prompt at boot | [entry](#nothing-comes-back-by-itself-after-a-reboot) |
+| After a restart of the host unattended starts wait for the person | no start that runs an agent with nobody attached until the person's `porelo lift restart`; attended starts go on | [entry](#after-a-restart-of-the-host-unattended-starts-wait-for-the-person) |
 | Only the last session is recorded, and a failed continuation is forgotten | a failed continuation is forgotten and the next start is fresh (not yet built) | [entry](#only-the-last-session-is-recorded-and-a-failed-continuation-is-forgotten) |
 | A session id is an identifier, not a credential | it may go on a command line; it authorizes nothing | [entry](#a-session-id-is-an-identifier-not-a-credential) |
 | An image's readiness is judged against the project file alone | computed from the project file's image fields and Porelo's base recipe, without an agent's layers; a task with another agent rebuilds only those layers | [entry](#an-images-readiness-is-judged-against-the-project-file-alone) |
@@ -386,7 +387,16 @@ A task that a reboot took down comes back only through `start` - at the terminal
 own; `task list` shows that the machine took it down. On a shared machine nothing restarts by surprise, and nobody is
 prompted for the vault at boot with nobody there to answer.
 A program that starts tasks must therefore ask the person again after a reboot: a stock of keys certified ahead is kept
-by its end, not by the reboot, and the vault it needs is shut until the person opens it.
+by its end, not by the reboot, and the vault it needs is shut until the person opens it. It waits for the person's Go
+on too: see [the next entry](#after-a-restart-of-the-host-unattended-starts-wait-for-the-person).
+
+## After a restart of the host unattended starts wait for the person
+
+After a restart of the host, no start of the account that runs an agent with nobody attached runs until the person says
+Go on once, with `porelo lift restart` or the window's `LiftStartsHold`; then everything that waited may start, for that
+account alone. A program the person switched on to start tasks would otherwise go on by itself after a reboot that
+nobody looked at. A restart of porelod or of the account's service manager alone holds nothing, and an attended start
+goes on, since the person is there.
 
 ## Only the last session is recorded, and a failed continuation is forgotten
 

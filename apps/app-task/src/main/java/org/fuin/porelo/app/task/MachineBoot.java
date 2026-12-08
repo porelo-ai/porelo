@@ -1,14 +1,13 @@
 package org.fuin.porelo.app.task;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.MachineBoots;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,8 +15,6 @@ import org.jspecify.annotations.Nullable;
  * and its agent, and neither's exit code tells that from a run that ended.
  */
 final class MachineBoot {
-
-    private static final Path BOOT = Path.of("/proc/sys/kernel/random/boot_id");
 
     private static final String STOPPING = "stopping";
 
@@ -33,10 +30,8 @@ final class MachineBoot {
      * @return Its id, or {@code null} when it cannot be read.
      */
     static @Nullable String current() {
-        // A stream: the file reports no size.
-        try (InputStream in = Files.newInputStream(BOOT)) {
-            final String boot = new String(in.readNBytes(64), StandardCharsets.US_ASCII).strip();
-            return boot.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}") ? boot : null;
+        try {
+            return new MachineBoots().id();
         } catch (IOException ex) {
             return null;
         }

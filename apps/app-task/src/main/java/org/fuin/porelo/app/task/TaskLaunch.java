@@ -2352,6 +2352,17 @@ public final class TaskLaunch {
             // Without a prompt only an unattended task's is, from its inbox.
             final boolean ended = runEnded(container);
             if (ended && (launchState.request.prompt() != null || continuesFromInbox(container))) {
+                // A run again in a container still up runs an agent with nobody attached too.
+                final String heldRerun = held();
+                if (heldRerun != null) {
+                    return existingRefused(
+                            reporter,
+                            container,
+                            project.name(),
+                            StartRefusal.STARTS_HELD,
+                            "RUNNING",
+                            heldRerun);
+                }
                 return new Existing(container, project.name(), 0, RERUN);
             }
             if (goingIn) {
@@ -2384,6 +2395,14 @@ public final class TaskLaunch {
                             + "'.");
         }
 
+        // A stopped task brought back to run its agent with nobody attached, by a prompt or from
+        // its inbox, waits while the account's starts are held; one a person goes into does not.
+        final String heldBack =
+                runsUnattended() || !goingIn && continuesFromInbox(container) ? held() : null;
+        if (heldBack != null) {
+            return existingRefused(
+                    reporter, container, project.name(), StartRefusal.STARTS_HELD, null, heldBack);
+        }
         final org.fuin.porelo.wire.TaskProfile profile = keptProfile(container);
         final Path runtime = context.paths().tasks().containerState(container);
         if (!java.nio.file.Files.isDirectory(runtime) && new TaskState(context).saved(container)) {
@@ -3640,6 +3659,7 @@ public final class TaskLaunch {
         final java.util.List<EarlyStep> inOrder =
                 java.util.List.of(
                         this::refusedRequest,
+                        this::heldStart,
                         this::readProject,
                         this::settleRepository,
                         this::sayTaskAndImage,
@@ -3655,6 +3675,64 @@ public final class TaskLaunch {
             }
         }
         return LaunchState.CARRY_ON;
+    }
+
+    /**
+     * Refuses a new task's unattended run while the account's starts are held, before anything of
+     * it is made.
+     */
+    private java.util.Optional<StartResult> heldStart(final LaunchReporter reporter) {
+        final String held = runsUnattended() ? held() : null;
+        return held == null
+                ? LaunchState.CARRY_ON
+                : java.util.Optional.of(reporter.refuse(StartRefusal.STARTS_HELD, true, held));
+    }
+
+    /**
+     * Says whether this start runs its agent with nobody attached: it has a prompt and no attended
+     * session takes it as its first turn.
+     */
+    private boolean runsUnattended() {
+        return launchState.request.prompt() != null && opening() == null;
+    }
+
+    /**
+     * Reads the account's holds; while one stands, keeps them for {@link #startsHeld()} and answers
+     * the line a refused start says.
+     *
+     * @return The line, or {@code null} when nothing is held.
+     */
+    /**
+     * Checks, for a new task, whether the account's starts are held before anything is asked of the
+     * network, the vault or a credential: a held start is refused for the hold, not for a locked
+     * vault after the restart that set it.
+     *
+     * @return true when this start runs an agent unattended and a hold stands; then {@link
+     *     #startsHeld()} names it.
+     */
+    public boolean heldBeforeAnything() {
+        return runsUnattended() && held() != null;
+    }
+
+    private @Nullable String held() {
+        final java.util.List<StartsHolds.Hold> holds = new StartsHolds(context).holds();
+        if (holds.isEmpty()) {
+            return null;
+        }
+        startsHeld = holds;
+        return StartsHolds.said(holds);
+    }
+
+    /** The holds a start was refused for, empty when it was not. */
+    private java.util.List<StartsHolds.Hold> startsHeld = java.util.List.of();
+
+    /**
+     * Returns what held this start back, for the contract's StartsHeld.
+     *
+     * @return The holds, empty when the start was not refused for one.
+     */
+    public java.util.List<StartsHolds.Hold> startsHeld() {
+        return startsHeld;
     }
 
     /** One early step of a start. */
@@ -4321,6 +4399,13 @@ public final class TaskLaunch {
                     container,
                     reporter,
                     StartRefusal.CERTIFICATION_REFUSED,
+                    String.valueOf(ex.getMessage()));
+        } catch (StartsHolds.Refused ex) {
+            return failed(
+                    runner,
+                    container,
+                    reporter,
+                    StartRefusal.STARTS_HELD,
                     String.valueOf(ex.getMessage()));
         } catch (TaskCertificates.Refused ex) {
             return failed(
@@ -5383,6 +5468,12 @@ public final class TaskLaunch {
                 reporter.out());
         runner.refusing(java.util.List.copyOf(refusals.keySet()));
 
+        // Asked again right before the container: a restart while this start went on holds it too.
+        // Refused where every refusal is, so what was started for it is cleaned up with it.
+        final String heldNow = runsUnattended() ? held() : null;
+        if (heldNow != null) {
+            throw new StartsHolds.Refused(heldNow);
+        }
         // What only this start knows: which agent, how somebody is meant to be involved, what
         // it was asked to do, its model and which ref its work goes to. Written before the
         // container runs, so a listing never reads a running task without it.
@@ -6097,6 +6188,12 @@ public final class TaskLaunch {
             String container,
             java.util.Map<String, String> environment,
             StartNotices notices) {
+        // Every run passes here, one from a task's inbox included: none runs while a hold stands.
+        final String heldRun = held();
+        if (heldRun != null) {
+            return new StartResult.Refused(
+                    StartRefusal.STARTS_HELD, java.util.List.of(heldRun), false);
+        }
         // What a run of this call says, never what an earlier call's did.
         launchState.runResult = null;
         launchState.runBegun = false;
@@ -6466,9 +6563,9 @@ public final class TaskLaunch {
      * @return Whether its profile records the unattended mode.
      */
     public boolean continuesFromInbox(final String container) {
-        final org.fuin.porelo.wire.TaskProfile profile =
-                org.fuin.porelo.wire.TaskProfile.readFrom(
-                        context.paths().tasks().containerState(container));
+        // After a reboot the runtime directory is gone until the resume puts it back: the saved
+        // copy says the same of the task.
+        final org.fuin.porelo.wire.TaskProfile profile = keptProfile(container);
         return profile != null && profile.mode() == org.fuin.porelo.wire.TaskMode.UNATTENDED;
     }
 
@@ -6564,6 +6661,11 @@ public final class TaskLaunch {
                             java.util.Map.of(),
                             notices,
                             false);
+            if (ran instanceof StartResult.Refused refused
+                    && refused.reason() == StartRefusal.STARTS_HELD) {
+                // The run never began: no earlier run's log is shown, and nothing is cleaned up.
+                return ran;
+            }
             if (rendered != null && selected != null) {
                 rendered.accept(selected, container);
             }

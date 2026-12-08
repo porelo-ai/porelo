@@ -76,6 +76,12 @@ public enum StartRefusal {
     /** The task's workspace could not be moved to the place its run begins at. */
     RUN_PLACE_NOT_REACHED(69),
 
+    /**
+     * The account's unattended starts are held, as after a restart of the host, until the person
+     * says Go on; nothing was made, and the start may be made again once they are let go.
+     */
+    STARTS_HELD(75),
+
     /** The machine restarted since the task ran, and it cannot come back whole. */
     TASK_PREDATES_RESTART(69),
 

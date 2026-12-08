@@ -87,9 +87,19 @@ You want to check that your tasks remain after a daemon restart. Run
 
 See [task process scopes](running-details.md#a-task-outlives-the-daemon).
 
+### After a restart of the host
+
+You want nothing to run on its own after the host restarted. Porelo holds every unattended start of your account:
+a start that runs an agent with nobody attached, by a prompt or from a task's inbox, is refused until you say Go on
+with `porelo lift restart`. A start you attend to runs as before, and so does every command that runs no agent.
+A refused start says so and names the lift; the daemon's `List` and `Watch` name the hold (`startsHeld`) and when
+the host started (`restartedAt`). A restart of the daemon, or of your account's service manager, holds nothing.
+
 A restart of the machine stops the containers and ends no work record. `porelo task stop TASK` and
 `porelo panic` write the end of such a task's record as a stop of a running task does; when the end cannot be
 written, the stop says why and exits 70.
+
+See [lift](commands-details.md#lift).
 
 ### The socket
 

@@ -57,6 +57,9 @@ final class McpMethods {
                     // What any task handed back, another project's too, for the person to read.
                     "Result",
                     "Panic",
+                    // The person's Go on after a restart of the host: an MCP client may sit on the
+                    // person's connection, and never decides that for the person.
+                    "LiftStartsHold",
                     "ReadHeld",
                     "WriteDestination",
                     "CredentialDeclare",

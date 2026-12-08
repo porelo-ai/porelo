@@ -68,6 +68,15 @@ public final class EventLog {
     public static final String UNHELD = "unheld";
 
     /**
+     * The account's unattended starts are held, as after a restart of the host; the detail names
+     * the hold.
+     */
+    public static final String STARTS_HELD = "starts-held";
+
+    /** The person lifted a hold of the account's unattended starts; the detail names it and who. */
+    public static final String STARTS_LIFTED = "starts-lifted";
+
+    /**
      * A hash the anchor holds, and when it was anchored.
      *
      * @param hash The hash.

@@ -36,6 +36,40 @@ final class TaskLifecycleMethods {
                 "unrecognized", inventory.unrecognized(found));
     }
 
+    /**
+     * Answers {@code List}: the tasks, and what keeps the account's unattended starts back.
+     *
+     * @param context The machine.
+     * @param inventory The tasks.
+     * @return The answer.
+     */
+    static Map<String, Object> list(final PoreloContext context, final TaskInventory inventory) {
+        final Map<String, Object> answer = new java.util.LinkedHashMap<>(list(inventory));
+        held(context, answer);
+        return answer;
+    }
+
+    /**
+     * Puts the account's holds and the host's last start into a List or Watch answer: startsHeld
+     * always, an empty list being none, and restartedAt where it reads.
+     *
+     * @param context The machine.
+     * @param answer The answer to add them to.
+     */
+    static void held(final PoreloContext context, final Map<String, Object> answer) {
+        final org.fuin.porelo.app.task.StartsHolds holds =
+                new org.fuin.porelo.app.task.StartsHolds(context);
+        answer.put(
+                "startsHeld",
+                holds.holds().stream()
+                        .map(org.fuin.porelo.app.task.StartsHolds.Hold::asMap)
+                        .toList());
+        final String at = holds.restartedAt();
+        if (at != null) {
+            answer.put("restartedAt", at);
+        }
+    }
+
     /** Writes a line to the daemon's log. */
     static void logged(final String line) {
         System.err.println("porelod: " + line);
@@ -908,6 +942,48 @@ final class TaskLifecycleMethods {
         replies.last(answer);
     }
 
+    /**
+     * Answers {@code LiftStartsHold}: the person's Go on, for this account alone.
+     *
+     * @param context The machine.
+     * @param parameters kind and id, as a List or Watch answered the hold.
+     * @param replies Where the answer goes.
+     * @throws java.io.IOException When the answer cannot be sent; a lift that cannot be kept is the
+     *     contract's Failed.
+     */
+    static void handleLiftStartsHold(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+        if (McpTaskSockets.caller() != null) {
+            // The person's word alone: a task's endpoint never offers it, and this says so again.
+            throw new VarlinkException(
+                    INTERFACE + ".NotAllowed",
+                    Map.of("message", "LiftStartsHold is the person's alone"));
+        }
+        final String kind = text(parameters, "kind");
+        final String id = text(parameters, "id");
+        final org.fuin.porelo.app.task.StartsHolds.Lifted lifted;
+        try {
+            lifted =
+                    new org.fuin.porelo.app.task.StartsHolds(context)
+                            .lift(kind, id, "the person, over the socket");
+        } catch (java.io.IOException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed",
+                    Map.of("message", "the lift could not be kept: " + ex.getMessage()));
+        }
+        switch (lifted) {
+            case LIFTED -> replies.last(Map.of("listed", List.of()));
+            case NOT_HELD ->
+                    throw new VarlinkException(
+                            INTERFACE + ".NotHeld", Map.of("kind", kind, "id", id));
+            case NOT_LIFTABLE ->
+                    throw new VarlinkException(INTERFACE + ".NotLiftable", Map.of("kind", kind));
+        }
+    }
+
     /** Answers {@code Lock}. */
     static void handleLock(
             PoreloContext context,
@@ -956,12 +1032,11 @@ final class TaskLifecycleMethods {
             // with the list rather than an error means one method serves both, and a
             // client that cannot stream is not locked out of the data.
             final List<TaskInventory.Task> found = inventory.tasks();
-            replies.last(
-                    Map.of(
-                            "tasks",
-                            inventory.rows(found, TaskLifecycleMethods::logged),
-                            "unrecognized",
-                            inventory.unrecognized(found)));
+            final Map<String, Object> once = new java.util.LinkedHashMap<>();
+            once.put("tasks", inventory.rows(found, TaskLifecycleMethods::logged));
+            once.put("unrecognized", inventory.unrecognized(found));
+            held(context, once);
+            replies.last(once);
             return;
         }
         List<String> previous = null;
@@ -980,8 +1055,14 @@ final class TaskLifecycleMethods {
             final List<String> settled =
                     new java.util.ArrayList<>(rows.stream().map(WireRows::withoutAge).toList());
             settled.addAll(unrecognized);
+            final Map<String, Object> answer = new java.util.LinkedHashMap<>();
+            answer.put("tasks", rows);
+            answer.put("unrecognized", unrecognized);
+            // A hold set or lifted is a change; the host's last start moves with the clock only.
+            held(context, answer);
+            settled.add(String.valueOf(answer.get("startsHeld")));
             if (!settled.equals(previous)) {
-                replies.more(Map.of("tasks", rows, "unrecognized", unrecognized));
+                replies.more(answer);
                 unreadable.forEach(TaskLifecycleMethods::logged);
                 previous = settled;
             }
@@ -1060,7 +1141,7 @@ final class TaskLifecycleMethods {
         server.method(
                 "List",
                 (parameters, replies) -> {
-                    replies.last(list(inventory));
+                    replies.last(list(context, inventory));
                 });
 
         server.method(
@@ -1108,6 +1189,10 @@ final class TaskLifecycleMethods {
         server.method("Label", (parameters, replies) -> handleLabel(control, parameters, replies));
 
         server.method("Panic", (parameters, replies) -> handlePanic(context, parameters, replies));
+
+        server.method(
+                "LiftStartsHold",
+                (parameters, replies) -> handleLiftStartsHold(context, parameters, replies));
 
         server.method("Lock", (parameters, replies) -> handleLock(context, parameters, replies));
 

@@ -1801,7 +1801,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                                 notices);
                                 final int code = ran.exitCode();
                                 if (ran instanceof StartResult.Refused refusal
-                                        && refusal.reason() == StartRefusal.AGENT_MISSING) {
+                                        && (refusal.reason() == StartRefusal.AGENT_MISSING
+                                                || refusal.reason() == StartRefusal.STARTS_HELD)) {
                                     // A refusal, not a failed run: there is no log to render and
                                     // nothing to say beyond what was already said.
                                     launch.promptEnded(running.container(), code, notices);

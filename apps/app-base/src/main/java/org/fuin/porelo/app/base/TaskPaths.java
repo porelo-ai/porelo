@@ -17,6 +17,16 @@ public record TaskPaths(PoreloPaths paths) {
         return paths.xdg().state().resolve("task-names.lock");
     }
 
+    /**
+     * Returns where the account keeps the boot of the host the person last let its unattended
+     * starts go on after; a lock file lies beside it.
+     *
+     * @return The file, in this account's lasting state.
+     */
+    public Path startsLetGo() {
+        return paths.xdg().state().resolve("starts-let-go.json");
+    }
+
     /** Committed ownership, retained even when a task's ordinary state is removed. */
     public Path identity(String container) {
         return paths.xdg().state().resolve("task-identities").resolve(container + ".json");

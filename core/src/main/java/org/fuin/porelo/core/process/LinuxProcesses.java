@@ -7,7 +7,6 @@ import java.nio.file.Path;
 
 /** Identifies a Linux process across PID reuse and machine restarts. */
 public final class LinuxProcesses {
-    private static final Path BOOT = Path.of("/proc/sys/kernel/random/boot_id");
     private static final String UUID = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
     private final Reader reader;
 
@@ -60,12 +59,22 @@ public final class LinuxProcesses {
     }
 
     private String boot() throws IOException {
-        final String boot = reader.read(BOOT).strip();
-        if (!boot.matches(UUID)) throw new IOException("the machine boot identity is malformed");
-        return boot;
+        return new MachineBoots(reader).id();
     }
 
     private static long start(String stat, long pid) throws IOException {
+        return startTicks(stat, pid);
+    }
+
+    /**
+     * Reads a process's start, in clock ticks since boot, from its stat file.
+     *
+     * @param stat The stat file's text.
+     * @param pid The process it must name.
+     * @return Field 22.
+     * @throws IOException When the file is malformed or the process has terminated.
+     */
+    static long startTicks(String stat, long pid) throws IOException {
         final int begin = stat.indexOf('('), end = stat.lastIndexOf(')');
         if (begin < 1
                 || end <= begin

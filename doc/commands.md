@@ -16,7 +16,7 @@ Use a project name from `porelo project list` wherever it says PROJECT.
 | Set up your account | [setup](#setup), [doctor](#doctor) |
 | Choose an agent or provider | [agents](#agents), [providers](#providers), [ecosystems](#ecosystems) |
 | Sign in and store credentials | [vault](#vault), [credentials](#credentials), [host](#host) |
-| Start, find or stop work | [task](#task), [panic](#panic) |
+| Start, find or stop work | [task](#task), [panic](#panic), [lift](#lift) |
 | Bring work back to your checkout | [approve](#approve) |
 | Review and send work upstream | [gate](#gate), [review](#review), [forge](#forge), [build](#build) |
 | Change which hosts a task can reach | [shield](#shield) |
@@ -659,6 +659,13 @@ It exits 70 when a process survived or when an end cannot be written.
 Use `porelo panic --dry-run` to preview the stops.
 
 [Options and behavior](commands-details.md#panic).
+
+## lift
+
+You want your account's unattended starts to go on after a restart of the host.
+Run `porelo lift restart`. It needs neither the daemon nor an open vault.
+
+[Options and behavior](commands-details.md#lift).
 
 ## keep
 

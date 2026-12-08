@@ -2596,6 +2596,23 @@ A helper and every process it started get SIGTERM and up to 2 s to end. `task re
 whatever of them still runs and waits up to 2 s more; without `--force` nothing is killed. A process that has exited
 and only waits for its parent to reap it (a zombie) counts as stopped.
 
+## lift
+
+`porelo lift restart` is the person's Go on after a restart of the host. After a restart, every start of the account
+that runs an agent with nobody attached is refused (exit 75, the daemon's `StartsHeld` naming the hold): a new task
+with a prompt before anything of it is made, a stopped task brought back by a prompt or from its inbox, and every run
+from a task's inbox. An attended start, `--restarted` and every method that runs no agent go on. The account keeps the
+boot it last let go on, as the kernel's boot id and the start of PID 1 (the boot id alone where PID 1 is hidden), in
+its own state; another boot, or a record that does not read, is a hold. The first boot after Porelo came holds
+nothing.
+
+The lift keeps the present boot and lets this account alone go on; another account's hold on the same host stands. It
+reads and writes only the account's own state, so it needs neither porelod nor an open vault, and ends 0 also when
+nothing is held. Over the socket it is `LiftStartsHold(kind, id)`, refused `NotHeld` when that hold no longer stands
+(a second restart set another) and `NotLiftable` for a kind a person does not lift; neither a task's endpoint nor an
+MCP client offers it. The event log records a hold when it is first read (`starts-held`) and each lift
+(`starts-lifted`, with who).
+
 ## keep
 
 `porelo keep <dir>` copies the tasks' usage records, `usage/*.jsonl` in the state directory, into `<dir>/usage/`, up
