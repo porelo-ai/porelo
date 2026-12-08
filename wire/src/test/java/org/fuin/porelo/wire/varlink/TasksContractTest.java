@@ -164,6 +164,9 @@ class TasksContractTest {
         assertThat(block("type TaskRecord ("))
                 .as("the values it was started with, as Task.parameters")
                 .contains("parameters: ?[string]ParameterValue")
+                .as("its task's own name beside its container's")
+                .contains("  task: string,\n")
+                .contains("  name: string,\n")
                 .as("no pair of issue and phase")
                 .doesNotContain("work: ?[](issue: string, phase: string)");
     }

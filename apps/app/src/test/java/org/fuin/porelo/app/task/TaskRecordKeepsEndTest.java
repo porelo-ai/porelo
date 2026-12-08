@@ -61,7 +61,8 @@ class TaskRecordKeepsEndTest {
             if (landedFails) {
                 throw new IllegalStateException("the mirror cannot be read");
             }
-            return landed;
+            // The gate names a landing by the task's own name, never by its container's.
+            return "work".equals(task) ? landed : List.of();
         }
     }
 
@@ -141,6 +142,68 @@ class TaskRecordKeepsEndTest {
                 .containsEntry("ended", later)
                 .as("the earlier run's agent end no longer holds")
                 .doesNotContainKey("agentEnded");
+    }
+
+    @Test
+    void workApprovedAfterTheRunEndedIsReadAsLandedFromTheRecord() throws Exception {
+        final Fake fake = new Fake();
+        fake.row = row();
+        final TaskRunRecords records = started(context(), fake);
+        records.runEnded(CONTAINER, calls(), 0);
+        assertThat(only(records))
+                .as("nothing landed when the run ended")
+                .doesNotContainKey("landed");
+        fake.landed = LANDED;
+        assertThat(only(records))
+                .as("the person approved its push after the run's end")
+                .containsEntry("landed", LANDED);
+        final String startedAt = String.valueOf(only(records).get("startedAt"));
+        assertThat(records.record("uc", CONTAINER, startedAt))
+                .as("and the one record read by its start says so too")
+                .hasValueSatisfying(record -> assertThat(record).containsEntry("landed", LANDED));
+        assertThat(only(records)).as("the marker never leaves").doesNotContainKey(" present");
+    }
+
+    @Test
+    void anEncodedContainersLandingIsReadByItsTasksOwnName() throws Exception {
+        final String encoded = "porelo-uc_work";
+        final PoreloContext context = context();
+        org.fuin.porelo.app.TaskIdentityFixture.record(
+                context.paths(), encoded, "uc", "work", "a".repeat(64));
+        final Fake fake = new Fake();
+        fake.row = row();
+        final TaskRunRecords records = new TaskRunRecords(context, fake);
+        records.started(encoded, "uc", "work", Map.of(), "worker-one", null, "agent");
+        fake.landed = LANDED;
+        records.runEnded(encoded, new ToolCalls(encoded, new CommandMask(List.of())), 0);
+        assertThat(only(records))
+                .as("its name holds no task name that can be read back by its shape")
+                .containsEntry("landed", LANDED)
+                .as("the task's own name beside its container's")
+                .containsEntry("name", "work")
+                .containsEntry("task", encoded);
+        records.removed(encoded);
+        assertThat(only(records)).as("and its removal keeps it").containsEntry("landed", LANDED);
+    }
+
+    @Test
+    void aRecordNamesItsTaskByItsOwnNameFromTheStart() throws Exception {
+        final TaskRunRecords records = started(context(), new Fake());
+        assertThat(only(records))
+                .as("a legacy container name read by its shape")
+                .containsEntry("name", "work")
+                .containsEntry("task", CONTAINER);
+    }
+
+    @Test
+    void aRunStillGoingIsNotAskedWhereItLanded() throws Exception {
+        final Fake fake = new Fake();
+        fake.row = row();
+        final TaskRunRecords records = started(context(), fake);
+        fake.landed = LANDED;
+        assertThat(only(records))
+                .as("a run's end reads its landing; before it, the record says none")
+                .doesNotContainKey("landed");
     }
 
     @Test

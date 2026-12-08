@@ -587,7 +587,9 @@ one the endpoint does not have. The project file's `mcp` section stays the upper
   absent), oldest first, at most 1 MiB of them, with `last`, the task's last number, and `more` when some
   were left out: the caller keeps the last number it read and asks again after it.
 - Each record of `porelo task records --json` carries its task's reports, and `callerKey`, the key its start
-  was given, when it was given one, so a caller finds the reports of the tasks it started. A call naming
+  was given, when it was given one, so a caller finds the reports of the tasks it started. Its `task` is the
+  container name and its `name` the task's own: the name of its branch `porelo/<name>` and of a start's
+  `readLanded`. A call naming
   another task is refused with `NotItsOwn`, one where the project allows none or past its bound with
   `NotAllowed` naming `limits.reports`, and a kind or text out of these bounds with `InvalidParameter`, never
   trimmed or cut.

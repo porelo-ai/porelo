@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.gate.review.HoldJournal;
@@ -215,6 +216,10 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
         }
         final Map<String, Object> record = new LinkedHashMap<>();
         record.put("task", container);
+        final String own = within(project, container);
+        if (!own.isEmpty()) {
+            record.put("name", own);
+        }
         record.put("project", project);
         record.put("repository", repository);
         if (parameters.isEmpty()) {
@@ -367,7 +372,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                                     record.get("repository") instanceof String repository
                                             ? repository
                                             : null,
-                                    org.fuin.porelo.runtime.ContainerName.taskIn(project, task));
+                                    within(project, task));
                 }
             }
         } catch (IOException | RuntimeException unreadable) {
@@ -500,7 +505,74 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
         final Map<String, RestartReturns.Standing> standings = standings();
         // Under the writers' lock: a removal between the listing and the reading would move a
         // record away, and its totals with it.
-        return locked(() -> since(directory, project, since, standings));
+        final List<Map<String, Object>> answered =
+                locked(() -> since(directory, project, since, standings));
+        for (final Map<String, Object> record : answered) {
+            landedNow(record);
+        }
+        return answered;
+    }
+
+    /**
+     * Returns the task's own name inside its container's, as the gate names its landings: the one
+     * its identity records, since an encoded container name cannot be read back; a legacy name
+     * without an identity is read by its shape.
+     */
+    private String within(final String project, final String container) {
+        if (TaskIdentities.retained(context.paths(), container)
+                        instanceof TaskIdentities.Found found
+                && project.equals(found.identity().project())) {
+            return found.identity().task();
+        }
+        return org.fuin.porelo.runtime.ContainerName.taskIn(project, container);
+    }
+
+    /**
+     * Gives a record its task's own name, as its start kept it, or read now from the task's
+     * identity for a record older than that; "" when neither says it.
+     */
+    private void named(final Map<String, Object> record) {
+        if (record.get("name") instanceof String kept && !kept.isEmpty()) {
+            return;
+        }
+        record.put(
+                "name",
+                record.get("project") instanceof String project
+                                && record.get("task") instanceof String task
+                        ? within(project, task)
+                        : "");
+    }
+
+    /** Marks, for the moment between the lock and the answer, a record whose task is still here. */
+    private static final String PRESENT = " present";
+
+    /**
+     * Overlays where an ended run's work has landed since, for a task that is still here: the
+     * person approves a push after the run that made it ended, and the record is where its landing
+     * is read. Read after the writers' lock, as a run's end reads it, since it asks the mirror. A
+     * landing that cannot be read now leaves what the record keeps.
+     */
+    private void landedNow(final Map<String, Object> record) {
+        if (record.remove(PRESENT) == null
+                || record.get("endedAt") == null
+                || !(record.get("project") instanceof String project)
+                || !(record.get("task") instanceof String task)) {
+            return;
+        }
+        try {
+            final List<Map<String, Object>> landed =
+                    reader.landed(
+                            project,
+                            record.get("repository") instanceof String repository
+                                    ? repository
+                                    : null,
+                            within(project, task));
+            if (!landed.isEmpty()) {
+                record.put("landed", landed);
+            }
+        } catch (RuntimeException unreadable) {
+            // What the record keeps stands.
+        }
     }
 
     /**
@@ -560,10 +632,12 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                 continue;
             }
             answered(record);
+            named(record);
             if (!file.getFileName().toString().contains(RETAINED)
                     && record.get("task") instanceof String task) {
                 live(record, task, holds);
                 standing(record, task, standings);
+                record.put(PRESENT, Boolean.TRUE);
             }
             found.add(record);
         }
@@ -618,48 +692,59 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             return java.util.Optional.empty();
         }
         final Map<String, RestartReturns.Standing> standings = standings();
-        return locked(
-                () -> {
-                    final List<Path> files;
-                    try (var entries = Files.list(directory)) {
-                        files =
-                                entries.filter(
-                                                file -> {
-                                                    final String name =
-                                                            file.getFileName().toString();
-                                                    return name.equals(task + ".json")
-                                                            || name.startsWith(task + RETAINED)
-                                                                    && name.endsWith(".json");
-                                                })
-                                        .filter(
-                                                file ->
-                                                        Files.isRegularFile(
-                                                                file, LinkOption.NOFOLLOW_LINKS))
-                                        .toList();
-                    }
-                    for (final Path file : files) {
-                        final Map<String, Object> record;
-                        try {
-                            record = read(file);
-                        } catch (java.nio.file.NoSuchFileException gone) {
-                            continue;
-                        }
-                        if (project.equals(record.get("project"))
-                                && task.equals(record.get("task"))
-                                && startedAt.equals(record.get("startedAt"))) {
-                            answered(record);
-                            if (!file.getFileName().toString().contains(RETAINED)) {
-                                live(
-                                        record,
-                                        task,
-                                        new HoldJournal(context.paths().gate().reviewHolds()));
-                                standing(record, task, standings);
+        return this.<java.util.Optional<Map<String, Object>>>locked(
+                        () -> {
+                            final List<Path> files;
+                            try (var entries = Files.list(directory)) {
+                                files =
+                                        entries.filter(
+                                                        file -> {
+                                                            final String name =
+                                                                    file.getFileName().toString();
+                                                            return name.equals(task + ".json")
+                                                                    || name.startsWith(
+                                                                                    task + RETAINED)
+                                                                            && name.endsWith(
+                                                                                    ".json");
+                                                        })
+                                                .filter(
+                                                        file ->
+                                                                Files.isRegularFile(
+                                                                        file,
+                                                                        LinkOption.NOFOLLOW_LINKS))
+                                                .toList();
                             }
-                            return java.util.Optional.of(record);
-                        }
-                    }
-                    return java.util.Optional.<Map<String, Object>>empty();
-                });
+                            for (final Path file : files) {
+                                final Map<String, Object> record;
+                                try {
+                                    record = read(file);
+                                } catch (java.nio.file.NoSuchFileException gone) {
+                                    continue;
+                                }
+                                if (project.equals(record.get("project"))
+                                        && task.equals(record.get("task"))
+                                        && startedAt.equals(record.get("startedAt"))) {
+                                    answered(record);
+                                    named(record);
+                                    if (!file.getFileName().toString().contains(RETAINED)) {
+                                        live(
+                                                record,
+                                                task,
+                                                new HoldJournal(
+                                                        context.paths().gate().reviewHolds()));
+                                        standing(record, task, standings);
+                                        record.put(PRESENT, Boolean.TRUE);
+                                    }
+                                    return java.util.Optional.of(record);
+                                }
+                            }
+                            return java.util.Optional.<Map<String, Object>>empty();
+                        })
+                .map(
+                        record -> {
+                            landedNow(record);
+                            return record;
+                        });
     }
 
     /**

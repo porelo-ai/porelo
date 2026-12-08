@@ -2320,6 +2320,9 @@ type SubAgentTokens (
 type TaskRecord (
   # The task's container name.
   task: string,
+  # The task's own name, read from its identity: the name its branch porelo/<name> and a start's readLanded
+  # name it by. "" only for a record older than this field whose task's identity is gone.
+  name: string,
   project: string,
   repository: ?string,
   # The values it was started with, as Task.parameters; absent in older records.
