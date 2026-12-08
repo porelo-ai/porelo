@@ -123,4 +123,24 @@ class AgentEntryTest {
                 .as("an agent that declares none takes none")
                 .containsEntry("efforts", List.of());
     }
+
+    @Test
+    void anAgentTakesAModelOnlyWhereItsDefinitionDeclaresAModelFlag() {
+        final String declared = MINIMAL + "  model_flag: \"--model\"\n";
+
+        assertThat(
+                        AgentMethods.entry(
+                                "example",
+                                read(declared),
+                                Path.of("/usr/libexec/porelo/agents/example")))
+                .as("a client orders a model only for an agent that takes one")
+                .containsEntry("modelFlag", "--model");
+        assertThat(
+                        AgentMethods.entry(
+                                "example",
+                                read(MINIMAL),
+                                Path.of("/usr/libexec/porelo/agents/example")))
+                .as("an agent without a model flag takes no model")
+                .doesNotContainKey("modelFlag");
+    }
 }

@@ -32,6 +32,9 @@ type Agent (
   # Empty for an agent whose definition declares none: it takes no effort. An older daemon omits it,
   # and a client takes that as empty.
   efforts: ?[]string,
+  # The flag its definition declares for a model, which Start's model is passed with. Absent for
+  # an agent that takes no model: Start refuses a model for it, so a client orders none.
+  modelFlag: ?string,
   # Hosts this agent needs, added to a task's egress on top of the project's own.
   # How this agent logs itself in, as arguments to its own binary, and where that is described.
   #

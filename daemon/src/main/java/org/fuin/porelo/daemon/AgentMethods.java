@@ -499,6 +499,11 @@ final class AgentMethods {
         entry.put("commitsAs", identity);
         // What Start's effort takes for it, in the definition's order; empty: it takes none.
         entry.put("efforts", definition.effort().values());
+        // The flag a model is passed with; absent: it takes none, and Start refuses one.
+        final String modelFlag = definition.headless().modelFlag();
+        if (modelFlag != null) {
+            entry.put("modelFlag", modelFlag);
+        }
         return entry;
     }
 }

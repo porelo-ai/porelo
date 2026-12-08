@@ -1,0 +1,2 @@
+title: The daemon's agent list says whether each agent takes a model, as modelFlag, so a client orders no model for an agent whose start would refuse it
+type: added

@@ -570,6 +570,10 @@ own words: `porelo agents --verbose` says them under `efforts`, and the daemon's
 `efforts`. Porelo adds the arguments the definition declares (for one agent `--effort high`, for another
 `-c model_reasoning_effort=high`), attended and unattended alike.
 
+An agent takes `--model` only where its definition declares a flag for it: `porelo agents --verbose` shows it under
+`headless.modelFlag`, and the daemon's `Agents` answers it as `modelFlag`, absent for an agent that takes no model, whose
+start with a model is refused.
+
 Without it nothing is passed and the agent runs
 on its own; no word such as "default" stands for that. A value the agent does not list, or any for an agent that
 lists none, is refused with exit code 64 before anything is made, a dry run included, naming the values it takes;
