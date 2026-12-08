@@ -30,12 +30,6 @@ import org.jspecify.annotations.Nullable;
  */
 final class LaunchState {
 
-    java.util.function.@Nullable Consumer<String> runLines;
-
-    @Nullable RunResult runResult;
-
-    boolean runBegun;
-
     /** Called once each time a run begins; nothing by default. */
     Runnable runBegins = () -> {};
 
@@ -50,8 +44,6 @@ final class LaunchState {
 
     /** The last run whose clean-up is still to come, or {@code null}. */
     @Nullable String uncleaned;
-
-    long runLinesDropped;
 
     /** What to start. Replaced once, when a container name given as the task is taken apart. */
     LaunchRequest request;

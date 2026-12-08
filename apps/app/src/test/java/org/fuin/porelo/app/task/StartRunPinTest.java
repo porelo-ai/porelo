@@ -851,7 +851,7 @@ class StartRunPinTest {
     }
 
     /** Runs what starts an agent with a podman whose {@code exec} ends with the code given. */
-    private static StartResult endingWith(
+    static StartResult endingWith(
             final Path dir, final int code, final java.util.function.Supplier<StartResult> run)
             throws IOException {
         final Path podman = dir.resolve("ending-podman");
