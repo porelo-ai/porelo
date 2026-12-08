@@ -341,6 +341,35 @@ class StartsHoldsTest {
     }
 
     @Test
+    void aNewUnattendedStartHeldSaysItsLinesAndEndsWith75(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        held(context);
+        final StringWriter out = new StringWriter();
+        final StringWriter err = new StringWriter();
+
+        final StartResult result =
+                launcher(context, request(dir).prompt("echo marker").build())
+                        .launch(
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)),
+                                running -> failedToStart());
+
+        assertThat(result.exitCode()).isEqualTo(75);
+        assertThat(
+                        ("exit " + result.exitCode() + "\nerr:\n" + err + "out:\n" + out)
+                                .replace(dir.toString(), "<dir>")
+                                .replaceAll(" \\(\\d{4}-[^)]*\\)", " (<since>)"))
+                .isEqualTo(
+                        """
+                        exit 75
+                        err:
+                        porelo: unattended starts of this account are held after a restart of the host (<since>); nothing was made, and 'porelo lift restart' lets them go on
+                        porelo: nothing was created
+                        out:
+                        """);
+    }
+
+    @Test
     void anUnattendedRunIsHeldAtTheAgentRun(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
         held(context);
@@ -417,10 +446,17 @@ class StartsHoldsTest {
                             assertThat(refused.reason()).isEqualTo(StartRefusal.STARTS_HELD);
                             assertThat(refused.exitCode()).isEqualTo(75);
                             assertThat(refused.nothingCreated()).isEqualTo(nothingCreated);
-                            assertThat(refused.detail())
-                                    .singleElement()
-                                    .asString()
-                                    .contains("porelo lift restart");
+                            assertThat(refused.detail()).hasSize(1);
+                            assertThat(
+                                            refused.detail()
+                                                    .getFirst()
+                                                    .replaceAll(
+                                                            " \\(\\d{4}-[^)]*\\)", " (<since>)"))
+                                    .isEqualTo(
+                                            "unattended starts of this account are held after a"
+                                                    + " restart of the host (<since>); nothing was"
+                                                    + " made, and 'porelo lift restart' lets them"
+                                                    + " go on");
                         });
         assertThat(said.ended).as("the end is said once, as the result").containsExactly(result);
     }

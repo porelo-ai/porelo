@@ -26,8 +26,27 @@ class EarlierWorkRefusalTest {
                         "main");
 
         assertThat(refusal)
-                .contains("(" + COMMIT + " fix \\u202eevil\\x1b[2K): review it")
-                .contains("porelo gate approve --project uc --repository main --commit " + COMMIT)
-                .doesNotContain("‮", "\u001b");
+                .isEqualTo(
+                        "work of an earlier task called second waits at the gate ("
+                                + COMMIT
+                                + " fix \\u202eevil\\x1b[2K): review it, then approve with 'porelo gate"
+                                + " approve --project uc --repository main --commit "
+                                + COMMIT
+                                + " second' or reject with 'porelo gate reject', or start under"
+                                + " another name");
+    }
+
+    @Test
+    void earlierWorkThatCannotBeApprovedHereIsOnlyRejectedOrStartedUnderAnotherName() {
+        final String refusal =
+                WorkspaceSetup.earlierWorkRefusal(
+                        "second", new GitGate.Waiting(COMMIT, "fix"), false, "uc", "main");
+
+        assertThat(refusal)
+                .isEqualTo(
+                        "work of an earlier task called second waits at the gate ("
+                                + COMMIT
+                                + " fix): review it, then reject with 'porelo gate reject', or"
+                                + " start under another name");
     }
 }

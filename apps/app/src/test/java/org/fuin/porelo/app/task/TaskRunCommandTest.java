@@ -5359,12 +5359,45 @@ public class TaskRunCommandTest {
                         "preview",
                         "--no-gate");
 
-        assertThat(started).as("refused: %s", err).isEqualTo(70);
-        assertThat(err.toString())
-                .as("the refusal says why the task cannot go without its setup")
-                .contains("could not prepare the agent's files", "the setup broke")
-                .contains("preview is started attended")
-                .contains("(none)");
+        assertThat(saidBy(dir, started))
+                .isEqualTo(
+                        """
+                exit 70
+                err:
+                porelo: could not prepare the agent's files: org.fuin.porelo.Agent7.Failed {message=the setup broke}
+                porelo: preview is started attended and hears how many subagents it may run (none) only from these files, so the task is not started without them
+                out:
+                step      Reading the project and its source
+                agent preview, named with --agent
+                step      Checking the machine, the egress and the upstream
+                task           shell
+                project        uc
+                repository     uc (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (uc))
+                task image     porelo/uc
+                subagents      none
+                step      Opening the vault and the task's credentials
+                agent     preview\s
+                step      Preparing and building the task's image
+                reachable      agent.example.com          agent preview
+                               raw.githubusercontent.com  refused on purpose by agent preview
+                               ports 80 and 443; everything else is NXDOMAIN
+                               a refusal is of a name: an address a refused host shares with an allowed one stays reachable
+                policy    <dir>/run/porelo/porelo-uc_shell/ruleset.nft
+                resolver  <dir>/run/porelo/porelo-uc_shell/dns.conf (1 domains)
+                sidecar   <dir>/run/porelo/porelo-uc_shell/sidecar.json
+                waiting   podman build
+                image     porelo/uc
+                step      Creating and starting the container
+                limits    8g memory, 4 cpus, 2048 processes, files handed in up to 64 MiB
+                container porelo-uc_shell
+                started   yes
+                kept      porelo-uc_shell - it failed, so nothing was removed
+                          look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                          - which offers to start it again -
+                          discard with 'porelo task remove porelo-uc_shell'
+                """);
         assertThat(execCalls).as("nobody is put into a task whose agent is not set up").isEmpty();
     }
 
@@ -6103,6 +6136,19 @@ public class TaskRunCommandTest {
             final org.fuin.porelo.wire.TaskMode mode,
             final TaskLaunch.AfterStart after)
             throws IOException {
+        return launchEnded(context, dir, project, upstream, noGate, mode, after).exitCode();
+    }
+
+    /** A start straight through the launch, and how it ended as a value. */
+    private StartResult launchEnded(
+            final PoreloContext context,
+            final Path dir,
+            final String project,
+            final @org.jspecify.annotations.Nullable String upstream,
+            final boolean noGate,
+            final org.fuin.porelo.wire.TaskMode mode,
+            final TaskLaunch.AfterStart after)
+            throws IOException {
         projectFile(dir, project);
         final Path helpers = helperStandIns(dir);
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
@@ -6129,8 +6175,7 @@ public class TaskRunCommandTest {
                     .launch(
                             new PrintedNotices(
                                     new PrintWriter(out, true), new PrintWriter(err, true)),
-                            after)
-                    .exitCode();
+                            after);
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers.getParent());
@@ -6629,15 +6674,27 @@ public class TaskRunCommandTest {
                         org.fuin.porelo.wire.TaskMode.SHELL,
                         running -> 0);
 
-        assertThat(code).as("a refused start: %s", err).isEqualTo(70);
-        assertThat(err.toString().lines())
-                .as("the refusal in its own words: %s", err)
-                .contains(
-                        "porelo: "
-                                + authority
-                                + " must be a regular file owned by this account; replace it with the host"
-                                + " authority's PEM certificates and run chmod 600 "
-                                + authority);
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 70
+                err:
+                porelo: <dir>/config/porelo/task-ca-certificates.pem must be a regular file owned by this account; replace it with the host authority's PEM certificates and run chmod 600 <dir>/config/porelo/task-ca-certificates.pem
+                out:
+                agent preview, named with --agent
+                task           shell
+                project        uc
+                repository     uc (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (uc))
+                task image     porelo/uc
+                subagents      none
+                agent     preview\s
+                reachable      agent.example.com          agent preview
+                               raw.githubusercontent.com  refused on purpose by agent preview
+                               ports 80 and 443; everything else is NXDOMAIN
+                               a refusal is of a name: an address a refused host shares with an allowed one stays reachable
+                """);
         assertThat(err.toString()).as("never as a class name").doesNotContain("Refused");
         assertThat(runner.lines())
                 .as("no container is made for it: %s", runner.lines())
@@ -6651,8 +6708,8 @@ public class TaskRunCommandTest {
         // workspace with nowhere to hand its work back, and the start said exit 0.
         final PoreloContext context = countingContext(dir);
 
-        final int code =
-                launchHandingOver(
+        final StartResult ended =
+                launchEnded(
                         context,
                         dir,
                         OFFLINE,
@@ -6661,7 +6718,25 @@ public class TaskRunCommandTest {
                         org.fuin.porelo.wire.TaskMode.AGENT,
                         running -> 0);
 
-        assertThat(code).as("refused: %s", err).isEqualTo(69);
+        assertThat(reasonOf(ended)).isEqualTo(StartRefusal.GATE_NOT_OPEN);
+        assertThat(saidBy(dir, ended.exitCode()))
+                .isEqualTo(
+                        """
+                exit 69
+                err:
+                porelo: 'uc' is offline, so it takes no --upstream: nothing connects out for it, not even the host. Bring the repository in as a file with 'porelo gate restore', or start from a checkout of it on this machine.
+                porelo: nothing was created; the agent would work in an empty workspace with nowhere to hand its work back. Fix what is said above, or '--attach shell' starts a shell without a gate
+                out:
+                agent preview, named with --agent
+                task           shell
+                project        uc
+                repository     uc (the project's own)
+                security class offline
+                base image     ubuntu:24.04  (from the project's image (uc))
+                task image     porelo/uc
+                subagents      none
+                branch         porelo/shell
+                """);
         assertGateRefusedThenStartStopped(
                 "porelo: nothing was created; the agent would work in an empty workspace with"
                         + " nowhere to hand its work back. Fix what is said above, or '--attach"
@@ -6678,8 +6753,8 @@ public class TaskRunCommandTest {
         // none, a shell as much as an agent, and it failed late, at the image.
         final PoreloContext context = countingContext(dir);
 
-        final int code =
-                launchHandingOver(
+        final StartResult ended =
+                launchEnded(
                         context,
                         dir,
                         OFFLINE
@@ -6692,7 +6767,25 @@ public class TaskRunCommandTest {
                         org.fuin.porelo.wire.TaskMode.SHELL,
                         running -> 0);
 
-        assertThat(code).as("refused: %s", err).isEqualTo(69);
+        assertThat(reasonOf(ended)).isEqualTo(StartRefusal.GATE_NOT_OPEN);
+        assertThat(saidBy(dir, ended.exitCode()))
+                .isEqualTo(
+                        """
+                exit 69
+                err:
+                porelo: 'uc' is offline, so it takes no --upstream: nothing connects out for it, not even the host. Bring the repository in as a file with 'porelo gate restore', or start from a checkout of it on this machine.
+                porelo: nothing was created; the project's host services (forge.internal.example) are reached at the gate's address, and this task would have no gate, since it did not open: fix what is said above
+                out:
+                agent preview, named with --agent
+                task           shell
+                project        uc
+                repository     uc (the project's own)
+                security class offline
+                base image     ubuntu:24.04  (from the project's image (uc))
+                task image     porelo/uc
+                subagents      none
+                branch         porelo/shell
+                """);
         assertGateRefusedThenStartStopped(
                 "porelo: nothing was created; the project's host services (forge.internal.example)"
                         + " are reached at the gate's address, and this task would have no gate,"
@@ -13090,10 +13183,17 @@ public class TaskRunCommandTest {
 
         final int code = startGiving(dir);
 
-        assertThat(code).as("said: %s", err).isEqualTo(65);
-        assertThat(err.toString())
-                .contains("--given: note.md was withheld by the message filter")
-                .doesNotContain("echo marker");
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 65
+                err:
+                porelo: --given: note.md was withheld by the message filter
+                porelo: nothing was created
+                out:
+                step      Reading the project and its source
+                failed    Reading the project and its source: porelo: --given: note.md was withheld by the message filter
+                """);
         assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
     }
 
@@ -13107,7 +13207,17 @@ public class TaskRunCommandTest {
 
         final int code = startGiving(dir);
 
-        assertThat(code).as("said: %s", err).isEqualTo(69);
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 69
+                err:
+                porelo: --given: note.md could not be screened: the message filter could not judge it or could not be reached
+                porelo: nothing was created
+                out:
+                step      Reading the project and its source
+                failed    Reading the project and its source: porelo: --given: note.md could not be screened: the message filter could not judge it or could not be reached
+                """);
         assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
     }
 
@@ -14943,12 +15053,30 @@ public class TaskRunCommandTest {
             throws Exception {
         final int code = startWithAKeyInTheTree(dir, "refuse", false);
 
-        assertThat(code).as("refused: %s", err).isEqualTo(65);
-        assertThat(out.toString())
-                .contains("secret         deploy/key:1  looks like a private key")
-                .contains("porelo project secret-known uc deploy/key:1")
-                .doesNotContain("PRIVATE KEY");
-        assertThat(err.toString()).contains("(secrets: refuse)").doesNotContain("PRIVATE KEY");
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 65
+                err:
+                porelo: nothing was created: project 'uc' refuses a start whose workspace holds what looks like a credential (secrets: refuse)
+                out:
+                step      Reading the project and its source
+                step      Checking the machine, the egress and the upstream
+                task           shell
+                project        uc
+                repository     uc (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from porelo.yml at refs/heads/main of uc, as it stands before the fetch)
+                task image     porelo/uc_uc
+                subagents      none
+                branch         porelo/shell
+                step      Opening the vault and the task's credentials
+                step      Bringing the gate's mirror up to its upstream
+                starts from    main (the repository's default branch)
+                secret         deploy/key:1  looks like a private key; the agent can read it
+                               if it is none: porelo project secret-known uc deploy/key:1 --from main
+                failed    Bringing the gate's mirror up to its upstream: porelo: nothing was created: project 'uc' refuses a start whose workspace holds what looks like a credential (secrets: refuse)
+                """);
         assertThat(runner.lines())
                 .as("no container for a refused workspace")
                 .noneMatch(line -> line.contains("podman create"));
@@ -15407,5 +15535,395 @@ public class TaskRunCommandTest {
                 .contains("output kept at ");
         assertThat(err.toString()).doesNotContain("nothing was created");
         assertThat(refusedWith).as("not refused").isEmpty();
+    }
+
+    /** The exit code, then what the error stream and the output said, the test's folder named. */
+    private String saidBy(final Path dir, final int code) {
+        return ("exit " + code + "\nerr:\n" + err + "out:\n" + out)
+                .replace(dir.toString(), "<dir>")
+                .replaceAll("\\b[0-9a-f]{12,40}\\b", "<commit>");
+    }
+
+    /** The reason a start was refused for. */
+    private static StartRefusal reasonOf(final StartResult ended) {
+        return ((StartResult.Refused) ended).reason();
+    }
+
+    /** Records {@code branch} as the forge branch of the task {@code container} already holds. */
+    private static void holdingBranch(
+            final PoreloContext context, final String container, final String branch)
+            throws IOException {
+        new org.fuin.porelo.wire.TaskProfile(
+                        org.fuin.porelo.wire.TaskProfile.VERSION,
+                        null,
+                        org.fuin.porelo.wire.TaskMode.SHELL,
+                        null,
+                        null,
+                        "2026-10-31T00:00:00Z",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        branch,
+                        0,
+                        null,
+                        "",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false)
+                .writeTo(
+                        Files.createDirectories(context.paths().tasks().containerState(container)));
+    }
+
+    @Test
+    void aBranchAnotherTaskOfTheProjectHoldsRefusesTheStartBeforeItsWorkspaceOpens(
+            @TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        final String file = projectFile(dir, MINIMAL);
+        runner.answering(
+                "ps", "porelo-uc_other\tUp 4 minutes\t1700000000\t1700000100\tuc\tguarded\tuc\t\n");
+        holdingBranch(context, "porelo-uc_other", "porelo/shell");
+
+        final int code =
+                execute(context, "task", "start", "--attach", "shell", "--detach", "-p", file);
+
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 64
+                err:
+                porelo: the task's branch 'porelo/shell' is porelo-uc_other's already, and two tasks would pass their work on onto one; name another with --branch or other values
+                porelo: nothing was created
+                out:
+                step      Reading the project and its source
+                step      Checking the machine, the egress and the upstream
+                task           shell
+                project        uc
+                repository     uc (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (uc))
+                task image     porelo/uc
+                subagents      none
+                branch         porelo/shell
+                step      Opening the vault and the task's credentials
+                step      Bringing the gate's mirror up to its upstream
+                failed    Bringing the gate's mirror up to its upstream: porelo: the task's branch 'porelo/shell' is porelo-uc_other's already, and two tasks would pass their work on onto one; name another with --branch or other values
+                """);
+        assertThat(runner.lines())
+                .as("nothing is built or made for it")
+                .noneMatch(line -> line.contains("podman build") || line.contains("podman create"));
+    }
+
+    @Test
+    void earlierWorkOfTheTasksNameWaitingAtItsGateRefusesTheStart(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir, true);
+        final Path upstream = Files.createDirectories(dir.resolve("upstream"));
+        git(upstream, "init", "-q", "-b", "main");
+        Files.writeString(upstream.resolve("README.md"), "the project\n");
+        git(upstream, "add", "README.md");
+        git(upstream, "commit", "-q", "-m", "initial");
+        final String file =
+                projectFile(
+                        dir,
+                        MINIMAL.replace(
+                                "  security_class: \"guarded\"",
+                                "  security_class: \"guarded\"\n  upstream: \"file://%s\""
+                                        .formatted(upstream)));
+        final var project =
+                org.fuin.porelo.core.project.ProjectReader.read(dir.resolve("project.yml"));
+        final var own = project.ownRepository();
+        final org.fuin.porelo.gate.GitGate gate =
+                GateSupport.gate(context, project, own, null, null);
+        gate.initialize();
+        final String commit = git(upstream, "rev-parse", "HEAD");
+        gate.recordLanded("shell", "porelo/shell", commit);
+        final Path work = dir.resolve("agent-work");
+        git(dir, "clone", "-q", upstream.toString(), work.toString());
+        git(work, "commit", "--allow-empty", "-q", "-m", "unreviewed");
+        git(
+                work,
+                "push",
+                "-q",
+                GateSupport.mirror(context, project, own).toString(),
+                "HEAD:refs/porelo/incoming/shell");
+
+        final int code =
+                execute(context, "task", "start", "--attach", "shell", "--detach", "-p", file);
+
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 65
+                err:
+                porelo: work of an earlier task called shell waits at the gate (<commit> unreviewed): review it, then approve with 'porelo gate approve --project uc --repository uc --commit <commit> shell' or reject with 'porelo gate reject', or start under another name
+                porelo: nothing was created
+                out:
+                step      Reading the project and its source
+                step      Checking the machine, the egress and the upstream
+                task           shell
+                project        uc
+                repository     uc (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (uc), as it stands before the fetch)
+                task image     porelo/uc
+                subagents      none
+                branch         porelo/shell
+                step      Opening the vault and the task's credentials
+                step      Bringing the gate's mirror up to its upstream
+                failed    Bringing the gate's mirror up to its upstream: porelo: work of an earlier task called shell waits at the gate (<commit> unreviewed): review it, then approve with 'porelo gate approve --project uc --repository uc --commit <commit> shell' or reject with 'porelo gate reject', or start
+                """);
+        assertThat(runner.lines())
+                .as("nothing is built or made for it")
+                .noneMatch(line -> line.contains("podman build") || line.contains("podman create"));
+    }
+
+    @Test
+    void aReadOnlyStartOfARepositoryNothingReadsIsRefusedForHavingNothingToRead(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        final String project = projectFile(dir, WITH_BACKEND);
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "analysis",
+                        "--read-only",
+                        "--repository",
+                        "backend",
+                        "--attach",
+                        "shell",
+                        "-p",
+                        project);
+
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 69
+                err:
+                porelo: repository 'backend' is not read, and the task starts without it: the mirror's main holds no commit yet, and it has no main
+                porelo: repository 'backend' could be read here, so this task would have nothing to read; fix what is said above and start again
+                porelo: nothing was created
+                out:
+                step      Reading the project and its source
+                step      Checking the machine, the egress and the upstream
+                task           analysis
+                project        uc
+                repository     backend
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (uc))
+                task image     porelo/uc
+                subagents      none
+                step      Opening the vault and the task's credentials
+                step      Bringing the gate's mirror up to its upstream
+                failed    Bringing the gate's mirror up to its upstream: porelo: repository 'backend' is not read, and the task starts without it: the mirror's main holds no commit yet, and it has no main
+                """);
+    }
+
+    @Test
+    void aStartReadingEveryRepositoryWhenNoneCanBeReadIsRefusedForHavingNothingToRead(
+            @TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        final String project = projectFile(dir, WITH_BACKEND);
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "analysis",
+                        "--all-repositories",
+                        "--attach",
+                        "shell",
+                        "-p",
+                        project);
+
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 69
+                err:
+                porelo: repository 'uc' is not read, and the task starts without it: the mirror's main holds no commit yet, and it has no main
+                porelo: repository 'backend' is not read, and the task starts without it: the mirror's main holds no commit yet, and it has no main
+                porelo: no repository of 'uc' could be read here, so this task would have nothing to read; fix what is said above and start again
+                porelo: nothing was created
+                out:
+                step      Reading the project and its source
+                step      Checking the machine, the egress and the upstream
+                task           analysis
+                project        uc
+                repository     uc (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (uc))
+                task image     porelo/uc
+                subagents      none
+                step      Opening the vault and the task's credentials
+                step      Bringing the gate's mirror up to its upstream
+                failed    Bringing the gate's mirror up to its upstream: porelo: repository 'uc' is not read, and the task starts without it: the mirror's main holds no commit yet, and it has no main
+                """);
+    }
+
+    @Test
+    void aReadOnlyStartOfARepositoryHoldingAKeyIsRefusedForTheSecret(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        final String project =
+                projectFile(
+                        dir,
+                        MINIMAL.replace(
+                                "  security_class: \"guarded\"",
+                                "  security_class: \"guarded\"\n  secrets: \"refuse\""));
+        final Path upstream = Files.createDirectories(dir.resolve("upstream"));
+        git(upstream, "init", "-q", "-b", "main");
+        Files.createDirectories(upstream.resolve("deploy"));
+        Files.writeString(upstream.resolve("deploy/key"), KEY_HEADER + "\nb3BlbnNzaC1rZXkt\n");
+        git(upstream, "add", "deploy/key");
+        git(upstream, "commit", "-q", "-m", "a key");
+        final var read =
+                org.fuin.porelo.core.project.ProjectReader.read(dir.resolve("project.yml"));
+        final Path mirror = GateSupport.mirror(context, read, read.ownRepository());
+        Files.createDirectories(mirror.getParent());
+        git(dir, "clone", "-q", "--bare", upstream.toString(), mirror.toString());
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "analysis",
+                        "--read-only",
+                        "--attach",
+                        "shell",
+                        "-p",
+                        project);
+
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 65
+                err:
+                porelo: nothing was created: project 'uc' refuses a start whose workspace holds what looks like a credential (secrets: refuse)
+                out:
+                step      Reading the project and its source
+                step      Checking the machine, the egress and the upstream
+                task           analysis
+                project        uc
+                repository     uc (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (uc))
+                task image     porelo/uc
+                subagents      none
+                step      Opening the vault and the task's credentials
+                step      Bringing the gate's mirror up to its upstream
+                read      uc at <commit> into /workspace/uc
+                secret         deploy/key:1  looks like a private key; the agent can read it
+                               if it is none: porelo project secret-known uc deploy/key:1
+                failed    Bringing the gate's mirror up to its upstream: porelo: nothing was created: project 'uc' refuses a start whose workspace holds what looks like a credential (secrets: refuse)
+                """);
+    }
+
+    @Test
+    void anImageTheFetchBroughtThatNobodyAllowedRefusesTheStartAfterNamingItsLines(
+            @TempDir Path dir) throws Exception {
+        final PoreloContext context = repositoryImageContext(dir);
+        final Path upstream = Files.createDirectories(dir.resolve("upstream"));
+        git(upstream, "init", "-q", "-b", "main");
+        Files.writeString(
+                upstream.resolve("porelo.yml"),
+                "image:\n  from: ubuntu:24.04\n  run: RUN echo upstream-line\n");
+        git(upstream, "add", "porelo.yml");
+        git(upstream, "commit", "-q", "-m", "an image");
+        final String file =
+                projectFile(
+                        dir,
+                        MINIMAL.replace(
+                                "  security_class: \"guarded\"",
+                                "  security_class: \"guarded\"\n  upstream: \"file://%s\""
+                                        .formatted(upstream)));
+
+        final int code =
+                execute(context, "task", "start", "--attach", "shell", "--detach", "-p", file);
+
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 64
+                err:
+                porelo: the porelo.yml at refs/heads/main of uc adds to the image of uc what this machine has not allowed: + image.run[1] = RUN echo upstream-line. Run 'porelo task start' at a terminal to be asked, or allow them in the window
+                porelo: nothing was created
+                out:
+                step      Reading the project and its source
+                step      Checking the machine, the egress and the upstream
+                task           shell
+                project        uc
+                repository     uc (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (uc), as it stands before the fetch)
+                task image     porelo/uc
+                subagents      none
+                branch         porelo/shell
+                step      Opening the vault and the task's credentials
+                step      Bringing the gate's mirror up to its upstream
+                starts from    main (the repository's default branch)
+                setting        + image.run[1] = RUN echo upstream-line
+                failed    Bringing the gate's mirror up to its upstream: the porelo.yml at refs/heads/main of uc adds to the image of uc what this machine has not allowed: + image.run[1] = RUN echo upstream-line. Run 'porelo task start' at a terminal to be asked, or allow them in the window
+                """);
+        assertThat(runner.lines())
+                .as("nothing is built or made for it")
+                .noneMatch(line -> line.contains("podman build") || line.contains("podman create"));
+    }
+
+    @Test
+    void anImageFileTheFetchBroughtThatTheProjectCannotTakeRefusesTheStart(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = repositoryImageContext(dir);
+        final Path upstream = Files.createDirectories(dir.resolve("upstream"));
+        git(upstream, "init", "-q", "-b", "main");
+        Files.writeString(upstream.resolve("porelo.yml"), "egress: {}\n");
+        git(upstream, "add", "porelo.yml");
+        git(upstream, "commit", "-q", "-m", "a file");
+        final String file =
+                projectFile(
+                        dir,
+                        MINIMAL.replace(
+                                "  security_class: \"guarded\"",
+                                "  security_class: \"guarded\"\n  upstream: \"file://%s\""
+                                        .formatted(upstream)));
+
+        final int code =
+                execute(context, "task", "start", "--attach", "shell", "--detach", "-p", file);
+
+        assertThat(saidBy(dir, code))
+                .isEqualTo(
+                        """
+                exit 64
+                err:
+                porelo: porelo.yml at refs/heads/main of uc:1: 'egress' cannot be set here; only image may be set here
+                porelo: nothing was created
+                out:
+                step      Reading the project and its source
+                step      Checking the machine, the egress and the upstream
+                task           shell
+                project        uc
+                repository     uc (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (uc), as it stands before the fetch)
+                task image     porelo/uc
+                subagents      none
+                branch         porelo/shell
+                step      Opening the vault and the task's credentials
+                step      Bringing the gate's mirror up to its upstream
+                starts from    main (the repository's default branch)
+                failed    Bringing the gate's mirror up to its upstream: porelo: porelo.yml at refs/heads/main of uc:1: 'egress' cannot be set here; only image may be set here
+                """);
+        assertThat(runner.lines())
+                .as("nothing is built or made for it")
+                .noneMatch(line -> line.contains("podman build") || line.contains("podman create"));
     }
 }

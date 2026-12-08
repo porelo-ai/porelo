@@ -83,9 +83,7 @@ class StartRunPinTest {
                                ports 80 and 443; everything else is NXDOMAIN
                 """);
         assertThat(ended).isEqualTo(new StartResult.Previewed());
-        assertThat(runner.invocations())
-                .as("a dry run asks nothing of podman beyond its version")
-                .isEmpty();
+        assertThat(runner.invocations()).as("a dry run asks nothing at all of podman").isEmpty();
     }
 
     @Test
@@ -378,6 +376,228 @@ class StartRunPinTest {
                 subagents      none
                 branch         porelo/t1
                 """);
+    }
+
+    /** A vault of this context that holds an authorization nobody granted, opened for the start. */
+    private static void vaultWithUngrantedAuthorization(final PoreloContext context)
+            throws IOException {
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault()
+                .write(
+                        Map.of(
+                                "marker",
+                                new org.fuin.porelo.vault.VaultEntry("fixture", "oauth-device")),
+                        "test passphrase".toCharArray());
+        assertThat(context.openerAsking(false, new PrintWriter(new StringWriter())))
+                .as("the test vault is open")
+                .isPresent();
+    }
+
+    @Test
+    void anAgentStartWhoseCredentialNobodyGrantedIsRefusedAndAskedOfAPerson(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir).asking(shown -> "test passphrase".toCharArray());
+        installStub(context);
+        vaultWithUngrantedAuthorization(context);
+        try {
+            final int code =
+                    launch(
+                            context,
+                            request(projectFile(dir, MINIMAL + "credentials:\n  marker: preview\n"))
+                                    .agentName(FixtureAgent.name())
+                                    .mode(TaskMode.AGENT)
+                                    .build());
+
+            assertThat(said(dir, code))
+                    .isEqualTo(
+                            """
+                exit 69
+                err:
+                porelo: credential 'marker': nobody has granted it yet; a person authorizes it once with 'porelo vault authorize marker'
+                porelo: nothing was created; a task that cannot buy its token would fail on its first request
+                out:
+                agent stub, named with --agent
+                task           t1
+                project        acme
+                repository     acme (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (acme))
+                task image     porelo/acme
+                subagents      none
+                branch         porelo/t1
+                """);
+            assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+            assertThat(org.fuin.porelo.app.vault.AuthorizationsNeeded.open(context))
+                    .as("the refusal is a question every interface sees")
+                    .anySatisfy(
+                            asked ->
+                                    assertThat(asked)
+                                            .containsEntry("credential", "marker")
+                                            .containsEntry(
+                                                    "state",
+                                                    org.fuin.porelo.app.vault.AuthorizationsNeeded
+                                                            .NEVER));
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
+    @Test
+    void aShellStartWhoseCredentialNobodyGrantedWarnsAndGoesOn(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir).asking(shown -> "test passphrase".toCharArray());
+        installStub(context);
+        vaultWithUngrantedAuthorization(context);
+        try {
+            final int code =
+                    launch(
+                            context,
+                            request(projectFile(dir, MINIMAL + "credentials:\n  marker: preview\n"))
+                                    .agentName(FixtureAgent.name())
+                                    .mode(TaskMode.SHELL)
+                                    .build());
+
+            assertThat(said(dir, code))
+                    .isEqualTo(
+                            """
+                exit 70
+                err:
+                porelo: credential 'marker': nobody has granted it yet; a person authorizes it once with 'porelo vault authorize marker' - the task starts, and requests that need it will fail until the authorization server sells a token
+                porelo: no git gate for this task: name the reviewed commit in full
+                porelo: neither 'stub' nor the provider 'preview' names the variable a task's token goes in, so nothing is brokered for it; it will not authenticate. Add 'token_env' to the provider's definition.
+                porelo: the credential proxy did not come up, see <dir>/run/porelo/porelo-acme_t1/vault.log
+                out:
+                agent stub, named with --agent
+                task           t1
+                project        acme
+                repository     acme (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (acme))
+                task image     porelo/acme
+                subagents      none
+                branch         porelo/t1
+                agent     stub\s
+                """);
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
+    @Test
+    void anUpstreamThisAccountCannotReadIsRefusedBeforeAnythingIsMade(@TempDir Path dir)
+            throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(
+                "root".equals(System.getProperty("user.name")), "root reads every directory");
+        final PoreloContext context = context(dir);
+        final Path locked = Files.createDirectories(dir.resolve("locked.git"));
+        Files.setPosixFilePermissions(locked, java.util.Set.of());
+        try {
+            final int code =
+                    launch(
+                            context,
+                            request(projectFile(dir, MINIMAL)).upstream(locked.toString()).build());
+
+            assertThat(said(dir, code))
+                    .isEqualTo(
+                            """
+                exit 69
+                err:
+                porelo: <dir>/locked.git cannot be read by this account: give it read access, or add a copy it can read.
+                porelo: nothing was created
+                out:
+                task           t1
+                project        acme
+                repository     acme (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (acme), as it stands before the fetch)
+                task image     porelo/acme
+                subagents      none
+                branch         porelo/t1
+                """);
+            assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.UPSTREAM_UNREADABLE);
+        } finally {
+            Files.setPosixFilePermissions(
+                    locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    @Test
+    void anUpstreamThisAccountCannotReadWithAMirrorOfItWarnsAndStartsFromTheMirror(
+            @TempDir Path dir) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(
+                "root".equals(System.getProperty("user.name")), "root reads every directory");
+        final PoreloContext context = context(dir);
+        Files.createDirectories(dir.resolve("data/porelo/mirrors/acme.git/objects"));
+        final Path locked = Files.createDirectories(dir.resolve("locked.git"));
+        Files.setPosixFilePermissions(locked, java.util.Set.of());
+        try {
+            final int code =
+                    launch(
+                            context,
+                            request(projectFile(dir, MINIMAL)).upstream(locked.toString()).build());
+
+            assertThat(said(dir, code))
+                    .isEqualTo(
+                            """
+                exit 64
+                err:
+                porelo: <dir>/locked.git cannot be read by this account: give it read access, or add a copy it can read. This task starts from what the mirror holds, which may be behind, and approved work cannot go back until it is fixed.
+                porelo: no git gate for this task: name the reviewed commit in full
+                porelo: the mirror of acme at <dir>/data/porelo/mirrors/acme.git has a detached HEAD instead of a default branch, so its porelo.yml cannot be read; set the default branch of its upstream to one that exists - the next start takes it
+                porelo: repository image read from the mirror as of its last fetch
+                porelo: nothing was created
+                out:
+                task           t1
+                project        acme
+                repository     acme (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (acme), as it stands before the fetch)
+                task image     porelo/acme
+                subagents      none
+                branch         porelo/t1
+                """);
+        } finally {
+            Files.setPosixFilePermissions(
+                    locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    @Test
+    void anAgentWhoseTreeIsMissingIsRefusedWhenItsLayersAreSettled(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installStub(context);
+        final Path definition = context.paths().xdg().data().resolve("adapters/stub.yaml");
+        Files.writeString(
+                definition,
+                Files.readString(definition)
+                        + "install:\n  packaged:\n    - {source: tree, target: /opt/stub}\n");
+
+        final int code =
+                launch(
+                        context,
+                        request(projectFile(dir, MINIMAL))
+                                .agentName(FixtureAgent.name())
+                                .noGate(true)
+                                .build());
+
+        assertThat(said(dir, code))
+                .isEqualTo(
+                        """
+                exit 69
+                err:
+                porelo: stub ships /opt/stub from <dir>/data/porelo/adapters/stub/tree, and nothing is there - reinstall the agent
+                out:
+                agent stub, named with --agent
+                task           t1
+                project        acme
+                repository     acme (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (acme))
+                task image     porelo/acme
+                subagents      none
+                agent     stub\s
+                """);
+        assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.AGENT_UNAVAILABLE);
     }
 
     @Test
