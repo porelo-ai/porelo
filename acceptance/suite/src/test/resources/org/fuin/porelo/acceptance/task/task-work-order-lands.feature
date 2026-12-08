@@ -51,6 +51,7 @@ Feature: A task whose work order says to push lands its work
                     for each in row.get("landed") or []:
                         print("record landed on " + each.get("branch", ""))'
             rm -f ~/ordered-start.log
+            porelo task remove porelo-ordered_authored --force >/dev/null 2>&1; echo "removed exit $?"
             """
         Then its output contains "start exit 0"
         And its output has a line matching "lasted ([5-9]|[1-9][0-9]+) s"
@@ -58,4 +59,5 @@ Feature: A task whose work order says to push lands its work
         And its output contains "upstream stub: work"
         And its output contains "landed on porelo/authored"
         And its output contains "record landed on porelo/authored"
+        And its output contains "removed exit 0"
         And its output contains "record name authored"

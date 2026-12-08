@@ -37,6 +37,8 @@ Feature: A run the machine's restart interrupted keeps its record open
             sleep 70; listed | sed 's/^/booted, /'; record | sed 's/^/booted, /'
             systemctl --user restart porelod.service; sleep 70; listed | sed 's/^/again, /'; record | sed 's/^/again, /'
             porelo task remove porelo-interrupted_run --force >/dev/null 2>&1
+            # A restart of the host holds the account's unattended starts until the person says Go on.
+            porelo lift restart >/dev/null 2>&1
             true
             """
         Then its output contains "booted, listed: porelo-interrupted_run"

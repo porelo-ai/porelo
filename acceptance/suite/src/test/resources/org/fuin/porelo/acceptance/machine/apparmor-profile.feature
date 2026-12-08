@@ -98,6 +98,9 @@ Feature: The AppArmor profile a task runs in, on a machine Porelo was installed 
             """
         Then its output contains "a socket at /run/porelo-vault/vault.sock"
         And its output contains "the agent is given /run/porelo-vault/vault.sock"
+        # A restart of the host holds the account's unattended starts until the person says Go on.
+        When a script runs "porelo lift restart"
+        Then it exits zero
         # The agent's own unattended run, which Porelo puts into porelo-task as it does the session: its last
         # act is one call to its provider through that socket, and only a call that got through the vault
         # proxy comes back with the provider's refusal of the fake key.

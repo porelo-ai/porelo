@@ -46,6 +46,9 @@ Feature: What a task is after the machine restarts
         # away - so the gate token this task's container holds was never kept, and starting it again
         # has to refuse rather than bring back a task whose pushes would fail. A task whose tokens were
         # kept comes back whole; task-reboot-reproduced.feature proves that on every leg.
+        # A restart of the host holds the account's unattended starts until the person says Go on.
+        When a script runs "porelo lift restart"
+        Then it exits zero
         Then a script running "porelo task start shell --project restarted --repository restarted --agent stub --detach" mentions "cannot come back"
         # The last of the four, so this is where the shared container goes. A suite that leaves one
         # behind is a suite whose next run starts from a state nobody chose.

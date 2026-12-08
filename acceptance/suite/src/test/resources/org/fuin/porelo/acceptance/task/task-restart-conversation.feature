@@ -73,6 +73,9 @@ Feature: After the machine restarts, a task goes on with the conversation it was
         Given a terminal on the machine
         When I run "porelo task attach porelo-recall_attended"
         Then the screen of task "attended" of "recall" shows "remembering compass"
+        # A restart of the host holds the account's unattended starts until the person says Go on.
+        When a script runs "porelo lift restart"
+        Then it exits zero
         # The run nobody watches continues at its next start, and knows the word only its first run was given.
         When a task called "talk" nobody is watching is started in "recall" for the "stub" agent and ends within 120 seconds
         Then its output contains "session   continuing "
