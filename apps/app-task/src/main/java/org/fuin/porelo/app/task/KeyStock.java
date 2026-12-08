@@ -28,6 +28,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectMembers;
@@ -90,6 +91,33 @@ public final class KeyStock {
      * @param until The end its certificate may have at the latest.
      */
     public record Pending(Wanted wanted, Instant until) {}
+
+    /**
+     * A certified key a start drew from a stock: the task's key and its certificate, by the name
+     * that names the task.
+     *
+     * @param name The task name, {@code ahead-<8 hex>}.
+     * @param principal The principal its certificate names, {@code task:<project>:<name>}.
+     * @param key Its public key, {@code ssh-ed25519 AAAA...}.
+     * @param until The end the person chose for it.
+     * @param made When the stock made it, which orders the stock.
+     * @param certificate Its certificate line.
+     * @param seed Its private half as the vault holds it, never shown.
+     */
+    public record Drawn(
+            String name,
+            String principal,
+            String key,
+            Instant until,
+            Instant made,
+            String certificate,
+            String seed) {
+
+        @Override
+        public String toString() {
+            return "Drawn[" + principal + "]";
+        }
+    }
 
     /**
      * A certified key left in a stock.
@@ -370,7 +398,7 @@ public final class KeyStock {
             String name;
             do {
                 name = "ahead-" + HexFormat.of().formatHex(randomBytes(4));
-            } while (taken.contains(name));
+            } while (taken.contains(name) || carriedByTask(project, name));
             taken.add(name);
             final SigningKey key = SigningKey.generate("porelo stock " + project + " " + name);
             final String[] fields = key.authorizedKeysLine().split(" ");
@@ -413,6 +441,11 @@ public final class KeyStock {
             }
         }
         return pending;
+    }
+
+    /** Whether a task of the project carries the name: a key named so would name that task. */
+    private boolean carriedByTask(String project, String name) {
+        return new TaskIdentities(context).lookup(name, project) instanceof TaskIdentities.Found;
     }
 
     private int certifiedCount(String project, String purpose) {
@@ -593,6 +626,14 @@ public final class KeyStock {
                                     Files.deleteIfExists(file(project, purpose, each.name()));
                                 }
                                 dropPrivate(project, held);
+                                // A stock that is gone is how a start that drew a key learns the
+                                // person ended it, and drops that key instead of giving it back.
+                                try {
+                                    Files.deleteIfExists(directory(project, purpose));
+                                } catch (java.nio.file.DirectoryNotEmptyException stray) {
+                                    // Something that is no key lies there: the stock is ended all
+                                    // the same, and the directory stays.
+                                }
                                 return Boolean.TRUE;
                             });
         } catch (IOException ex) {
@@ -644,6 +685,227 @@ public final class KeyStock {
                     .toList();
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
+        }
+    }
+
+    /**
+     * Takes the named certified key out of a stock, so that no other start draws it. The key's
+     * private half and its certificate are first kept in the vault under the drawing task's own
+     * name, and only then does the stock's public file go: the next {@link #keyStock} of the
+     * project removes every stock entry no public file names, and must not take the task's key.
+     *
+     * @param project The project.
+     * @param purpose The purpose, exactly as the stock was made for it.
+     * @param name The key's task name, one {@link #left} answered.
+     * @param container The container name of the task the key names.
+     * @return The key, or empty when it is gone, past its end, not certified or without a private
+     *     half.
+     * @throws BadParameter If a parameter is not taken.
+     * @throws VaultLocked If the vault is locked.
+     */
+    public Optional<Drawn> draw(String project, String purpose, String name, String container) {
+        checkNames(project, purpose);
+        final VaultFile.Opener opener = opener();
+        final Instant now = clock.instant();
+        try {
+            return new TaskReservations(context)
+                    .locked(() -> drawn(project, purpose, name, container, opener, now));
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    private Optional<Drawn> drawn(
+            String project,
+            String purpose,
+            String name,
+            String container,
+            VaultFile.Opener opener,
+            Instant now)
+            throws IOException {
+        final Optional<Entry> found =
+                read(project, purpose).stream()
+                        .filter(each -> each.name().equals(name))
+                        .findFirst();
+        if (found.isEmpty() || !found.get().until().isAfter(now)) {
+            return Optional.empty();
+        }
+        final Entry entry = found.get();
+        final String line = entry.certificate();
+        if (line == null) {
+            return Optional.empty();
+        }
+        final SshCertificate certificate;
+        try {
+            certificate = SshCertificate.read(line);
+        } catch (CardException ex) {
+            return Optional.empty();
+        }
+        if (!certificate.validAt(now)) {
+            return Optional.empty();
+        }
+        final VaultEntry seed;
+        try {
+            seed = context.vault().read(opener).get(vaultName(project, name));
+        } catch (VaultException ex) {
+            throw new VaultLocked("the vault could not be read: " + ex.getMessage());
+        }
+        if (seed == null) {
+            return Optional.empty();
+        }
+        final String unkept =
+                new TaskSecrets(context)
+                        .keepSigning(container, new TaskSecrets.Signing(seed.value(), line));
+        if (!unkept.isEmpty()) {
+            throw new VaultLocked(unkept);
+        }
+        Files.deleteIfExists(file(project, purpose, name));
+        return Optional.of(
+                new Drawn(
+                        name,
+                        principal(project, name),
+                        entry.key(),
+                        entry.until(),
+                        entry.made(),
+                        line,
+                        seed.value()));
+    }
+
+    /**
+     * Puts a key a start drew back into its stock, for a start that was refused before it made its
+     * task: the stock holds it again in its old place, with its private half in the vault.
+     *
+     * @param project The project.
+     * @param purpose The purpose.
+     * @param drawn The key {@link #draw} answered.
+     * @param container The container name the key was drawn for, whose own copy goes.
+     * @throws BadParameter If a parameter is not taken.
+     * @throws VaultLocked If the vault is locked.
+     */
+    public void giveBack(String project, String purpose, Drawn drawn, String container) {
+        checkNames(project, purpose);
+        settle(project, purpose, drawn, container);
+    }
+
+    /**
+     * Drops a key a start drew and cannot use, with the task's copy of it, and puts nothing back.
+     * Only the two entries {@link #draw} wrote go, and only while they still hold the drawn key.
+     *
+     * @param project The project.
+     * @param drawn The key {@link #draw} answered.
+     * @param container The container name the key was drawn for.
+     * @throws VaultLocked If the vault is locked.
+     */
+    public void discard(String project, Drawn drawn, String container) {
+        settle(project, null, drawn, container);
+    }
+
+    /**
+     * Takes the task's copy of a drawn key away and, for a purpose whose stock still stands, puts
+     * the key back in its old place; a stock the person ended since the draw gets nothing back.
+     */
+    private void settle(String project, @Nullable String purpose, Drawn drawn, String container) {
+        final VaultFile.Opener opener = opener();
+        try {
+            new TaskReservations(context)
+                    .locked(
+                            () -> {
+                                final boolean restore =
+                                        purpose != null
+                                                && Files.isDirectory(
+                                                        directory(project, purpose),
+                                                        LinkOption.NOFOLLOW_LINKS);
+                                try {
+                                    context.vault()
+                                            .update(
+                                                    opener,
+                                                    entries -> {
+                                                        final Map<String, VaultEntry> updated =
+                                                                new LinkedHashMap<>(entries);
+                                                        removeIfDrawn(
+                                                                updated,
+                                                                TaskSecrets.PREFIX
+                                                                        + container
+                                                                        + VAULT_SEED,
+                                                                drawn.seed());
+                                                        removeIfDrawn(
+                                                                updated,
+                                                                TaskSecrets.PREFIX
+                                                                        + container
+                                                                        + "/certificate",
+                                                                drawn.certificate());
+                                                        if (restore) {
+                                                            updated.putIfAbsent(
+                                                                    vaultName(
+                                                                            project, drawn.name()),
+                                                                    VaultEntry.of(drawn.seed()));
+                                                        } else {
+                                                            updated.remove(
+                                                                    vaultName(
+                                                                            project, drawn.name()));
+                                                        }
+                                                        return updated;
+                                                    });
+                                } catch (VaultException ex) {
+                                    throw new VaultLocked(
+                                            "the vault could not be written: " + ex.getMessage());
+                                }
+                                if (restore) {
+                                    write(
+                                            project,
+                                            java.util.Objects.requireNonNull(purpose),
+                                            new Entry(
+                                                    drawn.name(),
+                                                    drawn.key(),
+                                                    drawn.until(),
+                                                    drawn.made(),
+                                                    drawn.certificate()));
+                                }
+                                return Boolean.TRUE;
+                            });
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    private static void removeIfDrawn(Map<String, VaultEntry> entries, String name, String value) {
+        final VaultEntry held = entries.get(name);
+        if (held != null && held.value().equals(value)) {
+            entries.remove(name);
+        }
+    }
+
+    /**
+     * Drops the private half a stock still holds of a key a start drew, once the task made from it
+     * keeps its own. Best effort: what is left is removed by the next {@link #keyStock} of the
+     * project.
+     *
+     * @param project The project.
+     * @param drawn The key {@link #draw} answered.
+     */
+    public void spent(String project, Drawn drawn) {
+        final Optional<VaultFile.Opener> opener =
+                context.vault().exists() ? context.opener() : Optional.empty();
+        if (opener.isEmpty()) {
+            return;
+        }
+        try {
+            new TaskReservations(context)
+                    .locked(
+                            () -> {
+                                dropPrivate(
+                                        project,
+                                        List.of(
+                                                new Entry(
+                                                        drawn.name(),
+                                                        drawn.key(),
+                                                        drawn.until(),
+                                                        drawn.made(),
+                                                        drawn.certificate())));
+                                return Boolean.TRUE;
+                            });
+        } catch (IOException ex) {
+            // Left for the next KeyStock of the project, which removes a private half no key names.
         }
     }
 

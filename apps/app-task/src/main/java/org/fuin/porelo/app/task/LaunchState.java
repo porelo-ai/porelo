@@ -179,6 +179,25 @@ final class LaunchState {
     /** The refusal of a start whose caller's key a task of the project has or had. */
     CallerKeyClaims.@Nullable Used callerKeyUsed;
 
+    /** The purpose whose stock this start draws its key from, or {@code null} for none. */
+    @Nullable String certifiedAhead;
+
+    /**
+     * The key this start drew from the stock, until the task is made from it or it is given back.
+     */
+    KeyStock.@Nullable Drawn drawn;
+
+    /** The project and the container the drawn key was drawn for. */
+    String drawnProject = "";
+
+    String drawnContainer = "";
+
+    /** Whether the container the drawn key belongs to was begun, which spends the key. */
+    boolean drawnSpent;
+
+    /** The refusal of a start whose stock had no key of its purpose left. */
+    TaskLaunch.@Nullable NoCertifiedKey noCertifiedKey;
+
     /** Why a start whose reservation found the vault shut is refused. */
     StartRefusal reservationVaultRefusal = StartRefusal.VAULT_LOCKED;
 

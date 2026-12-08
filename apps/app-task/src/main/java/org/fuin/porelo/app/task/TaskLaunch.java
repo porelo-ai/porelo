@@ -1899,6 +1899,10 @@ public final class TaskLaunch {
      */
     public @Nullable Existing startExisting(final StartNotices notices, boolean goingIn) {
         launchState.credentialRefusal = null;
+        if (launchState.certifiedAhead != null) {
+            // The key names the task: one drawn is always a new task, never one brought back.
+            return null;
+        }
         final NoticeWriter out = NoticeWriter.of(notices, Notice.Stream.OUT);
         final NoticeWriter err = NoticeWriter.of(notices, Notice.Stream.ERR);
         final LaunchReporter reporter = new LaunchReporter(notices, out, err);
@@ -2907,6 +2911,96 @@ public final class TaskLaunch {
     }
 
     /**
+     * A start's purpose found no certified key left in the project's stock; the start waits for the
+     * person to certify more.
+     */
+    public static final class NoCertifiedKey extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        /** The project whose stock is empty. */
+        public final String project;
+
+        /** The purpose the start asked for. */
+        public final String purpose;
+
+        /**
+         * The refusal.
+         *
+         * @param project The project.
+         * @param purpose The purpose.
+         */
+        public NoCertifiedKey(final String project, final String purpose) {
+            super(
+                    "project "
+                            + project
+                            + "'s stock holds no certified key for this purpose; certify more"
+                            + " (porelo task certify --stock) and start again");
+            this.project = project;
+            this.purpose = purpose;
+        }
+    }
+
+    /**
+     * Says why a start cannot draw its key from a stock, or {@code null} when it can.
+     *
+     * @param purpose The purpose, as given.
+     * @param callerKey The caller's key, or {@code null} or {@code ""} for none.
+     * @param taskNamed Whether the start names its task.
+     * @return The reason, or {@code null}.
+     */
+    public static @Nullable String certifiedAheadRefusal(
+            final String purpose, final @Nullable String callerKey, final boolean taskNamed) {
+        final String refused = KeyStock.purposeRefusal(purpose);
+        if (refused != null) {
+            return "the purpose " + refused;
+        }
+        if (callerKey == null || callerKey.isEmpty()) {
+            return "a start that draws its key from a stock needs a caller key";
+        }
+        if (taskNamed) {
+            return "a start that draws its key from a stock takes no task name: the key names the"
+                    + " task";
+        }
+        return null;
+    }
+
+    /**
+     * Starts this task from the oldest certified key of a purpose in the project's stock: the key
+     * names the task and leaves the stock, and the task starts certified, with no ssh agent asked,
+     * attended or not, with a workspace or without one. It always creates a new task. The caller's
+     * key is claimed before a key is drawn, and a start refused before its container is begun gives
+     * its key back.
+     *
+     * @param purpose The purpose, or {@code null} or {@code ""} for none.
+     * @return This launch.
+     * @throws IllegalArgumentException When the purpose cannot name a stock, there is no caller key
+     *     or the start names its task.
+     */
+    public TaskLaunch certifiedAhead(final @Nullable String purpose) {
+        if (purpose == null || purpose.isEmpty()) {
+            launchState.certifiedAhead = null;
+            return this;
+        }
+        final String refused =
+                certifiedAheadRefusal(
+                        purpose, launchState.callerKey, launchState.request.named() != null);
+        if (refused != null) {
+            throw new IllegalArgumentException(refused);
+        }
+        launchState.certifiedAhead = purpose;
+        return this;
+    }
+
+    /**
+     * The refusal of a start whose stock had no certified key of its purpose left.
+     *
+     * @return The project and purpose, or {@code null} when the start was not refused for it.
+     */
+    public @Nullable NoCertifiedKey noCertifiedKey() {
+        return launchState.noCertifiedKey;
+    }
+
+    /**
      * Why a start that brings a task back was refused for its parts.
      *
      * @param rule The rule of Porelo's own the recorded parts break with this start, or {@code
@@ -3398,13 +3492,19 @@ public final class TaskLaunch {
                 java.time.Instant.now());
     }
 
+    /**
+     * What a shut vault refuses this start as: needed by its messages or its shell, else locked.
+     */
+    private StartRefusal vaultRefusal(final Project project) {
+        return !project.mail().conversations().isEmpty()
+                        || launchState.request.mode() == org.fuin.porelo.wire.TaskMode.SHELL
+                ? StartRefusal.VAULT_NEEDED
+                : StartRefusal.VAULT_LOCKED;
+    }
+
     private void reserveTask(Project project, String container, PrintWriter err)
             throws java.io.IOException {
-        launchState.reservationVaultRefusal =
-                !project.mail().conversations().isEmpty()
-                                || launchState.request.mode() == org.fuin.porelo.wire.TaskMode.SHELL
-                        ? StartRefusal.VAULT_NEEDED
-                        : StartRefusal.VAULT_LOCKED;
+        launchState.reservationVaultRefusal = vaultRefusal(project);
         context.openIfShut(
                 context.vault().exists() && context.recordedId(container) == null, true, err);
         launchState.enrolling = false;
@@ -3427,6 +3527,133 @@ public final class TaskLaunch {
         }
         launchState.callerKeyClaim =
                 new CallerKeyClaims(context).claim(project.name(), key, container);
+    }
+
+    /**
+     * Claims the caller's key and, for a start that draws from a stock, draws the key: the oldest
+     * certified key of exactly the purpose names the task and leaves the stock. The claim is made
+     * first, so a start refused for its caller's key draws nothing.
+     */
+    private void claimCallerKeyAndDraw(final Project project, final PrintWriter err)
+            throws java.io.IOException {
+        final String purpose = launchState.certifiedAhead;
+        launchState.drawn = null;
+        launchState.drawnSpent = false;
+        if (purpose == null) {
+            claimCallerKey(project, startContainer(project));
+            return;
+        }
+        final String refused =
+                certifiedAheadRefusal(
+                        purpose, launchState.callerKey, launchState.request.named() != null);
+        if (refused != null) {
+            throw new StockUse(refused);
+        }
+        final KeyStock stock = KeyStock.of(context);
+        // The refusal a shut vault gets is this start's own, known before the vault is asked.
+        launchState.reservationVaultRefusal = vaultRefusal(project);
+        // Only the vault holds a key's private half, and a start draws from a stock with one shut
+        // no more than any other start that needs it.
+        context.openIfShut(true, true, err);
+        final java.util.Set<String> tried = new java.util.HashSet<>();
+        while (true) {
+            final java.util.Optional<KeyStock.Left> oldest =
+                    stock.left(project.name(), purpose).stream()
+                            .filter(each -> !tried.contains(each.name()))
+                            .findFirst();
+            if (oldest.isEmpty()) {
+                break;
+            }
+            final String name = oldest.get().name();
+            tried.add(name);
+            if (new TaskIdentities(context).lookup(name, project.name())
+                    instanceof TaskIdentities.Found) {
+                // A task carries that name already: a key named so would take that task's place.
+                continue;
+            }
+            launchState.request = launchState.request.withTask(name);
+            claimCallerKey(project, startContainer(project));
+            try {
+                final java.util.Optional<KeyStock.Drawn> drawn =
+                        stock.draw(project.name(), purpose, name, startContainer(project));
+                if (drawn.isPresent()) {
+                    launchState.drawn = drawn.get();
+                    launchState.drawnProject = project.name();
+                    launchState.drawnContainer = startContainer(project);
+                    return;
+                }
+            } catch (final KeyStock.VaultLocked locked) {
+                releaseCallerKey();
+                throw new org.fuin.porelo.vault.VaultException(
+                        String.valueOf(locked.getMessage()), locked);
+            }
+            // That key cannot be used, or another start took it between the listing and the
+            // draw: the claim is freed and the next oldest is looked at.
+            releaseCallerKey();
+        }
+        throw new NoCertifiedKey(project.name(), purpose);
+    }
+
+    /** A start that asked to draw from a stock and gave what cannot. */
+    private static final class StockUse extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        StockUse(final String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * Puts the key this start drew back into its stock when the container was not begun, so that a
+     * start refused before it spent nothing. Best effort: a key that cannot be put back is lost to
+     * the stock, and the refusal is still the start's answer.
+     */
+    /**
+     * Takes the key this start drew as its certificate. One the checks refuse - a signer that is no
+     * certifier any more, a key past its end - is dropped for good, not given back to be drawn
+     * again.
+     */
+    private TaskCertification.Issued takenFromStock(
+            final Project project, final KeyStock.Drawn drawn) {
+        try {
+            return TaskCertification.fromStock(
+                    drawn,
+                    project.name(),
+                    TaskCertifying.certifiers(context, project),
+                    TaskCertification.validity(context),
+                    java.time.Clock.systemUTC());
+        } catch (TaskCertification.Refused refused) {
+            launchState.drawn = null;
+            KeyStock.of(context)
+                    .discard(launchState.drawnProject, drawn, launchState.drawnContainer);
+            throw refused;
+        }
+    }
+
+    private void spendDrawn() {
+        final KeyStock.Drawn drawn = launchState.drawn;
+        if (drawn == null) {
+            return;
+        }
+        // From here the container may exist, and the key is the task's: the stock keeps no copy.
+        launchState.drawnSpent = true;
+        launchState.drawn = null;
+        KeyStock.of(context).spent(launchState.drawnProject, drawn);
+    }
+
+    private void giveBackDrawn() {
+        final KeyStock.Drawn drawn = launchState.drawn;
+        final String purpose = launchState.certifiedAhead;
+        if (drawn == null || purpose == null || launchState.drawnSpent) {
+            return;
+        }
+        launchState.drawn = null;
+        try {
+            KeyStock.of(context)
+                    .giveBack(launchState.drawnProject, purpose, drawn, launchState.drawnContainer);
+        } catch (RuntimeException ex) {
+            // The stock keeps no copy of it: the person certifies another, which the refusal says.
+        }
     }
 
     /**
@@ -3456,6 +3683,7 @@ public final class TaskLaunch {
     }
 
     private void releaseReservation() {
+        giveBackDrawn();
         releaseCallerKey();
         final TaskReservations.Lease held = launchState.reservation;
         launchState.reservation = null;
@@ -3489,6 +3717,7 @@ public final class TaskLaunch {
     public StartResult launch(StartNotices notices, AfterStart after) {
         launchState.credentialRefusal = null;
         launchState.callerKeyUsed = null;
+        launchState.noCertifiedKey = null;
         steps.started(StartStep.Step.SOURCE);
         final StartNotices fed = new StepsFed(notices, steps);
         final NoticeWriter out = NoticeWriter.of(fed, Notice.Stream.OUT);
@@ -3525,6 +3754,21 @@ public final class TaskLaunch {
                             StartRefusal.CALLER_KEY_USED,
                             java.util.List.of(String.valueOf(ex.getMessage())),
                             false));
+        } catch (final NoCertifiedKey ex) {
+            launchState.noCertifiedKey = ex;
+            return ended(
+                    notices,
+                    new StartResult.Refused(
+                            StartRefusal.NO_CERTIFIED_KEY,
+                            java.util.List.of(String.valueOf(ex.getMessage())),
+                            false));
+        } catch (final StockUse ex) {
+            return ended(
+                    notices,
+                    new StartResult.Refused(
+                            StartRefusal.WRONG_USE,
+                            java.util.List.of(String.valueOf(ex.getMessage())),
+                            true));
         } catch (final TaskReservations.LeftoverNotDeleted ex) {
             final StartResult.Failed failed =
                     new StartResult.Failed(
@@ -3932,7 +4176,7 @@ public final class TaskLaunch {
         }
 
         if (!launchState.request.dryRun()) {
-            claimCallerKey(project, startContainer(project));
+            claimCallerKeyAndDraw(project, reporter.err());
             reserveTask(project, startContainer(project), reporter.err());
             try {
                 final StartRefusal credential =
@@ -5409,19 +5653,22 @@ public final class TaskLaunch {
                 workspace == null
                         ? java.util.List.of()
                         : TaskCertifying.certifiers(context, project);
+        final KeyStock.Drawn drawn = launchState.drawn;
         final TaskCertification.Issued issued =
-                workspace == null
-                        ? null
-                        : TaskCertifying.atStart(
-                                project.name(),
-                                launchState.request.task(),
-                                System.getProperty("user.name", ""),
-                                certifiers,
-                                remoteCertifier(project.name(), host.present(), certifiers),
-                                starterAgent,
-                                TaskCertification.validity(context),
-                                java.time.Clock.systemUTC(),
-                                context.limits());
+                drawn != null
+                        ? takenFromStock(project, drawn)
+                        : workspace == null
+                                ? null
+                                : TaskCertifying.atStart(
+                                        project.name(),
+                                        launchState.request.task(),
+                                        System.getProperty("user.name", ""),
+                                        certifiers,
+                                        remoteCertifier(project.name(), host.present(), certifiers),
+                                        starterAgent,
+                                        TaskCertification.validity(context),
+                                        java.time.Clock.systemUTC(),
+                                        context.limits());
         at.issued(issued);
         // A host records each task's certificate and makes its forge token: it starts none
         // without one, since what it passes on is then vouched for by nobody - unless its root
@@ -5482,6 +5729,7 @@ public final class TaskLaunch {
         // The port is decided before this, so the firewall rule can name it; the gate itself
         // starts afterwards, because its log lives in the state directory that start() creates.
         // Starting it first silently failed to spawn at all.
+        spendDrawn();
         runner.start(
                 StartSpec.builder()
                         .project(started)
@@ -5614,6 +5862,10 @@ public final class TaskLaunch {
                         out,
                         err);
 
+        if (workspace == null && issued != null) {
+            // No gate reads it, but a listing says the task is certified and a renewal finds it.
+            certifiedGate(container, issued, hostPushRepository(project, repository));
+        }
         if (workspace != null) {
             if (!gate().reviewer(ReviewerStart.reviewing(launchState.startParts.parts()))
                     .pushing(ReviewerStart.pushing(launchState.startParts.parts()))

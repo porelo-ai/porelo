@@ -1,0 +1,2 @@
+title: "`Tasks1.Start` with `certifiedAhead` and a caller key, or `porelo task start --certified-ahead <purpose>`, draws the oldest key of that purpose from the project's stock: the key names the task, which starts certified with no ssh agent asked, with a workspace or without one and so able to sign for a service the project's signed list names; with no key left the start is refused `NoCertifiedKey`"
+type: added

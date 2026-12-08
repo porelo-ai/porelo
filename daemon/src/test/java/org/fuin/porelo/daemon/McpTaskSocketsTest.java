@@ -789,6 +789,20 @@ class McpTaskSocketsTest {
     }
 
     @Test
+    void aTaskMcpStartCannotDrawAKeyFromAStockOrGiveACallerKey() throws Exception {
+        final Path socket = opened(HEAD + SECTION);
+        for (final String key : List.of("certifiedAhead", "callerKey")) {
+            final Map<String, Object> parameters = start("alpha", null, 30);
+            parameters.put(key, "nightly");
+
+            refused(socket, "Start", parameters, "ParameterNotAllowed", Map.of("parameter", key));
+        }
+
+        assertNothingStarted();
+        assertThat(TaskRightsPolicy.START_PARAMETERS).doesNotContain("certifiedAhead", "callerKey");
+    }
+
+    @Test
     void aTaskMcpStartCannotCreateAReadOnlyTaskOrGiveItAGate() throws Exception {
         final Path socket = opened(HEAD + SECTION);
         final Map<String, Object> parameters = start("alpha", null, 30);

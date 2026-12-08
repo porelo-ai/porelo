@@ -125,6 +125,7 @@ final class TaskStart {
         final int code = existing != null ? runExisting(existing, launch) : launchNew(launch);
         containerNameRefused(launch.containerNameTaken());
         callerKeyRefused(launch.callerKeyUsed());
+        noCertifiedKeyRefused(launch.noCertifiedKey());
         credentialRefused(launch.credentialRefusal());
         startsHeld(launch);
         if (existing == null && code != 0) {
@@ -146,6 +147,7 @@ final class TaskStart {
         if (wrongUse == null) wrongUse = TaskRequestMapper.noAgentRefused(parameters);
         if (wrongUse == null) wrongUse = TaskRequestMapper.subagentsRefused(parameters);
         if (wrongUse == null) wrongUse = TaskRequestMapper.minutesRefused(parameters);
+        if (wrongUse == null) wrongUse = certifiedAheadRefused(parameters);
         if (wrongUse == null) {
             return false;
         }
@@ -223,6 +225,7 @@ final class TaskStart {
                                 new org.fuin.porelo.app.model.StartSteps(progress, answer.writer()))
                         .waitingForSignIn(signIns, flag(parameters, "waitForSignIn"))
                         .keyedBy(callerKey)
+                        .certifiedAhead(certifiedAhead(parameters))
                         .at(runPlace)
                         .startingRuns(reviews::begin)
                         .nameHeld(nameNote(unnamed));
@@ -608,6 +611,45 @@ final class TaskStart {
                         holds.stream()
                                 .map(org.fuin.porelo.app.task.StartsHolds.Hold::asMap)
                                 .toList()));
+    }
+
+    /**
+     * The purpose a start draws its key for from the project's stock, or none: taken as given, and
+     * refused when it is no text.
+     */
+    static @Nullable String certifiedAhead(final Map<String, Object> parameters) {
+        final Object given = parameters.get("certifiedAhead");
+        if (given == null) {
+            return null;
+        }
+        if (given instanceof String purpose) {
+            return purpose;
+        }
+        throw new VarlinkException(
+                "org.varlink.service.InvalidParameter", Map.of("parameter", "certifiedAhead"));
+    }
+
+    /** Why a start that draws its key from a stock is refused as wrong use, or {@code null}. */
+    static @Nullable String certifiedAheadRefused(final Map<String, Object> parameters) {
+        final @Nullable String purpose = certifiedAhead(parameters);
+        if (purpose == null || purpose.isEmpty()) {
+            return null;
+        }
+        final @Nullable String callerKey = callerKey(parameters);
+        final String refusal =
+                TaskLaunch.certifiedAheadRefusal(
+                        purpose, callerKey, !text(parameters, "task").isEmpty());
+        return refusal == null ? null : "certifiedAhead: " + refusal;
+    }
+
+    /** A purpose whose stock holds no key is the contract's error. */
+    static void noCertifiedKeyRefused(final TaskLaunch.@Nullable NoCertifiedKey none) {
+        if (none == null) {
+            return;
+        }
+        throw new VarlinkException(
+                INTERFACE + ".NoCertifiedKey",
+                Map.of("project", none.project, "purpose", none.purpose));
     }
 
     /** Maps the common start gate to the daemon's typed refusals. */

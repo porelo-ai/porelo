@@ -1115,6 +1115,7 @@ method Start(
   # "tool_settings_refused" (69): the tool repositories cannot be matched to a credential or set up.
   # "name_taken" (64): another task already holds the container's name.
   # "caller_key_used" (65): a task of the project has or had the caller's key, and none is made.
+  # "no_certified_key" (69): the project's stock holds no certified key of the start's purpose, and none is made.
   # "leftover_not_deleted" (70): what an earlier start left under the name could not be deleted.
   # "vault_locked" (69): the vault is shut and the start needs it open.
   # "vault_needed" (77): the vault is shut and the task's messages or shell are not allowed without it.
@@ -2139,9 +2140,10 @@ error AgentNotAllowed(agent: string, model: string, allowed: []string)
 # start, or none; any call but Stop may also name the caller itself. 'parent' is the task that did, ""
 # for one a person started or none.
 error NotItsOwn(task: string, parent: string)
-# A Start carried a parameter a task may not set. It may set task, project, repository, branch, from,
-# prompt, agent, model, minutes, mode, maxTurns, parameters, dryRun and steps; whatever widens what the
-# started task may reach, hold or spend is the project file's or a person's.
+# A Start carried a parameter a task may not set. It may set rights, readLanded, projectServices, task,
+# project, repository, branch, from, prompt, agent, model, effort, minutes, mode, maxTurns, parameters,
+# dryRun and steps; whatever widens what the started task may reach, hold or spend is the project file's or
+# a person's. certifiedAhead and callerKey are not a task's to set: a child draws no key from a stock.
 error ParameterNotAllowed(parameter: string)
 # The service named is not one the project file's signed list names, so no task of the project signs for it and no
 # signature for it is judged. 'service' is the name as the call gave it.

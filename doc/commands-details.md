@@ -343,6 +343,17 @@ key is claimed before anything is made; a start that made nothing frees it, and 
 it made its task. A start that brings an existing task back by its name keeps that task's key and claims nothing. The
 key proves nothing about its caller, and a task's own endpoint cannot give one.
 
+#### A key drawn from a stock
+
+`--certified-ahead <purpose>`, like `Start`'s `certifiedAhead`: the start takes the oldest key of exactly this purpose
+from the project's stock of keys certified ahead. That key names the task and leaves the stock, and the task starts
+certified, with no ssh agent asked, attended or not, with a workspace or without one; a task without a workspace
+signs for a service the project's signed list names. It needs `--caller-key` and takes no task name, and always creates
+a new task, never the one this checkout started. The caller key's claim comes first, so a start refused for it draws
+nothing. With no key of the purpose left the start is refused, exits 69 and waits for you to certify more (`Start`
+answers `NoCertifiedKey`). A start refused before its container is made gives its key back; once the container is
+begun the key is spent. A task's own endpoint cannot give it. Without the option nothing changes.
+
 #### Trying waiting work without an agent
 
 `porelo task start PROJECT --place push:NAME@COMMIT --no-agent` starts a task at another task's waiting push to build

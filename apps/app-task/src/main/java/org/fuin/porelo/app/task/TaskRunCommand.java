@@ -272,6 +272,18 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     private @Nullable String callerKey;
 
     @Option(
+            names = "--certified-ahead",
+            paramLabel = "<purpose>",
+            description =
+                    "Draws the task's key from the project's stock of keys certified ahead: the oldest"
+                            + " key of exactly this purpose names the task and leaves the stock, and the"
+                            + " task starts certified, with no ssh agent asked. Needs --caller-key and"
+                            + " takes no task name, and always creates a new task, never the one this"
+                            + " checkout started. With no key left the start is refused and waits for"
+                            + " you to certify more. Without it nothing changes.")
+    private @Nullable String certifiedAhead;
+
+    @Option(
             names = "--minutes",
             paramLabel = "<n>",
             description =
@@ -787,6 +799,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         }
         if (restarted) {
             return "--host does not take --restarted";
+        }
+        if (certifiedAhead != null && !certifiedAhead.isEmpty()) {
+            return "--host does not take --certified-ahead: a host starts with a key of its own";
         }
         // Named, not defaulted: the host would pick its own name, and the certificate this one.
         if (!spec.commandLine().getParseResult().hasMatchedPositional(0)
@@ -1311,6 +1326,17 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     "--caller-key " + unkeyable + ", so it cannot be kept");
         }
 
+        final String unstocked =
+                certifiedAhead == null || certifiedAhead.isEmpty()
+                        ? null
+                        : TaskLaunch.certifiedAheadRefusal(
+                                certifiedAhead,
+                                callerKey,
+                                spec.commandLine().getParseResult().hasMatchedPositional(0));
+        if (unstocked != null) {
+            return refused(err, StartRefusal.WRONG_USE, "--certified-ahead: " + unstocked);
+        }
+
         final String unreadable = readLanded == null ? null : TaskLaunch.unreadable(readLanded);
         if (unreadable != null) {
             return refused(
@@ -1448,7 +1474,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 // which is spelled differently.
                 final String inProject = projectName;
                 final java.util.List<TaskTarget.CheckoutTask> all =
-                        TaskTarget.tasksOfCheckout(context, standing);
+                        certifiedAhead != null && !certifiedAhead.isEmpty()
+                                ? java.util.List.of()
+                                : TaskTarget.tasksOfCheckout(context, standing);
                 final java.util.List<TaskTarget.CheckoutTask> started =
                         all == null
                                 ? java.util.List.of()
@@ -1487,12 +1515,14 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     }
                 } else {
                     task = named(projectName, repository);
-                    spec.commandLine()
-                            .getOut()
-                            .println(
-                                    "task           "
-                                            + task
-                                            + " - named after its repository; give a name to choose another");
+                    if (certifiedAhead == null || certifiedAhead.isEmpty()) {
+                        spec.commandLine()
+                                .getOut()
+                                .println(
+                                        "task           "
+                                                + task
+                                                + " - named after its repository; give a name to choose another");
+                    }
                 }
             }
         } catch (final ProjectException ex) {
@@ -1680,6 +1710,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                         ? Offer.Asker.NOBODY
                                         : uncertifiedAsker)
                         .keyedBy(callerKey)
+                        .certifiedAhead(certifiedAhead)
                         .at(runPlace)
                         // Its run at a pull request begins in the daemon, which keeps it.
                         .startingRuns(DaemonRunStarts.of(context))

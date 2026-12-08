@@ -56,6 +56,53 @@ class TaskCallerKeyMethodsTest {
     }
 
     @Test
+    void aStartDrawingFromAStockNeedsACallerKeyAndNoTaskName() {
+        assertThat(TaskStart.certifiedAheadRefused(Map.of())).as("not asked for").isNull();
+        assertThat(TaskStart.certifiedAheadRefused(Map.of("certifiedAhead", "")))
+                .as("empty is none")
+                .isNull();
+        assertThat(
+                        TaskStart.certifiedAheadRefused(
+                                Map.of("certifiedAhead", "nightly", "callerKey", "k")))
+                .isNull();
+        assertThat(TaskStart.certifiedAheadRefused(Map.of("certifiedAhead", "nightly")))
+                .contains("needs a caller key");
+        assertThat(
+                        TaskStart.certifiedAheadRefused(
+                                Map.of(
+                                        "certifiedAhead",
+                                        "nightly",
+                                        "callerKey",
+                                        "k",
+                                        "task",
+                                        "work")))
+                .contains("takes no task name");
+        assertThatThrownBy(() -> TaskStart.certifiedAhead(Map.of("certifiedAhead", 3)))
+                .isInstanceOf(VarlinkException.class)
+                .hasMessageContaining("InvalidParameter");
+    }
+
+    @Test
+    void aPurposeWithNoKeyLeftIsTheContractsErrorNamingProjectAndPurpose() {
+        assertThatThrownBy(
+                        () ->
+                                TaskStart.noCertifiedKeyRefused(
+                                        new org.fuin.porelo.app.task.TaskLaunch.NoCertifiedKey(
+                                                "p", "nightly")))
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        refused -> {
+                            assertThat(refused.getErrorName())
+                                    .isEqualTo("org.fuin.porelo.Tasks1.NoCertifiedKey");
+                            assertThat(refused.getParameters())
+                                    .containsOnly(
+                                            Map.entry("project", "p"),
+                                            Map.entry("purpose", "nightly"));
+                        });
+        TaskStart.noCertifiedKeyRefused(null);
+    }
+
+    @Test
     void aStartNoTaskHoldsTheKeyOfRefusesNothing() {
         TaskStart.callerKeyRefused(null);
     }

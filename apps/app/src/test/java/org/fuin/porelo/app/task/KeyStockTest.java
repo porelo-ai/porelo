@@ -429,6 +429,263 @@ class KeyStockTest {
                         ex -> assertThat(ex.parameter()).isEqualTo("project"));
     }
 
+    @Test
+    void aDrawTakesTheOldestKeyOfExactlyItsPurposeOnceAndNoOther() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(2, until);
+        final List<KeyStock.Left> before = stock.left(PROJECT, PURPOSE);
+
+        final Optional<KeyStock.Drawn> other =
+                stock.draw(PROJECT, "another purpose", before.get(0).name(), "porelo-demo-x");
+        final Optional<KeyStock.Drawn> first =
+                stock.draw(PROJECT, PURPOSE, before.get(0).name(), "porelo-demo-x");
+        final Optional<KeyStock.Drawn> again =
+                stock.draw(PROJECT, PURPOSE, before.get(0).name(), "porelo-demo-x");
+
+        assertThat(other).as("another purpose's stock holds no such key").isEmpty();
+        assertThat(first).isPresent();
+        assertThat(first.orElseThrow().name()).isEqualTo(before.get(0).name());
+        assertThat(first.orElseThrow().toString()).doesNotContain(first.orElseThrow().seed());
+        assertThat(again).as("a key is used once").isEmpty();
+        assertThat(stock.left(PROJECT, PURPOSE))
+                .extracting(KeyStock.Left::name)
+                .containsExactly(before.get(1).name());
+    }
+
+    @Test
+    void aDrawOfAKeyPastItsEndOrWithTheVaultLockedTakesNothing() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofHours(2));
+        certifyAll(1, until);
+        final String name = stock.left(PROJECT, PURPOSE).get(0).name();
+        PoreloContext.forgetAsked();
+
+        assertThatThrownBy(() -> stock.draw(PROJECT, PURPOSE, name, "porelo-demo-x"))
+                .isInstanceOf(KeyStock.VaultLocked.class);
+        assertThat(stock.left(PROJECT, PURPOSE)).as("still there").hasSize(1);
+
+        unlock();
+        now.set(until.plusSeconds(1));
+        assertThat(stock.draw(PROJECT, PURPOSE, name, "porelo-demo-x")).isEmpty();
+    }
+
+    @Test
+    void aKeyStockAfterADrawKeepsTheTasksOwnCopyOfTheKey() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(1, until);
+        final String name = stock.left(PROJECT, PURPOSE).get(0).name();
+        final String container = "porelo-demo-" + name;
+        final KeyStock.Drawn drawn = stock.draw(PROJECT, PURPOSE, name, container).orElseThrow();
+
+        stock.keyStock(PROJECT, PURPOSE, 1, until);
+
+        final Map<String, VaultEntry> entries =
+                context.vault().read(context.opener().orElseThrow());
+        assertThat(entries.get("task/" + container + "/signing-key"))
+                .as("the key the task holds is not an orphan of the stock")
+                .isNotNull();
+        assertThat(entries.get("task/" + container + "/signing-key").value())
+                .isEqualTo(drawn.seed());
+        assertThat(entries.get("task/" + container + "/certificate").value())
+                .isEqualTo(drawn.certificate());
+    }
+
+    @Test
+    void anEndStockAfterADrawLeavesTheDrawingTasksCertificateValid() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(1, until);
+        final String name = stock.left(PROJECT, PURPOSE).get(0).name();
+        final String container = "porelo-demo-" + name;
+        final KeyStock.Drawn drawn = stock.draw(PROJECT, PURPOSE, name, container).orElseThrow();
+
+        stock.end(PROJECT, PURPOSE);
+
+        final TaskCertification.Issued issued =
+                TaskCertification.fromStock(
+                        drawn, PROJECT, List.of(certifier), Duration.ofDays(7), now);
+        assertThat(issued.principal()).isEqualTo("task:" + PROJECT + ":" + name);
+        assertThat(issued.certificate().validAt(now.instant())).isTrue();
+        assertThat(
+                        context.vault()
+                                .read(context.opener().orElseThrow())
+                                .get("task/" + container + "/signing-key"))
+                .isNotNull();
+        assertThat(stock.left(PROJECT, PURPOSE)).as("a second start has none").isEmpty();
+    }
+
+    @Test
+    void aKeyGivenBackIsInItsOldPlaceAndTheTasksCopyIsGone() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(2, until);
+        final String first = stock.left(PROJECT, PURPOSE).get(0).name();
+        final String container = "porelo-demo-" + first;
+        final KeyStock.Drawn drawn = stock.draw(PROJECT, PURPOSE, first, container).orElseThrow();
+
+        stock.giveBack(PROJECT, PURPOSE, drawn, container);
+
+        assertThat(stock.left(PROJECT, PURPOSE).get(0).name()).isEqualTo(first);
+        assertThat(
+                        context.vault().read(context.opener().orElseThrow()).keySet().stream()
+                                .filter(each -> each.startsWith("task/" + container + "/")))
+                .isEmpty();
+        assertThat(stock.draw(PROJECT, PURPOSE, first, container)).isPresent();
+    }
+
+    @Test
+    void aKeyGivenBackAfterTheStockWasEndedIsDroppedAndTheStockStaysEnded() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(1, until);
+        final String name = stock.left(PROJECT, PURPOSE).get(0).name();
+        final String container = "porelo-demo-" + name;
+        final KeyStock.Drawn drawn = stock.draw(PROJECT, PURPOSE, name, container).orElseThrow();
+
+        stock.end(PROJECT, PURPOSE);
+        stock.giveBack(PROJECT, PURPOSE, drawn, container);
+
+        assertThat(stock.left(PROJECT, PURPOSE)).as("the person ended it").isEmpty();
+        assertThat(vaultStockEntries()).as("and nothing of it is kept").isEmpty();
+    }
+
+    @Test
+    void aGiveBackRemovesOnlyTheTwoEntriesTheDrawWroteAndOnlyWhileTheyAreTheDrawnOnes()
+            throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(1, until);
+        final String name = stock.left(PROJECT, PURPOSE).get(0).name();
+        final String container = "porelo-demo-" + name;
+        final KeyStock.Drawn drawn = stock.draw(PROJECT, PURPOSE, name, container).orElseThrow();
+        context.vault()
+                .update(
+                        context.opener().orElseThrow(),
+                        entries -> {
+                            final Map<String, VaultEntry> updated =
+                                    new java.util.LinkedHashMap<>(entries);
+                            updated.put(
+                                    "task/" + container + "/signing-key", VaultEntry.of("theirs"));
+                            updated.put("task/" + container + "/gate-token", VaultEntry.of("gate"));
+                            return updated;
+                        });
+
+        stock.giveBack(PROJECT, PURPOSE, drawn, container);
+
+        final Map<String, VaultEntry> entries =
+                context.vault().read(context.opener().orElseThrow());
+        assertThat(entries.get("task/" + container + "/signing-key"))
+                .as("another key under that name is not the draw's to remove")
+                .isNotNull();
+        assertThat(entries.get("task/" + container + "/signing-key").value()).isEqualTo("theirs");
+        assertThat(entries.get("task/" + container + "/gate-token"))
+                .as("and no other entry of the namespace")
+                .isNotNull();
+    }
+
+    @Test
+    void aStockCertificateOfAnotherKeyIdOrAForeignSeedIsRefusedWhenATaskTakesIt() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(2, until);
+        final List<String> names =
+                stock.left(PROJECT, PURPOSE).stream().map(KeyStock.Left::name).toList();
+        final KeyStock.Drawn first =
+                stock.draw(PROJECT, PURPOSE, names.get(0), "c-1").orElseThrow();
+        final KeyStock.Drawn second =
+                stock.draw(PROJECT, PURPOSE, names.get(1), "c-2").orElseThrow();
+
+        final KeyStock.Drawn foreignSeed =
+                new KeyStock.Drawn(
+                        first.name(),
+                        first.principal(),
+                        first.key(),
+                        first.until(),
+                        first.made(),
+                        first.certificate(),
+                        second.seed());
+        final KeyStock.Drawn otherId =
+                new KeyStock.Drawn(
+                        first.name(),
+                        first.principal(),
+                        first.key(),
+                        first.until(),
+                        first.made(),
+                        signAs(
+                                "certifier",
+                                first.key(),
+                                first.principal(),
+                                "some-other-id",
+                                "-1m",
+                                stamp(until)),
+                        first.seed());
+
+        assertThatThrownBy(() -> fromStock(foreignSeed))
+                .as("the seed is not the key's")
+                .isInstanceOf(TaskCertification.Refused.class);
+        assertThatThrownBy(() -> fromStock(otherId))
+                .as("the key id is not the key's name")
+                .isInstanceOf(TaskCertification.Refused.class);
+        assertThat(fromStock(first).principal()).isEqualTo(first.principal());
+    }
+
+    @Test
+    void aStockCertificateOfAForeignSignerAPrincipalOrPastItsEndIsRefusedWhenATaskTakesIt()
+            throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(1, until);
+        final KeyStock.Drawn drawn =
+                stock.draw(PROJECT, PURPOSE, stock.left(PROJECT, PURPOSE).get(0).name(), "c-1")
+                        .orElseThrow();
+
+        for (final String line :
+                List.of(
+                        sign("stranger", drawn.key(), drawn.principal(), "-1m", stamp(until)),
+                        sign(
+                                "certifier",
+                                drawn.key(),
+                                "task:" + PROJECT + ":ahead-00000000",
+                                "-1m",
+                                stamp(until)),
+                        sign(
+                                "certifier",
+                                drawn.key(),
+                                drawn.principal(),
+                                "-3d",
+                                stamp(now.instant().minus(Duration.ofDays(1)))))) {
+            final KeyStock.Drawn bad =
+                    new KeyStock.Drawn(
+                            drawn.name(),
+                            drawn.principal(),
+                            drawn.key(),
+                            drawn.until(),
+                            drawn.made(),
+                            line,
+                            drawn.seed());
+            assertThatThrownBy(() -> fromStock(bad)).isInstanceOf(TaskCertification.Refused.class);
+        }
+    }
+
+    @Test
+    void aDiscardedKeyIsNotInTheStockAgainAndLeavesNoCopyBehind() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(2, until);
+        final String name = stock.left(PROJECT, PURPOSE).get(0).name();
+        final String container = "porelo-demo-" + name;
+        final KeyStock.Drawn drawn = stock.draw(PROJECT, PURPOSE, name, container).orElseThrow();
+
+        stock.discard(PROJECT, drawn, container);
+
+        assertThat(stock.left(PROJECT, PURPOSE))
+                .extracting(KeyStock.Left::name)
+                .as("only the other key is left")
+                .doesNotContain(name)
+                .hasSize(1);
+        assertThat(
+                        context.vault().read(context.opener().orElseThrow()).keySet().stream()
+                                .filter(each -> each.contains(name)))
+                .isEmpty();
+    }
+
+    private TaskCertification.Issued fromStock(KeyStock.Drawn drawn) {
+        return TaskCertification.fromStock(
+                drawn, PROJECT, List.of(certifier), Duration.ofDays(7), now);
+    }
+
     private void certifyAll(int count, Instant until) throws Exception {
         final List<String> lines = new ArrayList<>();
         for (final KeyStock.Wanted each : stock.keyStock(PROJECT, PURPOSE, count, until).wanted()) {

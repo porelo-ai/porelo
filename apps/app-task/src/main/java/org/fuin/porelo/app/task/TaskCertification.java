@@ -180,6 +180,70 @@ public final class TaskCertification {
         final String[] fields = key.authorizedKeysLine().split(" ");
         final String publicKey = fields[0] + " " + fields[1];
         final String line = certifier.certify(publicKey, principal, keyId, now.plus(validity));
+        return accepted(project, principal, key, publicKey, line, certifiers, validity, now);
+    }
+
+    /**
+     * Takes a certified key a start drew from a stock as the key of the task it names, under the
+     * checks a certificate of a start is held to.
+     *
+     * @param project The task's project.
+     * @param drawn The key and its certificate, as the stock kept them.
+     * @param certifiers The keys allowed to certify the project's tasks.
+     * @param validity How long a certificate may hold.
+     * @param clock The time.
+     * @return The key, its certificate and the gate's lines.
+     * @throws Refused If the certificate is not accepted now.
+     */
+    static Issued fromStock(
+            KeyStock.Drawn drawn,
+            String project,
+            List<String> certifiers,
+            Duration validity,
+            Clock clock) {
+        if (certifiers.isEmpty()) {
+            throw new Refused("no key of project " + project + "'s members may certify it");
+        }
+        final SigningKey key;
+        try {
+            key =
+                    new SigningKey(
+                            java.util.Base64.getDecoder().decode(drawn.seed()),
+                            "porelo stock " + project + " " + drawn.name());
+        } catch (IllegalArgumentException | org.fuin.porelo.vault.VaultException ex) {
+            throw new Refused("the stock's private key does not read");
+        }
+        final String[] fields = key.authorizedKeysLine().split(" ");
+        if (!(fields[0] + " " + fields[1]).equals(drawn.key())) {
+            throw new Refused("the stock's private key is not the key its certificate is for");
+        }
+        try {
+            if (!SshCertificate.read(drawn.certificate()).keyId().equals(drawn.name())) {
+                throw new Refused("the certificate's key id is not the key's name " + drawn.name());
+            }
+        } catch (CardException ex) {
+            throw new Refused("the task's certificate is not accepted: " + ex.getMessage());
+        }
+        return accepted(
+                project,
+                drawn.principal(),
+                key,
+                drawn.key(),
+                drawn.certificate(),
+                certifiers,
+                validity,
+                clock.instant());
+    }
+
+    private static Issued accepted(
+            String project,
+            String principal,
+            SigningKey key,
+            String publicKey,
+            String line,
+            List<String> certifiers,
+            Duration validity,
+            Instant now) {
         final SshCertificate certificate;
         try {
             certificate = SshCertificate.read(line);

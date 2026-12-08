@@ -2547,6 +2547,72 @@ public class TaskRunCommandTest {
     }
 
     @Test
+    void aCertifiedAheadStartWithANameOrWithoutACallerKeyIsRefusedBeforeAnyQuestion(
+            @TempDir Path dir) throws IOException {
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+
+        final int named =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        true,
+                        "y",
+                        "--certified-ahead",
+                        "nightly",
+                        "--caller-key",
+                        "k",
+                        "shop",
+                        "--detach");
+        final String namedSaid = err.toString();
+        err.getBuffer().setLength(0);
+        final int keyless =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        true,
+                        "y",
+                        "--certified-ahead",
+                        "nightly",
+                        "--detach");
+
+        assertThat(named).isEqualTo(64);
+        assertThat(namedSaid).contains("--certified-ahead:").contains("takes no task name");
+        assertThat(keyless).isEqualTo(64);
+        assertThat(err.toString()).contains("--certified-ahead:").contains("needs a caller key");
+        assertThat(firstStartAsked).as("nothing is asked").isEmpty();
+    }
+
+    @Test
+    void aCertifiedAheadStartWithNoNameInACheckoutHoldingATaskCreatesANewOneAndAsksNothing(
+            @TempDir Path dir) throws IOException {
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+        firstStartAt(context(dir, true), checkout, true, "y", "--attach", "shell", "--detach");
+        out.getBuffer().setLength(0);
+        err.getBuffer().setLength(0);
+        runner.answering("ps", SHOP_TASK);
+        taskAnswer = "y";
+
+        final int code =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        true,
+                        "y",
+                        "--certified-ahead",
+                        "nightly",
+                        "--caller-key",
+                        "k",
+                        "--detach");
+
+        assertThat(taskAsked).as("the checkout's task is not offered").isEmpty();
+        assertThat(out.toString())
+                .doesNotContain("the one started from this checkout")
+                .doesNotContain("named after its repository");
+        assertThat(code).as("the stock holds no key, so it waits").isEqualTo(69);
+        assertThat(err.toString()).contains("holds no certified key");
+    }
+
+    @Test
     void aSecondStartWithNoNameAtATerminalAndAYesStartsTheTaskThereAgain(@TempDir Path dir)
             throws IOException {
         final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
