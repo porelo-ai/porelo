@@ -1700,61 +1700,57 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
 
         // Starting the task is the domain's job; what this class adds is the terminal. The daemon
         // builds the same request and gets the same behavior without running a CLI.
-        final TaskLaunch launch =
-                new TaskLaunch(
-                                context,
-                                LaunchRequest.builder()
-                                        .task(task)
-                                        .projectFile(projectFile)
-                                        .agentName(agentName)
-                                        .providerName(providerName)
-                                        .credentialType(credentialType)
-                                        .tokenHours(tokenHours)
-                                        .upstream(upstream)
-                                        .noGate(noGate)
-                                        .dryRun(dryRun)
-                                        .clearance(clearance)
-                                        .keep(!rm)
-                                        .mode(mode())
-                                        .prompt(prompt)
-                                        .model(model)
-                                        .maxTurns(maxTurns)
-                                        .minutes(
-                                                minutesGiven == null
-                                                        ? StartMinutes.defaultFor(projectFile)
-                                                        : minutes)
-                                        .repository(repository)
-                                        .credentials(credentials)
-                                        .parameters(given)
-                                        .branch(branch)
-                                        .subagents(subagents)
-                                        .base(base)
-                                        // Only the person's own word: a name taken from the
-                                        // repository is no name anybody gave.
-                                        .named(
-                                                spec.commandLine()
-                                                                        .getParseResult()
-                                                                        .hasMatchedPositional(0)
-                                                                || nameGiven
-                                                        ? task
-                                                        : null)
-                                        .shortName(shortName)
-                                        .allRepositories(allRepositories)
-                                        .screenGiven(screeningGiven())
-                                        .result(result)
-                                        .readOnly(readOnly)
-                                        .given(givenRead)
-                                        .effort(effort)
-                                        .stopOnExit(stopOnExit)
-                                        .endWithAgent(endWithAgent)
-                                        .build(),
-                                new StartSteps(step -> StartSteps.render(out, step), err))
+        final LaunchRequest request =
+                LaunchRequest.builder()
+                        .task(task)
+                        .projectFile(projectFile)
+                        .agentName(agentName)
+                        .providerName(providerName)
+                        .credentialType(credentialType)
+                        .tokenHours(tokenHours)
+                        .upstream(upstream)
+                        .noGate(noGate)
+                        .dryRun(dryRun)
+                        .clearance(clearance)
+                        .keep(!rm)
+                        .mode(mode())
+                        .prompt(prompt)
+                        .model(model)
+                        .maxTurns(maxTurns)
+                        .minutes(
+                                minutesGiven == null
+                                        ? StartMinutes.defaultFor(projectFile)
+                                        : minutes)
+                        .repository(repository)
+                        .credentials(credentials)
+                        .parameters(given)
+                        .branch(branch)
+                        .subagents(subagents)
+                        .base(base)
+                        // Only the person's own word: a name taken from the
+                        // repository is no name anybody gave.
+                        .named(
+                                spec.commandLine().getParseResult().hasMatchedPositional(0)
+                                                || nameGiven
+                                        ? task
+                                        : null)
+                        .shortName(shortName)
+                        .allRepositories(allRepositories)
+                        .screenGiven(screeningGiven())
+                        .result(result)
+                        .readOnly(readOnly)
+                        .given(givenRead)
+                        .effort(effort)
+                        .stopOnExit(stopOnExit)
+                        .endWithAgent(endWithAgent)
+                        .build();
+        final LaunchOptions.Builder options =
+                LaunchOptions.builder(request)
                         // What a refusal would name is offered at a terminal instead; a script or a
                         // pipe is refused as before.
                         .offering(offer(noInput, yes, Offer.atTerminal(), err))
                         // Only where the host is in test mode; --yes answers, a script without it
-                        // is
-                        // refused as before.
+                        // is refused as before.
                         .startingUncertified(
                                 yes,
                                 noInput || dryRun || !terminal.getAsBoolean()
@@ -1770,23 +1766,29 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         .askingToLeaveDefault(
                                 noInput || dryRun || !terminal.getAsBoolean()
                                         ? Offer.NOBODY
-                                        : new Offer(leaveDefaultAnswered(), false, yes, err));
-        launch.whenRunBegins(runBegins);
+                                        : new Offer(leaveDefaultAnswered(), false, yes, err))
+                        .whenRunBegins(runBegins);
         if (minutesGiven == null) {
             // A task brought back from its inbox keeps the limit its own start recorded.
-            launch.keepingRecordedLimit();
+            options.keepingRecordedLimit();
         }
         final GivenScreen.Filter screening = givenFilter;
         if (screening != null) {
-            launch.screeningGivenBy(screening);
+            options.screeningGivenBy(screening);
         }
         if (certifyStdin) {
-            launch.certifyingOver(
+            options.certifyingOver(
                     new java.io.BufferedReader(
                             new java.io.InputStreamReader(
                                     System.in, java.nio.charset.StandardCharsets.UTF_8)),
                     out);
         }
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        request,
+                        new StartSteps(step -> StartSteps.render(out, step), err),
+                        options.build());
 
         // A person at a terminal who typed 'start' wants to work in the task, running or not; a
         // script is answered with RUNNING as before, so it never hangs in a session. One who gave

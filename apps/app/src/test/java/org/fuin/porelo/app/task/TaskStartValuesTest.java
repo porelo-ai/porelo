@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -6,8 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloPaths;
-import org.fuin.porelo.app.task.CommandMask;
-import org.fuin.porelo.app.task.TaskLaunch;
+import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -44,13 +43,13 @@ class TaskStartValuesTest {
                 state.resolve(TaskInventory.PARAMETERS_FILE),
                 "{\"DEPLOY_ID\":{\"values\":[\"FAKEdeploy1234\"],\"origin\":\"command line\"}}");
 
-        final CommandMask mask = new CommandMask(TaskLaunch.startValues(paths, TASK));
+        final CommandMask mask = new CommandMask(AgentRun.startValues(paths, TASK));
 
         assertThat(mask.mask("echo FAKEdeploy1234")).isEqualTo("echo ***");
     }
 
     @Test
     void aTaskWithoutARecordOfItsValuesHasNone() {
-        assertThat(TaskLaunch.startValues(paths(), TASK)).isEmpty();
+        assertThat(AgentRun.startValues(paths(), TASK)).isEmpty();
     }
 }

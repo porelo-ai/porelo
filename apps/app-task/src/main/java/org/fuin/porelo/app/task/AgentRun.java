@@ -31,7 +31,7 @@ final class AgentRun {
 
     private final AgentRunPorts ports;
 
-    private java.util.function.@Nullable Consumer<String> runLines;
+    private final java.util.function.@Nullable Consumer<String> runLines;
 
     private @Nullable RunResult runResult;
 
@@ -46,14 +46,18 @@ final class AgentRun {
      * @param installedAgents Where the installed agents come from; each answer is the caller's to
      *     close.
      * @param ports What the run asks of the launch it belongs to.
+     * @param runLines Where the lines of the start's run go as it writes them, as the agent shows
+     *     them; may block, which never holds the run. {@code null} for nowhere.
      */
     AgentRun(
             final PoreloContext context,
             final java.util.function.Supplier<InstalledAgents> installedAgents,
-            final AgentRunPorts ports) {
+            final AgentRunPorts ports,
+            final java.util.function.@Nullable Consumer<String> runLines) {
         this.context = context;
         this.installedAgents = installedAgents;
         this.ports = ports;
+        this.runLines = runLines;
     }
 
     /**
@@ -123,15 +127,6 @@ final class AgentRun {
         } finally {
             ports.steps().clear();
         }
-    }
-
-    /**
-     * Has the lines of this start's run sent as it writes them, as the agent shows them.
-     *
-     * @param lines Where each line goes; may block, which never holds the run.
-     */
-    public void followRun(java.util.function.Consumer<String> lines) {
-        this.runLines = lines;
     }
 
     /**

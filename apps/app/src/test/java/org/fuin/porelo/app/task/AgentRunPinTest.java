@@ -87,12 +87,20 @@ class AgentRunPinTest {
     }
 
     private TaskLaunch launcher(final PoreloContext context, final LaunchRequest request) {
+        return launcher(context, request, LaunchOptions.builder(request).build());
+    }
+
+    private TaskLaunch launcher(
+            final PoreloContext context, final LaunchRequest request, final LaunchOptions options) {
         return new TaskLaunch(
                 context,
                 request,
                 new StartSteps(step -> {}, new PrintWriter(new StringWriter())),
                 new HostPerson(context),
-                null);
+                null,
+                org.fuin.porelo.app.model.OrganizationProjects.of(context),
+                context::agents,
+                options);
     }
 
     private void runsAsPreview(final PoreloContext context) throws IOException {
@@ -189,9 +197,13 @@ class AgentRunPinTest {
         StartRunPinTest.profile(context, FixtureAgent.name(), "low");
         runsAsPreview(context);
         final Path file = StartRunPinTest.projectFile(dir, StartRunPinTest.MINIMAL);
-        final TaskLaunch launch = launcher(context, StartRunPinTest.request(file).build());
         final List<String> shown = new java.util.ArrayList<>();
-        launch.followRun(shown::add);
+        final LaunchRequest request = StartRunPinTest.request(file).build();
+        final TaskLaunch launch =
+                launcher(
+                        context,
+                        request,
+                        LaunchOptions.builder(request).followRun(shown::add).build());
 
         final StartResult back =
                 StartRunPinTest.endingWith(

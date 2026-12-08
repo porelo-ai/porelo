@@ -408,36 +408,39 @@ class CertifiedAheadStartTest {
             final java.util.function.Consumer<org.fuin.porelo.app.model.StartStep> seen)
             throws IOException {
         final Path file = Files.writeString(dir.resolve("project.yml"), PROJECT_FILE);
+        final LaunchRequest launchRequest =
+                LaunchRequest.builder()
+                        .task("shell")
+                        .projectFile(file)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .mode(TaskMode.SHELL)
+                        .minutes(1)
+                        .repository("p")
+                        .prompt(prompt)
+                        .build();
         return new TaskLaunch(
-                        context,
-                        LaunchRequest.builder()
-                                .task("shell")
-                                .projectFile(file)
-                                .agentName(null)
-                                .providerName(null)
-                                .credentialType(null)
-                                .tokenHours(8)
-                                .upstream(null)
-                                .noGate(false)
-                                .dryRun(false)
-                                .clearance("deny")
-                                .keep(true)
-                                .mode(TaskMode.SHELL)
-                                .minutes(1)
-                                .repository("p")
-                                .prompt(prompt)
-                                .build(),
-                        new StartSteps(
-                                step -> {
-                                    leftDuring.add(stock.left("p", PURPOSE).size());
-                                    heldDuring.add(heldByTasks());
-                                    seen.accept(step);
-                                },
-                                new PrintWriter(new StringWriter())),
-                        new HostPerson(context),
-                        null)
-                .keyedBy(key)
-                .certifiedAhead(purpose);
+                context,
+                launchRequest,
+                new StartSteps(
+                        step -> {
+                            leftDuring.add(stock.left("p", PURPOSE).size());
+                            heldDuring.add(heldByTasks());
+                            seen.accept(step);
+                        },
+                        new PrintWriter(new StringWriter())),
+                new HostPerson(context),
+                null,
+                org.fuin.porelo.app.model.OrganizationProjects.of(context),
+                context::agents,
+                LaunchOptions.builder(launchRequest).keyedBy(key).certifiedAhead(purpose).build());
     }
 
     private StartResult launch(final TaskLaunch launch) {

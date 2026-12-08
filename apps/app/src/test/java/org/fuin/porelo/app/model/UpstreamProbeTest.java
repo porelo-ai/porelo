@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.AccountConfig;
 import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.task.LaunchOptions;
 import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -113,31 +114,37 @@ class UpstreamProbeTest {
                                 "git",
                                 org.fuin.porelo.core.credential.Credential.Source.AGENT));
         final var questions = new java.util.ArrayList<String>();
+        final LaunchRequest launchRequest =
+                LaunchRequest.builder()
+                        .task("task")
+                        .projectFile(dir.resolve("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(UPSTREAM)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .build();
         final var launch =
                 new TaskLaunch(
-                                context,
-                                LaunchRequest.builder()
-                                        .task("task")
-                                        .projectFile(dir.resolve("project.yml"))
-                                        .agentName(null)
-                                        .providerName(null)
-                                        .credentialType(null)
-                                        .tokenHours(8)
-                                        .upstream(UPSTREAM)
-                                        .noGate(false)
-                                        .dryRun(false)
-                                        .clearance("deny")
-                                        .keep(true)
-                                        .build())
-                        .offering(
-                                new Offer(
-                                        question -> {
-                                            questions.add(question);
-                                            return null;
-                                        },
-                                        false,
-                                        false,
-                                        new java.io.PrintWriter(new java.io.StringWriter())));
+                        context,
+                        launchRequest,
+                        new StartSteps(step -> {}),
+                        LaunchOptions.builder(launchRequest)
+                                .offering(
+                                        new Offer(
+                                                question -> {
+                                                    questions.add(question);
+                                                    return null;
+                                                },
+                                                false,
+                                                false,
+                                                new java.io.PrintWriter(
+                                                        new java.io.StringWriter())))
+                                .build());
         final var finding =
                 new UpstreamProbe.Finding(
                         new UpstreamProbe.Answer(UpstreamProbe.Cause.KEY_REFUSED, "no agent", ""),
@@ -309,31 +316,37 @@ class UpstreamProbeTest {
         // ssh connects to forge.example, so a key stored as git.ssh.evil.example would be offered
         // there.
         final var questions = new java.util.ArrayList<String>();
+        final LaunchRequest launchRequest =
+                LaunchRequest.builder()
+                        .task("task")
+                        .projectFile(dir.resolve("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream("ssh://evil.example#@forge.example/x")
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .build();
         final var launch =
                 new TaskLaunch(
-                                context(dir),
-                                LaunchRequest.builder()
-                                        .task("task")
-                                        .projectFile(dir.resolve("project.yml"))
-                                        .agentName(null)
-                                        .providerName(null)
-                                        .credentialType(null)
-                                        .tokenHours(8)
-                                        .upstream("ssh://evil.example#@forge.example/x")
-                                        .noGate(false)
-                                        .dryRun(false)
-                                        .clearance("deny")
-                                        .keep(true)
-                                        .build())
-                        .offering(
-                                new Offer(
-                                        question -> {
-                                            questions.add(question);
-                                            return null;
-                                        },
-                                        false,
-                                        false,
-                                        new java.io.PrintWriter(new java.io.StringWriter())));
+                        context(dir),
+                        launchRequest,
+                        new StartSteps(step -> {}),
+                        LaunchOptions.builder(launchRequest)
+                                .offering(
+                                        new Offer(
+                                                question -> {
+                                                    questions.add(question);
+                                                    return null;
+                                                },
+                                                false,
+                                                false,
+                                                new java.io.PrintWriter(
+                                                        new java.io.StringWriter())))
+                                .build());
         final var finding =
                 new UpstreamProbe.Finding(
                         new UpstreamProbe.Answer(UpstreamProbe.Cause.KEY_REFUSED, "refused", ""),

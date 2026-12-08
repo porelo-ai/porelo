@@ -48,31 +48,36 @@ class HostKeyOfferTest {
         runner.answering("ssh-keyscan", ED25519 + "\n");
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        final LaunchRequest launchRequest =
+                LaunchRequest.builder()
+                        .task("t")
+                        .projectFile(dir.resolve("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("prompt")
+                        .keep(true)
+                        .minutes(60)
+                        .build();
         return new TaskLaunch(
-                        context,
-                        LaunchRequest.builder()
-                                .task("t")
-                                .projectFile(dir.resolve("project.yml"))
-                                .agentName(null)
-                                .providerName(null)
-                                .credentialType(null)
-                                .tokenHours(8)
-                                .upstream(null)
-                                .noGate(false)
-                                .dryRun(false)
-                                .clearance("prompt")
-                                .keep(true)
-                                .minutes(60)
-                                .build())
-                .offering(
-                        new Offer(
-                                question -> {
-                                    asked.add(question);
-                                    return asker.ask(question);
-                                },
-                                false,
-                                yes,
-                                null));
+                context,
+                launchRequest,
+                new org.fuin.porelo.app.model.StartSteps(step -> {}),
+                LaunchOptions.builder(launchRequest)
+                        .offering(
+                                new Offer(
+                                        question -> {
+                                            asked.add(question);
+                                            return asker.ask(question);
+                                        },
+                                        false,
+                                        yes,
+                                        null))
+                        .build());
     }
 
     @Test

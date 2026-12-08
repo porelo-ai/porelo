@@ -19,6 +19,7 @@ import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.task.LaunchExisting;
+import org.fuin.porelo.app.task.LaunchOptions;
 import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskLaunch;
@@ -669,26 +670,24 @@ class StartCredentialEffectsTest {
                 image: {from: 'ubuntu:24.04'}
                 credentials: {builds: elsewhere}
                 """);
-        final TaskLaunch launch =
-                new TaskLaunch(
-                        context,
-                        LaunchRequest.builder()
-                                .task("work")
-                                .projectFile(project)
-                                .agentName(AGENT)
-                                .providerName("provider-a")
-                                .credentialType(null)
-                                .tokenHours(8)
-                                .upstream(null)
-                                .noGate(false)
-                                .dryRun(false)
-                                .clearance("deny")
-                                .keep(true)
-                                .mode(TaskMode.UNATTENDED)
-                                .prompt("work")
-                                .minutes(1)
-                                .repository("p")
-                                .build());
+        final LaunchRequest request =
+                LaunchRequest.builder()
+                        .task("work")
+                        .projectFile(project)
+                        .agentName(AGENT)
+                        .providerName("provider-a")
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .mode(TaskMode.UNATTENDED)
+                        .prompt("work")
+                        .minutes(1)
+                        .repository("p")
+                        .build();
         final AgentSignInRuns runs =
                 new AgentSignInRuns(
                         new AgentSignInRuns.Machine() {
@@ -713,7 +712,12 @@ class StartCredentialEffectsTest {
                         },
                         Duration.ofSeconds(5),
                         Duration.ofMillis(10));
-        launch.waitingForSignIn(runs, true);
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        request,
+                        new org.fuin.porelo.app.model.StartSteps(step -> {}),
+                        LaunchOptions.builder(request).waitingForSignIn(runs, true).build());
         org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
                 Duration.ofSeconds(2),
                 () ->

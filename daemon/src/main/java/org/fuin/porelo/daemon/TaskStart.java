@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.task.LaunchExisting;
+import org.fuin.porelo.app.task.LaunchOptions;
 import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.Notice;
 import org.fuin.porelo.app.task.StartRefusal;
@@ -248,11 +249,8 @@ final class TaskStart {
                         asked.repository(),
                         org.fuin.porelo.app.gate.RunPlaceCheck.Forges.of(context),
                         reviews.checked());
-        final TaskLaunch launch =
-                new TaskLaunch(
-                                context,
-                                asked,
-                                new org.fuin.porelo.app.model.StartSteps(progress, answer.writer()))
+        final LaunchOptions.Builder options =
+                LaunchOptions.builder(asked)
                         .waitingForSignIn(signIns, flag(parameters, "waitForSignIn"))
                         .keyedBy(callerKey)
                         .certifiedAhead(certifiedAhead(parameters))
@@ -262,16 +260,20 @@ final class TaskStart {
                         .nameHeld(nameNote(unnamed));
         if (parameters.get("minutes") == null) {
             // A task brought back from its inbox keeps the limit its own start recorded.
-            launch.keepingRecordedLimit();
+            options.keepingRecordedLimit();
         }
         if (replies.streaming()) {
             // The run's own lines as it writes them, apart from Porelo's.
-            launch.followRun(line -> progress.stream().send(Map.of("runLine", line)));
+            options.followRun(line -> progress.stream().send(Map.of("runLine", line)));
         }
         if (flag(parameters, "certify") && replies.streaming()) {
-            launch.certifyingBy(certificates, certificateAsker());
+            options.certifyingBy(certificates, certificateAsker());
         }
-        return launch;
+        return new TaskLaunch(
+                context,
+                asked,
+                new org.fuin.porelo.app.model.StartSteps(progress, answer.writer()),
+                options.build());
     }
 
     private @Nullable String nameNote(

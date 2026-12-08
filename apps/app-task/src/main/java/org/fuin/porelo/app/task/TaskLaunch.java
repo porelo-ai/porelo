@@ -17,7 +17,6 @@ import org.fuin.porelo.app.base.OpenSshFloor;
 import org.fuin.porelo.app.base.OwnRepository;
 import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.ProjectRegistry;
 import org.fuin.porelo.app.base.SelectedProvider;
 import org.fuin.porelo.app.base.StartSpec;
@@ -42,7 +41,6 @@ import org.fuin.porelo.app.messaging.TaskGuideText;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.DefaultProject;
-import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.GrantRecord;
 import org.fuin.porelo.app.model.HostForgeAddress;
@@ -56,7 +54,6 @@ import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.RunPlace;
-import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.StartRules;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
@@ -66,7 +63,6 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.vault.AgentLogin;
-import org.fuin.porelo.app.vault.AgentSignInRuns;
 import org.fuin.porelo.app.vault.AuthorizationsNeeded;
 import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.app.vault.HostFollow;
@@ -229,8 +225,209 @@ public final class TaskLaunch {
 
     private final @Nullable Path starterAgent;
 
-    /** What this launch learns, settles and makes; its own, never shared. */
-    private final LaunchState launchState;
+    /** How the caller has this launch start, settled before it was made. */
+    private final LaunchOptions options;
+
+    /** What an early step of the start answers when the launch goes on: no end yet. */
+    private static final java.util.Optional<StartResult> CARRY_ON = java.util.Optional.empty();
+
+    // What the start asked and settled: the request, the repository, model, values and branch.
+
+    /** What to start. Replaced once, when a container name given as the task is taken apart. */
+    private LaunchRequest request;
+
+    /** What a start without a prompt runs an unattended task's agent with, or {@code null}. */
+    private @Nullable String inboxPrompt;
+
+    /**
+     * The repository the task works on, once the start has settled it; its agent is taken when
+     * {@code --agent} names none.
+     */
+    private org.fuin.porelo.core.project.@Nullable Repository workedOn;
+
+    /**
+     * The most subagents the task's agent may run at the same time, once the start has settled it
+     * from {@code --subagents} or the project file; none until then.
+     */
+    private int subagents;
+
+    /** What the start says {@link #subagents} came from, as a refusal names it. */
+    private String subagentsAsked = "--subagents 0";
+
+    /** The model the task runs on, once the start has settled it with its provider. */
+    private ModelChoice.Settled model = ModelChoice.Settled.AGENTS;
+
+    /** The model this call's run hands its agent: the settled one, or a task's recorded one. */
+    private @Nullable String runModel;
+
+    /** The effort this call's run hands its agent: the start's, or a task's recorded one. */
+    private @Nullable String runEffort;
+
+    /** The provider this task was brokered to, once settled, for its profile. */
+    private @Nullable String servingName;
+
+    /** The hash of the repository overrides this start applied before the fetch. */
+    private String ownSettingsHash = "";
+
+    /** Whether the repository's own settings were read, so they are read once per start. */
+    private boolean repositorySettingsRead;
+
+    /** The repository's own settings as they were read, or {@code null} when it has none. */
+    private RepositoryOwnSettings.@Nullable Found repositorySettings;
+
+    /**
+     * The commit this task's configuration was applied at, or "" for a project nobody follows.
+     * Whether a signature was checked on it is the follow's, and {@link
+     * ProjectSource.Found#verified()} says which.
+     *
+     * <p>A field rather than a local, because the start that labels the container happens inside a
+     * scope that captures it - and it is written once, where the project is resolved.
+     */
+    private String verifiedAt = "";
+
+    /** The branch and source this task starts from, once settled. */
+    private @Nullable TaskBase startingBranch;
+
+    /**
+     * The task's branch at the forge, settled when it is launched; {@code null} until then and for
+     * a task without a gate.
+     */
+    private @Nullable String forgeBranch;
+
+    /** The values the task was started with, settled when it is launched; empty until then. */
+    private java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> values =
+            java.util.Map.of();
+
+    /**
+     * The values each of the task's commits is asked to carry, by trailer name, settled when it is
+     * launched; empty until then and for a task without a gate.
+     */
+    private java.util.Map<String, java.util.List<String>> trailers = java.util.Map.of();
+
+    /** The project's other credentials, resolved when the task is launched; empty until then. */
+    private java.util.Map<String, Destination> extras = java.util.Map.of();
+
+    /** The parts and place this task records once it is made, or {@code null} without a gate. */
+    private @Nullable RunPlace recordedPlace;
+
+    /** Whether this start goes on without a certificate, once the host and the person said. */
+    private @Nullable Boolean uncertified;
+
+    /** The repository of {@code default} the person said to take out once this start is through. */
+    private @Nullable String leaveDefault;
+
+    /** Whether this launch said already that a project of the organization names its repository. */
+    private boolean namedInDefaultSaid;
+
+    /** Asks the host to follow before a new task on a host; a test puts a stand-in here. */
+    private CentralFreshness.@Nullable Follow follow;
+
+    /** What the running {@code launchSteps} call settled so far; made new for every call. */
+    private Underway underway = new Underway();
+
+    // Why the start was refused, as its caller reads it after.
+
+    /** Why the upstream could not be read, when that refused this start. */
+    private UpstreamProbe.@Nullable Answer unreadableUpstream;
+
+    /**
+     * The way the person took instead of a refusal: {@code "shell"}, or {@code "name:<name>"}; or
+     * none.
+     */
+    private @Nullable String retry;
+
+    /** Why the start that brought a task back was refused for its parts, or null. */
+    private @Nullable PartsRefused partsRefused;
+
+    /** The branch another task of this machine holds, when that refused the start. */
+    private @Nullable BranchTaken heldElsewhere;
+
+    /** The exit code of a start refused for its credentials without a typed refusal. */
+    private int credentialCheckCode = 69;
+
+    /** The start's refusal for its model credential, or {@code null}. */
+    private @Nullable CredentialRefusal credentialRefusal;
+
+    /** The host's refusal of the start in its own words, or {@code null}. */
+    private @Nullable String hostRefusal;
+
+    /** The refusal of a start whose caller's key a task of the project has or had. */
+    private CallerKeyClaims.@Nullable Used callerKeyUsed;
+
+    /** The refusal of a start whose stock had no key of its purpose left. */
+    private @Nullable NoCertifiedKey noCertifiedKey;
+
+    /** Why a start whose reservation found the vault shut is refused. */
+    private StartRefusal reservationVaultRefusal = StartRefusal.VAULT_LOCKED;
+
+    // What the start holds and made, until it is given back, spent or taken back.
+
+    /** The reservation of the task's name, until the task is made or the reservation freed. */
+    private TaskReservations.@Nullable Lease reservation;
+
+    /** The refusal of a start whose container name another task holds, or {@code null}. */
+    private TaskReservations.@Nullable ContainerNameTaken nameTaken;
+
+    /** The claim this start made of its caller's key, until the task is made or the claim freed. */
+    private CallerKeyClaims.@Nullable Held callerKeyClaim;
+
+    /** Whether the claim of the caller's key was told the task is made. */
+    private boolean callerKeyMade;
+
+    /**
+     * The key this start drew from the stock, until the task is made from it or it is given back.
+     */
+    private KeyStock.@Nullable Drawn drawn;
+
+    /** The project the drawn key was drawn for. */
+    private String drawnProject = "";
+
+    /** The container the drawn key was drawn for. */
+    private String drawnContainer = "";
+
+    /** Whether the container the drawn key belongs to was begun, which spends the key. */
+    private boolean drawnSpent;
+
+    /** Whether this start has begun to make things under its name: from its enrolment on. */
+    private boolean enrolling;
+
+    /**
+     * Whether a start that made things under its name, but no container, took all of them back: its
+     * claim then protects nothing and would block a vault clear and a lockout.
+     */
+    private boolean forgotten;
+
+    /**
+     * The project this start made what a task has in it for, its mailbox and its conversations, or
+     * {@code null} when it made nothing yet.
+     */
+    private @Nullable Project enrolledIn;
+
+    /**
+     * Whether this start took the task into its project's conversations: one that reads another
+     * task's work is taken into none, and has no account there to retire.
+     */
+    private boolean enrolledInConversations;
+
+    /** Whether a start that fails now removes its container rather than keeping it to resume. */
+    private boolean discarding;
+
+    /** What this run started on the host, written out so a later start can bring them back. */
+    private final java.util.List<TaskHelpers.Helper> startedHelpers = new java.util.ArrayList<>();
+
+    /** What takes back what the current launch made, run when it ends. */
+    private LaunchUndo undo = new LaunchUndo();
+
+    // How the last run ended, for the clean-up after it.
+
+    /** Whether the last run was left open because the machine goes down: nothing ends it here. */
+    private boolean leftOpen;
+
+    /** Whether the last clean-up left something running, or failed. */
+    private boolean cleanUpFailed;
+
+    /** The last run whose clean-up is still to come, or {@code null}. */
+    private @Nullable String uncleaned;
 
     private final LaunchCleanup cleanup;
 
@@ -283,15 +480,15 @@ public final class TaskLaunch {
             final Project project,
             final java.nio.file.Path projectFile,
             final StartNotices notices) {
-        String refused = ModelChoice.refusal(launchState.request.model(), "the model asked for");
+        String refused = ModelChoice.refusal(request.model(), "the model asked for");
         if (refused == null) {
             refused = ModelChoice.unknownProvider(project, context.providers().keySet());
         }
-        if (refused == null && agent == null && launchState.request.model() != null) {
+        if (refused == null && agent == null && request.model() != null) {
             // Recorded on a task no agent runs in, it would be shown as a model nothing uses.
             refused =
                     "no agent runs in this task, so the model "
-                            + launchState.request.model()
+                            + request.model()
                             + " would change nothing; start it without --model";
         }
         SelectedProvider serving = null;
@@ -303,32 +500,29 @@ public final class TaskLaunch {
             }
         }
         if (refused == null) {
-            launchState.model =
+            model =
                     ModelChoice.settle(
-                            launchState.request.model(),
-                            project,
-                            serving == null ? null : serving.name());
-            launchState.runModel = launchState.model.model();
+                            request.model(), project, serving == null ? null : serving.name());
+            runModel = model.model();
         }
         if (refused == null
-                && launchState.model.model() != null
+                && model.model() != null
                 && agent != null
                 && agent.definition().headless().modelFlag() == null) {
             refused =
                     agent.name()
                             + " does not take a model, so "
-                            + launchState.model.model()
-                            + (org.fuin.porelo.core.project.ModelDefault.START.equals(
-                                            launchState.model.from())
+                            + model.model()
+                            + (org.fuin.porelo.core.project.ModelDefault.START.equals(model.from())
                                     ? " would change nothing; start it without --model"
                                     : " named by the "
-                                            + launchState.model.from()
+                                            + model.from()
                                             + " file for "
                                             + (serving == null ? "its provider" : serving.name())
                                             + " would change nothing; start another agent, or"
                                             + " remove it from the file");
         }
-        if (refused == null && launchState.request.parent() != null && agent != null) {
+        if (refused == null && request.parent() != null && agent != null) {
             // A file that allows no endpoint has no list to hold a start to; one that cannot be
             // read allows nothing.
             java.util.@Nullable Optional<org.fuin.porelo.core.project.McpEndpoint> endpoint;
@@ -339,28 +533,26 @@ public final class TaskLaunch {
             }
             if (endpoint == null
                     || endpoint.isPresent()
-                            && !endpoint.get().allows(agent.name(), launchState.model.model())) {
+                            && !endpoint.get().allows(agent.name(), model.model())) {
                 refused =
                         "the project file's mcp.agents does not allow "
                                 + agent.name()
-                                + (launchState.model.model() == null
+                                + (model.model() == null
                                         ? " on its own default model"
-                                        : " with model " + launchState.model.model());
+                                        : " with model " + model.model());
             }
         }
         if (refused != null) {
             return refused;
         }
-        if (launchState.model.model() != null) {
+        if (model.model() != null) {
             say(
                     notices,
                     "model          "
-                            + launchState.model.model()
-                            + (launchState.model.label().isEmpty()
-                                    ? ""
-                                    : " (" + launchState.model.label() + ")")
+                            + model.model()
+                            + (model.label().isEmpty() ? "" : " (" + model.label() + ")")
                             + "  (from "
-                            + launchState.model.from()
+                            + model.from()
                             + ")");
         }
         return null;
@@ -460,6 +652,27 @@ public final class TaskLaunch {
         this(context, request, steps, new HostPerson(context), agentSocket());
     }
 
+    /**
+     * Creates a launch with progress, started as its options say.
+     *
+     * @param context The machine.
+     * @param request What to start.
+     * @param steps Where progress goes.
+     * @param options How the caller has it start.
+     */
+    public TaskLaunch(
+            PoreloContext context, LaunchRequest request, StartSteps steps, LaunchOptions options) {
+        this(
+                context,
+                request,
+                steps,
+                new HostPerson(context),
+                agentSocket(),
+                OrganizationProjects.of(context),
+                context::agents,
+                options);
+    }
+
     /** Creates a launch with the host's helper and the starter's SSH agent. */
     TaskLaunch(
             PoreloContext context,
@@ -490,20 +703,46 @@ public final class TaskLaunch {
             @Nullable Path starterAgent,
             OrganizationProjects projects,
             java.util.function.Supplier<InstalledAgents> agents) {
+        this(
+                context,
+                request,
+                steps,
+                host,
+                starterAgent,
+                projects,
+                agents,
+                LaunchOptions.builder(request).build());
+    }
+
+    /**
+     * Creates a launch with the host's project files and helpers, the agents it opens and the
+     * options its caller gave.
+     */
+    TaskLaunch(
+            PoreloContext context,
+            LaunchRequest request,
+            StartSteps steps,
+            HostPerson host,
+            @Nullable Path starterAgent,
+            OrganizationProjects projects,
+            java.util.function.Supplier<InstalledAgents> agents,
+            LaunchOptions options) {
         this.context = context;
+        this.options = options;
         this.records = new TaskRecords(context);
         this.installedAgents = agents;
-        this.launchState = new LaunchState(request);
+        this.request = request;
+        this.runEffort = request.effort();
         this.cleanup = new LaunchCleanup(context, cleanupPort());
         this.credentialChecks =
                 new StartCredentialChecks(
                         context,
-                        () -> launchState.request,
+                        () -> this.request,
                         this::credentials,
                         this::wiring,
-                        () -> launchState.offer,
-                        () -> java.util.Optional.ofNullable(launchState.signIns),
-                        () -> launchState.waitForSignIn,
+                        () -> options.offer(),
+                        () -> java.util.Optional.ofNullable(options.signIns()),
+                        () -> options.waitForSignIn(),
                         this::startContainer,
                         this::signInCommand,
                         this::signIn);
@@ -512,7 +751,7 @@ public final class TaskLaunch {
         this.host = host;
         this.projects = projects;
         this.starterAgent = starterAgent;
-        this.agentRun = new AgentRun(context, agents, agentRunPorts());
+        this.agentRun = new AgentRun(context, agents, agentRunPorts(), options.runLines());
     }
 
     private LaunchCleanup.Port cleanupPort() {
@@ -520,7 +759,7 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public boolean keep() {
-                return launchState.request.keep();
+                return request.keep();
             }
 
             /** {@inheritDoc} */
@@ -532,31 +771,31 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public boolean discarding() {
-                return launchState.discarding;
+                return discarding;
             }
 
             /** {@inheritDoc} */
             @Override
             public @Nullable Project enrolledIn() {
-                return launchState.enrolledIn;
+                return enrolledIn;
             }
 
             /** {@inheritDoc} */
             @Override
             public boolean enrolledInConversations() {
-                return launchState.enrolledInConversations;
+                return enrolledInConversations;
             }
 
             /** {@inheritDoc} */
             @Override
             public void cleanUpFailed() {
-                launchState.cleanUpFailed = true;
+                cleanUpFailed = true;
             }
 
             /** {@inheritDoc} */
             @Override
             public void forgotten(final boolean all) {
-                launchState.forgotten = all;
+                forgotten = all;
             }
 
             /** {@inheritDoc} */
@@ -572,25 +811,25 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public LaunchRequest request() {
-                return launchState.request;
+                return request;
             }
 
             /** {@inheritDoc} */
             @Override
             public org.fuin.porelo.core.project.@Nullable Repository workedOn() {
-                return launchState.workedOn;
+                return workedOn;
             }
 
             /** {@inheritDoc} */
             @Override
             public Offer offer() {
-                return launchState.offer;
+                return options.offer();
             }
 
             /** {@inheritDoc} */
             @Override
             public boolean noAgent() {
-                return launchState.startParts.parts().noAgent();
+                return options.startParts().parts().noAgent();
             }
 
             /** {@inheritDoc} */
@@ -637,17 +876,6 @@ public final class TaskLaunch {
         };
     }
 
-    /**
-     * Asks the ecosystem adapters through another.
-     *
-     * @param asking Who asks an installed adapter.
-     * @return This launch.
-     */
-    public TaskLaunch configuringWith(final EcosystemDetector asking) {
-        launchState.adapters = asking;
-        return this;
-    }
-
     /** Says when a stopped task's recorded repository settings differ from the file now. */
     private void settingsMovedOn(
             final java.nio.file.Path projectFile,
@@ -680,15 +908,15 @@ public final class TaskLaunch {
     /** A start uses the same settings snapshot to check credentials and to admit its files. */
     private RepositoryOwnSettings.@Nullable Found repositorySettings(
             Project project, Path file, org.fuin.porelo.core.project.Repository repository) {
-        if (!launchState.repositorySettingsRead) {
-            launchState.repositorySettings =
+        if (!repositorySettingsRead) {
+            repositorySettings =
                     DefaultProject.is(project.name())
                             ? RepositoryOwnSettings.of(context, file, repository)
                             : RepositoryOwnSettings.ofOrganization(
                                     context, file, project.name(), repository);
-            launchState.repositorySettingsRead = true;
+            repositorySettingsRead = true;
         }
-        return launchState.repositorySettings;
+        return repositorySettings;
     }
 
     private Project credentialProject(
@@ -708,16 +936,16 @@ public final class TaskLaunch {
             Path file,
             org.fuin.porelo.core.project.Repository repository,
             LaunchReporter reporter) {
-        launchState.credentialCheckCode = 69;
-        launchState.credentialRefusal = null;
+        credentialCheckCode = 69;
+        credentialRefusal = null;
         final StartRefusal refusal = credentialRefusalSteps(project, file, repository, reporter);
-        launchState.credentialCheckCode = StartCredentialChecks.codeOf(refusal);
+        credentialCheckCode = StartCredentialChecks.codeOf(refusal);
         return refusal;
     }
 
     /** Why a refused credential refuses, from what the check recorded of it. */
     private StartRefusal credentialReason() {
-        return StartCredentialChecks.reasonOf(launchState.credentialRefusal);
+        return StartCredentialChecks.reasonOf(credentialRefusal);
     }
 
     private @Nullable StartRefusal credentialRefusalSteps(
@@ -730,11 +958,11 @@ public final class TaskLaunch {
             return StartRefusal.WRONG_USE;
         }
         final boolean descriptionNeededForUsage =
-                launchState.subagents != 0
-                        || launchState.request.model() != null
-                        || launchState.request.effort() != null
+                subagents != 0
+                        || request.model() != null
+                        || request.effort() != null
                         || !effective.providers().isEmpty()
-                        || launchState.request.parent() != null;
+                        || request.parent() != null;
         // With no description-dependent usage to refuse, a missing other credential needs no
         // adapter.
         if (!descriptionNeededForUsage && !otherCredentialsReady(effective, reporter)) {
@@ -764,7 +992,7 @@ public final class TaskLaunch {
             if (refusesCredential(agent, reporter.notices())) {
                 return StartRefusal.CREDENTIAL_REFUSED;
             }
-            return refusesStartCredentials(agent, effective, launchState.request.mode(), reporter)
+            return refusesStartCredentials(agent, effective, request.mode(), reporter)
                     ? credentialReason()
                     : null;
         } catch (org.fuin.porelo.agent.api.AgentException ex) {
@@ -791,10 +1019,10 @@ public final class TaskLaunch {
 
     private boolean otherCredentialsReady(Project project, LaunchReporter reporter) {
         context.openIfShut(
-                !project.credentials().isEmpty() || !launchState.request.credentials().isEmpty(),
+                !project.credentials().isEmpty() || !request.credentials().isEmpty(),
                 true,
                 reporter.err());
-        return !refusesOtherCredentials(project, launchState.request.mode(), reporter.notices());
+        return !refusesOtherCredentials(project, request.mode(), reporter.notices());
     }
 
     /** Invalid usage must not be hidden by a missing or incompatible credential. */
@@ -803,8 +1031,8 @@ public final class TaskLaunch {
             org.fuin.porelo.core.project.Repository repository,
             LaunchReporter reporter) {
         try {
-            launchState.values = project.parameters().resolve(launchState.request.parameters());
-            launchState.trailers = filledTrailers(project, repository);
+            values = project.parameters().resolve(request.parameters());
+            trailers = filledTrailers(project, repository);
         } catch (ProjectException ex) {
             refuse(reporter, StartRefusal.WRONG_USE, true, String.valueOf(ex.getMessage()));
             return false;
@@ -812,7 +1040,7 @@ public final class TaskLaunch {
         if (!settleSubagents(project, new WarningsOnly(reporter.notices()))) {
             return false;
         }
-        final boolean ungated = launchState.request.noGate() || launchState.request.reads();
+        final boolean ungated = request.noGate() || request.reads();
         final String refused =
                 ungated
                         ? StartCheck.hostServicesWithoutAGate(project)
@@ -824,27 +1052,23 @@ public final class TaskLaunch {
                 reporter,
                 StartRefusal.WRONG_USE,
                 true,
-                (launchState.request.allRepositories()
+                (request.allRepositories()
                                 ? "--all-repositories: "
-                                : launchState.request.readOnly()
+                                : request.readOnly()
                                         ? "--read-only: "
-                                        : launchState.request.noGate() ? "--no-gate: " : "")
+                                        : request.noGate() ? "--no-gate: " : "")
                         + refused
-                        + (launchState.request.allRepositories()
+                        + (request.allRepositories()
                                 ? "; a task that reads them all has none"
-                                : launchState.request.readOnly()
+                                : request.readOnly()
                                         ? "; a task that reads its repository has none"
-                                        : launchState.request.noGate()
-                                                ? "; start it with its gate"
-                                                : ""));
+                                        : request.noGate() ? "; start it with its gate" : ""));
         return false;
     }
 
     /** Takes the container a task name gives for the task it is of, saying so as a notice. */
     private void adopt(Project project, StartNotices notices) {
-        launchState.request =
-                ProjectReading.adopted(
-                        launchState.request, project, launchParts().taskLookup(), notices);
+        request = ProjectReading.adopted(request, project, launchParts().taskLookup(), notices);
     }
 
     private LaunchParts launchParts() {
@@ -882,7 +1106,7 @@ public final class TaskLaunch {
      */
     public @Nullable LaunchExisting startExisting(final StartNotices notices, boolean goingIn) {
         final BringBackOutcome outcome =
-                new TaskBringBack(launchParts(), context, launchState.request, bringBackPorts())
+                new TaskBringBack(launchParts(), context, request, bringBackPorts())
                         .bringBack(notices, goingIn);
         return outcome instanceof BringBackOutcome.Answered answered
                 ? new LaunchExisting(
@@ -906,43 +1130,43 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public LaunchRequest request() {
-                return launchState.request;
+                return request;
             }
 
             /** {@inheritDoc} */
             @Override
             public void request(final LaunchRequest request) {
-                launchState.request = request;
+                TaskLaunch.this.request = request;
             }
 
             /** {@inheritDoc} */
             @Override
             public @Nullable String inboxPrompt() {
-                return launchState.inboxPrompt;
+                return inboxPrompt;
             }
 
             /** {@inheritDoc} */
             @Override
             public void inboxPrompt(final @Nullable String prompt) {
-                launchState.inboxPrompt = prompt;
+                inboxPrompt = prompt;
             }
 
             /** {@inheritDoc} */
             @Override
             public @Nullable String runModel() {
-                return launchState.runModel;
+                return runModel;
             }
 
             /** {@inheritDoc} */
             @Override
             public @Nullable String runEffort() {
-                return launchState.runEffort;
+                return runEffort;
             }
 
             /** {@inheritDoc} */
             @Override
             public int subagents() {
-                return launchState.subagents;
+                return subagents;
             }
 
             /** {@inheritDoc} */
@@ -951,51 +1175,51 @@ public final class TaskLaunch {
                     final int subagents,
                     final @Nullable String model,
                     final @Nullable String effort) {
-                launchState.subagents = subagents;
-                launchState.runModel = model;
-                launchState.runEffort = effort;
+                TaskLaunch.this.subagents = subagents;
+                runModel = model;
+                runEffort = effort;
             }
 
             /** {@inheritDoc} */
             @Override
             public boolean recordedLimit() {
-                return launchState.recordedLimit;
+                return options.recordedLimit();
             }
 
             /** {@inheritDoc} */
             @Override
             public Runnable runBegins() {
-                return launchState.runBegins;
+                return options.runBegins();
             }
 
             /** {@inheritDoc} */
             @Override
             public boolean leftOpen() {
-                return launchState.leftOpen;
+                return leftOpen;
             }
 
             /** {@inheritDoc} */
             @Override
             public void leftOpen(final boolean leftOpen) {
-                launchState.leftOpen = leftOpen;
+                TaskLaunch.this.leftOpen = leftOpen;
             }
 
             /** {@inheritDoc} */
             @Override
             public @Nullable String uncleaned() {
-                return launchState.uncleaned;
+                return uncleaned;
             }
 
             /** {@inheritDoc} */
             @Override
             public void uncleaned(final @Nullable String run) {
-                launchState.uncleaned = run;
+                uncleaned = run;
             }
 
             /** {@inheritDoc} */
             @Override
             public boolean cleanUpFailed() {
-                return launchState.cleanUpFailed;
+                return cleanUpFailed;
             }
 
             /** {@inheritDoc} */
@@ -1055,20 +1279,20 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public boolean certifiedAhead() {
-                return launchState.certifiedAhead != null;
+                return options.certifiedAhead() != null;
             }
 
             /** {@inheritDoc} */
             @Override
             public void credentialRefusal(final @Nullable CredentialRefusal refusal) {
-                launchState.credentialRefusal = refusal;
+                credentialRefusal = refusal;
             }
 
             /** {@inheritDoc} */
             @Override
             public LaunchRequest adopt(final Project project, final StartNotices notices) {
                 TaskLaunch.this.adopt(project, notices);
-                return launchState.request;
+                return request;
             }
 
             /** {@inheritDoc} */
@@ -1112,7 +1336,7 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public void startingBranch(final @Nullable TaskBase base) {
-                launchState.startingBranch = base;
+                startingBranch = base;
             }
 
             /** {@inheritDoc} */
@@ -1125,7 +1349,7 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public @Nullable PartsRefused partsRefused() {
-                return launchState.partsRefused;
+                return partsRefused;
             }
 
             /** {@inheritDoc} */
@@ -1145,19 +1369,17 @@ public final class TaskLaunch {
                 final Project effective =
                         worked == null
                                 ? project
-                                : credentialProject(
-                                        project, launchState.request.projectFile(), worked);
+                                : credentialProject(project, request.projectFile(), worked);
                 if (profile != null) {
                     final org.fuin.porelo.wire.TaskMode mode =
-                            refusesWithoutCredential(launchState.request.mode())
-                                    ? launchState.request.mode()
+                            StartCredentialChecks.refusesWithoutCredential(request.mode())
+                                    ? request.mode()
                                     : profile.mode();
                     return refusesRecordedCredentials(profile, container, effective, mode, reporter)
                             ? credentialReason()
                             : null;
                 }
-                return refusesOtherCredentials(
-                                effective, launchState.request.mode(), reporter.notices())
+                return refusesOtherCredentials(effective, request.mode(), reporter.notices())
                         ? credentialReason()
                         : null;
             }
@@ -1188,7 +1410,7 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public void beginRun(final String container, final RunPlace place) {
-                launchState.runStarts.begin(container, place);
+                options.runStarts().begin(container, place);
             }
 
             /** {@inheritDoc} */
@@ -1207,13 +1429,13 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public void nameTaken(final TaskReservations.ContainerNameTaken taken) {
-                launchState.nameTaken = taken;
+                nameTaken = taken;
             }
 
             /** {@inheritDoc} */
             @Override
             public StartRefusal reservationVaultRefusal() {
-                return launchState.reservationVaultRefusal;
+                return reservationVaultRefusal;
             }
 
             /** {@inheritDoc} */
@@ -1246,24 +1468,12 @@ public final class TaskLaunch {
     static final int RETRY = -2;
 
     /**
-     * Says, before the task line and in the reply, that an unnamed task took another name than its
-     * repository's because something held that one.
-     *
-     * @param note The line, or {@code null} when the first name was free.
-     * @return This launch.
-     */
-    public TaskLaunch nameHeld(final @Nullable String note) {
-        launchState.nameNote = note;
-        return this;
-    }
-
-    /**
      * Returns the line that says the task's name is not the first choice.
      *
      * @return The line, or {@code null}.
      */
     public @Nullable String nameNote() {
-        return launchState.nameNote;
+        return options.nameNote();
     }
 
     /**
@@ -1272,7 +1482,7 @@ public final class TaskLaunch {
      * @return {@code "shell"}, {@code "name:<name>"}, or {@code null}.
      */
     @Nullable String retry() {
-        return launchState.retry;
+        return retry;
     }
 
     /**
@@ -1308,34 +1518,6 @@ public final class TaskLaunch {
     }
 
     /**
-     * Offers what a refusal would name, through the given helper: at a terminal, a person is asked
-     * and the remedy run.
-     *
-     * @param offer The helper.
-     * @return This launch.
-     */
-    public TaskLaunch offering(final Offer offer) {
-        launchState.offer = offer;
-        return this;
-    }
-
-    /**
-     * Lets a start on a host whose root switched on {@code start-uncertified} go on without a
-     * certificate, after a warning and a yes. The host alone decides whether it may: no answer here
-     * starts a task uncertified on a host that is not in test mode.
-     *
-     * @param yes Whether {@code --yes} answers the question.
-     * @param asker Who is asked; {@link Offer.Asker#NOBODY} without a terminal or with {@code
-     *     --no-input}, which refuses unless {@code yes}.
-     * @return This launch.
-     */
-    public TaskLaunch startingUncertified(final boolean yes, final Offer.Asker asker) {
-        launchState.uncertifiedYes = yes;
-        launchState.uncertifiedAsker = asker;
-        return this;
-    }
-
-    /**
      * Whether this start goes on without a certificate: the host holds {@code start-uncertified},
      * the warning was said, and the person or {@code --yes} said yes. Asked once per start.
      */
@@ -1344,8 +1526,8 @@ public final class TaskLaunch {
      * question after it is asked of the person by the command, as before.
      */
     private boolean startsUncertified(final StartNotices notices) {
-        if (launchState.uncertified == null) {
-            final Offer.Asker asker = launchState.uncertifiedAsker;
+        if (uncertified == null) {
+            final Offer.Asker asker = options.uncertifiedAsker();
             boolean going = false;
             if (asker != null && host.switches().contains(HostPerson.START_UNCERTIFIED)) {
                 warn(
@@ -1353,7 +1535,7 @@ public final class TaskLaunch {
                         StartLines.PREFIX
                                 + "this host is in test mode, so the task starts WITHOUT a"
                                 + " certificate: what it passes on is vouched for by nobody");
-                if (launchState.uncertifiedYes) {
+                if (options.uncertifiedYes()) {
                     going = true;
                 } else {
                     final String answer = asker.ask("Start the task without the check? y/N");
@@ -1362,9 +1544,9 @@ public final class TaskLaunch {
                     going = given.equals("y") || given.equals("yes");
                 }
             }
-            launchState.uncertified = going;
+            uncertified = going;
         }
-        return launchState.uncertified;
+        return uncertified;
     }
 
     /** A task's name as a reader gives it: one ref component, no pattern. */
@@ -1406,29 +1588,6 @@ public final class TaskLaunch {
             return "holds a control character";
         }
         return null;
-    }
-
-    /**
-     * Starts this task with a key of its caller's own, which List and Watch give back on its row
-     * from then on: after a restart of the caller, of the daemon or of the machine, and after a
-     * start that failed once its container was made. A label never changes it, and a resume keeps
-     * it.
-     *
-     * @param key The key, or {@code null} or {@code ""} for none.
-     * @return This launch.
-     * @throws IllegalArgumentException When the key cannot be kept.
-     */
-    public TaskLaunch keyedBy(final @Nullable String key) {
-        if (key == null || key.isEmpty()) {
-            launchState.callerKey = null;
-            return this;
-        }
-        final String refused = callerKeyRefusal(key);
-        if (refused != null) {
-            throw new IllegalArgumentException("the caller's key " + refused);
-        }
-        launchState.callerKey = key;
-        return this;
     }
 
     /**
@@ -1486,39 +1645,12 @@ public final class TaskLaunch {
     }
 
     /**
-     * Starts this task from the oldest certified key of a purpose in the project's stock: the key
-     * names the task and leaves the stock, and the task starts certified, with no ssh agent asked,
-     * attended or not, with a workspace or without one. It always creates a new task. The caller's
-     * key is claimed before a key is drawn, and a start refused before its container is begun gives
-     * its key back.
-     *
-     * @param purpose The purpose, or {@code null} or {@code ""} for none.
-     * @return This launch.
-     * @throws IllegalArgumentException When the purpose cannot name a stock, there is no caller key
-     *     or the start names its task.
-     */
-    public TaskLaunch certifiedAhead(final @Nullable String purpose) {
-        if (purpose == null || purpose.isEmpty()) {
-            launchState.certifiedAhead = null;
-            return this;
-        }
-        final String refused =
-                certifiedAheadRefusal(
-                        purpose, launchState.callerKey, launchState.request.named() != null);
-        if (refused != null) {
-            throw new IllegalArgumentException(refused);
-        }
-        launchState.certifiedAhead = purpose;
-        return this;
-    }
-
-    /**
      * The refusal of a start whose stock had no certified key of its purpose left.
      *
      * @return The project and purpose, or {@code null} when the start was not refused for it.
      */
     public @Nullable NoCertifiedKey noCertifiedKey() {
-        return launchState.noCertifiedKey;
+        return noCertifiedKey;
     }
 
     /**
@@ -1537,7 +1669,7 @@ public final class TaskLaunch {
      * @return The refusal, or {@code null} when it was not refused for them.
      */
     public @Nullable PartsRefused partsRefused() {
-        return launchState.partsRefused;
+        return partsRefused;
     }
 
     /**
@@ -1579,75 +1711,6 @@ public final class TaskLaunch {
     }
 
     /**
-     * Says what starts a task's run at its place, for this launch.
-     *
-     * @param starts The review's run start.
-     * @return This launch.
-     */
-    public TaskLaunch startingRuns(final RunStarts starts) {
-        launchState.runStarts = java.util.Objects.requireNonNull(starts, "starts");
-        return this;
-    }
-
-    /**
-     * Says what is called once each time a run begins, so a caller that does not wait for the run's
-     * end knows when the task works again.
-     *
-     * @param begins Called on the run's own thread, once its limit is recorded and its log is its
-     *     own.
-     * @return This launch.
-     */
-    public TaskLaunch whenRunBegins(final Runnable begins) {
-        launchState.runBegins = java.util.Objects.requireNonNull(begins, "begins");
-        return this;
-    }
-
-    /**
-     * Has a run of a task from its inbox keep the limit its start recorded, when none was given
-     * now.
-     *
-     * @return This launch.
-     */
-    public TaskLaunch keepingRecordedLimit() {
-        launchState.recordedLimit = true;
-        return this;
-    }
-
-    /**
-     * Starts this task with the parts and at the place its start checked: a gated task that names
-     * no place works at its own gate push, and the landed work of the tasks its parts name is shown
-     * to it, read only, as {@code origin/landed/<task>/<branch>}. A task brought back keeps what it
-     * recorded, held to the parts its start named.
-     *
-     * @param taken The checked parts and place.
-     * @return This launch.
-     * @throws IllegalArgumentException When a task it reads is named by no task's name.
-     */
-    public TaskLaunch at(final StartParts taken) {
-        final String refused = unreadable(taken.parts().readLanded());
-        if (refused != null) {
-            throw new IllegalArgumentException("'" + refused + "' is no task's name");
-        }
-        launchState.startParts = taken;
-        launchState.runPlace = taken.place();
-        launchState.reads = taken.parts().readLanded();
-        return this;
-    }
-
-    /**
-     * Asks once, at a start in {@code default} on a repository a project of the organization names,
-     * whether to take it out of {@code default}; the start goes on in {@code default} either way.
-     * Without it the start only says so, as a start through the daemon does.
-     *
-     * @param offer Who is asked: a person at a terminal.
-     * @return This launch.
-     */
-    public TaskLaunch askingToLeaveDefault(final Offer offer) {
-        launchState.leavingDefault = offer;
-        return this;
-    }
-
-    /**
      * Takes the repository out of {@code default} on the person's yes, once the start is through,
      * through the same removal an interface makes: a task of {@code default} still on it, this
      * start's own among them, keeps it there, and that is said with what to do.
@@ -1660,11 +1723,11 @@ public final class TaskLaunch {
 
     /** Takes the repository out of {@code default} as above, saying what came of it as notices. */
     private void leaveDefaultIfSaid(final StartNotices notices) {
-        final String repository = launchState.leaveDefault;
+        final String repository = leaveDefault;
         if (repository == null) {
             return;
         }
-        launchState.leaveDefault = null;
+        leaveDefault = null;
         final DefaultNamed.Removal removal;
         try {
             removal = DefaultNamed.remove(context, new TaskInventory(context).tasks(), repository);
@@ -1720,48 +1783,20 @@ public final class TaskLaunch {
         }
     }
 
-    /**
-     * Has the starting person's machine certify the task's key over this start's own input and
-     * output, as a start through SSH from there does.
-     *
-     * @param in Where the certificate comes from.
-     * @param out Where the request goes.
-     * @return This launch.
-     */
-    public TaskLaunch certifyingOver(final java.io.BufferedReader in, final PrintWriter out) {
-        launchState.certifyIn = in;
-        launchState.certifyOut = out;
-        return this;
-    }
-
-    /**
-     * Has the person's computer certify the task's key through an interface, as the daemon's {@code
-     * Start} does when it is asked to.
-     *
-     * @param waits Where the answer arrives.
-     * @param asker How this start asks.
-     * @return This launch.
-     */
-    public TaskLaunch certifyingBy(
-            final CertificateWaits waits, final CertificateWaits.Asker asker) {
-        launchState.certificateWaits = waits;
-        launchState.certificateAsker = asker;
-        return this;
-    }
-
     private TaskCertification.@org.jspecify.annotations.Nullable Certifier remoteCertifier(
             final String project, final boolean onAHost, final java.util.List<String> certifiers) {
-        if (launchState.certifyIn != null) {
+        if (options.certifyIn() != null) {
             return new StdinCertifier(
-                    launchState.certifyIn,
-                    java.util.Objects.requireNonNull(launchState.certifyOut),
+                    options.certifyIn(),
+                    java.util.Objects.requireNonNull(options.certifyOut()),
                     certifiers);
         }
-        return launchState.certificateWaits == null
-                        || !TaskCertifying.asksThePerson(project, onAHost)
+        return options.certificateWaits() == null || !TaskCertifying.asksThePerson(project, onAHost)
                 ? null
-                : launchState.certificateWaits.certifier(
-                        java.util.Objects.requireNonNull(launchState.certificateAsker), certifiers);
+                : options.certificateWaits()
+                        .certifier(
+                                java.util.Objects.requireNonNull(options.certificateAsker()),
+                                certifiers);
     }
 
     /**
@@ -1774,7 +1809,7 @@ public final class TaskLaunch {
      * @return Whether the host is known now.
      */
     boolean trustUnmet(final String host, final StartNotices notices) {
-        if (launchState.offer == Offer.NOBODY) {
+        if (options.offer() == Offer.NOBODY) {
             return false;
         }
         final java.util.List<HostKeys.Offered> offered = HostKeys.offeredBy(context, host);
@@ -1799,32 +1834,34 @@ public final class TaskLaunch {
                         .toArray(String[]::new));
         final NoticeWriter err = NoticeWriter.of(notices, Notice.Stream.ERR);
         final boolean known =
-                launchState.offer.resolve(
-                        new Offer.Remedy(
-                                "this machine has never met " + host,
-                                "Trust its "
-                                        + key.type()
-                                        + " key "
-                                        + key.fingerprint()
-                                        + ", as its owner publishes it?",
-                                "porelo credentials trust-host " + host,
-                                "",
-                                true,
-                                () -> {
-                                    try {
-                                        return HostKeys.trust(context, host, key.fingerprint())
-                                                != null;
-                                    } catch (final java.io.IOException ex) {
-                                        warn(
-                                                notices,
-                                                StartLines.PREFIX
-                                                        + "the key could not be recorded: "
-                                                        + ex.getMessage());
-                                        return false;
-                                    }
-                                },
-                                () -> HostKeys.known(context, host)),
-                        err);
+                options.offer()
+                        .resolve(
+                                new Offer.Remedy(
+                                        "this machine has never met " + host,
+                                        "Trust its "
+                                                + key.type()
+                                                + " key "
+                                                + key.fingerprint()
+                                                + ", as its owner publishes it?",
+                                        "porelo credentials trust-host " + host,
+                                        "",
+                                        true,
+                                        () -> {
+                                            try {
+                                                return HostKeys.trust(
+                                                                context, host, key.fingerprint())
+                                                        != null;
+                                            } catch (final java.io.IOException ex) {
+                                                warn(
+                                                        notices,
+                                                        StartLines.PREFIX
+                                                                + "the key could not be recorded: "
+                                                                + ex.getMessage());
+                                                return false;
+                                            }
+                                        },
+                                        () -> HostKeys.known(context, host)),
+                                err);
         return known;
     }
 
@@ -1834,7 +1871,7 @@ public final class TaskLaunch {
      * @return The answer, or {@code null} when the start was not refused for it.
      */
     public UpstreamProbe.@Nullable Answer unreadableUpstream() {
-        return launchState.unreadableUpstream;
+        return unreadableUpstream;
     }
 
     /**
@@ -1844,7 +1881,7 @@ public final class TaskLaunch {
      * @return What is in the way, or {@code null} when nothing is.
      */
     UpstreamProbe.@Nullable Finding upstreamFinding(final Project project) {
-        final String upstream = launchState.request.upstream();
+        final String upstream = request.upstream();
         if (project.securityClass() == org.fuin.porelo.core.project.SecurityClass.OFFLINE
                 && upstream != null) {
             // Refused as itself when the workspace is opened: an offline project takes no
@@ -1855,7 +1892,7 @@ public final class TaskLaunch {
             return UpstreamProbe.forStart(
                     context,
                     project,
-                    GateSupport.repository(project, launchState.request.repository()),
+                    GateSupport.repository(project, request.repository()),
                     upstream);
         } catch (final RuntimeException ex) {
             // A repository that is not there is refused as itself, by the check before this one.
@@ -1879,11 +1916,10 @@ public final class TaskLaunch {
     public UpstreamProbe.@Nullable Finding storeRefusedKey(
             final UpstreamProbe.Finding finding, final Project project, final PrintWriter err) {
         final String url =
-                launchState.request.upstream() != null && !launchState.request.upstream().isBlank()
-                        ? launchState.request.upstream()
-                        : GateSupport.repository(project, launchState.request.repository())
-                                .upstream();
-        if (launchState.offer == Offer.NOBODY
+                request.upstream() != null && !request.upstream().isBlank()
+                        ? request.upstream()
+                        : GateSupport.repository(project, request.repository()).upstream();
+        if (options.offer() == Offer.NOBODY
                 || url == null
                 || finding.answer().cause() != UpstreamProbe.Cause.KEY_REFUSED
                 || GitCredentialNames.kindOf(url) != GitCredentialNames.Kind.KEY) {
@@ -1905,12 +1941,14 @@ public final class TaskLaunch {
         }
         final String entry = record.id();
         final String path =
-                launchState.offer.text(
-                        finding.answer().detail(),
-                        "Path of a private key to store as '"
-                                + entry
-                                + "' for it ('porelo credentials keys' lists this account's):",
-                        CredentialDeclarations.storeCommandFor(record, "<the private key file>"));
+                options.offer()
+                        .text(
+                                finding.answer().detail(),
+                                "Path of a private key to store as '"
+                                        + entry
+                                        + "' for it ('porelo credentials keys' lists this account's):",
+                                CredentialDeclarations.storeCommandFor(
+                                        record, "<the private key file>"));
         if (path == null) {
             return finding;
         }
@@ -1930,9 +1968,7 @@ public final class TaskLaunch {
      * @return The text, or {@code null} for any other start.
      */
     public @Nullable String opening() {
-        return launchState.request.mode() == org.fuin.porelo.wire.TaskMode.AGENT
-                ? launchState.request.prompt()
-                : null;
+        return request.mode() == org.fuin.porelo.wire.TaskMode.AGENT ? request.prompt() : null;
     }
 
     /**
@@ -1960,27 +1996,24 @@ public final class TaskLaunch {
 
     /** The refusal shared by terminal, daemon and child starts. */
     public TaskReservations.@Nullable ContainerNameTaken containerNameTaken() {
-        return launchState.nameTaken;
+        return nameTaken;
     }
 
     private String startContainer(Project project) {
         final TaskIdentities.Result result =
-                new TaskIdentities(context).lookup(launchState.request.task(), project.name());
+                new TaskIdentities(context).lookup(request.task(), project.name());
         if (result instanceof TaskIdentities.Found found) {
             return found.identity().container();
         }
         try {
-            return context.tasks()
-                    .containerName(
-                            project, launchState.request.task(), launchState.request.shortName());
+            return context.tasks().containerName(project, request.task(), request.shortName());
         } catch (IllegalArgumentException unnamed) {
             // A name no task can have is refused by the start in its own words, before anything
             // is made; until then the name it would have had is only looked at.
             if (new TaskIdentities(context)
-                    .newTaskRefusal(project.name(), launchState.request.task())
+                    .newTaskRefusal(project.name(), request.task())
                     .isPresent()) {
-                return org.fuin.porelo.runtime.ContainerName.of(
-                        project, launchState.request.task());
+                return org.fuin.porelo.runtime.ContainerName.of(project, request.task());
             }
             throw unnamed;
         }
@@ -1991,21 +2024,20 @@ public final class TaskLaunch {
      */
     private StartRefusal vaultRefusal(final Project project) {
         return !project.mail().conversations().isEmpty()
-                        || launchState.request.mode() == org.fuin.porelo.wire.TaskMode.SHELL
+                        || request.mode() == org.fuin.porelo.wire.TaskMode.SHELL
                 ? StartRefusal.VAULT_NEEDED
                 : StartRefusal.VAULT_LOCKED;
     }
 
     private void reserveTask(Project project, String container, PrintWriter err)
             throws java.io.IOException {
-        launchState.reservationVaultRefusal = vaultRefusal(project);
+        reservationVaultRefusal = vaultRefusal(project);
         context.openIfShut(
                 context.vault().exists() && context.recordedId(container) == null, true, err);
-        launchState.enrolling = false;
-        launchState.forgotten = false;
-        launchState.reservation =
-                new TaskReservations(context)
-                        .start(project.name(), launchState.request.task(), container);
+        enrolling = false;
+        forgotten = false;
+        reservation =
+                new TaskReservations(context).start(project.name(), request.task(), container);
     }
 
     /**
@@ -2014,13 +2046,12 @@ public final class TaskLaunch {
      */
     private void claimCallerKey(final Project project, final String container)
             throws java.io.IOException {
-        final String key = launchState.callerKey;
-        launchState.callerKeyMade = false;
+        final String key = options.callerKey();
+        callerKeyMade = false;
         if (key == null) {
             return;
         }
-        launchState.callerKeyClaim =
-                new CallerKeyClaims(context).claim(project.name(), key, container);
+        callerKeyClaim = new CallerKeyClaims(context).claim(project.name(), key, container);
     }
 
     /**
@@ -2036,22 +2067,21 @@ public final class TaskLaunch {
      */
     private boolean claimCallerKeyAndDraw(final Project project, final PrintWriter err)
             throws java.io.IOException {
-        final String purpose = launchState.certifiedAhead;
-        launchState.drawn = null;
-        launchState.drawnSpent = false;
+        final String purpose = options.certifiedAhead();
+        drawn = null;
+        drawnSpent = false;
         if (purpose == null) {
             claimCallerKey(project, startContainer(project));
             return false;
         }
         final String refused =
-                certifiedAheadRefusal(
-                        purpose, launchState.callerKey, launchState.request.named() != null);
+                certifiedAheadRefusal(purpose, options.callerKey(), request.named() != null);
         if (refused != null) {
             throw new StockUse(refused);
         }
         final KeyStock stock = KeyStock.of(context);
         // The refusal a shut vault gets is this start's own, known before the vault is asked.
-        launchState.reservationVaultRefusal = vaultRefusal(project);
+        reservationVaultRefusal = vaultRefusal(project);
         // Only the vault holds a key's private half, and a start draws from a stock with one shut
         // no more than any other start that needs it.
         context.openIfShut(true, true, err);
@@ -2071,7 +2101,7 @@ public final class TaskLaunch {
                 // A task carries that name already: a key named so would take that task's place.
                 continue;
             }
-            launchState.request = launchState.request.withTask(name);
+            request = request.withTask(name);
             claimCallerKey(project, startContainer(project));
             try {
                 reserveTask(project, startContainer(project), err);
@@ -2085,9 +2115,9 @@ public final class TaskLaunch {
                 final java.util.Optional<KeyStock.Drawn> drawn =
                         stock.draw(project.name(), purpose, name, startContainer(project));
                 if (drawn.isPresent()) {
-                    launchState.drawn = drawn.get();
-                    launchState.drawnProject = project.name();
-                    launchState.drawnContainer = startContainer(project);
+                    this.drawn = drawn.get();
+                    drawnProject = project.name();
+                    drawnContainer = startContainer(project);
                     return true;
                 }
             } catch (final KeyStock.VaultLocked locked) {
@@ -2134,34 +2164,32 @@ public final class TaskLaunch {
                     TaskCertification.validity(context),
                     java.time.Clock.systemUTC());
         } catch (TaskCertification.Refused refused) {
-            launchState.drawn = null;
-            KeyStock.of(context)
-                    .discard(launchState.drawnProject, drawn, launchState.drawnContainer);
+            this.drawn = null;
+            KeyStock.of(context).discard(drawnProject, drawn, drawnContainer);
             throw refused;
         }
     }
 
     private void spendDrawn() {
-        final KeyStock.Drawn drawn = launchState.drawn;
+        final KeyStock.Drawn drawn = this.drawn;
         if (drawn == null) {
             return;
         }
         // From here the container may exist, and the key is the task's: the stock keeps no copy.
-        launchState.drawnSpent = true;
-        launchState.drawn = null;
-        KeyStock.of(context).spent(launchState.drawnProject, drawn);
+        drawnSpent = true;
+        this.drawn = null;
+        KeyStock.of(context).spent(drawnProject, drawn);
     }
 
     private void giveBackDrawn() {
-        final KeyStock.Drawn drawn = launchState.drawn;
-        final String purpose = launchState.certifiedAhead;
-        if (drawn == null || purpose == null || launchState.drawnSpent) {
+        final KeyStock.Drawn drawn = this.drawn;
+        final String purpose = options.certifiedAhead();
+        if (drawn == null || purpose == null || drawnSpent) {
             return;
         }
-        launchState.drawn = null;
+        this.drawn = null;
         try {
-            KeyStock.of(context)
-                    .giveBack(launchState.drawnProject, purpose, drawn, launchState.drawnContainer);
+            KeyStock.of(context).giveBack(drawnProject, purpose, drawn, drawnContainer);
         } catch (RuntimeException ex) {
             // The stock keeps no copy of it: the person certifies another, which the refusal says.
         }
@@ -2172,11 +2200,11 @@ public final class TaskLaunch {
      * withdrawn.
      */
     private void releaseCallerKey() {
-        final CallerKeyClaims.Held held = launchState.callerKeyClaim;
-        if (held == null || launchState.callerKeyMade && !launchState.forgotten) {
+        final CallerKeyClaims.Held held = callerKeyClaim;
+        if (held == null || callerKeyMade && !forgotten) {
             return;
         }
-        launchState.callerKeyClaim = null;
+        callerKeyClaim = null;
         try {
             held.free();
         } catch (java.io.IOException | RuntimeException ex) {
@@ -2190,7 +2218,7 @@ public final class TaskLaunch {
      * @return The task that holds the key, or {@code null} when the start was not refused for it.
      */
     public CallerKeyClaims.@Nullable Used callerKeyUsed() {
-        return launchState.callerKeyUsed;
+        return callerKeyUsed;
     }
 
     private void releaseReservation() {
@@ -2205,11 +2233,11 @@ public final class TaskLaunch {
     }
 
     private void releaseLease() {
-        final TaskReservations.Lease held = launchState.reservation;
-        launchState.reservation = null;
+        final TaskReservations.Lease held = reservation;
+        reservation = null;
         if (held != null) {
             try {
-                if (!launchState.enrolling || launchState.forgotten) {
+                if (!enrolling || forgotten) {
                     // Refused before it made anything, or with all it made taken back: its claim
                     // would only hold the project, the vault clear and the lockout.
                     // Best effort: a claim that cannot be ended stays unfinished, and the refusal
@@ -2235,10 +2263,10 @@ public final class TaskLaunch {
      * @return How it ended.
      */
     public StartResult launch(StartNotices notices, AfterStart after) {
-        launchState.undo = new LaunchUndo();
-        launchState.credentialRefusal = null;
-        launchState.callerKeyUsed = null;
-        launchState.noCertifiedKey = null;
+        undo = new LaunchUndo();
+        credentialRefusal = null;
+        callerKeyUsed = null;
+        noCertifiedKey = null;
         steps.started(StartStep.Step.SOURCE);
         final StartNotices fed = new StepsFed(notices, steps);
         final NoticeWriter out = NoticeWriter.of(fed, Notice.Stream.OUT);
@@ -2260,7 +2288,7 @@ public final class TaskLaunch {
             }
             return result;
         } catch (TaskReservations.ContainerNameTaken ex) {
-            launchState.nameTaken = ex;
+            nameTaken = ex;
             return ended(
                     notices,
                     new StartResult.Refused(
@@ -2268,7 +2296,7 @@ public final class TaskLaunch {
                             java.util.List.of(String.valueOf(ex.getMessage())),
                             false));
         } catch (final CallerKeyClaims.Used ex) {
-            launchState.callerKeyUsed = ex;
+            callerKeyUsed = ex;
             return ended(
                     notices,
                     new StartResult.Refused(
@@ -2276,7 +2304,7 @@ public final class TaskLaunch {
                             java.util.List.of(String.valueOf(ex.getMessage())),
                             false));
         } catch (final NoCertifiedKey ex) {
-            launchState.noCertifiedKey = ex;
+            noCertifiedKey = ex;
             return ended(
                     notices,
                     new StartResult.Refused(
@@ -2297,11 +2325,11 @@ public final class TaskLaunch {
             steps.reasoned(failed.detail());
             return ended(notices, failed);
         } catch (org.fuin.porelo.vault.VaultException ex) {
-            launchState.credentialRefusal = new CredentialRefusal("", true, null);
+            credentialRefusal = new CredentialRefusal("", true, null);
             return ended(
                     notices,
                     new StartResult.Refused(
-                            launchState.reservationVaultRefusal,
+                            reservationVaultRefusal,
                             java.util.List.of(String.valueOf(ex.getMessage())),
                             true));
         } catch (java.io.IOException ex) {
@@ -2311,7 +2339,7 @@ public final class TaskLaunch {
             steps.finish(70);
             throw ex;
         } finally {
-            launchState.undo.run();
+            undo.run();
             steps.clear();
         }
     }
@@ -2379,30 +2407,26 @@ public final class TaskLaunch {
 
     private StartResult launchSteps(final LaunchReporter reporter, final AfterStart after)
             throws java.io.IOException {
-        launchState.underway = new LaunchState.Underway();
+        underway = new Underway();
         final java.util.Optional<StartResult> early = earlySteps(reporter);
         if (early.isPresent()) {
             return early.orElseThrow();
         }
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final Project project = at.project();
 
         final TaskRunner runner = context.tasks();
         final String container = startContainer(project);
-        final TaskReservations.Lease claimed = launchState.reservation;
+        final TaskReservations.Lease claimed = reservation;
         if (claimed != null && claimed.made()) {
             // Another start made the task after this one found nothing to bring back, and its
             // finished attempt is the name's: going on, this start wrote its broker's token, pid
             // and socket over that start's, in the state directory both name, before its own
             // create failed on the taken name. Refused before anything of the task is touched.
             throw new TaskReservations.ContainerNameTaken(
-                    container,
-                    project.name(),
-                    launchState.request.task(),
-                    project.name(),
-                    launchState.request.task());
+                    container, project.name(), request.task(), project.name(), request.task());
         }
-        runner.reserving(launchState.reservation);
+        runner.reserving(reservation);
         runner.onCreated(cleanup::created);
         // Until the task is handed on, a failure is a start that failed, which leaves nothing
         // running whether or not the task was to be kept.
@@ -2414,7 +2438,7 @@ public final class TaskLaunch {
     /**
      * The steps of a start before anything of the task is made, each refusing or going on in turn.
      *
-     * @return The end, or {@link LaunchState#CARRY_ON} for a start that goes on.
+     * @return The end, or {@link #CARRY_ON} for a start that goes on.
      */
     private java.util.Optional<StartResult> earlySteps(final LaunchReporter reporter)
             throws java.io.IOException {
@@ -2436,7 +2460,7 @@ public final class TaskLaunch {
                 return ended;
             }
         }
-        return LaunchState.CARRY_ON;
+        return CARRY_ON;
     }
 
     /**
@@ -2446,7 +2470,7 @@ public final class TaskLaunch {
     private java.util.Optional<StartResult> heldStart(final LaunchReporter reporter) {
         final String held = runsUnattended() ? held() : null;
         return held == null
-                ? LaunchState.CARRY_ON
+                ? CARRY_ON
                 : java.util.Optional.of(reporter.refuse(StartRefusal.STARTS_HELD, true, held));
     }
 
@@ -2455,7 +2479,7 @@ public final class TaskLaunch {
      * session takes it as its first turn.
      */
     private boolean runsUnattended() {
-        return launchState.request.prompt() != null && opening() == null;
+        return request.prompt() != null && opening() == null;
     }
 
     /**
@@ -2505,39 +2529,15 @@ public final class TaskLaunch {
          * Takes the step.
          *
          * @param reporter Where it reports.
-         * @return The end, or {@link LaunchState#CARRY_ON} to go on.
+         * @return The end, or {@link #CARRY_ON} to go on.
          * @throws java.io.IOException When the step cannot read or write what it needs.
          */
         java.util.Optional<StartResult> take(LaunchReporter reporter) throws java.io.IOException;
     }
 
-    /** The message filter's check of a given file; {@code null} for the installed one. */
-    private GivenScreen.@Nullable Filter givenFilter;
-
-    /**
-     * Takes the host's central state as holding the newest main, so a launch checks nothing of the
-     * host's copy; a test puts this in where it measures something else.
-     *
-     * @return This launch.
-     */
-    TaskLaunch centralUpToDate() {
-        launchState.centralUpToDate = true;
-        return this;
-    }
-
-    /**
-     * Screens given files by this instead of the installed message filter.
-     *
-     * @param filter The check.
-     * @return This launch.
-     */
-    TaskLaunch screeningGivenBy(final GivenScreen.Filter filter) {
-        this.givenFilter = java.util.Objects.requireNonNull(filter, "filter");
-        return this;
-    }
-
+    /** The message filter's check of a given file: the options', or the installed one. */
     private GivenScreen.Filter givenFilter() {
-        final GivenScreen.Filter set = givenFilter;
+        final GivenScreen.Filter set = options.givenFilter();
         return set != null ? set : GivenScreen.installed(context);
     }
 
@@ -2545,23 +2545,21 @@ public final class TaskLaunch {
     private java.util.Optional<StartResult> refusedRequest(final LaunchReporter reporter)
             throws java.io.IOException {
         return ended(
-                new RequestCheck(launchParts())
-                        .run(new Requested(launchState.request), reporter.notices()));
+                new RequestCheck(launchParts()).run(new Requested(request), reporter.notices()));
     }
 
     /** Reads the project file, or the organization's when it judged one, and the task's name. */
     private java.util.Optional<StartResult> readProject(final LaunchReporter reporter)
             throws java.io.IOException {
         final StepOutcome<ProjectRead> outcome =
-                new ProjectReading(launchParts())
-                        .run(new Requested(launchState.request), reporter.notices());
+                new ProjectReading(launchParts()).run(new Requested(request), reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<ProjectRead> goOn) {
             final ProjectRead read = goOn.value();
-            launchState.request = read.request();
-            launchState.verifiedAt = read.verifiedAt();
-            launchState.underway.project(read.project());
-            launchState.underway.projectFile(read.projectFile());
-            return LaunchState.CARRY_ON;
+            request = read.request();
+            verifiedAt = read.verifiedAt();
+            underway.project(read.project());
+            underway.projectFile(read.projectFile());
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -2569,7 +2567,7 @@ public final class TaskLaunch {
     /** Maps a step's outcome that does not go on onto the start's end. */
     private static java.util.Optional<StartResult> ended(final StepOutcome<?> outcome) {
         return switch (outcome) {
-            case StepOutcome.GoOn<?> goOn -> LaunchState.CARRY_ON;
+            case StepOutcome.GoOn<?> goOn -> CARRY_ON;
             case StepOutcome.Refused<?> refused -> java.util.Optional.of(refused.refusal());
             case StepOutcome.Ended<?> ended -> java.util.Optional.of(ended.result());
         };
@@ -2581,20 +2579,15 @@ public final class TaskLaunch {
      */
     private java.util.Optional<StartResult> settleRepository(final LaunchReporter reporter)
             throws java.io.IOException {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final ProjectRead read =
-                new ProjectRead(
-                        launchState.request,
-                        at.project(),
-                        at.projectFile(),
-                        launchState.verifiedAt);
+                new ProjectRead(request, at.project(), at.projectFile(), verifiedAt);
         final StepOutcome<RepositorySettled> outcome =
-                new RepositorySettling(
-                                repositoryPorts(reporter), reserving(reporter), launchState.undo)
+                new RepositorySettling(repositoryPorts(reporter), reserving(reporter), undo)
                         .run(read, reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<RepositorySettled> goOn) {
             at.repository(goOn.value().repository());
-            return LaunchState.CARRY_ON;
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -2606,7 +2599,7 @@ public final class TaskLaunch {
             public org.fuin.porelo.core.project.Repository chosenRepository(final Project project) {
                 final org.fuin.porelo.core.project.Repository chosen =
                         TaskLaunch.this.chosenRepository(project);
-                launchState.workedOn = chosen;
+                workedOn = chosen;
                 return chosen;
             }
 
@@ -2619,7 +2612,7 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public boolean centralUpToDate() {
-                return launchState.centralUpToDate;
+                return options.centralUpToDate();
             }
 
             /** {@inheritDoc} */
@@ -2632,7 +2625,7 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public CentralFreshness.Follow follow() {
-                final CentralFreshness.Follow asked = launchState.follow;
+                final CentralFreshness.Follow asked = follow;
                 return asked != null ? asked : () -> HostFollow.now(context);
             }
 
@@ -2645,25 +2638,25 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public Offer leaving() {
-                return launchState.leavingDefault;
+                return options.leavingDefault();
             }
 
             /** {@inheritDoc} */
             @Override
             public void leaveDefault(final String repository) {
-                launchState.leaveDefault = repository;
+                leaveDefault = repository;
             }
 
             /** {@inheritDoc} */
             @Override
             public boolean namedInDefaultSaid() {
-                return launchState.namedInDefaultSaid;
+                return namedInDefaultSaid;
             }
 
             /** {@inheritDoc} */
             @Override
             public void namedInDefaultSaying() {
-                launchState.namedInDefaultSaid = true;
+                namedInDefaultSaid = true;
             }
 
             /** {@inheritDoc} */
@@ -2685,7 +2678,7 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public LaunchRequest request() {
-                return launchState.request;
+                return request;
             }
         };
     }
@@ -2717,10 +2710,9 @@ public final class TaskLaunch {
      * image, and the project with that image applied.
      */
     private java.util.Optional<StartResult> sayTaskAndImage(final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final RepositorySettled settled =
-                new RepositorySettled(
-                        launchState.request, at.project(), at.projectFile(), at.repository());
+                new RepositorySettled(request, at.project(), at.projectFile(), at.repository());
         final StepOutcome<ImageNamed> outcome = imageNaming().run(settled, reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<ImageNamed> goOn) {
             final ImageNamed named = goOn.value();
@@ -2730,7 +2722,7 @@ public final class TaskLaunch {
             at.image(named.image());
             at.previewRefusal(named.previewRefusal());
             at.project(named.applied());
-            return LaunchState.CARRY_ON;
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -2741,19 +2733,19 @@ public final class TaskLaunch {
                     /** {@inheritDoc} */
                     @Override
                     public LaunchRequest request() {
-                        return launchState.request;
+                        return request;
                     }
 
                     /** {@inheritDoc} */
                     @Override
                     public @Nullable String nameNote() {
-                        return launchState.nameNote;
+                        return options.nameNote();
                     }
 
                     /** {@inheritDoc} */
                     @Override
                     public boolean noAgent() {
-                        return launchState.startParts.parts().noAgent();
+                        return options.startParts().parts().noAgent();
                     }
 
                     /** {@inheritDoc} */
@@ -2774,13 +2766,13 @@ public final class TaskLaunch {
                     /** {@inheritDoc} */
                     @Override
                     public void ownSettingsHash(final String hash) {
-                        launchState.ownSettingsHash = hash;
+                        ownSettingsHash = hash;
                     }
 
                     /** {@inheritDoc} */
                     @Override
                     public Offer offer() {
-                        return launchState.offer;
+                        return options.offer();
                     }
 
                     /** {@inheritDoc} */
@@ -2823,9 +2815,8 @@ public final class TaskLaunch {
     }
 
     private RepositorySettled settledAt() {
-        final LaunchState.Underway at = launchState.underway;
-        return new RepositorySettled(
-                launchState.request, at.project(), at.projectFile(), at.repository());
+        final Underway at = underway;
+        return new RepositorySettled(request, at.project(), at.projectFile(), at.repository());
     }
 
     /** Settles the values the task is started with, its subagents and its forge branch. */
@@ -2841,7 +2832,7 @@ public final class TaskLaunch {
                                                             org.fuin.porelo.core.project.Parameters
                                                                     .Given>
                                                     values) {
-                                        launchState.values = values;
+                                        TaskLaunch.this.values = values;
                                     }
 
                                     /** {@inheritDoc} */
@@ -2872,13 +2863,13 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public @Nullable String forgeBranch() {
-                                        return launchState.forgeBranch;
+                                        return forgeBranch;
                                     }
                                 })
                         .run(settledAt(), reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<ValuesSettled> goOn) {
-            launchState.trailers = goOn.value().trailers();
-            return LaunchState.CARRY_ON;
+            trailers = goOn.value().trailers();
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -2892,8 +2883,8 @@ public final class TaskLaunch {
                                                 project, context.paths().egress().egressSets()))
                         .run(settledAt(), reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<EgressSettled> goOn) {
-            launchState.underway.projectOrigins(goOn.value().projectOrigins());
-            return LaunchState.CARRY_ON;
+            underway.projectOrigins(goOn.value().projectOrigins());
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -2907,7 +2898,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public boolean noAgent() {
-                                        return launchState.startParts.parts().noAgent();
+                                        return options.startParts().parts().noAgent();
                                     }
 
                                     /** {@inheritDoc} */
@@ -2964,18 +2955,18 @@ public final class TaskLaunch {
                                             final @Nullable InstalledAgent selected,
                                             final @Nullable SelectedProvider serving) {
                                         final java.util.Map<String, String> origins =
-                                                launchState.underway.projectOrigins();
+                                                underway.projectOrigins();
                                         EgressReport.reportReachable(
                                                 project,
                                                 ReviewerStart.reachable(
-                                                                launchState.startParts.parts(),
+                                                                options.startParts().parts(),
                                                                 selected,
                                                                 serving,
                                                                 origins)
                                                         .origins(),
                                                 EgressReport.refusals(selected, project),
                                                 ReviewerStart.started(
-                                                                launchState.startParts.parts(),
+                                                                options.startParts().parts(),
                                                                 project)
                                                         .egress()
                                                         .hostServices(),
@@ -2992,7 +2983,7 @@ public final class TaskLaunch {
      * Refuses a machine below podman's or OpenSSH's floor, or one whose commit hooks are not set.
      */
     private java.util.Optional<StartResult> refusedByMachine(final LaunchReporter reporter) {
-        return ended(machineCheck().run(new Requested(launchState.request), reporter.notices()));
+        return ended(machineCheck().run(new Requested(request), reporter.notices()));
     }
 
     private MachineCheck machineCheck() {
@@ -3040,16 +3031,16 @@ public final class TaskLaunch {
                                         return ToolSettings.ask(
                                                 project,
                                                 context.paths().adapters().roots(),
-                                                launchState.adapters,
+                                                options.adapters(),
                                                 context.limits(),
                                                 brokered);
                                     }
                                 })
                         .run(settledAt(), reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<ToolsSettled> goOn) {
-            launchState.underway.readBy(goOn.value().readBy());
-            launchState.underway.toolFiles(goOn.value().files());
-            return LaunchState.CARRY_ON;
+            underway.readBy(goOn.value().readBy());
+            underway.toolFiles(goOn.value().files());
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -3101,7 +3092,7 @@ public final class TaskLaunch {
             // them.
             // Only now that nothing can refuse the start: a record or an event of a start that then
             // failed would claim work that never ran.
-            final LaunchState.Underway at = launchState.underway;
+            final Underway at = underway;
             // Read here, after the image read past the fetch replaced it.
             final Project project = at.project();
             final InstalledAgent selected = at.selected();
@@ -3120,11 +3111,11 @@ public final class TaskLaunch {
                                     at.environmentCache(),
                                     project,
                                     code -> cleanup.cleanUp(container, code, cleaningUp),
-                                    launchState.model.model(),
-                                    launchState.request.effort())));
+                                    model.model(),
+                                    request.effort())));
 
         } catch (HostPerson.Refused ex) {
-            launchState.hostRefusal = ex.getMessage();
+            hostRefusal = ex.getMessage();
             return failed(
                     runner,
                     container,
@@ -3209,7 +3200,7 @@ public final class TaskLaunch {
         /**
          * Takes the step.
          *
-         * @return The end, or {@link LaunchState#CARRY_ON} to go on.
+         * @return The end, or {@link #CARRY_ON} to go on.
          * @throws Exception When the step fails; the start says it and cleans up.
          */
         java.util.Optional<StartResult> take() throws Exception;
@@ -3335,13 +3326,13 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public Offer offer() {
-                                        return launchState.offer;
+                                        return options.offer();
                                     }
 
                                     /** {@inheritDoc} */
                                     @Override
                                     public boolean gated() {
-                                        return launchState.underway.gated();
+                                        return underway.gated();
                                     }
 
                                     /** {@inheritDoc} */
@@ -3364,7 +3355,7 @@ public final class TaskLaunch {
                                     @Override
                                     public void unreadableUpstream(
                                             final UpstreamProbe.Answer answer) {
-                                        launchState.unreadableUpstream = answer;
+                                        unreadableUpstream = answer;
                                     }
                                 })
                         .run(settledAt(), reporter.notices()));
@@ -3376,8 +3367,8 @@ public final class TaskLaunch {
         final StepOutcome<CredentialsNamed> outcome =
                 new CredentialNameCheck().run(settledAt(), reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<CredentialsNamed> goOn) {
-            launchState.underway.declaredOrAdded(goOn.value().declaredOrAdded());
-            return LaunchState.CARRY_ON;
+            underway.declaredOrAdded(goOn.value().declaredOrAdded());
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -3449,16 +3440,15 @@ public final class TaskLaunch {
                                     public java.util.Map<String, Destination> given(
                                             final java.util.Map<String, Destination> resolved) {
                                         return ReviewerStart.credentials(
-                                                launchState.startParts.parts(), resolved);
+                                                options.startParts().parts(), resolved);
                                     }
                                 })
                         .run(
-                                new DestinationsAsked(
-                                        agents, launchState.underway.declaredOrAdded()),
+                                new DestinationsAsked(agents, underway.declaredOrAdded()),
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<DestinationsSettled> goOn) {
-            launchState.extras = goOn.value().extras();
-            return LaunchState.CARRY_ON;
+            extras = goOn.value().extras();
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -3507,7 +3497,7 @@ public final class TaskLaunch {
                         .run(
                                 new PurchasesAsked(
                                         agentsOpen(agents),
-                                        new DestinationsSettled(launchState.extras),
+                                        new DestinationsSettled(extras),
                                         container),
                                 reporter.notices()));
     }
@@ -3523,16 +3513,15 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public @Nullable String takeShellInstead(final String missing) {
-                                        launchState.retry =
-                                                shellInstead(missing, launchState.offer);
-                                        return launchState.retry;
+                                        retry = shellInstead(missing, options.offer());
+                                        return retry;
                                     }
 
                                     /** {@inheritDoc} */
                                     @Override
                                     public org.fuin.porelo.core.project.@Nullable Repository
                                             workedOn() {
-                                        return launchState.workedOn;
+                                        return workedOn;
                                     }
 
                                     /** {@inheritDoc} */
@@ -3551,7 +3540,7 @@ public final class TaskLaunch {
      * the branch it starts from.
      */
     private java.util.Optional<StartResult> openWorkspace(final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final StepOutcome<WorkspaceOpened> outcome =
                 new WorkspaceOpening(
                                 new WorkspaceOpening.Ports() {
@@ -3570,20 +3559,20 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public @Nullable String forgeBranch() {
-                                        return launchState.forgeBranch;
+                                        return forgeBranch;
                                     }
 
                                     /** {@inheritDoc} */
                                     @Override
                                     public void branchTaken(final BranchTaken taken) {
-                                        launchState.heldElsewhere = taken;
+                                        heldElsewhere = taken;
                                     }
 
                                     /** {@inheritDoc} */
                                     @Override
                                     public @Nullable TaskWorkspace open(
                                             final Project project, final boolean gated) {
-                                        workspace().forgeBranch(launchState.forgeBranch);
+                                        workspace().forgeBranch(forgeBranch);
                                         return workspace()
                                                 .openWorkspace(
                                                         project,
@@ -3597,7 +3586,9 @@ public final class TaskLaunch {
                                     public boolean hostPresent() {
                                         // A key drawn from a stock certifies the task itself.
                                         return agentMustCertify(
-                                                true, host.present(), launchState.drawn != null);
+                                                true,
+                                                host.present(),
+                                                TaskLaunch.this.drawn != null);
                                     }
 
                                     /** {@inheritDoc} */
@@ -3635,12 +3626,12 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public boolean startsInstead(final String earlier) {
-                                        launchState.retry =
+                                        retry =
                                                 nameInstead(
                                                         earlier,
                                                         workspace().freeName(),
-                                                        launchState.offer);
-                                        return launchState.retry != null;
+                                                        options.offer());
+                                        return retry != null;
                                     }
 
                                     /** {@inheritDoc} */
@@ -3658,16 +3649,16 @@ public final class TaskLaunch {
                                             final TaskWorkspace workspace,
                                             final Project project,
                                             final @Nullable TaskBase base) {
-                                        launchState.startingBranch =
+                                        startingBranch =
                                                 TaskBase.select(
                                                         context,
                                                         project,
                                                         workspace.gate().mirror(),
                                                         base);
-                                        if (launchState.startingBranch != null) {
-                                            workspace.startingFrom(launchState.startingBranch);
+                                        if (startingBranch != null) {
+                                            workspace.startingFrom(startingBranch);
                                         }
-                                        return launchState.startingBranch;
+                                        return startingBranch;
                                     }
 
                                     /** {@inheritDoc} */
@@ -3691,7 +3682,7 @@ public final class TaskLaunch {
                                 })
                         .run(
                                 new WorkspaceToOpen(
-                                        launchState.request,
+                                        request,
                                         at.project(),
                                         at.settled(),
                                         at.repository(),
@@ -3700,7 +3691,7 @@ public final class TaskLaunch {
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<WorkspaceOpened> goOn) {
             at.workspace(goOn.value().workspace());
-            return LaunchState.CARRY_ON;
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -3710,7 +3701,7 @@ public final class TaskLaunch {
      * preview.
      */
     private java.util.Optional<StartResult> settleFetchedImage(final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final StepOutcome<ImageReady> outcome =
                 new FetchedImageSettling(
                                 new FetchedImageSettling.Ports() {
@@ -3749,14 +3740,14 @@ public final class TaskLaunch {
         if (outcome instanceof StepOutcome.GoOn<ImageReady> goOn) {
             at.project(goOn.value().project());
             at.image(goOn.value().image());
-            return LaunchState.CARRY_ON;
+            return CARRY_ON;
         }
         return ended(outcome);
     }
 
     /** Refuses a gated task whose gate did not open: it would reach nothing it asked for. */
     private java.util.Optional<StartResult> refusedGateless(final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         return ended(
                 new GatelessCheck()
                         .run(
@@ -3764,14 +3755,14 @@ public final class TaskLaunch {
                                         at.project(),
                                         at.gated(),
                                         at.workspace() != null,
-                                        launchState.request.mode()),
+                                        request.mode()),
                                 reporter.notices()));
     }
 
     /** Settles the layers the task's image is built from. */
     private java.util.Optional<StartResult> settleLayers(
             final InstalledAgents agents, final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final StepOutcome<LayersSettled> outcome =
                 new LayerSettling(
                                 new LayerSettling.Ports() {
@@ -3799,7 +3790,7 @@ public final class TaskLaunch {
                         .run(new LayersToSettle(at.project(), at.image()), reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<LayersSettled> goOn) {
             at.layers(goOn.value().layers());
-            return LaunchState.CARRY_ON;
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -3814,7 +3805,7 @@ public final class TaskLaunch {
             final String container,
             final LaunchReporter reporter)
             throws java.io.IOException {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final StepOutcome<Enrolled> outcome =
                 new Enrolling(
                                 context,
@@ -3824,7 +3815,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public void enrolling() {
-                                        launchState.enrolling = true;
+                                        enrolling = true;
                                     }
 
                                     /** {@inheritDoc} */
@@ -3842,7 +3833,7 @@ public final class TaskLaunch {
                                                         agent,
                                                         steps,
                                                         ReviewerStart.reviewing(
-                                                                launchState.startParts.parts()));
+                                                                options.startParts().parts()));
                                         return unreachable == null
                                                 ? null
                                                 : new Enrolling.Unreachable(
@@ -3856,21 +3847,21 @@ public final class TaskLaunch {
                                     @Override
                                     public void enrolledIn(
                                             final Project project, final boolean inConversations) {
-                                        launchState.enrolledIn = project;
+                                        enrolledIn = project;
                                         // Only a task enrolled has an account there to retire.
-                                        launchState.enrolledInConversations = inConversations;
+                                        enrolledInConversations = inConversations;
                                     }
 
                                     /** {@inheritDoc} */
                                     @Override
                                     public void callerKeyMade() {
-                                        launchState.callerKeyMade = true;
+                                        callerKeyMade = true;
                                     }
 
                                     /** {@inheritDoc} */
                                     @Override
                                     public void recordedPlace(final @Nullable RunPlace place) {
-                                        launchState.recordedPlace = place;
+                                        recordedPlace = place;
                                     }
 
                                     /** {@inheritDoc} */
@@ -3879,12 +3870,11 @@ public final class TaskLaunch {
                                             final java.nio.file.Path state,
                                             final TaskWorkspace workspace)
                                             throws java.io.IOException {
-                                        final TaskBase branch = launchState.startingBranch;
+                                        final TaskBase branch = startingBranch;
                                         if (branch != null) {
                                             branch.writeTo(state);
                                             branch.writeForGate(
-                                                    workspace.gate().mirror(),
-                                                    launchState.request.task());
+                                                    workspace.gate().mirror(), request.task());
                                         }
                                     }
 
@@ -3935,15 +3925,15 @@ public final class TaskLaunch {
                                         agentsOpen(agents),
                                         container,
                                         at.workspace(),
-                                        launchState.startParts.parts(),
-                                        launchState.callerKey,
-                                        launchState.callerKeyClaim,
-                                        launchState.runPlace,
-                                        launchState.workedOn),
+                                        options.startParts().parts(),
+                                        options.callerKey(),
+                                        callerKeyClaim,
+                                        options.runPlace(),
+                                        workedOn),
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<Enrolled> goOn) {
             at.selected(goOn.value().selected());
-            return LaunchState.CARRY_ON;
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -3954,7 +3944,7 @@ public final class TaskLaunch {
      */
     private java.util.Optional<StartResult> wireBroker(
             final String container, final LaunchReporter reporter) throws java.io.IOException {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final StepOutcome<BrokerWired> outcome =
                 new BrokerWiring(
                                 context,
@@ -3982,7 +3972,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public void servingName(final @Nullable String name) {
-                                        launchState.servingName = name;
+                                        servingName = name;
                                     }
 
                                     /** {@inheritDoc} */
@@ -3993,7 +3983,7 @@ public final class TaskLaunch {
                                                 context,
                                                 named,
                                                 project,
-                                                launchState.startParts.parts());
+                                                options.startParts().parts());
                                     }
 
                                     /** {@inheritDoc} */
@@ -4057,9 +4047,9 @@ public final class TaskLaunch {
                                         at.workspace(),
                                         at.selected(),
                                         at.projectOrigins(),
-                                        launchState.startParts.parts(),
-                                        launchState.values,
-                                        launchState.extras),
+                                        options.startParts().parts(),
+                                        values,
+                                        extras),
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<BrokerWired> goOn) {
             final BrokerWired wired = goOn.value();
@@ -4070,7 +4060,7 @@ public final class TaskLaunch {
             at.origins(wired.origins());
             at.mcp(wired.mcp());
             at.plumbing(wired.plumbing());
-            return LaunchState.CARRY_ON;
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -4082,7 +4072,7 @@ public final class TaskLaunch {
     private java.util.Optional<StartResult> settleEnvironment(
             final InstalledAgents agents, final String container, final LaunchReporter reporter)
             throws java.io.IOException {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final StepOutcome<EnvironmentSettled> outcome =
                 new EnvironmentSettling(
                                 agentSelection,
@@ -4132,22 +4122,22 @@ public final class TaskLaunch {
                                         agents,
                                         at.project(),
                                         container,
-                                        launchState.request,
-                                        launchState.startParts.parts(),
+                                        request,
+                                        options.startParts().parts(),
                                         at.readBy(),
-                                        launchState.values,
+                                        values,
                                         wiredAt(at)),
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<EnvironmentSettled> goOn) {
             at.repositories(goOn.value().repositories());
             at.needsRelay(goOn.value().needsRelay());
-            return LaunchState.CARRY_ON;
+            return CARRY_ON;
         }
         return ended(outcome);
     }
 
     /** What the broker's wiring made, as the later steps read it. */
-    private static BrokerWired wiredAt(final LaunchState.Underway at) {
+    private static BrokerWired wiredAt(final Underway at) {
         return new BrokerWired(
                 at.taskWiring(),
                 at.environmentCache(),
@@ -4165,7 +4155,7 @@ public final class TaskLaunch {
     private java.util.Optional<StartResult> certifyAndStart(
             final TaskRunner runner, final String container, final LaunchReporter reporter)
             throws java.io.IOException {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final StepOutcome<ContainerStarted> outcome =
                 new ContainerCreation(
                                 steps,
@@ -4180,7 +4170,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public boolean drawn() {
-                                        return launchState.drawn != null;
+                                        return drawn != null;
                                     }
 
                                     /** {@inheritDoc} */
@@ -4188,9 +4178,7 @@ public final class TaskLaunch {
                                     public TaskCertification.Issued takenFromStock(
                                             final Project project) {
                                         return TaskLaunch.this.takenFromStock(
-                                                project,
-                                                java.util.Objects.requireNonNull(
-                                                        launchState.drawn));
+                                                project, java.util.Objects.requireNonNull(drawn));
                                     }
 
                                     /** {@inheritDoc} */
@@ -4200,7 +4188,7 @@ public final class TaskLaunch {
                                             final java.util.List<String> certifiers) {
                                         return TaskCertifying.atStart(
                                                 project.name(),
-                                                launchState.request.task(),
+                                                request.task(),
                                                 System.getProperty("user.name", ""),
                                                 certifiers,
                                                 remoteCertifier(
@@ -4300,18 +4288,18 @@ public final class TaskLaunch {
                                         container,
                                         at.workspace(),
                                         at.selected(),
-                                        launchState.request,
-                                        launchState.startParts.parts(),
-                                        launchState.workedOn,
-                                        launchState.verifiedAt,
-                                        launchState.extras,
+                                        request,
+                                        options.startParts().parts(),
+                                        workedOn,
+                                        verifiedAt,
+                                        extras,
                                         at.layers(),
                                         wiredAt(at),
                                         reporter.out()),
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<ContainerStarted> goOn) {
             at.issued(goOn.value().issued());
-            return LaunchState.CARRY_ON;
+            return CARRY_ON;
         }
         return ended(outcome);
     }
@@ -4324,7 +4312,7 @@ public final class TaskLaunch {
     private java.util.Optional<StartResult> startHelpers(
             final TaskRunner runner, final String container, final LaunchReporter reporter)
             throws java.io.IOException {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         final org.fuin.porelo.agent.api.InstalledAgent selected = at.selected();
         final java.util.Map<String, String> environmentCache = at.environmentCache();
         final PrintWriter out = reporter.out();
@@ -4416,7 +4404,7 @@ public final class TaskLaunch {
                                                 project,
                                                 repository,
                                                 container,
-                                                launchState.forgeBranch,
+                                                forgeBranch,
                                                 hostBuilds,
                                                 out,
                                                 err);
@@ -4450,12 +4438,12 @@ public final class TaskLaunch {
                                             throws java.io.IOException {
                                         return gate().reviewer(
                                                         ReviewerStart.reviewing(
-                                                                launchState.startParts.parts()))
+                                                                options.startParts().parts()))
                                                 .pushing(
                                                         ReviewerStart.pushing(
-                                                                launchState.startParts.parts()))
-                                                .reading(launchState.reads)
-                                                .requiring(launchState.trailers)
+                                                                options.startParts().parts()))
+                                                .reading(options.reads())
+                                                .requiring(trailers)
                                                 .followingBuilds(
                                                         BuildsWiring.follows(project, hostBuilds))
                                                 .watchingBuilds(buildsWatched)
@@ -4464,9 +4452,9 @@ public final class TaskLaunch {
                                                         workspace,
                                                         at.taskWiring().gateAddress(),
                                                         container,
-                                                        launchState.request.task(),
+                                                        request.task(),
                                                         project,
-                                                        launchState.forgeBranch,
+                                                        forgeBranch,
                                                         issued == null
                                                                 ? null
                                                                 : certifiedGate(
@@ -4548,7 +4536,7 @@ public final class TaskLaunch {
                                         at.needsRelay(),
                                         at.issued(),
                                         at.mcp(),
-                                        launchState.startingBranch != null),
+                                        startingBranch != null),
                                 reporter.notices()));
     }
 
@@ -4558,14 +4546,14 @@ public final class TaskLaunch {
      */
     private java.util.Optional<StartResult> keepHostTokens(
             final String container, final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
+        final Underway at = underway;
         return ended(
                 new HostTokenKeeping(
                                 new HostTokenKeeping.Ports() {
                                     /** {@inheritDoc} */
                                     @Override
                                     public void discarding(final boolean discarding) {
-                                        launchState.discarding = discarding;
+                                        TaskLaunch.this.discarding = discarding;
                                     }
 
                                     /** {@inheritDoc} */
@@ -4592,11 +4580,8 @@ public final class TaskLaunch {
                                             final @Nullable String certificate) {
                                         final String forgeToken =
                                                 certificate == null
-                                                        ? host.startUncertified(
-                                                                launchState.request.task())
-                                                        : host.start(
-                                                                launchState.request.task(),
-                                                                certificate);
+                                                        ? host.startUncertified(request.task())
+                                                        : host.start(request.task(), certificate);
                                         return forgeToken.isEmpty()
                                                 ? ""
                                                 : new TaskSecrets(context)
@@ -4610,7 +4595,7 @@ public final class TaskLaunch {
                                             throws java.io.IOException {
                                         new TaskCertificateRecords(context)
                                                 .keep(
-                                                        launchState.request.task(),
+                                                        request.task(),
                                                         System.getProperty("user.name", ""),
                                                         issued.certificate());
                                     }
@@ -4625,7 +4610,7 @@ public final class TaskLaunch {
                                 new HostTokensToKeep(
                                         at.issued(),
                                         at.workspace() != null,
-                                        launchState.startParts.parts().noAgent()),
+                                        options.startParts().parts().noAgent()),
                                 reporter.notices()));
     }
 
@@ -4635,7 +4620,7 @@ public final class TaskLaunch {
      */
     private java.util.Optional<StartResult> keepForReboot(
             final String container, final LaunchReporter reporter) {
-        final McpWiring.Endpoint mcp = launchState.underway.mcp();
+        final McpWiring.Endpoint mcp = underway.mcp();
         return ended(
                 new RebootKeeping(
                                 new RebootKeeping.Ports() {
@@ -4688,7 +4673,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public void begin(final RunPlace place) {
-                                        launchState.runStarts.begin(container, place);
+                                        options.runStarts().begin(container, place);
                                     }
 
                                     /** {@inheritDoc} */
@@ -4698,7 +4683,7 @@ public final class TaskLaunch {
                                                 runner,
                                                 container,
                                                 place,
-                                                launchState.underway.environmentCache());
+                                                underway.environmentCache());
                                     }
 
                                     /** {@inheritDoc} */
@@ -4709,8 +4694,8 @@ public final class TaskLaunch {
                                 })
                         .run(
                                 new RunToBegin(
-                                        launchState.recordedPlace,
-                                        launchState.startParts.commit(),
+                                        recordedPlace,
+                                        options.startParts().commit(),
                                         context.paths().tasks().containerState(container)),
                                 notices));
     }
@@ -4725,7 +4710,7 @@ public final class TaskLaunch {
      * @return Why it is refused, or null when the task may come back there.
      */
     private @Nullable String broughtBackAt(final String container) throws java.io.IOException {
-        launchState.partsRefused = null;
+        partsRefused = null;
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
         final org.fuin.porelo.gate.review.TaskParts kept;
         try {
@@ -4743,28 +4728,25 @@ public final class TaskLaunch {
                     + " none; remove it and start a new task";
         }
         final java.util.Optional<org.fuin.porelo.gate.review.TaskParts.Broken> broken =
-                StartRules.broken(
-                        kept,
-                        !launchState.request.credentials().isEmpty(),
-                        launchState.request.clearance());
+                StartRules.broken(kept, !request.credentials().isEmpty(), request.clearance());
         if (broken.isPresent()) {
-            launchState.partsRefused = new PartsRefused(broken.get());
+            partsRefused = new PartsRefused(broken.get());
             return StartRules.said(broken.get());
         }
         // A part the start does not name keeps the recorded one; only a part named otherwise is
         // a change.
-        if (launchState.startParts.asked().changes(kept)) {
-            launchState.partsRefused = new PartsRefused(null);
+        if (options.startParts().asked().changes(kept)) {
+            partsRefused = new PartsRefused(null);
             return "RightsChanged: what it may do was fixed when it was first started and stays as"
                     + " it was; start a new task for other rights";
         }
-        final RunPlace given = launchState.runPlace;
+        final RunPlace given = options.runPlace();
         if (given == null) {
             return null;
         }
         final RunPlace recorded = RunPlace.readFrom(state);
         if (recorded == null) {
-            launchState.partsRefused = new PartsRefused(null);
+            partsRefused = new PartsRefused(null);
             return "RightsChanged: it was started without a gate and has no place to work at;"
                     + " start a new task for one";
         }
@@ -4782,7 +4764,7 @@ public final class TaskLaunch {
             new RunPlace(kept, null, given.name(), null, given.pullRequest()).writeTo(state);
             return null;
         }
-        launchState.partsRefused = new PartsRefused(null);
+        partsRefused = new PartsRefused(null);
         return "RightsChanged: it works at "
                 + (recorded.pullRequest() != null ? recorded.pullRequest() : "its gate push")
                 + ", which stays as it was; start a new task for another place";
@@ -4849,15 +4831,6 @@ public final class TaskLaunch {
             java.util.Map<String, String> environment,
             StartNotices notices) {
         return agentRun.runAgent(runner, selected, container, environment, notices);
-    }
-
-    /**
-     * Has the lines of this start's run sent as it writes them, as the agent shows them.
-     *
-     * @param lines Where each line goes; may block, which never holds the run.
-     */
-    public void followRun(java.util.function.Consumer<String> lines) {
-        agentRun.followRun(lines);
     }
 
     /**
@@ -4990,17 +4963,6 @@ public final class TaskLaunch {
     }
 
     /**
-     * Returns the values a task was started with, as its record keeps them.
-     *
-     * @param paths Where the task's record is.
-     * @param container The task.
-     * @return The values; empty when the record holds none.
-     */
-    public static java.util.List<String> startValues(PoreloPaths paths, String container) {
-        return AgentRun.startValues(paths, container);
-    }
-
-    /**
      * Writes down what this task is, for anything that asks about it later.
      *
      * <p>Fails the run only when a session end was chosen: that choice is read back from here
@@ -5026,25 +4988,25 @@ public final class TaskLaunch {
                 new org.fuin.porelo.wire.TaskProfile(
                         org.fuin.porelo.wire.TaskProfile.VERSION,
                         selected == null ? null : selected.definition().name(),
-                        launchState.request.mode(),
-                        launchState.request.prompt(),
+                        request.mode(),
+                        request.prompt(),
                         branch,
                         java.time.Instant.now().toString(),
-                        launchState.request.clearance(),
+                        request.clearance(),
                         null,
-                        launchState.servingName,
-                        launchState.model.model(),
-                        launchState.forgeBranch,
-                        launchState.subagents,
-                        launchState.request.parent(),
-                        launchState.model.from(),
-                        launchState.model.label().isEmpty() ? null : launchState.model.label(),
-                        launchState.request.named(),
-                        launchState.ownSettingsHash.isEmpty() ? null : launchState.ownSettingsHash,
-                        launchState.callerKey,
-                        launchState.request.effort(),
-                        launchState.request.stopOnExit(),
-                        launchState.request.endWithAgent()),
+                        servingName,
+                        model.model(),
+                        forgeBranch,
+                        subagents,
+                        request.parent(),
+                        model.from(),
+                        model.label().isEmpty() ? null : model.label(),
+                        request.named(),
+                        ownSettingsHash.isEmpty() ? null : ownSettingsHash,
+                        options.callerKey(),
+                        request.effort(),
+                        request.stopOnExit(),
+                        request.endWithAgent()),
                 notices);
     }
 
@@ -5065,16 +5027,16 @@ public final class TaskLaunch {
         records.recordStart(
                 container,
                 projectName,
-                launchState.workedOn == null ? null : launchState.workedOn.name(),
-                launchState.values,
+                workedOn == null ? null : workedOn.name(),
+                values,
                 selected == null ? null : selected.definition().name(),
-                launchState.model.model(),
-                launchState.model.from(),
-                launchState.request.effort(),
-                launchState.callerKey,
-                launchState.startParts.parts(),
-                launchState.recordedPlace,
-                launchState.request.parent(),
+                model.model(),
+                model.from(),
+                request.effort(),
+                options.callerKey(),
+                options.startParts().parts(),
+                recordedPlace,
+                request.parent(),
                 notices);
     }
 
@@ -5091,7 +5053,7 @@ public final class TaskLaunch {
             java.util.List<String> command,
             java.util.Map<String, String> environment,
             String phase) {
-        launchState.startedHelpers.add(
+        startedHelpers.add(
                 new TaskHelpers.Helper(
                         name,
                         java.util.List.copyOf(command),
@@ -5101,7 +5063,7 @@ public final class TaskLaunch {
 
     private Project project(PrintWriter out, PrintWriter err) {
         // A key this Porelo does not know is refused by the reader, with its line.
-        return ProjectReader.read(launchState.request.projectFile());
+        return ProjectReader.read(request.projectFile());
     }
 
     /**
@@ -5124,23 +5086,21 @@ public final class TaskLaunch {
      * @return Why a number below none is refused, or {@code null} once it is settled.
      */
     private StartResult.@Nullable Refused subagentsSettled(Project project, StartNotices notices) {
-        final Integer flag = launchState.request.subagents();
+        final Integer flag = request.subagents();
         if (flag != null && flag < 0) {
             return new StartResult.Refused(
                     StartRefusal.WRONG_USE,
                     java.util.List.of("--subagents takes 0 or more, not " + flag),
                     true);
         }
-        launchState.subagents = flag != null ? flag : project.limits().subagents();
+        subagents = flag != null ? flag : project.limits().subagents();
         final String from = subagentsFrom(flag);
-        launchState.subagentsAsked = from + " " + launchState.subagents;
+        subagentsAsked = from + " " + subagents;
         notices.notice(
                 Notice.said(
                         "subagents      "
-                                + (launchState.subagents == 0
-                                        ? "none"
-                                        : launchState.subagents + " at the same time")
-                                + (launchState.subagents == 0 && from.equals("limits.subagents")
+                                + (subagents == 0 ? "none" : subagents + " at the same time")
+                                + (subagents == 0 && from.equals("limits.subagents")
                                         ? ""
                                         : " (from " + from + ")")));
         return null;
@@ -5206,8 +5166,7 @@ public final class TaskLaunch {
      * @return Why, or {@code null} when none was asked or the agent lists it.
      */
     private @Nullable String effortRefusal(@Nullable InstalledAgent agent) {
-        return effortRefused(
-                agent == null ? null : agent.definition(), launchState.request.effort());
+        return effortRefused(agent == null ? null : agent.definition(), request.effort());
     }
 
     /**
@@ -5275,8 +5234,7 @@ public final class TaskLaunch {
      * @return Why, or {@code null} when its adapter can enforce the number.
      */
     private @Nullable String subagentsRefusal(InstalledAgent agent) {
-        return subagentsRefused(
-                agent.definition(), launchState.subagents, launchState.subagentsAsked);
+        return subagentsRefused(agent.definition(), subagents, subagentsAsked);
     }
 
     /**
@@ -5316,24 +5274,6 @@ public final class TaskLaunch {
             final Offer offer,
             final @Nullable String[] chosen) {
         return AgentSelection.agentName(installed, named, offer, chosen);
-    }
-
-    /**
-     * Whether a mode is refused outright when the agent's credential cannot be had.
-     *
-     * <p>The two that asked for the agent itself. {@code SHELL} is not one of them: working inside
-     * the container by hand is what it is for, and whether the agent could authenticate may not
-     * matter to it at all - so it warns and starts, which is what every mode used to do.
-     *
-     * <p>Named rather than inlined because it is a decision, taken on 2026-09-12 after a locked
-     * vault let an {@code AGENT} task build an image and a container and then land somebody in an
-     * agent that could not authenticate.
-     *
-     * @param mode The mode asked for.
-     * @return Whether a credential that cannot be had refuses the start.
-     */
-    static boolean refusesWithoutCredential(org.fuin.porelo.wire.TaskMode mode) {
-        return StartCredentialChecks.refusesWithoutCredential(mode);
     }
 
     /**
@@ -5388,7 +5328,7 @@ public final class TaskLaunch {
                                     TaskWorkspace.MOUNT,
                                     wiring().endpointFor(agent, environment),
                                     selection == null ? "" : selection.name(),
-                                    launchState.subagents));
+                                    subagents));
             final java.util.List<org.fuin.porelo.agent.api.ContainerFile> inWorkspace =
                     files.stream()
                             .filter(file -> file.path().startsWith(TaskWorkspace.MOUNT + "/"))
@@ -5471,7 +5411,7 @@ public final class TaskLaunch {
         if (agent == null || files.isEmpty()) {
             return true;
         }
-        if (launchState.request.reads()) {
+        if (request.reads()) {
             // Its workspace is mounted read only, so a copy into it fails and, attended, refused
             // the start; the agent asks what these would have answered, which is said once here.
             notices.notice(
@@ -5517,7 +5457,7 @@ public final class TaskLaunch {
                         StartLines.PREFIX
                                 + "could not prepare the agent's files: "
                                 + ex.getMessage()));
-        if (launchState.request.mode() == org.fuin.porelo.wire.TaskMode.AGENT) {
+        if (request.mode() == org.fuin.porelo.wire.TaskMode.AGENT) {
             // Started attended, its agent has no run request: without its setup it would run
             // with its subagents as its own default has them, not as the task asks.
             warn(
@@ -5525,9 +5465,7 @@ public final class TaskLaunch {
                     StartLines.PREFIX
                             + agent.name()
                             + " is started attended and hears how many subagents it may run ("
-                            + (launchState.subagents == 0
-                                    ? "none"
-                                    : launchState.subagents + " at the same time")
+                            + (subagents == 0 ? "none" : subagents + " at the same time")
                             + ") only from these files, so the task is not started without"
                             + " them");
             return true;
@@ -5563,7 +5501,7 @@ public final class TaskLaunch {
     }
 
     private void writeResumeRecord(String container, StartNotices notices) {
-        records.writeResumeRecord(container, launchState.startedHelpers, notices);
+        records.writeResumeRecord(container, startedHelpers, notices);
     }
 
     /**
@@ -5585,7 +5523,7 @@ public final class TaskLaunch {
         final SelectedProvider selection = agent == null ? null : credentials().provider(agent);
         final org.fuin.porelo.agent.api.ProviderDefinition provider =
                 selection == null ? null : context.providers().get(selection.name());
-        return nextCommand(
+        return StartCredentialChecks.nextCommand(
                 agent == null ? null : agent.name(),
                 agent != null && AgentLogin.signsInHere(context, agent.definition()),
                 provider,
@@ -5601,47 +5539,11 @@ public final class TaskLaunch {
         final SelectedProvider selection = agent == null ? null : credentials().provider(agent);
         final org.fuin.porelo.agent.api.ProviderDefinition provider =
                 selection == null ? null : context.providers().get(selection.name());
-        return nextStep(
+        return StartCredentialChecks.nextStep(
                 agent == null ? null : agent.name(),
                 agent != null && AgentLogin.signsInHere(context, agent.definition()),
                 provider,
                 agent == null ? "" : credentials().credentialLabel(agent));
-    }
-
-    /**
-     * Returns the one command that gets a task its credential, said where a start is refused for
-     * want of it.
-     *
-     * @param agent The agent's name, or {@code null} when none is installed.
-     * @param logsIn Whether the agent declares a login of its own.
-     * @param provider The provider chosen, or {@code null}.
-     * @param credential The vault entry the credential would be under.
-     * @return The sentence, ending in "; ", or empty when there is nothing to name.
-     */
-    static String nextStep(
-            @Nullable String agent,
-            boolean logsIn,
-            org.fuin.porelo.agent.api.@Nullable ProviderDefinition provider,
-            String credential) {
-        return StartCredentialChecks.nextStep(agent, logsIn, provider, credential);
-    }
-
-    /**
-     * Returns the one command that gets a task its credential, as {@link #nextStep} says it, as
-     * arguments.
-     *
-     * @param agent The agent's name, or {@code null} when none is installed.
-     * @param logsIn Whether the agent declares a login of its own.
-     * @param provider The provider chosen, or {@code null}.
-     * @param credential The vault entry the credential would be under.
-     * @return Its arguments after {@code porelo}, or empty when there is nothing to name.
-     */
-    static java.util.List<String> nextCommand(
-            @Nullable String agent,
-            boolean logsIn,
-            org.fuin.porelo.agent.api.@Nullable ProviderDefinition provider,
-            String credential) {
-        return StartCredentialChecks.nextCommand(agent, logsIn, provider, credential);
     }
 
     /**
@@ -5724,9 +5626,9 @@ public final class TaskLaunch {
      *     has none to check.
      */
     public java.util.Optional<StartResult.Refused> credentialsReady(final StartNotices notices) {
-        launchState.credentialCheckCode = 69;
-        launchState.credentialRefusal = null;
-        if (launchState.request.dryRun()) {
+        credentialCheckCode = 69;
+        credentialRefusal = null;
+        if (request.dryRun()) {
             return java.util.Optional.empty();
         }
         // A project file or repository the start cannot settle is the launch's own refusal, in
@@ -5735,19 +5637,19 @@ public final class TaskLaunch {
         final Project project;
         final org.fuin.porelo.core.project.Repository repository;
         try {
-            project = ProjectReader.read(launchState.request.projectFile());
+            project = ProjectReader.read(request.projectFile());
             repository = chosenRepository(project);
         } catch (ProjectException ex) {
             return java.util.Optional.empty();
         }
-        launchState.workedOn = repository;
+        workedOn = repository;
         final NoticeWriter out = NoticeWriter.of(notices, Notice.Stream.OUT);
         final NoticeWriter err = NoticeWriter.of(notices, Notice.Stream.ERR);
         try {
             final StartRefusal refusal =
                     credentialRefusal(
                             project,
-                            launchState.request.projectFile(),
+                            request.projectFile(),
                             repository,
                             new LaunchReporter(notices, out, err));
             return java.util.Optional.ofNullable(refusal)
@@ -5763,30 +5665,23 @@ public final class TaskLaunch {
      * error.
      */
     public int credentialCheckCode() {
-        return launchState.credentialCheckCode;
+        return credentialCheckCode;
     }
 
     /** A start refused before making anything because its model credential cannot be read. */
     public record CredentialRefusal(String agent, boolean locked, @Nullable String running) {}
-
-    /** Uses the daemon's shared sign-in registry; a wait has the registry's own time limit. */
-    public TaskLaunch waitingForSignIn(AgentSignInRuns runs, boolean wait) {
-        launchState.signIns = runs;
-        launchState.waitForSignIn = wait;
-        return this;
-    }
 
     /**
      * Returns the host's refusal of the start in its own words, or null when the host refused
      * nothing.
      */
     public @Nullable String hostRefusal() {
-        return launchState.hostRefusal;
+        return hostRefusal;
     }
 
     /** Returns the credential refusal, or null when the start was not refused for it. */
     public @Nullable CredentialRefusal credentialRefusal() {
-        return launchState.credentialRefusal;
+        return credentialRefusal;
     }
 
     /** Refuses every missing non-model credential before considering a wait on the agent. */
@@ -5827,7 +5722,7 @@ public final class TaskLaunch {
      */
     private boolean taken(StartCredentialChecks.Verdict verdict) {
         if (verdict.credential() != null) {
-            launchState.credentialRefusal = verdict.credential();
+            credentialRefusal = verdict.credential();
         }
         return verdict.refuses();
     }
@@ -5837,12 +5732,12 @@ public final class TaskLaunch {
             credentials =
                     new CredentialChoice(
                                     context,
-                                    launchState.request.providerName() != null
-                                            ? launchState.request.providerName()
+                                    request.providerName() != null
+                                            ? request.providerName()
                                             : foundProvider(),
-                                    launchState.request.credentialType(),
-                                    launchState.request.agentName())
-                            .offering(launchState.offer);
+                                    request.credentialType(),
+                                    request.agentName())
+                            .offering(options.offer());
         }
         return credentials;
     }
@@ -5894,7 +5789,7 @@ public final class TaskLaunch {
 
     /** Returns the branch and source this task starts from, once settled. */
     public @Nullable TaskBase startingBranch() {
-        return launchState.startingBranch;
+        return startingBranch;
     }
 
     /**
@@ -5907,14 +5802,14 @@ public final class TaskLaunch {
      */
     private java.util.Map<String, java.util.List<String>> filledTrailers(
             final Project project, final org.fuin.porelo.core.project.Repository repository) {
-        if (launchState.request.noGate() || launchState.request.reads()) {
+        if (request.noGate() || request.reads()) {
             return java.util.Map.of();
         }
         return project.commits()
                 .filled(
                         project.parameters(),
-                        launchState.values,
-                        launchState.request.task(),
+                        values,
+                        request.task(),
                         project.name(),
                         repository.name());
     }
@@ -5931,16 +5826,12 @@ public final class TaskLaunch {
             final Project project, final org.fuin.porelo.core.project.Repository repository) {
         final TaskBranch.Settled settled =
                 TaskBranch.settle(
-                        project,
-                        repository.name(),
-                        launchState.request.task(),
-                        launchState.values,
-                        launchState.request.branch());
+                        project, repository.name(), request.task(), values, request.branch());
         if (settled.refused() != null) {
             return settled.refused();
         }
         final String name = java.util.Objects.requireNonNull(settled.name());
-        launchState.forgeBranch = name;
+        forgeBranch = name;
         return null;
     }
 
@@ -5953,20 +5844,20 @@ public final class TaskLaunch {
      * @return Why it is refused, or {@code null}.
      */
     private @Nullable String branchHeldElsewhere(final Project project) {
-        if (launchState.forgeBranch == null || launchState.workedOn == null) {
+        if (forgeBranch == null || workedOn == null) {
             return null;
         }
         final String other =
                 TaskBranch.heldBy(
                         context,
                         project.name(),
-                        launchState.workedOn.name(),
-                        launchState.forgeBranch,
+                        workedOn.name(),
+                        forgeBranch,
                         startContainer(project));
         return other == null
                 ? null
                 : "the task's branch '"
-                        + launchState.forgeBranch
+                        + forgeBranch
                         + "' is "
                         + other
                         + "'s already, and two tasks would pass their work on onto one; name another"
@@ -5980,9 +5871,9 @@ public final class TaskLaunch {
                             context,
                             credentials(),
                             this::recordHelper,
-                            launchState.request.task(),
-                            launchState.request.tokenHours(),
-                            launchState.request.upstream());
+                            request.task(),
+                            request.tokenHours(),
+                            request.upstream());
             wiring.owned = cleanup::helperStarted;
         }
         return wiring;
@@ -5994,9 +5885,9 @@ public final class TaskLaunch {
                     new GateWiring(
                             context,
                             this::recordHelper,
-                            launchState.request.projectFile(),
-                            launchState.request.upstream(),
-                            launchState.request.repository());
+                            request.projectFile(),
+                            request.upstream(),
+                            request.repository());
         }
         return gate;
     }
@@ -6008,14 +5899,14 @@ public final class TaskLaunch {
      * @return The branch and why, or {@code null}.
      */
     public @Nullable BranchTaken branchTaken() {
-        if (launchState.heldElsewhere != null) {
-            return launchState.heldElsewhere;
+        if (heldElsewhere != null) {
+            return heldElsewhere;
         }
         if (workspace == null || workspace.takenBranch() == null) {
             return null;
         }
         return new BranchTaken(
-                launchState.request.task(),
+                request.task(),
                 java.util.Objects.requireNonNull(workspace.takenBranch()),
                 String.valueOf(workspace.refusal()));
     }
@@ -6044,10 +5935,7 @@ public final class TaskLaunch {
         if (workspace == null) {
             workspace =
                     new WorkspaceSetup(
-                            context,
-                            launchState.request.task(),
-                            launchState.request.upstream(),
-                            launchState.request.repository());
+                            context, request.task(), request.upstream(), request.repository());
         }
         return workspace;
     }
@@ -6070,13 +5958,10 @@ public final class TaskLaunch {
      *     what there is to choose from.
      */
     private org.fuin.porelo.core.project.Repository chosenRepository(Project project) {
-        if (launchState.request.repository() == null
-                || launchState.request.repository().isBlank()) {
+        if (request.repository() == null || request.repository().isBlank()) {
             // A task that reads them all takes its agent, image and egress from the project's own,
             // as one without a gate does: it works in none of them.
-            if (launchState.request.noGate()
-                    || launchState.request.allRepositories()
-                    || launchState.request.dryRun()) {
+            if (request.noGate() || request.allRepositories() || request.dryRun()) {
                 // A dry run starts nothing, so there is no task to start on a guessed repository -
                 // which is the only thing the refusal below protects. What it reports without one
                 // is the project's own repository, and that is not a pick: its egress and limits
@@ -6104,13 +5989,12 @@ public final class TaskLaunch {
                             + project.workRepositoryNames().get(0));
         }
         final org.fuin.porelo.core.project.Repository chosen =
-                GateSupport.repository(project, launchState.request.repository());
+                GateSupport.repository(project, request.repository());
         if (OwnRepository.refused(project, chosen.name())) {
             throw new ProjectException(OwnRepository.refusal(project));
         }
         final String offHost =
-                new HostForgeAddress(context)
-                        .refusal(project, chosen.name(), launchState.request.upstream());
+                new HostForgeAddress(context).refusal(project, chosen.name(), request.upstream());
         if (offHost != null) {
             throw new ProjectException(offHost);
         }
@@ -6121,10 +6005,7 @@ public final class TaskLaunch {
         if (clearanceWiring == null) {
             clearanceWiring =
                     new ClearanceWiring(
-                            context,
-                            this::recordHelper,
-                            launchState.request.task(),
-                            launchState.request.clearance());
+                            context, this::recordHelper, request.task(), request.clearance());
         }
         return clearanceWiring;
     }
@@ -6224,8 +6105,7 @@ public final class TaskLaunch {
 
     /** Whether the task reads its whole project: asked for now, or made so. */
     private boolean reads(final String container) {
-        return launchState.request.reads()
-                || new TaskRepositories(context.paths(), container).exists();
+        return request.reads() || new TaskRepositories(context.paths(), container).exists();
     }
 
     /**
@@ -6238,16 +6118,16 @@ public final class TaskLaunch {
      * @return The run's code, or 70 when a run that succeeded could not be removed.
      */
     public int promptEnded(final String container, final int code, final StartNotices notices) {
-        final String run = launchState.uncleaned;
-        launchState.uncleaned = null;
-        launchState.cleanUpFailed = false;
-        if (launchState.leftOpen || !reads(container)) {
+        final String run = uncleaned;
+        uncleaned = null;
+        cleanUpFailed = false;
+        if (leftOpen || !reads(container)) {
             return code;
         }
         final Path state = context.paths().tasks().containerState(container);
         try {
             if (run == null) {
-                return cleanup.cleanUp(container, code, launchState.request.keep(), notices);
+                return cleanup.cleanUp(container, code, request.keep(), notices);
             }
             // Under the task's lock, as a start takes it: never a later run's task.
             return new TaskReservations(context)
@@ -6259,12 +6139,8 @@ public final class TaskLaunch {
                                     return code;
                                 }
                                 final int ended =
-                                        cleanup.cleanUp(
-                                                container,
-                                                code,
-                                                launchState.request.keep(),
-                                                notices);
-                                if (!launchState.cleanUpFailed) {
+                                        cleanup.cleanUp(container, code, request.keep(), notices);
+                                if (!cleanUpFailed) {
                                     RunLimit.cleanedUp(state, run);
                                 }
                                 return ended;
@@ -6330,18 +6206,18 @@ public final class TaskLaunch {
         if (created) {
             // What an earlier task of this name handed back goes with this one's making.
             result.forget(container);
-            if (launchState.request.result() != null) {
-                result.prepare(container, launchState.request.result());
+            if (request.result() != null) {
+                result.prepare(container, request.result());
             }
             // And what it was given: this one has only its own.
-            files.prepare(container, launchState.request.given());
+            files.prepare(container, request.given());
         }
         if (created || guide.exists()) {
             // A task brought back has no values in hand; its record has the ones it was made with,
             // so the guide says the same after a resume.
             final java.util.Map<String, String> started = new java.util.LinkedHashMap<>();
-            if (!launchState.values.isEmpty()) {
-                launchState.values.forEach((name, given) -> started.put(name, given.joined()));
+            if (!values.isEmpty()) {
+                values.forEach((name, given) -> started.put(name, given.joined()));
             } else {
                 TaskInventory.parametersGiven(context.paths().tasks().containerState(container))
                         .forEach(
@@ -6366,9 +6242,7 @@ public final class TaskLaunch {
             // by.
             final java.util.Map<String, java.util.List<String>> trailers =
                     created
-                            ? (launchState.request.gatedAtStart()
-                                    ? launchState.trailers
-                                    : java.util.Map.of())
+                            ? (request.gatedAtStart() ? this.trailers : java.util.Map.of())
                             : recordedGate(container).trailers();
             TaskGuideText.write(
                     guide,

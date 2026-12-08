@@ -79,7 +79,8 @@ class AgentRunTest {
         return new AgentRun(
                 context,
                 () -> new InstalledAgents(new AgentDirectory(List.of()), dir.resolve("sockets")),
-                ports);
+                ports,
+                null);
     }
 
     private PrintedNotices notices() {

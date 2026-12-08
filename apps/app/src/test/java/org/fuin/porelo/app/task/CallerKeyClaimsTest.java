@@ -259,7 +259,13 @@ class CallerKeyClaimsTest {
         runner.answering("ps", row("Up 4 minutes"));
         new CallerKeyClaims(context).claim("p", KEY, CONTAINER).made();
         final Path files = Files.writeString(dir.resolve("project.yml"), PROJECT_FILE);
-        final TaskLaunch launch = new TaskLaunch(context, request(files).build()).keyedBy(KEY);
+        final LaunchRequest launchRequest = request(files).build();
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        launchRequest,
+                        new StartSteps(step -> {}),
+                        LaunchOptions.builder(launchRequest).keyedBy(KEY).build());
         final List<Notice> notices = new ArrayList<>();
 
         final LaunchExisting existing =
@@ -324,13 +330,16 @@ class CallerKeyClaimsTest {
 
     private TaskLaunch keyedLaunch(final PoreloContext context, final Path dir) throws IOException {
         final Path file = Files.writeString(dir.resolve("project.yml"), PROJECT_FILE);
+        final LaunchRequest launchRequest = request(file).dryRun(false).task("work").build();
         return new TaskLaunch(
-                        context,
-                        request(file).dryRun(false).task("work").build(),
-                        new StartSteps(step -> {}, new PrintWriter(new StringWriter())),
-                        new HostPerson(context),
-                        null)
-                .keyedBy(KEY);
+                context,
+                launchRequest,
+                new StartSteps(step -> {}, new PrintWriter(new StringWriter())),
+                new HostPerson(context),
+                null,
+                org.fuin.porelo.app.model.OrganizationProjects.of(context),
+                context::agents,
+                LaunchOptions.builder(launchRequest).keyedBy(KEY).build());
     }
 
     /** Makes the one claim's holder a process that no longer exists. */

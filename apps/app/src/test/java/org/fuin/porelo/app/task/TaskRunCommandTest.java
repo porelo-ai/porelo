@@ -1823,29 +1823,32 @@ public class TaskRunCommandTest {
             System.setProperty(PoreloBinary.NAMED, recorder.toString());
             final java.util.concurrent.atomic.AtomicBoolean started =
                     new java.util.concurrent.atomic.AtomicBoolean();
+            final LaunchRequest launchRequest =
+                    LaunchRequest.builder()
+                            .task("shell")
+                            .projectFile(projectFile)
+                            .agentName(null)
+                            .providerName(null)
+                            .credentialType(null)
+                            .tokenHours(8)
+                            .upstream(null)
+                            .noGate(noGate)
+                            .dryRun(false)
+                            .clearance("deny")
+                            .keep(true)
+                            .minutes(60)
+                            .repository("uc")
+                            .build();
             final int code =
                     new TaskLaunch(
                                     context,
-                                    LaunchRequest.builder()
-                                            .task("shell")
-                                            .projectFile(projectFile)
-                                            .agentName(null)
-                                            .providerName(null)
-                                            .credentialType(null)
-                                            .tokenHours(8)
-                                            .upstream(null)
-                                            .noGate(noGate)
-                                            .dryRun(false)
-                                            .clearance("deny")
-                                            .keep(true)
-                                            .minutes(60)
-                                            .repository("uc")
-                                            .build(),
+                                    launchRequest,
                                     new StartSteps(step -> {}),
                                     new HostPerson(context, hostHelper),
                                     socket,
-                                    projects)
-                            .centralUpToDate()
+                                    projects,
+                                    context::agents,
+                                    LaunchOptions.builder(launchRequest).centralUpToDate().build())
                             .launch(
                                     new PrintedNotices(
                                             new PrintWriter(out, true), new PrintWriter(err, true)),
@@ -4519,27 +4522,31 @@ public class TaskRunCommandTest {
         projectFile(dir, MINIMAL);
         final PrintWriter said = new PrintWriter(err, true);
 
+        final LaunchRequest launchRequest =
+                LaunchRequest.builder()
+                        .task("t")
+                        .projectFile(dir.resolve("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("prompt")
+                        .keep(true)
+                        .mode(org.fuin.porelo.wire.TaskMode.AGENT)
+                        .prompt("work")
+                        .minutes(60)
+                        .repository("uc")
+                        .build();
         new TaskLaunch(
                         context,
-                        LaunchRequest.builder()
-                                .task("t")
-                                .projectFile(dir.resolve("project.yml"))
-                                .agentName(null)
-                                .providerName(null)
-                                .credentialType(null)
-                                .tokenHours(8)
-                                .upstream(null)
-                                .noGate(false)
-                                .dryRun(false)
-                                .clearance("prompt")
-                                .keep(true)
-                                .mode(org.fuin.porelo.wire.TaskMode.AGENT)
-                                .prompt("work")
-                                .minutes(60)
-                                .repository("uc")
-                                .build(),
-                        new StartSteps(step -> {}, said))
-                .offering(new Offer(question -> "1", false, false, said))
+                        launchRequest,
+                        new StartSteps(step -> {}, said),
+                        LaunchOptions.builder(launchRequest)
+                                .offering(new Offer(question -> "1", false, false, said))
+                                .build())
                 .launch(new PrintedNotices(new PrintWriter(out, true), said), running -> 0)
                 .exitCode();
 
@@ -6013,32 +6020,37 @@ public class TaskRunCommandTest {
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, helpers.toString());
         try {
+            final LaunchRequest launchRequest =
+                    LaunchRequest.builder()
+                            .task("shell")
+                            .projectFile(dir.resolve("project.yml"))
+                            .agentName("preview")
+                            .providerName(null)
+                            .credentialType(null)
+                            .tokenHours(8)
+                            .upstream(null)
+                            .noGate(false)
+                            .dryRun(false)
+                            .clearance("deny")
+                            .keep(false)
+                            .minutes(60)
+                            .repository("uc")
+                            .build();
             return new TaskLaunch(
                             context,
-                            LaunchRequest.builder()
-                                    .task("shell")
-                                    .projectFile(dir.resolve("project.yml"))
-                                    .agentName("preview")
-                                    .providerName(null)
-                                    .credentialType(null)
-                                    .tokenHours(8)
-                                    .upstream(null)
-                                    .noGate(false)
-                                    .dryRun(false)
-                                    .clearance("deny")
-                                    .keep(false)
-                                    .minutes(60)
-                                    .repository("uc")
+                            launchRequest,
+                            new StartSteps(step -> {}),
+                            LaunchOptions.builder(launchRequest)
+                                    .at(
+                                            new StartParts(
+                                                    TaskParts.Asked.nothing(),
+                                                    role,
+                                                    RunPlace.atPullRequest(
+                                                            role,
+                                                            "shell",
+                                                            "https://review.stub.invalid/uc/uc/pull/7")))
+                                    .startingRuns(starts)
                                     .build())
-                    .at(
-                            new StartParts(
-                                    TaskParts.Asked.nothing(),
-                                    role,
-                                    RunPlace.atPullRequest(
-                                            role,
-                                            "shell",
-                                            "https://review.stub.invalid/uc/uc/pull/7")))
-                    .startingRuns(starts)
                     .launch(
                             new PrintedNotices(
                                     new PrintWriter(out, true), new PrintWriter(err, true)),
@@ -8327,30 +8339,33 @@ public class TaskRunCommandTest {
             assertThat(add.start().waitFor())
                     .as("the fixture's agent holds its certifier")
                     .isZero();
+            final LaunchRequest launchRequest =
+                    LaunchRequest.builder()
+                            .task("shell")
+                            .projectFile(projectFile)
+                            .agentName(null)
+                            .providerName(null)
+                            .credentialType(null)
+                            .tokenHours(8)
+                            .upstream(null)
+                            .noGate(false)
+                            .dryRun(false)
+                            .clearance("deny")
+                            .keep(false)
+                            .minutes(60)
+                            .repository("uc")
+                            .build();
             final java.util.function.Supplier<TaskLaunch> launch =
                     () ->
                             new TaskLaunch(
-                                            context,
-                                            LaunchRequest.builder()
-                                                    .task("shell")
-                                                    .projectFile(projectFile)
-                                                    .agentName(null)
-                                                    .providerName(null)
-                                                    .credentialType(null)
-                                                    .tokenHours(8)
-                                                    .upstream(null)
-                                                    .noGate(false)
-                                                    .dryRun(false)
-                                                    .clearance("deny")
-                                                    .keep(false)
-                                                    .minutes(60)
-                                                    .repository("uc")
-                                                    .build(),
-                                            new StartSteps(step -> {}),
-                                            new HostPerson(context, hostHelper),
-                                            socket,
-                                            projects)
-                                    .centralUpToDate();
+                                    context,
+                                    launchRequest,
+                                    new StartSteps(step -> {}),
+                                    new HostPerson(context, hostHelper),
+                                    socket,
+                                    projects,
+                                    context::agents,
+                                    LaunchOptions.builder(launchRequest).centralUpToDate().build());
 
             final int first =
                     launch.get()
@@ -8664,24 +8679,27 @@ public class TaskRunCommandTest {
                         + id
                         + "\tshell\n");
         projectFile(dir, MINIMAL);
+        final LaunchRequest launchRequest =
+                LaunchRequest.builder()
+                        .task("shell")
+                        .projectFile(dir.resolve("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(false)
+                        .mode(org.fuin.porelo.wire.TaskMode.AGENT)
+                        .minutes(60)
+                        .build();
         return new TaskLaunch(
                         context,
-                        LaunchRequest.builder()
-                                .task("shell")
-                                .projectFile(dir.resolve("project.yml"))
-                                .agentName(null)
-                                .providerName(null)
-                                .credentialType(null)
-                                .tokenHours(8)
-                                .upstream(null)
-                                .noGate(false)
-                                .dryRun(false)
-                                .clearance("deny")
-                                .keep(false)
-                                .mode(org.fuin.porelo.wire.TaskMode.AGENT)
-                                .minutes(60)
-                                .build())
-                .startingRuns(starts)
+                        launchRequest,
+                        new StartSteps(step -> {}),
+                        LaunchOptions.builder(launchRequest).startingRuns(starts).build())
                 .startExisting(
                         new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
                         false);
@@ -11327,34 +11345,38 @@ public class TaskRunCommandTest {
         final PrintWriter said = new PrintWriter(err, true);
         final List<String> questions = new ArrayList<>();
 
+        final LaunchRequest launchRequest =
+                LaunchRequest.builder()
+                        .task("shell")
+                        .projectFile(projectFile)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(true)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .minutes(60)
+                        .repository("uc")
+                        .build();
         final int code =
                 new TaskLaunch(
                                 context,
-                                LaunchRequest.builder()
-                                        .task("shell")
-                                        .projectFile(projectFile)
-                                        .agentName(null)
-                                        .providerName(null)
-                                        .credentialType(null)
-                                        .tokenHours(8)
-                                        .upstream(null)
-                                        .noGate(true)
-                                        .dryRun(false)
-                                        .clearance("deny")
-                                        .keep(true)
-                                        .minutes(60)
-                                        .repository("uc")
-                                        .build(),
-                                new StartSteps(step -> {}, said))
-                        .offering(
-                                new Offer(
-                                        question -> {
-                                            questions.add(question);
-                                            return answer;
-                                        },
-                                        false,
-                                        false,
-                                        said))
+                                launchRequest,
+                                new StartSteps(step -> {}, said),
+                                LaunchOptions.builder(launchRequest)
+                                        .offering(
+                                                new Offer(
+                                                        question -> {
+                                                            questions.add(question);
+                                                            return answer;
+                                                        },
+                                                        false,
+                                                        false,
+                                                        said))
+                                        .build())
                         .launch(new PrintedNotices(new PrintWriter(out, true), said), running -> 0)
                         .exitCode();
 
@@ -11395,34 +11417,38 @@ public class TaskRunCommandTest {
         final PrintWriter said = new PrintWriter(err, true);
         final List<String> questions = new ArrayList<>();
 
+        final LaunchRequest launchRequest =
+                LaunchRequest.builder()
+                        .task("shell")
+                        .projectFile(projectFile)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .minutes(60)
+                        .repository("uc")
+                        .build();
         final int code =
                 new TaskLaunch(
                                 context,
-                                LaunchRequest.builder()
-                                        .task("shell")
-                                        .projectFile(projectFile)
-                                        .agentName(null)
-                                        .providerName(null)
-                                        .credentialType(null)
-                                        .tokenHours(8)
-                                        .upstream(null)
-                                        .noGate(false)
-                                        .dryRun(false)
-                                        .clearance("deny")
-                                        .keep(true)
-                                        .minutes(60)
-                                        .repository("uc")
-                                        .build(),
-                                new StartSteps(step -> {}, said))
-                        .offering(
-                                new Offer(
-                                        question -> {
-                                            questions.add(question);
-                                            return "y";
-                                        },
-                                        false,
-                                        false,
-                                        said))
+                                launchRequest,
+                                new StartSteps(step -> {}, said),
+                                LaunchOptions.builder(launchRequest)
+                                        .offering(
+                                                new Offer(
+                                                        question -> {
+                                                            questions.add(question);
+                                                            return "y";
+                                                        },
+                                                        false,
+                                                        false,
+                                                        said))
+                                        .build())
                         .launch(new PrintedNotices(new PrintWriter(out, true), said), running -> 0)
                         .exitCode();
 

@@ -864,17 +864,23 @@ class StartExistingPinTest {
             final String answer,
             final boolean yes)
             throws IOException {
+        final LaunchRequest launchRequest = request(dir).build();
         final TaskLaunch launch =
-                new TaskLaunch(context, request(dir).build())
-                        .offering(
-                                new org.fuin.porelo.app.base.Offer(
-                                        question -> {
-                                            asked.add(question);
-                                            return answer;
-                                        },
-                                        false,
-                                        yes,
-                                        null));
+                new TaskLaunch(
+                        context,
+                        launchRequest,
+                        new org.fuin.porelo.app.model.StartSteps(step -> {}),
+                        LaunchOptions.builder(launchRequest)
+                                .offering(
+                                        new org.fuin.porelo.app.base.Offer(
+                                                question -> {
+                                                    asked.add(question);
+                                                    return answer;
+                                                },
+                                                false,
+                                                yes,
+                                                null))
+                                .build());
         return launch.trustUnmet(
                 "forge.example",
                 new PrintedNotices(
