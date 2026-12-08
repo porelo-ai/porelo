@@ -19,6 +19,8 @@ class NativeTaskCommandsTest {
             List.of(
                     BuildCommand.class,
                     BuildStatusCommand.class,
+                    LiftCommand.class,
+                    LiftCommand.Restart.class,
                     PanicCommand.class,
                     TaskAttachCommand.class,
                     TaskCertificateCommand.class,

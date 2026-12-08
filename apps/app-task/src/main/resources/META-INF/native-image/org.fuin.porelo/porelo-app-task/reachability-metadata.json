@@ -170,7 +170,7 @@
           "name": "stock"
         },
         {
-          "name": "task"
+          "name": "taskOption"
         },
         {
           "name": "until"
@@ -565,6 +565,9 @@
         },
         {
           "name": "callerKey"
+        },
+        {
+          "name": "certifiedAhead"
         },
         {
           "name": "certifyStdin"
