@@ -197,6 +197,91 @@ class OrganizationAccessTest {
                                 + " --holder PERSON --service git:admin --kind token");
     }
 
+    private static final String FORGE = "https://forge.example.org/";
+
+    private static org.fuin.porelo.core.credential.Credential record(
+            final String id,
+            final String adapter,
+            final org.fuin.porelo.core.credential.Credential.Scope scope) {
+        return new org.fuin.porelo.core.credential.Credential(
+                id,
+                new org.fuin.porelo.core.credential.Credential.Instance(adapter, FORGE, null),
+                scope,
+                NeedCredentials.PERSON,
+                null,
+                "token",
+                java.util.Map.of(),
+                java.util.Map.of(),
+                org.fuin.porelo.core.credential.Credential.Source.ENVIRONMENT,
+                id.toUpperCase(java.util.Locale.ROOT).replace('-', '_'),
+                null,
+                false);
+    }
+
+    private NeedCredentials needsHolding(
+            final org.fuin.porelo.core.credential.Credential... records) {
+        final var forge =
+                org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                        "forge-a",
+                        java.util.List.of("https://<host>/"),
+                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                org.fuin.porelo.build.api.ForgeContracts.REVIEW,
+                                java.util.List.of("token"),
+                                "read",
+                                "account"));
+        return new NeedCredentials(
+                new PoreloContext(
+                        new org.fuin.porelo.testing.FakeCommandRunner(),
+                        new PoreloPaths(
+                                org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                dir.resolve("bin")),
+                        arguments -> 0),
+                () -> new CredentialRegistry(java.util.List.of(records)),
+                () ->
+                        java.util.List.of(
+                                new org.fuin.porelo.app.base.ForgeAdapters.Described(
+                                        "forge-a", false, forge, null)));
+    }
+
+    /**
+     * Harm guarded: a record for the adapter's whole instance stopped the lookup, so the admin
+     * token declared as the refusal advises was never found and the same advice repeated.
+     */
+    @org.junit.jupiter.api.Test
+    void an_admin_token_declared_as_advised_is_found_beside_a_record_for_the_whole_instance() {
+        final NeedCredentials needs =
+                needsHolding(
+                        record("instance-wide", "forge-a", null),
+                        record(
+                                "admin-token",
+                                "git",
+                                new org.fuin.porelo.core.credential.Credential.Scope(
+                                        "git", java.util.List.of("admin"))));
+
+        assertThat(
+                        OrganizationAccess.adminToken(
+                                needs,
+                                name -> "ADMIN_TOKEN".equals(name) ? "tok-admin" : "tok-wide",
+                                ForgeAddress.of("https://forge.example.org/acme/o.git")))
+                .isEqualTo("tok-admin");
+    }
+
+    /**
+     * Harm guarded: the record for the whole instance, a sign-in's, lent as an admin token, or its
+     * secret shown in the refusal.
+     */
+    @org.junit.jupiter.api.Test
+    void a_record_for_the_whole_instance_alone_gives_no_admin_token_and_the_advice_leaks_nothing() {
+        final NeedCredentials needs = needsHolding(record("instance-wide", "forge-a", null));
+        final ForgeAddress address = ForgeAddress.of("https://forge.example.org/acme/o.git");
+
+        assertThat(OrganizationAccess.adminToken(needs, name -> "tok-wide", address)).isNull();
+        assertThat(OrganizationAccess.adminMissing(address))
+                .contains("--instance git@https://forge.example.org/ --holder PERSON")
+                .doesNotContain("instance-wide")
+                .doesNotContain("tok-wide");
+    }
+
     private static org.fuin.porelo.core.credential.@org.jspecify.annotations.Nullable Credential
             declaredFor(final CredentialRegistry registry, final String url) {
         return registry.all().stream()

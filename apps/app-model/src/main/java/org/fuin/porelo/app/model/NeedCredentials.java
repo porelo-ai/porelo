@@ -118,6 +118,26 @@ public final class NeedCredentials {
      * @throws CredentialRefusal When two answer equally or the address belongs to two instances.
      */
     public @Nullable Credential git(final String url, final @Nullable String function) {
+        return git(url, function, false);
+    }
+
+    /**
+     * Returns the credential git needs to reach an address, taking only one whose scope names the
+     * function: an answer at the adapter's instance that does not, such as a record for the whole
+     * instance, is skipped and Porelo's own git at the host is tried next, instead of the lookup
+     * stopping at it.
+     *
+     * @param url The repository's address.
+     * @param function The function the credential must name, such as {@code admin}.
+     * @return The credential, or {@code null} when the address needs none or none names it.
+     * @throws CredentialRefusal When two answer equally or the address belongs to two instances.
+     */
+    public @Nullable Credential gitNaming(final String url, final String function) {
+        return git(url, function, true);
+    }
+
+    private @Nullable Credential git(
+            final String url, final @Nullable String function, final boolean naming) {
         // Read once: a lookup answers from one snapshot of the credentials.
         final CredentialRegistry snapshot = registries.get();
         if (GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.NONE
@@ -137,7 +157,10 @@ public final class NeedCredentials {
         }
         if (need != null) {
             try {
-                return pickedCheck.check(snapshot.answer(need, gitKinds(url)));
+                final Credential answer = snapshot.answer(need, gitKinds(url));
+                if (!naming || names(answer, function)) {
+                    return pickedCheck.check(answer);
+                }
             } catch (NoCredential none) {
                 // Tried next at Porelo's own git.
             }
@@ -156,13 +179,25 @@ public final class NeedCredentials {
             return null;
         }
         try {
-            return pickedCheck.check(snapshot.answer(own, gitKinds(url)));
+            final Credential answer = snapshot.answer(own, gitKinds(url));
+            if (naming && !names(answer, function)) {
+                return null;
+            }
+            return pickedCheck.check(answer);
         } catch (NoCredential none) {
             if (ambiguous != null) {
                 throw ambiguous;
             }
             return null;
         }
+    }
+
+    private static boolean names(final Credential answer, final @Nullable String function) {
+        final Credential.Scope scope = answer.exception();
+        return scope != null
+                && "git".equals(scope.service())
+                && function != null
+                && scope.functions().contains(function);
     }
 
     /**

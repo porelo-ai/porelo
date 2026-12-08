@@ -198,7 +198,22 @@ public final class OrganizationAccess {
      */
     public static @Nullable String adminToken(
             final PoreloContext context, final ForgeAddress address) {
-        final NeedCredentials needs = new NeedCredentials(context);
+        return adminToken(new NeedCredentials(context), context.environment(), address);
+    }
+
+    /**
+     * The token of {@link #adminToken(PoreloContext, ForgeAddress)}, found through the given
+     * credential lookup.
+     *
+     * @param needs Where the credentials are found.
+     * @param environment The person's environment.
+     * @param address The organization's address.
+     * @return The token, or {@code null}.
+     */
+    public static @Nullable String adminToken(
+            final NeedCredentials needs,
+            final UnaryOperator<String> environment,
+            final ForgeAddress address) {
         return adminToken(
                 found -> {
                     try {
@@ -207,8 +222,8 @@ public final class OrganizationAccess {
                         return null;
                     }
                 },
-                url -> needs.git(url, ADMIN),
-                context.environment(),
+                url -> needs.gitNaming(url, ADMIN),
+                environment,
                 address);
     }
 

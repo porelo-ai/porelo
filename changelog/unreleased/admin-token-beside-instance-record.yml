@@ -1,0 +1,2 @@
+title: An instance-wide record of a forge adapter no longer hides the admin token declared for the organization, so host refresh and repository creation reach the forge
+type: fixed
