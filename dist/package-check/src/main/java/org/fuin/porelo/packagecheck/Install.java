@@ -98,6 +98,81 @@ record Install(
      * at all, so it is told {@code --error-on=any}: otherwise the install after it fails with "held
      * broken packages", which names the wrong cause - measured.
      */
+    /**
+     * Where porelo's packages are published: porelo requires {@code porelo-providers}, which
+     * another repository builds and publishes there, so an install resolves it from the channel as
+     * a person's does. apt and dnf check the channel's signature with the key pinned beside this
+     * class, and each package's digest against the signed lists.
+     */
+    static final String CHANNEL_DEB = "https://fuinorg.jfrog.io/artifactory/porelo-dist-deb";
+
+    /** The rpm side of {@link #CHANNEL_DEB}. */
+    static final String CHANNEL_RPM = "https://fuinorg.jfrog.io/artifactory/porelo-dist-rpm";
+
+    /** The channel the dependencies come from: every repository publishes its snapshots there. */
+    static final String CHANNEL = "snapshots";
+
+    /** The channel's public key, pinned here; its fingerprint is {@link ChannelLine}'s. */
+    static final String CHANNEL_KEY = channelKey();
+
+    private static String channelKey() {
+        try (var in = Install.class.getResourceAsStream("porelo-packages.asc")) {
+            if (in == null) {
+                throw new IllegalStateException("porelo-packages.asc is not beside Install");
+            }
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII);
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    /** Writes the pinned key to a file in the container. */
+    private static String keyTo(final String file) {
+        return "mkdir -p \"$(dirname "
+                + file
+                + ")\"\ncat > "
+                + file
+                + " <<'PORELO_KEY'\n"
+                + CHANNEL_KEY.strip()
+                + "\nPORELO_KEY\n";
+    }
+
+    /**
+     * Adds porelo's channel to apt after the distribution's lists stand: its https needs the
+     * certificates the image lacks. The lists are updated again, and kept, with it.
+     */
+    static final String APT_CHANNEL =
+            """
+            echo "STEP: adding porelo's channel"
+            logged apt-get install -y -qq --no-install-recommends ca-certificates \
+                || failed "installing ca-certificates"
+            """
+                    + keyTo("/etc/apt/keyrings/porelo.asc")
+                    + """
+                    echo "deb [signed-by=/etc/apt/keyrings/porelo.asc] %s %s main" \
+                        > /etc/apt/sources.list.d/porelo.list
+                    echo "STEP: apt-get update with porelo's channel"
+                    if logged $bounded apt-get update -qq --error-on=any; then
+                        keep_lists
+                    elif [ -n "$bounded" ]; then
+                        reuse_lists
+                    else
+                        failed "apt-get update with porelo's channel"
+                    fi
+                    """
+                            .formatted(CHANNEL_DEB, CHANNEL);
+
+    /** Adds porelo's channel to dnf: its metadata's signature checked, and so each digest. */
+    static final String DNF_CHANNEL =
+            "echo \"STEP: adding porelo's channel\"\n"
+                    + keyTo("/etc/pki/rpm-gpg/porelo.asc")
+                    + """
+                    printf '%%s\\n' '[porelo]' 'name=porelo' 'baseurl=%s/%s' 'enabled=1' \
+                        'repo_gpgcheck=1' 'gpgcheck=0' 'gpgkey=file:///etc/pki/rpm-gpg/porelo.asc' \
+                        > /etc/yum.repos.d/porelo.repo
+                    """
+                            .formatted(CHANNEL_RPM, CHANNEL);
+
     private static final String FAILED =
             """
             failed() { echo "FAILED: $1"; tail -n 6 /tmp/step.log | sed 's/^/FAILED:   /'; }
@@ -376,6 +451,9 @@ record Install(
                 else
                     failed "apt-get update"
                 fi
+                """
+                + APT_CHANNEL
+                + """
                 echo "STEP: installing porelo"
                 logged apt-get install -y -qq --no-install-recommends /deb/porelo_*.deb || failed "installing porelo"
                 echo "STEP: installing porelo-host"
@@ -428,6 +506,7 @@ record Install(
                 + """
                 """
                 + DNF_CACHE
+                + DNF_CHANNEL
                 + """
                 echo "STEP: installing porelo"
                 dnf_install /rpm/porelo-0*.rpm || failed "installing porelo"

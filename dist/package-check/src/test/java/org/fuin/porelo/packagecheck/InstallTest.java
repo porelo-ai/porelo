@@ -75,6 +75,42 @@ class InstallTest {
     }
 
     @Test
+    void poreloResolvesItsProvidersFromPorelosSignedChannel() {
+        final Install install =
+                new Install(
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
+
+        assertThat(Install.CHANNEL_KEY)
+                .as("the channel's key is pinned beside the check")
+                .startsWith("-----BEGIN PGP PUBLIC KEY BLOCK-----")
+                .contains("-----END PGP PUBLIC KEY BLOCK-----");
+        for (final String script :
+                List.of(install.debian(Lists.DEBIAN, Lists.SECURITY), install.ubuntu(AZURE))) {
+            assertThat(script)
+                    .as("apt checks the channel's lists with the pinned key before porelo installs")
+                    .containsSubsequence(
+                            "PORELO_KEY",
+                            Install.CHANNEL_KEY.strip(),
+                            "deb [signed-by=/etc/apt/keyrings/porelo.asc] "
+                                    + Install.CHANNEL_DEB
+                                    + " snapshots main",
+                            "apt-get update with porelo's channel",
+                            "/deb/porelo_*.deb");
+        }
+        assertThat(install.fedora())
+                .as("dnf checks the channel's metadata with the pinned key before porelo installs")
+                .containsSubsequence(
+                        Install.CHANNEL_KEY.strip(),
+                        "baseurl=" + Install.CHANNEL_RPM + "/snapshots",
+                        "repo_gpgcheck=1",
+                        "gpgkey=file:///etc/pki/rpm-gpg/porelo.asc",
+                        "/rpm/porelo-0*.rpm");
+    }
+
+    @Test
     void installsTheHostAfterPoreloOnlyOnTheDebianSide() {
         final Install install =
                 new Install(
