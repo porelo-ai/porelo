@@ -100,6 +100,15 @@ public record LaunchRequest(
     }
 
     /**
+     * Returns whether a new task made from this request pushes through a gate.
+     *
+     * @return {@code true} unless it asks for none or only reads.
+     */
+    public boolean gatedAtStart() {
+        return !noGate && !reads() && !readOnly;
+    }
+
+    /**
      * Says why this request cannot read its one repository as it asks, or {@code null}.
      *
      * @return The refusal, a usage error; {@code null} when it does not ask, or may.

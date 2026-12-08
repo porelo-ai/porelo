@@ -1,0 +1,216 @@
+package org.fuin.porelo.app.task;
+
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.fuin.porelo.agent.api.InstalledAgent;
+import org.fuin.porelo.app.base.Destination;
+import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.base.TaskWiring;
+import org.fuin.porelo.app.egress.EgressReport;
+import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.core.project.Parameters;
+import org.fuin.porelo.core.project.Project;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Makes the task's mailbox and wiring, and starts its credential broker with its MCP route; records
+ * the values and credentials it was started with.
+ *
+ * <p>The broker's process is recorded for the clean-up as it starts, through the wiring the launch
+ * gave its {@code owned} consumer; a refusal after it came up leaves it there to be ended.
+ */
+final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
+
+    /** What the step takes from the launch and from the machine. */
+    interface Ports {
+
+        /**
+         * Tells the task's agent how it works and whom it can reach, and writes its guide.
+         *
+         * @param project The project.
+         * @param container The task's container name.
+         * @throws IOException When it cannot be written.
+         */
+        void informed(Project project, String container) throws IOException;
+
+        /**
+         * Returns the address the container reaches the task's gate at.
+         *
+         * @param project The project.
+         * @return The address.
+         */
+        String gateAddress(Project project);
+
+        /**
+         * Returns the provider an agent is served by.
+         *
+         * @param agent The agent, or {@code null}.
+         * @return The provider, or {@code null} when it has none.
+         */
+        @Nullable SelectedProvider provider(@Nullable InstalledAgent agent);
+
+        /**
+         * Keeps the name of the provider the agent is served by.
+         *
+         * @param name The name, or {@code null} for none.
+         */
+        void servingName(@Nullable String name);
+
+        /**
+         * Asks whether the project's file allows the task an MCP endpoint, and opens it.
+         *
+         * @param container The task's container name.
+         * @param project The project's name.
+         * @return The endpoint, or empty when there is none.
+         */
+        Optional<McpWiring.Endpoint> openMcp(String container, String project);
+
+        /**
+         * Keeps the key of the task's MCP endpoint where the broker reads it.
+         *
+         * @param container The task's container name.
+         * @param key The key.
+         * @return Why it was not kept, or an empty string.
+         */
+        String keepMcpKey(String container, String key);
+
+        /**
+         * Starts the credential broker.
+         *
+         * @param selected The agent, or {@code null}.
+         * @param container The task's container name.
+         * @param extras The credentials the task is given.
+         * @param mcpRoute The MCP route the broker is told, or {@code null}.
+         * @return The broker, or {@code null} when none was asked for.
+         */
+        CredentialWiring.@Nullable CredentialPlumbing startVault(
+                @Nullable InstalledAgent selected,
+                String container,
+                Map<String, Destination> extras,
+                CredentialWiring.@Nullable McpRoute mcpRoute);
+
+        /**
+         * Writes the values the task was started with, each with its origin.
+         *
+         * @param container The task's container name.
+         * @param values The values.
+         * @param notices Where a failure to record is said.
+         */
+        void writeParameters(
+                String container, Map<String, Parameters.Given> values, StartNotices notices);
+
+        /**
+         * Writes which credentials the task holds, by name and destination.
+         *
+         * @param container The task's container name.
+         * @param given Each credential's name with its destination's.
+         * @param notices Where a failure to record is said.
+         */
+        void writeCredentials(String container, Map<String, String> given, StartNotices notices);
+
+        /**
+         * Records the grants the task's credentials stand for.
+         *
+         * @param container The task's container name.
+         * @param project The project's name.
+         * @param names The credentials' names.
+         */
+        void recordGrants(String container, String project, Set<String> names);
+    }
+
+    private final PoreloContext context;
+
+    private final Ports ports;
+
+    /**
+     * Creates the step.
+     *
+     * @param context Where the task's mailbox is kept.
+     * @param ports What it takes from the launch and from the machine.
+     */
+    BrokerWiring(final PoreloContext context, final Ports ports) {
+        this.context = context;
+        this.ports = ports;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public StepOutcome<BrokerWired> run(final BrokerWiringAsked input, final StartNotices notices)
+            throws IOException {
+        final Project project = input.project();
+        final String container = input.container();
+        final TaskWorkspace workspace = input.workspace();
+        final InstalledAgent selected = input.selected();
+
+        // The mailbox, which is not in the state directory and does not go with it: a
+        // conversation survives stop, start and a machine restart, and only 'remove' ends it.
+        final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
+        mailbox.create();
+        ports.informed(project, container);
+
+        final TaskWiring taskWiring =
+                new TaskWiring(
+                        workspace == null ? null : ports.gateAddress(project),
+                        workspace == null ? 0 : workspace.port(),
+                        mailbox.box());
+        final Map<String, String> environmentCache = new LinkedHashMap<>();
+
+        // An agent that can only address a URL still gets the broker on its socket: only the
+        // listening end moves into the container's namespace, and that is a relay started after
+        // the container exists.
+        final SelectedProvider serving = ports.provider(selected);
+        ports.servingName(serving == null ? null : serving.name());
+        // Every destination carries where it came from, so the report at the end of this can
+        // answer "who decided this" rather than only "what is open". The same composition the
+        // egress editor shows, from the same method.
+        final EgressReport.Reachable reachable =
+                ReviewerStart.reachable(input.parts(), selected, serving, input.projectOrigins());
+
+        // Whether the project's file allows the task an MCP endpoint is the daemon's to say;
+        // when it does, the gateway is told the route before the broker starts, with its key
+        // kept where the broker reads it.
+        final McpWiring.Endpoint mcp = ports.openMcp(container, project.name()).orElse(null);
+        CredentialWiring.McpRoute mcpRoute = null;
+        if (mcp != null) {
+            mcpRoute =
+                    new CredentialWiring.McpRoute(
+                            McpWiring.destination(mcp.socket()),
+                            TaskSecrets.mcpKeyEntry(container));
+            final String unkept = ports.keepMcpKey(container, mcp.token());
+            if (!unkept.isEmpty()) {
+                throw new McpWiring.Refused(McpWiring.Refusal.KEY_NOT_KEPT, unkept);
+            }
+        }
+        final CredentialWiring.CredentialPlumbing plumbing =
+                ports.startVault(selected, container, input.extras(), mcpRoute);
+        if (mcp != null && plumbing == null) {
+            throw new McpWiring.Refused(
+                    McpWiring.Refusal.NO_GATEWAY,
+                    "the gateway did not come up, so this task's MCP endpoint is unreachable");
+        }
+        // With each value's origin, so a branch named from one can be traced back.
+        ports.writeParameters(container, input.values(), notices);
+        if (!input.extras().isEmpty()) {
+            // By name and destination, for anything that asks what the task holds; never a
+            // token.
+            final Map<String, String> given = new LinkedHashMap<>();
+            input.extras().forEach((name, destination) -> given.put(name, destination.name()));
+            ports.writeCredentials(container, given, notices);
+            ports.recordGrants(container, project.name(), input.extras().keySet());
+        }
+        return new StepOutcome.GoOn<>(
+                new BrokerWired(
+                        taskWiring,
+                        environmentCache,
+                        serving,
+                        new java.util.ArrayList<>(reachable.domains()),
+                        new LinkedHashMap<>(reachable.origins()),
+                        mcp,
+                        plumbing));
+    }
+}

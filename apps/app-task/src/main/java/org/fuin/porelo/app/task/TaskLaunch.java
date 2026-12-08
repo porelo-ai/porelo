@@ -33,7 +33,6 @@ import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TaskResult;
 import org.fuin.porelo.app.base.TaskRunner;
-import org.fuin.porelo.app.base.TaskWiring;
 import org.fuin.porelo.app.egress.EgressReport;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.messaging.HostPerson;
@@ -80,7 +79,6 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.ProjectReader;
-import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -3673,127 +3671,139 @@ public final class TaskLaunch {
             final TaskRunner runner,
             final String container,
             final LaunchReporter reporter)
-            throws Exception {
+            throws java.io.IOException {
         final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        final org.fuin.porelo.core.project.Repository repository = at.repository();
-        final TaskWorkspace workspace = at.workspace();
-        final PrintWriter out = reporter.out();
-        final PrintWriter err = reporter.err();
-        final org.fuin.porelo.agent.api.InstalledAgent selected = agentSelection.select(agents);
-        at.selected(selected);
+        final StepOutcome<Enrolled> outcome =
+                new Enrolling(
+                                context,
+                                steps,
+                                agentSelection,
+                                new Enrolling.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void enrolling() {
+                                        launchState.enrolling = true;
+                                    }
 
-        // Into the project's conversations before anything exists, and after every other
-        // refusal: a task whose messages reach nobody is refused here, as a credential nobody
-        // can reach is - and enrolled earlier, a start refused afterwards for something else
-        // left its account at the transport with nothing to retire it. A task that reads
-        // another task's work takes part in none, by the parts this start names: its record
-        // is written only below.
-        final TaskConversations conversations = new TaskConversations(context);
-        launchState.enrolling = true;
-        final String unreachable =
-                conversations.enroll(
-                        project,
-                        container,
-                        selected == null ? null : selected.definition().name(),
-                        steps,
-                        ReviewerStart.reviewing(launchState.startParts.parts()));
-        if (unreachable != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            conversations.refusedWith() == StartRefusal.VAULT_NEEDED.exitCode()
-                                    ? StartRefusal.VAULT_NEEDED
-                                    : StartRefusal.CONVERSATIONS_UNREACHABLE,
-                            true,
-                            unreachable));
-        }
-        launchState.enrolledIn = project;
-        // Only a task enrolled has an account there to retire.
-        launchState.enrolledInConversations =
-                !ReviewerStart.reviewing(launchState.startParts.parts());
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public Enrolling.@Nullable Unreachable enroll(
+                                            final Project project,
+                                            final String named,
+                                            final @Nullable String agent) {
+                                        final TaskConversations conversations =
+                                                new TaskConversations(context);
+                                        final String unreachable =
+                                                conversations.enroll(
+                                                        project,
+                                                        named,
+                                                        agent,
+                                                        steps,
+                                                        ReviewerStart.reviewing(
+                                                                launchState.startParts.parts()));
+                                        return unreachable == null
+                                                ? null
+                                                : new Enrolling.Unreachable(
+                                                        conversations.refusedWith()
+                                                                == StartRefusal.VAULT_NEEDED
+                                                                        .exitCode(),
+                                                        unreachable);
+                                    }
 
-        // The state directory has to exist before anything writes into it. start() also creates
-        // it, but the credential proxy needs it first: it writes its socket, its token and its
-        // pid there, and it has to be listening before the container exists.
-        final java.nio.file.Path state = context.paths().tasks().containerState(container);
-        Directories.create(state);
-        // First, so a start that fails from here on is still found by its caller's key.
-        TaskInventory.writeCallerKey(state, launchState.callerKey);
-        final CallerKeyClaims.Held claimed = launchState.callerKeyClaim;
-        if (claimed != null) {
-            claimed.made();
-            launchState.callerKeyMade = true;
-        }
-        // Beside the key: a task with a gate works at a push, one without has no place at all.
-        launchState.recordedPlace =
-                gatedAtStart()
-                        ? launchState.runPlace != null
-                                ? launchState.runPlace
-                                : new RunPlace(
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void enrolledIn(
+                                            final Project project, final boolean inConversations) {
+                                        launchState.enrolledIn = project;
+                                        // Only a task enrolled has an account there to retire.
+                                        launchState.enrolledInConversations = inConversations;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void callerKeyMade() {
+                                        launchState.callerKeyMade = true;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void recordedPlace(final @Nullable RunPlace place) {
+                                        launchState.recordedPlace = place;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void recordStartingBranch(
+                                            final java.nio.file.Path state,
+                                            final TaskWorkspace workspace)
+                                            throws java.io.IOException {
+                                        final TaskBase branch = launchState.startingBranch;
+                                        if (branch != null) {
+                                            branch.writeTo(state);
+                                            branch.writeForGate(
+                                                    workspace.gate().mirror(),
+                                                    launchState.request.task());
+                                        }
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public Enrolling.Reading read(
+                                            final Project project,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository,
+                                            final String named,
+                                            final boolean readOnly)
+                                            throws java.io.IOException {
+                                        final PrintWriter out = reporter.out();
+                                        final PrintWriter err = reporter.err();
+                                        final TaskRepositories reading =
+                                                new TaskRepositories(context.paths(), named);
+                                        final SecretCheck secrets =
+                                                new SecretCheck(context, project, out, err);
+                                        final java.nio.file.Path into = reading.directory(readOnly);
+                                        final java.util.List<String> readable =
+                                                readOnly
+                                                        ? workspace()
+                                                                .readAll(
+                                                                        project,
+                                                                        java.util.List.of(
+                                                                                repository),
+                                                                        into,
+                                                                        secrets,
+                                                                        out,
+                                                                        err)
+                                                        : workspace()
+                                                                .readAll(
+                                                                        project, into, secrets, out,
+                                                                        err);
+                                        return new Enrolling.Reading(secrets.refused(), readable);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public StartResult cleanedUpAfter(
+                                            final StartResult.Refused refused) {
+                                        return TaskLaunch.this.cleanedUpAfter(
+                                                runner, container, reporter, refused, false);
+                                    }
+                                })
+                        .run(
+                                new EnrollingAsked(
+                                        agentsOpen(agents),
+                                        container,
+                                        at.workspace(),
                                         launchState.startParts.parts(),
-                                        RunPlace.otherThanOwn(
-                                                project.name(),
-                                                launchState.workedOn == null
-                                                        ? null
-                                                        : launchState.workedOn.name()),
-                                        launchState.request.task())
-                        : null;
-        RunPlace.record(
-                context, container, launchState.recordedPlace, launchState.startParts.parts());
-        if (launchState.startingBranch != null && workspace != null) {
-            launchState.startingBranch.writeTo(state);
-            launchState.startingBranch.writeForGate(
-                    workspace.gate().mirror(), launchState.request.task());
+                                        launchState.callerKey,
+                                        launchState.callerKeyClaim,
+                                        launchState.runPlace,
+                                        launchState.workedOn),
+                                reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<Enrolled> goOn) {
+            at.selected(goOn.value().selected());
+            return LaunchState.CARRY_ON;
         }
-        steps.recordIn(state);
-        if (launchState.request.reads()) {
-            // Written by the host before the container exists, which mounts it read only: once
-            // enrolled, so a start refused here is ended as every other refused start is. A
-            // task made read only is given its one repository the same way, into a directory
-            // of its own kind. One that reads them all reads those this machine carries.
-            steps.started(StartStep.Step.WORKSPACE);
-            final TaskRepositories reading = new TaskRepositories(context.paths(), container);
-            final SecretCheck secrets = new SecretCheck(context, project, out, err);
-            final java.nio.file.Path into = reading.directory(launchState.request.readOnly());
-            final java.util.List<String> readable =
-                    launchState.request.readOnly()
-                            ? workspace()
-                                    .readAll(
-                                            project,
-                                            java.util.List.of(repository),
-                                            into,
-                                            secrets,
-                                            out,
-                                            err)
-                            : workspace().readAll(project, into, secrets, out, err);
-            if (secrets.refused()) {
-                // The check said what it found.
-                return java.util.Optional.of(
-                        cleanedUpAfter(
-                                runner,
-                                container,
-                                reporter,
-                                reporter.refuse(StartRefusal.SECRETS_FOUND, false),
-                                false));
-            }
-            if (readable.isEmpty()) {
-                return java.util.Optional.of(
-                        cleanedUpAfter(
-                                runner,
-                                container,
-                                reporter,
-                                reporter.refuse(
-                                        StartRefusal.NOTHING_TO_READ,
-                                        true,
-                                        nothingToRead(
-                                                launchState.request.readOnly(),
-                                                repository.name(),
-                                                project.name())),
-                                false));
-            }
-        }
-        steps.started(StartStep.Step.IMAGE);
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
     }
 
     /**
@@ -3801,86 +3811,126 @@ public final class TaskLaunch {
      * records the values and credentials it was started with.
      */
     private java.util.Optional<StartResult> wireBroker(
-            final String container, final LaunchReporter reporter) throws Exception {
+            final String container, final LaunchReporter reporter) throws java.io.IOException {
         final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        final TaskWorkspace workspace = at.workspace();
-        final org.fuin.porelo.agent.api.InstalledAgent selected = at.selected();
-        final PrintWriter err = reporter.err();
+        final StepOutcome<BrokerWired> outcome =
+                new BrokerWiring(
+                                context,
+                                new BrokerWiring.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void informed(final Project project, final String named)
+                                            throws java.io.IOException {
+                                        TaskLaunch.this.informed(project, named, true);
+                                    }
 
-        // The mailbox, which is not in the state directory and does not go with it: a
-        // conversation survives stop, start and a machine restart, and only 'remove' ends it.
-        final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
-        mailbox.create();
-        informed(project, container, true);
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public String gateAddress(final Project project) {
+                                        return gate().gateAddress(project, reporter.err());
+                                    }
 
-        at.taskWiring(
-                new TaskWiring(
-                        workspace == null ? null : gate().gateAddress(project, err),
-                        workspace == null ? 0 : workspace.port(),
-                        mailbox.box()));
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable SelectedProvider provider(
+                                            final @Nullable InstalledAgent agent) {
+                                        return credentials().provider(agent);
+                                    }
 
-        at.environmentCache(new java.util.LinkedHashMap<>());
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void servingName(final @Nullable String name) {
+                                        launchState.servingName = name;
+                                    }
 
-        // An agent that can only address a URL still gets the broker on its socket: only the
-        // listening end moves into the container's namespace, and that is a relay started after
-        // the container exists.
-        final SelectedProvider serving = credentials().provider(selected);
-        at.serving(serving);
-        launchState.servingName = serving == null ? null : serving.name();
-        // Every destination carries where it came from, so the report at the end of this can
-        // answer "who decided this" rather than only "what is open". The same composition the
-        // egress editor shows, from the same method.
-        final EgressReport.Reachable reachable =
-                ReviewerStart.reachable(
-                        launchState.startParts.parts(), selected, serving, at.projectOrigins());
-        at.domains(new java.util.ArrayList<>(reachable.domains()));
-        at.origins(new java.util.LinkedHashMap<>(reachable.origins()));
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.util.Optional<McpWiring.Endpoint> openMcp(
+                                            final String named, final String project) {
+                                        return McpWiring.open(
+                                                context,
+                                                named,
+                                                project,
+                                                launchState.startParts.parts());
+                                    }
 
-        // Whether the project's file allows the task an MCP endpoint is the daemon's to say;
-        // when it does, the gateway is told the route before the broker starts, with its key
-        // kept where the broker reads it.
-        final McpWiring.Endpoint mcp =
-                McpWiring.open(context, container, project.name(), launchState.startParts.parts())
-                        .orElse(null);
-        at.mcp(mcp);
-        CredentialWiring.McpRoute mcpRoute = null;
-        if (mcp != null) {
-            mcpRoute =
-                    new CredentialWiring.McpRoute(
-                            McpWiring.destination(mcp.socket()),
-                            TaskSecrets.mcpKeyEntry(container));
-            final String unkept = new TaskSecrets(context).keepMcpKey(container, mcp.token());
-            if (!unkept.isEmpty()) {
-                throw new McpWiring.Refused(McpWiring.Refusal.KEY_NOT_KEPT, unkept);
-            }
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public String keepMcpKey(final String named, final String key) {
+                                        return new TaskSecrets(context).keepMcpKey(named, key);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public CredentialWiring.@Nullable CredentialPlumbing startVault(
+                                            final @Nullable InstalledAgent selected,
+                                            final String named,
+                                            final java.util.Map<String, Destination> extras,
+                                            final CredentialWiring.@Nullable McpRoute mcpRoute) {
+                                        return wiring().startVault(
+                                                        selected,
+                                                        named,
+                                                        extras,
+                                                        mcpRoute,
+                                                        reporter.out(),
+                                                        reporter.err());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void writeParameters(
+                                            final String named,
+                                            final java.util.Map<
+                                                            String,
+                                                            org.fuin.porelo.core.project.Parameters
+                                                                    .Given>
+                                                    values,
+                                            final StartNotices notices) {
+                                        records.writeParameters(named, values, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void writeCredentials(
+                                            final String named,
+                                            final java.util.Map<String, String> given,
+                                            final StartNotices notices) {
+                                        records.writeCredentials(named, given, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void recordGrants(
+                                            final String named,
+                                            final String project,
+                                            final java.util.Set<String> names) {
+                                        GrantRecord.record(
+                                                context, named, project, names, reporter.err());
+                                    }
+                                })
+                        .run(
+                                new BrokerWiringAsked(
+                                        at.project(),
+                                        container,
+                                        at.workspace(),
+                                        at.selected(),
+                                        at.projectOrigins(),
+                                        launchState.startParts.parts(),
+                                        launchState.values,
+                                        launchState.extras),
+                                reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<BrokerWired> goOn) {
+            final BrokerWired wired = goOn.value();
+            at.taskWiring(wired.taskWiring());
+            at.environmentCache(wired.environmentCache());
+            at.serving(wired.serving());
+            at.domains(wired.domains());
+            at.origins(wired.origins());
+            at.mcp(wired.mcp());
+            at.plumbing(wired.plumbing());
+            return LaunchState.CARRY_ON;
         }
-        final CredentialWiring.CredentialPlumbing plumbing =
-                wiring().startVault(
-                                selected,
-                                container,
-                                launchState.extras,
-                                mcpRoute,
-                                reporter.out(),
-                                err);
-        at.plumbing(plumbing);
-        if (mcp != null && plumbing == null) {
-            throw new McpWiring.Refused(
-                    McpWiring.Refusal.NO_GATEWAY,
-                    "the gateway did not come up, so this task's MCP endpoint is unreachable");
-        }
-        // With each value's origin, so a branch named from one can be traced back.
-        records.writeParameters(container, launchState.values, reporter.notices());
-        if (!launchState.extras.isEmpty()) {
-            // By name and destination, for anything that asks what the task holds; never a
-            // token.
-            final java.util.Map<String, String> given = new java.util.LinkedHashMap<>();
-            launchState.extras.forEach((name, destination) -> given.put(name, destination.name()));
-            records.writeCredentials(container, given, reporter.notices());
-            GrantRecord.record(
-                    context, container, project.name(), launchState.extras.keySet(), err);
-        }
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
     }
 
     /**
@@ -3889,56 +3939,81 @@ public final class TaskLaunch {
      */
     private java.util.Optional<StartResult> settleEnvironment(
             final InstalledAgents agents, final String container, final LaunchReporter reporter)
-            throws Exception {
+            throws java.io.IOException {
         final LaunchState.Underway at = launchState.underway;
-        final java.util.Map<String, String> environmentCache = at.environmentCache();
-        final SelectedProvider serving = at.serving();
-        final CredentialWiring.CredentialPlumbing plumbing = at.plumbing();
-        // The project's package repositories with a credential: read through a broker of their
-        // own, which hands the task no token, only an address.
-        final CredentialWiring.RepositoryPlumbing repositories =
-                wiring().startRepositories(
-                                ReviewerStart.repositories(
-                                        launchState.startParts.parts(), at.readBy()),
-                                container,
-                                reporter.out(),
-                                reporter.err());
-        at.repositories(repositories);
-        if (repositories != null) {
-            environmentCache.putAll(repositories.environment());
-        }
-        // The agent's URL endpoint, or any other credential: those are always reached over the
-        // URL.
-        final boolean needsRelay =
-                serving != null
-                                && serving.route().endpoint()
-                                        == org.fuin.porelo.agent.api.ProviderRoute.Endpoint.URL
-                        || plumbing != null && plumbing.servesOthers();
-        at.needsRelay(needsRelay);
-        if (plumbing != null) {
-            environmentCache.putAll(plumbing.environment());
-            // Left reachable. Withholding it stopped every agent that checks the provider is up
-            // before it starts, and what it kept in was the phantom token: random, task-scoped,
-            // and worth nothing to the provider. The real credential is what must not get out,
-            // and it never enters the container at all.
-            say(
-                    reporter.notices(),
-                    "provider  "
-                            + plumbing.upstreamHost()
-                            + " reachable; the credential is not, only a task-scoped token");
-        } else {
-            environmentCache.putAll(environment(agents, reporter.notices()));
-        }
+        final StepOutcome<EnvironmentSettled> outcome =
+                new EnvironmentSettling(
+                                agentSelection,
+                                new EnvironmentSettling.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public CredentialWiring.@Nullable RepositoryPlumbing
+                                            startRepositories(
+                                                    final java.util.List<PackagesNeed.Resolved>
+                                                            readBy,
+                                                    final String named) {
+                                        return wiring().startRepositories(
+                                                        readBy,
+                                                        named,
+                                                        reporter.out(),
+                                                        reporter.err());
+                                    }
 
-        // The values it was started with, each under its declaration's variable; one declared
-        // 'env: none' stays out. Fixed with the container, so a resume cannot change one.
-        for (final var parameter : at.project().parameters().declared().values()) {
-            final var given = launchState.values.get(parameter.name());
-            if (given != null && parameter.env() != null) {
-                environmentCache.put(parameter.env(), given.joined());
-            }
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String tokenVariable(
+                                            final InstalledAgent agent) {
+                                        return credentials().tokenVariable(agent);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public EnvironmentSettling.@Nullable Held held(
+                                            final InstalledAgent agent) {
+                                        final var held = credentials().held(agent);
+                                        if (held == null) {
+                                            return null;
+                                        }
+                                        final java.util.Map<String, String> secrets =
+                                                new java.util.LinkedHashMap<>();
+                                        context.credentials()
+                                                .forEach(
+                                                        (key, entry) ->
+                                                                secrets.put(key, entry.value()));
+                                        secrets.put(held.record().vaultName(), held.view().value());
+                                        return new EnvironmentSettling.Held(
+                                                held.record().vaultName(), secrets);
+                                    }
+                                })
+                        .run(
+                                new EnvironmentAsked(
+                                        agents,
+                                        at.project(),
+                                        container,
+                                        launchState.request,
+                                        launchState.startParts.parts(),
+                                        at.readBy(),
+                                        launchState.values,
+                                        wiredAt(at)),
+                                reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<EnvironmentSettled> goOn) {
+            at.repositories(goOn.value().repositories());
+            at.needsRelay(goOn.value().needsRelay());
+            return LaunchState.CARRY_ON;
         }
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
+    }
+
+    /** What the broker's wiring made, as the later steps read it. */
+    private static BrokerWired wiredAt(final LaunchState.Underway at) {
+        return new BrokerWired(
+                at.taskWiring(),
+                at.environmentCache(),
+                at.serving(),
+                at.domains(),
+                at.origins(),
+                at.mcp(),
+                at.plumbing());
     }
 
     /**
@@ -3947,143 +4022,155 @@ public final class TaskLaunch {
      */
     private java.util.Optional<StartResult> certifyAndStart(
             final TaskRunner runner, final String container, final LaunchReporter reporter)
-            throws Exception {
+            throws java.io.IOException {
         final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        final TaskWorkspace workspace = at.workspace();
-        final org.fuin.porelo.agent.api.InstalledAgent selected = at.selected();
-        final java.util.Map<String, String> environmentCache = at.environmentCache();
-        final CredentialWiring.CredentialPlumbing plumbing = at.plumbing();
-        final PrintWriter err = reporter.err();
-        // Certified before its git is set up, so a task with a key signs from its first commit;
-        // one whose starter's agent holds no certifier's key starts as it did, unsigned.
-        final java.util.List<String> certifiers =
-                workspace == null
-                        ? java.util.List.of()
-                        : TaskCertifying.certifiers(context, project);
-        final KeyStock.Drawn drawn = launchState.drawn;
-        final TaskCertification.Issued issued =
-                drawn != null
-                        ? takenFromStock(project, drawn)
-                        : workspace == null
-                                ? null
-                                : TaskCertifying.atStart(
-                                        project.name(),
-                                        launchState.request.task(),
-                                        System.getProperty("user.name", ""),
-                                        certifiers,
-                                        remoteCertifier(project.name(), host.present(), certifiers),
-                                        starterAgent,
-                                        TaskCertification.validity(context),
-                                        java.time.Clock.systemUTC(),
-                                        context.limits());
-        at.issued(issued);
-        // A host records each task's certificate and makes its forge token: it starts none
-        // without one, since what it passes on is then vouched for by nobody - unless its root
-        // switched on test mode, and the person said yes to that after the warning.
-        // Refused where every refusal is, so what was started for it, its vault's broker
-        // first, is cleaned up with it.
-        if (workspace != null
-                && issued == null
-                && host.present()
-                && !startsUncertified(reporter.notices())) {
-            throw new TaskCertification.Refused(
-                    TaskCertifying.noCertificate(
-                            project.name(),
-                            launchState.request.task(),
-                            System.getProperty("user.name", ""),
-                            certifiers,
-                            java.util.Objects.requireNonNull(launchState.workedOn).name()));
-        }
-        if (workspace != null) {
-            if (issued != null) {
-                workspace.certified(issued.certificate().line());
-            }
-            environmentCache.putAll(workspace.environment(project, launchState.request.task()));
-            if (ReviewerStart.reviewing(launchState.startParts.parts())) {
-                // A reviewer's workspace reads its pinned ref and has no ref to push to.
-                environmentCache.remove("PORELO_TASK_REF");
-                environmentCache.remove("PORELO_BASE_BRANCH");
-                environmentCache.putAll(
-                        ReviewerStart.workspaceRefs(
-                                launchState.startParts.parts(), launchState.request.task()));
-            }
-        }
+        final StepOutcome<ContainerStarted> outcome =
+                new ContainerCreation(
+                                steps,
+                                new ContainerCreation.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.util.List<String> certifiers(
+                                            final Project project) {
+                                        return TaskCertifying.certifiers(context, project);
+                                    }
 
-        final java.util.Map<String, String> refusals = EgressReport.refusals(selected, project);
-        // A reviewer's container gets no host service of the project, as no other host of it.
-        final org.fuin.porelo.core.project.Project started =
-                ReviewerStart.started(launchState.startParts.parts(), project);
-        EgressReport.reportReachable(
-                project,
-                at.origins(),
-                refusals,
-                started.egress().hostServices(),
-                org.fuin.porelo.app.base.ForgeFactsView.shown(context),
-                reporter.out());
-        runner.refusing(java.util.List.copyOf(refusals.keySet()));
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean drawn() {
+                                        return launchState.drawn != null;
+                                    }
 
-        // Asked again right before the container: a restart while this start went on holds it too.
-        // Refused where every refusal is, so what was started for it is cleaned up with it.
-        final String heldNow = runsUnattended() ? held() : null;
-        if (heldNow != null) {
-            throw new StartsHolds.Refused(heldNow);
-        }
-        // What only this start knows: which agent, how somebody is meant to be involved, what
-        // it was asked to do, its model and which ref its work goes to. Written before the
-        // container runs, so a listing never reads a running task without it.
-        writeProfile(
-                container, selected, environmentCache.get("PORELO_TASK_REF"), reporter.notices());
-        // The port is decided before this, so the firewall rule can name it; the gate itself
-        // starts afterwards, because its log lives in the state directory that start() creates.
-        // Starting it first silently failed to spawn at all.
-        spendDrawn();
-        runner.start(
-                StartSpec.builder()
-                        .project(started)
-                        .repository(at.repository())
-                        .commit(launchState.verifiedAt)
-                        .container(container)
-                        .layers(at.layers())
-                        .environment(environmentCache)
-                        .allowedDomains(at.domains())
-                        .wiring(at.taskWiring())
-                        .out(reporter.out())
-                        .progress(steps)
-                        .task(launchState.request.task())
-                        .shortName(launchState.request.shortName())
-                        .build());
-        if (launchState.request.reads()) {
-            // What it reads cannot be written, so it holds nothing to hand on: said from the
-            // start, so a task killed before any stop asked it is still removed without asking.
-            cleanup.heldNothing(container);
-        }
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public TaskCertification.Issued takenFromStock(
+                                            final Project project) {
+                                        return TaskLaunch.this.takenFromStock(
+                                                project,
+                                                java.util.Objects.requireNonNull(
+                                                        launchState.drawn));
+                                    }
 
-        // Once the container is up, and only one the broker gave a token for: a credential the
-        // vault lacks, or one the broker never came up for, was given to nobody. Names only,
-        // never a value: which entry, and where.
-        final String projectName = project.name();
-        launchState.extras.forEach(
-                (entry, destination) -> {
-                    if (plumbing != null
-                            && plumbing.environment()
-                                    .containsKey(
-                                            "PORELO_TOKEN_"
-                                                    + CredentialWiring.variableSuffix(entry))) {
-                        EventLog.record(
-                                context,
-                                EventLog.CREDENTIAL,
-                                projectName,
-                                container,
-                                entry
-                                        + " for "
-                                        + destination.name()
-                                        + (launchState.request.credentials().containsKey(entry)
-                                                ? ", given with --credential"
-                                                : ", named by the project"));
-                    }
-                });
-        return LaunchState.CARRY_ON;
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public TaskCertification.@Nullable Issued certifyAtStart(
+                                            final Project project,
+                                            final java.util.List<String> certifiers) {
+                                        return TaskCertifying.atStart(
+                                                project.name(),
+                                                launchState.request.task(),
+                                                System.getProperty("user.name", ""),
+                                                certifiers,
+                                                remoteCertifier(
+                                                        project.name(), host.present(), certifiers),
+                                                starterAgent,
+                                                TaskCertification.validity(context),
+                                                java.time.Clock.systemUTC(),
+                                                context.limits());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean hostPresent() {
+                                        return host.present();
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean startsUncertified(final StartNotices notices) {
+                                        return TaskLaunch.this.startsUncertified(notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void reportReachable(
+                                            final Project started,
+                                            final java.util.Map<String, String> origins,
+                                            final java.util.Map<String, String> refusals,
+                                            final PrintWriter out) {
+                                        EgressReport.reportReachable(
+                                                started,
+                                                origins,
+                                                refusals,
+                                                started.egress().hostServices(),
+                                                org.fuin.porelo.app.base.ForgeFactsView.shown(
+                                                        context),
+                                                out);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void refusing(final java.util.List<String> hosts) {
+                                        runner.refusing(hosts);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String heldNow() {
+                                        return runsUnattended() ? held() : null;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void writeProfile(
+                                            final String named,
+                                            final @Nullable InstalledAgent selected,
+                                            final @Nullable String taskRef,
+                                            final StartNotices notices) {
+                                        TaskLaunch.this.writeProfile(
+                                                named, selected, taskRef, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void spendDrawn() {
+                                        TaskLaunch.this.spendDrawn();
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void start(final StartSpec spec)
+                                            throws java.io.IOException {
+                                        runner.start(spec);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void heldNothing(final String named) {
+                                        cleanup.heldNothing(named);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void credentialGiven(
+                                            final String project,
+                                            final String named,
+                                            final String text) {
+                                        EventLog.record(
+                                                context, EventLog.CREDENTIAL, project, named, text);
+                                    }
+                                })
+                        .run(
+                                new ContainerAsked(
+                                        at.project(),
+                                        at.repository(),
+                                        container,
+                                        at.workspace(),
+                                        at.selected(),
+                                        launchState.request,
+                                        launchState.startParts.parts(),
+                                        launchState.workedOn,
+                                        launchState.verifiedAt,
+                                        launchState.extras,
+                                        at.layers(),
+                                        wiredAt(at),
+                                        reporter.out()),
+                                reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<ContainerStarted> goOn) {
+            at.issued(goOn.value().issued());
+            return LaunchState.CARRY_ON;
+        }
+        return ended(outcome);
     }
 
     /**
@@ -5659,40 +5746,6 @@ public final class TaskLaunch {
         return new CommandMask(values);
     }
 
-    private java.util.Map<String, String> environment(
-            org.fuin.porelo.agent.api.InstalledAgents agents, StartNotices notices) {
-
-        final org.fuin.porelo.agent.api.InstalledAgent agent = agentSelection.select(agents);
-        if (agent == null) {
-            return java.util.Map.of();
-        }
-
-        final String variable = credentials().tokenVariable(agent);
-        if (variable == null) {
-            return java.util.Map.of();
-        }
-
-        final java.util.Map<String, String> secrets = new java.util.LinkedHashMap<>();
-        final var held = credentials().held(agent);
-        if (held == null) {
-            // Reported once already, where the proxy would have been started.
-            return java.util.Map.of();
-        }
-        context.credentials().forEach((key, entry) -> secrets.put(key, entry.value()));
-        secrets.put(held.record().vaultName(), held.view().value());
-        final org.fuin.porelo.vault.TokenBroker broker =
-                new org.fuin.porelo.vault.TokenBroker(() -> secrets);
-        final org.fuin.porelo.vault.PhantomToken token =
-                broker.mint(
-                        held.record().vaultName(),
-                        launchState.request.task(),
-                        java.time.Duration.ofHours(launchState.request.tokenHours()));
-
-        // The variable's name alone: a prefix is part of a secret.
-        notices.notice(Notice.said("token     " + variable));
-        return java.util.Map.of(variable, token.value());
-    }
-
     /**
      * Writes whatever the agent needs before it will run in a container it has never seen.
      *
@@ -6656,13 +6709,6 @@ public final class TaskLaunch {
      * @param created Whether the task is being made now, rather than started again.
      * @throws java.io.IOException Writing failed.
      */
-    /** Whether a new task pushes through a gate. */
-    private boolean gatedAtStart() {
-        return !launchState.request.noGate()
-                && !launchState.request.reads()
-                && !launchState.request.readOnly();
-    }
-
     /**
      * What a task's recorded gate judges by: whether it has one, and the trailers on its command
      * line.
@@ -6744,7 +6790,9 @@ public final class TaskLaunch {
             // by.
             final java.util.Map<String, java.util.List<String>> trailers =
                     created
-                            ? (gatedAtStart() ? launchState.trailers : java.util.Map.of())
+                            ? (launchState.request.gatedAtStart()
+                                    ? launchState.trailers
+                                    : java.util.Map.of())
                             : recordedGate(container).trailers();
             TaskGuideText.write(
                     guide,
