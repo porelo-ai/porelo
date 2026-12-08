@@ -372,7 +372,7 @@ public final class TaskLaunch {
     }
 
     /** Says a line of progress and shows it. */
-    private static void say(final StartNotices notices, final String line) {
+    static void say(final StartNotices notices, final String line) {
         notices.notice(Notice.said(line));
         notices.flush();
     }
@@ -3116,307 +3116,295 @@ public final class TaskLaunch {
         return result;
     }
 
+    private AgentsOpen agentsOpen(final InstalledAgents agents) {
+        return new AgentsOpen(settledAt(), agents);
+    }
+
     /** Refuses an agent that cannot hold the task's subagents, effort, model or credential. */
     private java.util.Optional<StartResult> refusedAgentChoice(
             final InstalledAgents agents, final LaunchReporter reporter)
-            throws org.fuin.porelo.agent.api.AgentException {
-        final LaunchState.Underway at = launchState.underway;
-        // First, before a credential is looked at or anything is made: a task its agent cannot
-        // hold to its number is not one to prepare.
-        final InstalledAgent asked = agentSelection.select(agents);
-        agentSelection.reportAgentChoice(reporter.notices());
-        final String subagents = asked == null ? null : subagentsRefusal(asked);
-        if (subagents != null) {
-            return java.util.Optional.of(reporter.refuse(StartRefusal.WRONG_USE, true, subagents));
-        }
-        // An effort the agent does not list would be refused by the agent, or dropped.
-        final String effort = effortRefusal(asked);
-        if (effort != null) {
-            return java.util.Optional.of(reporter.refuse(StartRefusal.WRONG_USE, true, effort));
-        }
-        // Settled with the provider and refused before anything is made: a model the agent has
-        // no flag for would be dropped on the way in, attended or not, and the agent would
-        // answer on its own default without a word.
-        final String model =
-                modelRefused(asked, at.project(), at.projectFile(), reporter.notices());
-        if (model != null) {
-            return java.util.Optional.of(reporter.refuse(StartRefusal.AGENT_REFUSED, true, model));
-        }
+            throws java.io.IOException {
+        return ended(
+                new AgentChoiceCheck(
+                                agentSelection,
+                                new AgentChoiceCheck.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String subagentsRefusal(
+                                            final InstalledAgent agent) {
+                                        return TaskLaunch.this.subagentsRefusal(agent);
+                                    }
 
-        credentials().reportStaleCredential(agentSelection.select(agents), reporter.out());
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String effortRefusal(
+                                            final @Nullable InstalledAgent agent) {
+                                        return TaskLaunch.this.effortRefusal(agent);
+                                    }
 
-        final StartResult.Refused credential = credentialRefusal(agentSelection.select(agents));
-        if (credential != null) {
-            return java.util.Optional.of(credential);
-        }
-        return LaunchState.CARRY_ON;
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String modelRefusal(
+                                            final @Nullable InstalledAgent agent,
+                                            final Project project,
+                                            final java.nio.file.Path projectFile,
+                                            final StartNotices notices) {
+                                        return modelRefused(agent, project, projectFile, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void reportStaleCredential(
+                                            final @Nullable InstalledAgent agent) {
+                                        credentials().reportStaleCredential(agent, reporter.out());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public StartResult.@Nullable Refused credentialRefusal(
+                                            final @Nullable InstalledAgent agent) {
+                                        return TaskLaunch.this.credentialRefusal(agent);
+                                    }
+                                })
+                        .run(agentsOpen(agents), reporter.notices()));
     }
 
     /** Refuses a repository at a host this machine never met, or an upstream it cannot read. */
     private java.util.Optional<StartResult> refusedHost(final LaunchReporter reporter)
-            throws Exception {
-        final LaunchState.Underway at = launchState.underway;
-        // Both modes that asked for the agent itself. UNATTENDED because nobody is watching, so
-        // a warning is written into an empty room and the failure is found later by somebody
-        // who did not start it. AGENT because the person asked for the agent's session: landing
-        // them in an agent that cannot authenticate is the refusal below
-        // - "the person who asked for an agent finds a bare prompt with nothing explaining
-        // why" - one step later, after an image and a container have been built for it.
-        //
-        // SHELL is deliberately left warning. Working inside the container by hand is exactly
-        // what it is for, and whether the agent could authenticate may not matter at all to
-        // somebody who is only going to open a terminal.
-        //
-        // Refused here, before the gate, the image and the container: a refusal that left a
-        // workspace and a held container behind would be the warning again with a different
-        // exit code. Every other credential the project names, resolved before anything is
-        // made: a destination nobody declared is a mistake in the project file, not something
-        // to find inside the task.
-        // A repository at a host this machine never met: refused here, as CanStart answers it.
-        // It went ahead before, ssh refused the workspace's fetch, and the task ran without a
-        // gate. The address the gate will use: '--upstream' when given, which the project file
-        // does not name.
-        // Not for a task that reads every repository: each is fetched by its own gate, which
-        // names a host it has never met per repository and leaves only that one out.
-        final String unmet =
-                launchState.request.allRepositories()
-                        ? null
-                        : StartCheck.unknownHost(
-                                context,
-                                launchState.request.projectFile(),
-                                launchState.request.repository(),
-                                launchState.request.upstream());
-        if (unmet != null && trustUnmet(unmet, reporter.notices())) {
-            say(reporter.notices(), "trusted   " + unmet);
-            reporter.flushSaid();
-        } else if (unmet != null && launchState.offer != Offer.NOBODY) {
-            return java.util.Optional.of(reporter.refuse(StartRefusal.HOST_NEVER_MET, true));
-        } else if (unmet != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.HOST_NEVER_MET,
-                            true,
-                            "this machine has never met "
-                                    + unmet
-                                    + ", where the repository is, so it stops"
-                                    + " rather than deciding for you. See what it offers with 'porelo credentials trust-host "
-                                    + unmet
-                                    + "', confirm one against what its owner publishes, and start again."));
-        }
-        // The upstream read as the gate's clone will read it, before anything is made: a
-        // refused key surfaced from the clone as "no git gate for this task", after the task
-        // was half made (found on 2026-10-13).
-        if (at.gated()) {
-            final Project project = at.project();
-            UpstreamProbe.Finding finding = upstreamFinding(project);
-            if (finding != null && finding.refuses()) {
-                finding = storeRefusedKey(finding, project, reporter.err());
-            }
-            if (finding != null && finding.refuses()) {
-                launchState.unreadableUpstream = finding.answer();
-                return java.util.Optional.of(
-                        reporter.refuse(
-                                StartRefusal.UPSTREAM_UNREADABLE,
-                                true,
-                                StartCheck.said(finding.answer())));
-            }
-            if (finding != null) {
-                // A mirror is there, so the task starts from it, as a refresh that fails
-                // already lets it.
-                warn(
-                        reporter.notices(),
-                        StartLines.PREFIX
-                                + StartCheck.said(finding.answer())
-                                + " This task starts from what the"
-                                + " mirror holds, which may be behind, and approved work cannot go back until it is fixed.");
-            }
-        }
-        return LaunchState.CARRY_ON;
+            throws java.io.IOException {
+        return ended(
+                new HostCheck(
+                                new HostCheck.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String unknownHost(
+                                            final LaunchRequest request) {
+                                        return StartCheck.unknownHost(
+                                                context,
+                                                request.projectFile(),
+                                                request.repository(),
+                                                request.upstream());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean trustUnmet(
+                                            final String host, final StartNotices notices) {
+                                        return TaskLaunch.this.trustUnmet(host, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public Offer offer() {
+                                        return launchState.offer;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean gated() {
+                                        return launchState.underway.gated();
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public UpstreamProbe.@Nullable Finding upstreamFinding(
+                                            final Project project) {
+                                        return TaskLaunch.this.upstreamFinding(project);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public UpstreamProbe.@Nullable Finding storeRefusedKey(
+                                            final UpstreamProbe.Finding finding,
+                                            final Project project) {
+                                        return TaskLaunch.this.storeRefusedKey(
+                                                finding, project, reporter.err());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void unreadableUpstream(
+                                            final UpstreamProbe.Answer answer) {
+                                        launchState.unreadableUpstream = answer;
+                                    }
+                                })
+                        .run(settledAt(), reporter.notices()));
     }
 
     /** Refuses a credential the run would point elsewhere, or names that become one variable. */
-    private java.util.Optional<StartResult> refusedCredentialNames(final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        // The run adds to what the project declares, and never takes one away or points it
-        // elsewhere.
-        final java.util.Map<String, String> declaredOrAdded =
-                new java.util.LinkedHashMap<>(project.credentials());
-        for (final java.util.Map.Entry<String, String> added :
-                launchState.request.credentials().entrySet()) {
-            final String declared = declaredOrAdded.get(added.getKey());
-            if (declared != null && !declared.equals(added.getValue())) {
-                return java.util.Optional.of(
-                        reporter.refuse(
-                                StartRefusal.PROJECT_REFUSED,
-                                false,
-                                "the project already names credential '"
-                                        + added.getKey()
-                                        + "' for '"
-                                        + declared
-                                        + "'; a run adds credentials and cannot point one of the project's elsewhere"));
-            }
-            declaredOrAdded.put(added.getKey(), added.getValue());
+    private java.util.Optional<StartResult> refusedCredentialNames(final LaunchReporter reporter)
+            throws java.io.IOException {
+        final StepOutcome<CredentialsNamed> outcome =
+                new CredentialNameCheck().run(settledAt(), reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<CredentialsNamed> goOn) {
+            launchState.underway.declaredOrAdded(goOn.value().declaredOrAdded());
+            return LaunchState.CARRY_ON;
         }
-        at.declaredOrAdded(declaredOrAdded);
-        // Here the project is the one this start reads, a repository's own settings merged in.
-        final String names =
-                StartCheck.namesRefused(
-                        project.credentials().keySet(), launchState.request.credentials().keySet());
-        if (names != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.PROJECT_REFUSED,
-                            true,
-                            names.substring(names.indexOf('\n') + 1)));
-        }
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
     }
 
     /** Opens a shut vault where needed and resolves each credential's destination. */
     private java.util.Optional<StartResult> settleDestinations(
-            final InstalledAgents agents, final LaunchReporter reporter) throws Exception {
-        final java.util.Map<String, String> declaredOrAdded =
-                launchState.underway.declaredOrAdded();
-        final java.util.Map<String, Destination> extras = new java.util.LinkedHashMap<>();
-        // A shut vault is opened here, at a terminal, as 'porelo vault unlock' would: the
-        // broker spends its tokens for the task's life. Only where this start reads it; without
-        // a terminal the refusals below stay as they were.
-        steps.started(StartStep.Step.CREDENTIALS);
-        context.openIfShut(
-                !declaredOrAdded.isEmpty()
-                        || wiring().unavailableFor(agentSelection.select(agents))
-                                != StartCredentials.State.PRESENT,
-                true,
-                reporter.err());
-        // Unlocking can reveal a refused kind that the early check could not read.
-        final StartResult.Refused credential = credentialRefusal(agentSelection.select(agents));
-        if (credential != null) {
-            return java.util.Optional.of(credential);
+            final InstalledAgents agents, final LaunchReporter reporter)
+            throws java.io.IOException {
+        final StepOutcome<DestinationsSettled> outcome =
+                new DestinationSettling(
+                                agentSelection,
+                                new DestinationSettling.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void atCredentials() {
+                                        steps.started(StartStep.Step.CREDENTIALS);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean credentialUnavailable(
+                                            final @Nullable InstalledAgent agent) {
+                                        return wiring().unavailableFor(agent)
+                                                != StartCredentials.State.PRESENT;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void openIfShut(final boolean needed) {
+                                        context.openIfShut(needed, true, reporter.err());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public StartResult.@Nullable Refused credentialRefusal(
+                                            final @Nullable InstalledAgent agent) {
+                                        return TaskLaunch.this.credentialRefusal(agent);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String kindOf(final String name) {
+                                        final org.fuin.porelo.vault.VaultEntry entry =
+                                                context.namedCredentials()
+                                                        .map(stored -> stored.get(name))
+                                                        .orElse(null);
+                                        return entry == null ? null : entry.type();
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable Destination resolve(
+                                            final String name, final @Nullable String kind) {
+                                        return Destination.resolve(
+                                                name,
+                                                Destination.all(context.paths().xdg().data()),
+                                                context.providers(),
+                                                kind);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.nio.file.Path destinationsFile() {
+                                        return context.paths().xdg().data().resolve("destinations");
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.util.Map<String, Destination> given(
+                                            final java.util.Map<String, Destination> resolved) {
+                                        return ReviewerStart.credentials(
+                                                launchState.startParts.parts(), resolved);
+                                    }
+                                })
+                        .run(
+                                new DestinationsAsked(
+                                        agents, launchState.underway.declaredOrAdded()),
+                                reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<DestinationsSettled> goOn) {
+            launchState.extras = goOn.value().extras();
+            return LaunchState.CARRY_ON;
         }
-        for (final java.util.Map.Entry<String, String> named : declaredOrAdded.entrySet()) {
-            final org.fuin.porelo.vault.VaultEntry entry =
-                    context.namedCredentials()
-                            .map(stored -> stored.get(named.getKey()))
-                            .orElse(null);
-            final Destination destination =
-                    Destination.resolve(
-                            named.getValue(),
-                            Destination.all(context.paths().xdg().data()),
-                            context.providers(),
-                            entry == null ? null : entry.type());
-            if (destination == null) {
-                return java.util.Optional.of(
-                        reporter.refuse(
-                                StartRefusal.CREDENTIAL_REFUSED,
-                                false,
-                                "the project names credential '"
-                                        + named.getKey()
-                                        + "' for '"
-                                        + named.getValue()
-                                        + "', and no destination or provider of that name is declared here",
-                                "nothing was created; declare it in "
-                                        + context.paths().xdg().data().resolve("destinations")
-                                        + ", or correct the project file"));
-            }
-            extras.put(named.getKey(), destination);
-        }
-        // A reviewer reads untrusted work: it is given none of them, each still checked above.
-        launchState.extras =
-                ReviewerStart.credentials(
-                        launchState.startParts.parts(), java.util.Map.copyOf(extras));
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
     }
 
     /** Tries once to buy each credential that has to be bought, before anything exists. */
     private java.util.Optional<StartResult> refusedPurchases(
             final InstalledAgents agents, final String container, final LaunchReporter reporter)
-            throws Exception {
-        final Project project = launchState.underway.project();
-        // A credential that has to be bought is tried once before anything exists: an
-        // authorization server that refuses or cannot be reached makes it as missing as a key
-        // the vault lacks.
-        // Only what the task is given: none is bought for one without the project's services.
-        final java.util.Set<String> held =
-                new java.util.LinkedHashSet<>(launchState.extras.keySet());
-        final org.fuin.porelo.agent.api.InstalledAgent agentHere = agentSelection.select(agents);
-        if (agentHere != null) {
-            final String recorded = credentials().credentialName(agentHere);
-            if (recorded != null) {
-                held.add(recorded);
-            }
-        }
-        for (final String name : held) {
-            final String refused = purchaseRefused(name);
-            if (refused == null) {
-                continue;
-            }
-            if (credentialChecks.ungrantedAuthorization(name)) {
-                // Asked of a person too, not only said here: somebody else may be the one who
-                // can grant it.
-                AuthorizationsNeeded.raise(
-                        context, name, container, project.name(), AuthorizationsNeeded.NEVER);
-            }
-            if (refusesWithoutCredential(launchState.request.mode())) {
-                return java.util.Optional.of(
-                        reporter.refuse(
-                                StartRefusal.CREDENTIAL_REFUSED,
-                                false,
-                                "credential '" + name + "': " + refused,
-                                "nothing was created; a task that cannot buy its token would fail on its first"
-                                        + " request"));
-            }
-            warn(
-                    reporter.notices(),
-                    StartLines.PREFIX
-                            + "credential '"
-                            + name
-                            + "': "
-                            + refused
-                            + " - the task starts, and requests that"
-                            + " need it will fail until the authorization server sells a token");
-        }
-        return LaunchState.CARRY_ON;
+            throws java.io.IOException {
+        return ended(
+                new PurchaseCheck(
+                                agentSelection,
+                                new PurchaseCheck.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String credentialName(
+                                            final InstalledAgent agent) {
+                                        return credentials().credentialName(agent);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String purchaseRefused(final String name) {
+                                        return TaskLaunch.this.purchaseRefused(name);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean ungranted(final String name) {
+                                        return credentialChecks.ungrantedAuthorization(name);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void askForGrant(
+                                            final String name,
+                                            final String container,
+                                            final String projectName) {
+                                        AuthorizationsNeeded.raise(
+                                                context,
+                                                name,
+                                                container,
+                                                projectName,
+                                                AuthorizationsNeeded.NEVER);
+                                    }
+                                })
+                        .run(
+                                new PurchasesAsked(
+                                        agentsOpen(agents),
+                                        new DestinationsSettled(launchState.extras),
+                                        container),
+                                reporter.notices()));
     }
 
     /** Refuses an agent session with no agent, or an opening its agent cannot take. */
     private java.util.Optional<StartResult> refusedAgentMode(
-            final InstalledAgents agents, final LaunchReporter reporter) throws Exception {
-        // A task asked to open the agent's session must have one. Before the workspace, the
-        // image and the container: attaching a plain shell instead and recording the mode as
-        // AGENT would say a task is something it is not, and the person who asked for an agent
-        // finds a bare prompt with nothing explaining why.
-        //
-        // Only for AGENT. A SHELL task deliberately needs no agent - working inside the
-        // container by hand is exactly what it is for.
-        if (launchState.request.mode() == org.fuin.porelo.wire.TaskMode.AGENT
-                && agentSelection.select(agents) == null
-                && (launchState.retry = shellInstead("no agent to attach", launchState.offer))
-                        != null) {
-            return java.util.Optional.of(new StartResult.Ended(RETRY));
-        }
-        if (launchState.request.mode() == org.fuin.porelo.wire.TaskMode.AGENT
-                && agentSelection.select(agents) == null) {
-            final String wanted =
-                    AgentChoice.wanted(launchState.request.agentName(), launchState.workedOn)
-                            .name();
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.AGENT_MISSING,
-                            false,
-                            "no agent to attach"
-                                    + (wanted == null
-                                            ? "; none is installed here"
-                                            : ": no agent called '" + wanted + "' is installed"),
-                            "nothing was created; run with '--attach shell' for a terminal"
-                                    + " without one"));
-        }
-        // An attended task given a prompt hands it to its agent as the session's first turn;
-        // one whose agent cannot take it is refused here, before anything is made.
-        if (refusesOpening(agentSelection.select(agents), reporter.notices())) {
-            return java.util.Optional.of(reporter.refuse(StartRefusal.WRONG_USE, true));
-        }
-        return LaunchState.CARRY_ON;
+            final InstalledAgents agents, final LaunchReporter reporter)
+            throws java.io.IOException {
+        return ended(
+                new AgentModeCheck(
+                                agentSelection,
+                                new AgentModeCheck.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String takeShellInstead(final String missing) {
+                                        launchState.retry =
+                                                shellInstead(missing, launchState.offer);
+                                        return launchState.retry;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public org.fuin.porelo.core.project.@Nullable Repository
+                                            workedOn() {
+                                        return launchState.workedOn;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean refusesOpening(
+                                            final @Nullable InstalledAgent agent,
+                                            final StartNotices notices) {
+                                        return TaskLaunch.this.refusesOpening(agent, notices);
+                                    }
+                                })
+                        .run(agentsOpen(agents), reporter.notices()));
     }
 
     /**

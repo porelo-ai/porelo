@@ -1,0 +1,136 @@
+package org.fuin.porelo.app.task;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.fuin.porelo.agent.api.InstalledAgent;
+import org.fuin.porelo.app.base.Destination;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Opens a shut vault where the start reads it and resolves where each credential the start names
+ * goes. It writes no destination and adds no undo action: an unlocked vault is the person's doing,
+ * as 'porelo vault unlock' is.
+ */
+final class DestinationSettling implements LaunchStep<DestinationsAsked, DestinationsSettled> {
+
+    /** What the step takes from the launch and from the machine. */
+    interface Ports {
+
+        /** Keeps that the start is at its credentials. */
+        void atCredentials();
+
+        /**
+         * Says whether the agent's own credential is missing or locked.
+         *
+         * @param agent The agent, or {@code null}.
+         * @return {@code true} when it is not present.
+         */
+        boolean credentialUnavailable(@Nullable InstalledAgent agent);
+
+        /**
+         * Opens a shut vault at a terminal.
+         *
+         * @param needed Whether this start reads the vault.
+         */
+        void openIfShut(boolean needed);
+
+        /**
+         * Refuses an agent whose credential is not ready.
+         *
+         * @param agent The agent, or {@code null}.
+         * @return The refusal, or {@code null} when the credential is ready.
+         */
+        StartResult.@Nullable Refused credentialRefusal(@Nullable InstalledAgent agent);
+
+        /**
+         * Returns the kind of a stored credential.
+         *
+         * @param name The credential's name.
+         * @return The kind, or {@code null} when none is stored or it has none.
+         */
+        @Nullable String kindOf(String name);
+
+        /**
+         * Resolves what a credential is for to a declared destination or provider.
+         *
+         * @param name What it is for.
+         * @param kind The credential's kind.
+         * @return The destination, or {@code null} when nothing of that name is declared.
+         */
+        @Nullable Destination resolve(String name, @Nullable String kind);
+
+        /**
+         * Returns the file in which a destination is declared.
+         *
+         * @return The file.
+         */
+        Path destinationsFile();
+
+        /**
+         * Gives the task what it may be given of the destinations: a reviewer reads untrusted work
+         * and is given none.
+         *
+         * @param resolved Each credential's name with its destination.
+         * @return What the task is given.
+         */
+        Map<String, Destination> given(Map<String, Destination> resolved);
+    }
+
+    private final AgentSelection agentSelection;
+
+    private final Ports ports;
+
+    /**
+     * Creates the step.
+     *
+     * @param agentSelection The launch's agent choice.
+     * @param ports What it takes from the launch and from the machine.
+     */
+    DestinationSettling(final AgentSelection agentSelection, final Ports ports) {
+        this.agentSelection = agentSelection;
+        this.ports = ports;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public StepOutcome<DestinationsSettled> run(
+            final DestinationsAsked input, final StartNotices notices) {
+        final Map<String, String> declaredOrAdded = input.declaredOrAdded();
+        final Map<String, Destination> extras = new LinkedHashMap<>();
+        // A shut vault is opened here, at a terminal, as 'porelo vault unlock' would: the
+        // broker spends its tokens for the task's life. Only where this start reads it; without
+        // a terminal the refusals below stay as they were.
+        ports.atCredentials();
+        ports.openIfShut(
+                !declaredOrAdded.isEmpty()
+                        || ports.credentialUnavailable(agentSelection.select(input.agents())));
+        // Unlocking can reveal a refused kind that the early check could not read.
+        final StartResult.Refused credential =
+                ports.credentialRefusal(agentSelection.select(input.agents()));
+        if (credential != null) {
+            return new StepOutcome.Refused<>(credential);
+        }
+        for (final Map.Entry<String, String> named : declaredOrAdded.entrySet()) {
+            final Destination destination =
+                    ports.resolve(named.getValue(), ports.kindOf(named.getKey()));
+            if (destination == null) {
+                return new StepOutcome.Refused<>(
+                        new StartResult.Refused(
+                                StartRefusal.CREDENTIAL_REFUSED,
+                                java.util.List.of(
+                                        "the project names credential '"
+                                                + named.getKey()
+                                                + "' for '"
+                                                + named.getValue()
+                                                + "', and no destination or provider of that name is declared here",
+                                        "nothing was created; declare it in "
+                                                + ports.destinationsFile()
+                                                + ", or correct the project file"),
+                                false));
+            }
+            extras.put(named.getKey(), destination);
+        }
+        return new StepOutcome.GoOn<>(new DestinationsSettled(ports.given(Map.copyOf(extras))));
+    }
+}
