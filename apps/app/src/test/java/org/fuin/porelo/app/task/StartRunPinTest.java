@@ -51,6 +51,44 @@ class StartRunPinTest {
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
     @Test
+    void aDryRunWithAnInstalledAgentSaysWhatItWouldStartAndEndsPreviewed(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installStub(context);
+
+        final int code =
+                launch(
+                        context,
+                        request(projectFile(dir, MINIMAL))
+                                .agentName(FixtureAgent.name())
+                                .dryRun(true)
+                                .build());
+
+        assertThat(said(dir, code))
+                .isEqualTo(
+                        """
+                exit 0
+                err:
+                out:
+                task           t1
+                project        acme
+                repository     acme (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (acme))
+                task image     porelo/acme
+                subagents      none
+                branch         porelo/t1
+                agent stub, named with --agent
+                reachable      provider.example.com  provider preview
+                               ports 80 and 443; everything else is NXDOMAIN
+                """);
+        assertThat(ended).isEqualTo(new StartResult.Previewed());
+        assertThat(runner.invocations())
+                .as("a dry run asks nothing of podman beyond its version")
+                .isEmpty();
+    }
+
+    @Test
     void aShellWhoseContainerGetsNoIdFails(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
 

@@ -1084,6 +1084,9 @@ public final class TaskLaunch {
 
     private final OrganizationProjects projects;
 
+    /** Where the installed agents come from; the context's own, but for a test. */
+    private final java.util.function.Supplier<InstalledAgents> installedAgents;
+
     private final @Nullable Path starterAgent;
 
     /** What this launch learns, settles and makes; its own, never shared. */
@@ -1325,7 +1328,20 @@ public final class TaskLaunch {
             HostPerson host,
             @Nullable Path starterAgent,
             OrganizationProjects projects) {
+        this(context, request, steps, host, starterAgent, projects, context::agents);
+    }
+
+    /** Creates a launch with the host's project files and helpers, and the agents it opens. */
+    TaskLaunch(
+            PoreloContext context,
+            Request request,
+            StartSteps steps,
+            HostPerson host,
+            @Nullable Path starterAgent,
+            OrganizationProjects projects,
+            java.util.function.Supplier<InstalledAgents> agents) {
         this.context = context;
+        this.installedAgents = agents;
         this.launchState = new LaunchState(request);
         this.steps = steps;
         this.host = host;
@@ -1611,7 +1627,7 @@ public final class TaskLaunch {
         if (!descriptionNeededForUsage && !otherCredentialsReady(effective, reporter)) {
             return credentialReason();
         }
-        try (InstalledAgents agents = context.agents()) {
+        try (InstalledAgents agents = installedAgents.get()) {
             final InstalledAgent agent = select(agents);
             reportAgentChoice(reporter.notices());
             if (agent != null && refusesSubagents(agent, reporter.notices())) {
@@ -1851,7 +1867,7 @@ public final class TaskLaunch {
 
     /** Returns the bare name of an installed agent's binary, or {@code null} when none is read. */
     private @Nullable String agentBinaryName(final String agent) {
-        try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
+        try (org.fuin.porelo.agent.api.InstalledAgents agents = installedAgents.get()) {
             return agents.find(agent).map(found -> found.definition().binary()).orElse(null);
         } catch (RuntimeException ex) {
             // An agent that cannot be asked has no binary to tell its process by.
@@ -2678,7 +2694,7 @@ public final class TaskLaunch {
         if (profile == null || profile.effort() == null || profile.agent() == null) {
             return null;
         }
-        try (InstalledAgents agents = context.agents()) {
+        try (InstalledAgents agents = installedAgents.get()) {
             final InstalledAgent agent = agents.find(profile.agent()).orElse(null);
             return agent == null
                     ? null
@@ -4474,7 +4490,7 @@ public final class TaskLaunch {
         final LaunchState.Underway at = launchState.underway;
         final Project project = at.project();
         final org.fuin.porelo.core.project.Repository repository = at.repository();
-        try (InstalledAgents agents = context.agents()) {
+        try (InstalledAgents agents = installedAgents.get()) {
             final AgentChoice.Choice choice =
                     launchState.startParts.parts().noAgent()
                             // None is asked for, so none is looked for.
@@ -4642,7 +4658,7 @@ public final class TaskLaunch {
             final String container,
             final LaunchReporter reporter,
             final AfterStart after) {
-        try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
+        try (org.fuin.porelo.agent.api.InstalledAgents agents = installedAgents.get()) {
             final java.util.List<AgentStep> inOrder =
                     java.util.List.of(
                             () -> refusedAgentChoice(agents, reporter),
@@ -6814,7 +6830,7 @@ public final class TaskLaunch {
     org.fuin.porelo.agent.api.@Nullable AgentDefinition definitionOf(
             @Nullable String agent, PrintWriter err) {
         if (agent != null) {
-            try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
+            try (org.fuin.porelo.agent.api.InstalledAgents agents = installedAgents.get()) {
                 return agents.find(agent).map(InstalledAgent::definition).orElse(null);
             } catch (RuntimeException ex) {
                 warn(
@@ -6970,7 +6986,7 @@ public final class TaskLaunch {
         final org.fuin.porelo.wire.TaskProfile profile =
                 org.fuin.porelo.wire.TaskProfile.readFrom(
                         context.paths().tasks().containerState(container));
-        try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
+        try (org.fuin.porelo.agent.api.InstalledAgents agents = installedAgents.get()) {
             final InstalledAgent selected =
                     profile == null || profile.agent() == null
                             ? null

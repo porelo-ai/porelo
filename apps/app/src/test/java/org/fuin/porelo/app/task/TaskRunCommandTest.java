@@ -6160,9 +6160,21 @@ public class TaskRunCommandTest {
                         });
 
         assertThat(code).as("an agent's refusal: %s", err).isEqualTo(69);
-        assertThat(err.toString().lines())
-                .as("said in its own words: %s", err)
-                .contains("porelo: marker agent refusal");
+        assertThat(err.toString())
+                .as("said in its own words, every line in order")
+                .isEqualTo(
+                        "porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked\n"
+                                + "porelo: marker agent refusal\n");
+        assertThat(out.toString().replace(dir.toString(), "<dir>"))
+                .as("what the output said, every line in order")
+                .isEqualTo(
+                        SHELL_STARTED
+                                + """
+                                kept      porelo-uc_shell - it failed, so nothing was removed
+                                          look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                          - which offers to start it again -
+                                          discard with 'porelo task remove porelo-uc_shell'
+                                """);
         assertThat(err.toString()).as("never as a class name").doesNotContain("AgentException");
         assertThat(runner.lines())
                 .as("the container it made is removed: %s", runner.lines())
@@ -6189,12 +6201,315 @@ public class TaskRunCommandTest {
                         });
 
         assertThat(code).as("a failed start: %s", err).isEqualTo(70);
-        assertThat(err.toString().lines())
-                .as("what failed is named: %s", err)
-                .contains("porelo: java.lang.IllegalStateException: marker failure");
+        assertThat(err.toString())
+                .as("what failed is named, every line in order")
+                .isEqualTo(
+                        "porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked\n"
+                                + "porelo: java.lang.IllegalStateException: marker failure\n");
+        assertThat(out.toString().replace(dir.toString(), "<dir>"))
+                .as("what the output said, every line in order")
+                .isEqualTo(
+                        SHELL_STARTED
+                                + """
+                                kept      porelo-uc_shell - it failed, so nothing was removed
+                                          look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                          - which offers to start it again -
+                                          discard with 'porelo task remove porelo-uc_shell'
+                                """);
         assertThat(runner.lines())
                 .as("the container it made is removed: %s", runner.lines())
                 .anyMatch(line -> line.contains("podman rm") || line.contains("podman stop"));
+    }
+
+    /** What a shell start of the counting context says on its output once its container is up. */
+    private static final String SHELL_STARTED =
+            """
+            agent preview, named with --agent
+            task           shell
+            project        uc
+            repository     uc (the project's own)
+            security class guarded
+            base image     ubuntu:24.04  (from the project's image (uc))
+            task image     porelo/uc
+            subagents      none
+            agent     preview\s
+            reachable      agent.example.com          agent preview
+                           raw.githubusercontent.com  refused on purpose by agent preview
+                           ports 80 and 443; everything else is NXDOMAIN
+                           a refusal is of a name: an address a refused host shares with an allowed one stays reachable
+            policy    <dir>/run/porelo/porelo-uc_shell/ruleset.nft
+            resolver  <dir>/run/porelo/porelo-uc_shell/dns.conf (1 domains)
+            sidecar   <dir>/run/porelo/porelo-uc_shell/sidecar.json
+            image     porelo/uc
+            limits    8g memory, 4 cpus, 2048 processes, files handed in up to 64 MiB
+            container porelo-uc_shell
+            started   yes
+
+            """;
+
+    /**
+     * Agents whose {@code close} fails once the hand-over has returned, over the agent directories
+     * given.
+     */
+    private static java.util.function.Supplier<org.fuin.porelo.agent.api.InstalledAgents>
+            agentsFailingToCloseAfter(
+                    final PoreloContext context,
+                    final java.util.List<Path> directories,
+                    final java.util.concurrent.atomic.AtomicBoolean handedOver) {
+        return () ->
+                new org.fuin.porelo.agent.api.InstalledAgents(
+                        new org.fuin.porelo.agent.api.AgentDirectory(directories),
+                        context.paths().xdg().runtime(),
+                        context.limits()) {
+                    @Override
+                    public void close() {
+                        super.close();
+                        if (handedOver.get()) {
+                            throw new IllegalStateException("marker close");
+                        }
+                    }
+                };
+    }
+
+    /** A shell start through the launch whose agents come from {@code agents}, on one stream. */
+    private String saidOnOneStream(
+            final PoreloContext context,
+            final Path dir,
+            final TaskLaunch.AfterStart after,
+            final java.util.function.Supplier<org.fuin.porelo.agent.api.InstalledAgents> agents)
+            throws IOException {
+        final StringWriter both = new StringWriter();
+        final PrintWriter writer = new PrintWriter(both, true);
+        final StartResult result = shellStart(context, dir, after, agents, writer, writer);
+        return (both + "exit " + result.exitCode() + "\n").replace(dir.toString(), "<dir>");
+    }
+
+    /** A shell start through the launch, its agents from {@code agents}, and how it ended. */
+    private StartResult shellStart(
+            final PoreloContext context,
+            final Path dir,
+            final TaskLaunch.AfterStart after,
+            final java.util.function.Supplier<org.fuin.porelo.agent.api.InstalledAgents> agents,
+            final PrintWriter outWriter,
+            final PrintWriter errWriter)
+            throws IOException {
+        projectFile(dir, MINIMAL);
+        final Path helpers = helperStandIns(dir);
+        final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
+        System.setProperty(PoreloBinary.NAMED, helpers.toString());
+        try {
+            return new TaskLaunch(
+                            context,
+                            TaskLaunch.Request.builder()
+                                    .task("shell")
+                                    .projectFile(dir.resolve("project.yml"))
+                                    .agentName("preview")
+                                    .providerName(null)
+                                    .credentialType(null)
+                                    .tokenHours(8)
+                                    .upstream(null)
+                                    .noGate(true)
+                                    .dryRun(false)
+                                    .clearance("deny")
+                                    .keep(false)
+                                    .mode(org.fuin.porelo.wire.TaskMode.SHELL)
+                                    .minutes(60)
+                                    .repository("uc")
+                                    .build(),
+                            new StartSteps(step -> {}),
+                            new HostPerson(context),
+                            null,
+                            OrganizationProjects.of(context),
+                            agents)
+                    .launch(new PrintedNotices(outWriter, errWriter), after);
+        } finally {
+            System.setProperty(PoreloBinary.NAMED, ownPorelo);
+            HelperStandIn.stop(helpers.getParent());
+        }
+    }
+
+    @Test
+    void aStartThatSucceedsSaysItsLinesOnBothStreamsInOrderAndEndsStartedWithTheHandOversCode(
+            @TempDir Path dir) throws IOException {
+        final PoreloContext context = countingContext(dir);
+
+        final StartResult result =
+                shellStart(
+                        context,
+                        dir,
+                        running -> 0,
+                        context::agents,
+                        new PrintWriter(out, true),
+                        new PrintWriter(err, true));
+
+        assertThat(result).isEqualTo(new StartResult.Started(0));
+        assertThat(err.toString().replace(dir.toString(), "<dir>"))
+                .as("what the error stream said")
+                .isEqualTo(
+                        "porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked\n");
+        assertThat(out.toString().replace(dir.toString(), "<dir>"))
+                .as("what the output said")
+                .isEqualTo(SHELL_STARTED);
+    }
+
+    @Test
+    void agentsThatFailToCloseAfterTheHandOverReturnedEndTheStartWith70AndStopAndKeepWhatItMade(
+            @TempDir Path dir) throws IOException {
+        // The agents are closed by the same scope that handed the task over: a close that fails
+        // is a failure of the start like any other, not an exception thrown past its caller.
+        final PoreloContext context = countingContext(dir);
+        final java.util.concurrent.atomic.AtomicBoolean handedOver =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+        final String said =
+                saidOnOneStream(
+                        context,
+                        dir,
+                        running -> {
+                            handedOver.set(true);
+                            return 0;
+                        },
+                        agentsFailingToCloseAfter(
+                                context,
+                                context.paths().agents().agentDirectory().locations(),
+                                handedOver));
+
+        assertThat(handedOver).as("the hand-over ran: %s", said).isTrue();
+        assertThat(said.substring(said.indexOf("porelo: ")))
+                .as("the cause, then what the clean-up did, in order")
+                .isEqualTo(
+                        """
+                        porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked
+                        porelo: java.lang.IllegalStateException: marker close
+                        kept      porelo-uc_shell - it failed, so nothing was removed
+                                  look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                  - which offers to start it again -
+                                  discard with 'porelo task remove porelo-uc_shell'
+                        exit 70
+                        """);
+        assertThat(runner.lines())
+                .as("the container it made is stopped and kept, never removed: %s", runner.lines())
+                .filteredOn(line -> line.contains("podman rm") || line.contains("podman stop"))
+                .containsExactly("podman stop --time 5 0123456789abcdef");
+    }
+
+    /** What a start says on one stream when its hand-over fails with {@code failure}. */
+    private String saidWhenHandOverFailsWith(final Path dir, final RuntimeException failure)
+            throws IOException {
+        final PoreloContext context = countingContext(dir);
+        runner.answering("container inspect", "c0ffee\n");
+        final String said =
+                saidOnOneStream(
+                        context,
+                        dir,
+                        running -> {
+                            throw failure;
+                        });
+        return said.substring(said.indexOf("porelo: ", said.indexOf("started   yes")));
+    }
+
+    @Test
+    void aCertificationRefusedOnceTheTaskIsUpEndsTheStartWith65AndSaysItThenItsCleanUp(
+            @TempDir Path dir) throws IOException {
+        assertThat(
+                        saidWhenHandOverFailsWith(
+                                dir, new TaskCertification.Refused("marker certification")))
+                .isEqualTo(
+                        """
+                        porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked
+                        porelo: marker certification
+                        kept      porelo-uc_shell - it failed, so nothing was removed
+                                  look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                  - which offers to start it again -
+                                  discard with 'porelo task remove porelo-uc_shell'
+                        exit 65
+                        """);
+    }
+
+    @Test
+    void aHoldOnceTheTaskIsUpEndsTheStartWith75AndSaysItThenItsCleanUp(@TempDir Path dir)
+            throws IOException {
+        assertThat(saidWhenHandOverFailsWith(dir, new StartsHolds.Refused("marker hold")))
+                .isEqualTo(
+                        """
+                        porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked
+                        porelo: marker hold
+                        kept      porelo-uc_shell - it failed, so nothing was removed
+                                  look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                  - which offers to start it again -
+                                  discard with 'porelo task remove porelo-uc_shell'
+                        exit 75
+                        """);
+    }
+
+    @Test
+    void aBrokerThatIsDownOnceTheTaskIsUpEndsTheStartWith70AndSaysItThenItsCleanUp(
+            @TempDir Path dir) throws IOException {
+        assertThat(saidWhenHandOverFailsWith(dir, new CredentialWiring.BrokerDown("marker broker")))
+                .isEqualTo(
+                        """
+                        porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked
+                        kept      porelo-uc_shell - it failed, so nothing was removed
+                                  look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                  - which offers to start it again -
+                                  discard with 'porelo task remove porelo-uc_shell'
+                        exit 70
+                        """);
+    }
+
+    @Test
+    void anEndpointThisMachineLacksOnceTheTaskIsUpEndsTheStartWith69AndSaysItThenItsCleanUp(
+            @TempDir Path dir) throws IOException {
+        assertThat(
+                        saidWhenHandOverFailsWith(
+                                dir,
+                                new McpWiring.Refused(
+                                        McpWiring.Refusal.NOT_INSTALLED, "marker endpoint")))
+                .isEqualTo(
+                        """
+                        porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked
+                        porelo: marker endpoint
+                        kept      porelo-uc_shell - it failed, so nothing was removed
+                                  look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                  - which offers to start it again -
+                                  discard with 'porelo task remove porelo-uc_shell'
+                        exit 69
+                        """);
+    }
+
+    @Test
+    void anEndpointThatFailsOnceTheTaskIsUpEndsTheStartWith70AndSaysItThenItsCleanUp(
+            @TempDir Path dir) throws IOException {
+        assertThat(
+                        saidWhenHandOverFailsWith(
+                                dir,
+                                new McpWiring.Refused(McpWiring.Refusal.FAILED, "marker endpoint")))
+                .isEqualTo(
+                        """
+                        porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked
+                        porelo: marker endpoint
+                        kept      porelo-uc_shell - it failed, so nothing was removed
+                                  look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                  - which offers to start it again -
+                                  discard with 'porelo task remove porelo-uc_shell'
+                        exit 70
+                        """);
+    }
+
+    @Test
+    void aSessionEndThatCannotBeKeptOnceTheTaskIsUpEndsTheStartWith70AndSaysItThenItsCleanUp(
+            @TempDir Path dir) throws IOException {
+        assertThat(saidWhenHandOverFailsWith(dir, new TaskLaunch.ProfileNotKept("marker profile")))
+                .isEqualTo(
+                        """
+                        porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked
+                        porelo: marker profile
+                        kept      porelo-uc_shell - it failed, so nothing was removed
+                                  look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                  - which offers to start it again -
+                                  discard with 'porelo task remove porelo-uc_shell'
+                        exit 70
+                        """);
     }
 
     @Test
