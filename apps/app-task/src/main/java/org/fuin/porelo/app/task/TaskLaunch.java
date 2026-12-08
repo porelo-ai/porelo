@@ -5506,13 +5506,10 @@ public final class TaskLaunch {
                                 reporter.refuse(
                                         StartRefusal.NOTHING_TO_READ,
                                         true,
-                                        (launchState.request.readOnly()
-                                                        ? "repository '" + repository.name() + "'"
-                                                        : "no repository of '"
-                                                                + project.name()
-                                                                + "'")
-                                                + " could be read here, so this task would have nothing to"
-                                                + " read; fix what is said above and start again"),
+                                        nothingToRead(
+                                                launchState.request.readOnly(),
+                                                repository.name(),
+                                                project.name())),
                                 false));
             }
         }
@@ -7290,6 +7287,23 @@ public final class TaskLaunch {
      * @param flag Value of {@code --subagents}, or {@code null}.
      * @return The option or the key.
      */
+    /**
+     * Says why a start that reads found nothing it could read.
+     *
+     * @param readOnly Whether the start reads one repository only.
+     * @param repository That repository.
+     * @param project The project.
+     * @return The line.
+     */
+    static String nothingToRead(
+            final boolean readOnly, final String repository, final String project) {
+        return (readOnly
+                        ? "repository '" + repository + "' could not be read here"
+                        : "no repository of '" + project + "' could be read here")
+                + ", so this task would have nothing to"
+                + " read; fix what is said above and start again";
+    }
+
     static String subagentsFrom(@Nullable Integer flag) {
         return flag != null ? "--subagents" : "limits.subagents";
     }

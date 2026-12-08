@@ -285,4 +285,20 @@ class StartLinesTest {
                                         true)))
                 .containsExactly("porelo: first", "second", "third", "porelo: nothing was created");
     }
+
+    @Test
+    void aReadOnlyStartWithNothingToReadSaysItsRepositoryCouldNotBeRead() {
+        assertThat(TaskLaunch.nothingToRead(true, "r", "p"))
+                .isEqualTo(
+                        "repository 'r' could not be read here, so this task would have nothing to"
+                                + " read; fix what is said above and start again");
+    }
+
+    @Test
+    void aStartOfTheWholeProjectWithNothingToReadSaysNoRepositoryCouldBeRead() {
+        assertThat(TaskLaunch.nothingToRead(false, "r", "p"))
+                .isEqualTo(
+                        "no repository of 'p' could be read here, so this task would have nothing"
+                                + " to read; fix what is said above and start again");
+    }
 }
