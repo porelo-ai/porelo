@@ -1,0 +1,2 @@
+title: A streamed command's output held open by a program it started is no longer taken as ended when the command itself exits
+type: fixed

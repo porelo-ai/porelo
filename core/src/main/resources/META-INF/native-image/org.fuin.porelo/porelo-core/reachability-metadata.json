@@ -37,6 +37,16 @@
       {
         "returnType": "jint",
         "parameterTypes": [
+          "void*",
+          "jint"
+        ],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": [
           "jint",
           "void*",
           "jint"

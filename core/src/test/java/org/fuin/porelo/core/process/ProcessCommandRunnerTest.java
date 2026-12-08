@@ -661,16 +661,93 @@ class ProcessCommandRunnerTest {
     void aStreamedOutputAGrandchildStillHoldsIsRefusedAsUnended() {
         final java.time.Instant started = java.time.Instant.now();
 
-        assertThatThrownBy(
-                        () ->
-                                new ProcessCommandRunner(Duration.ofSeconds(20))
-                                        .streamOutput(
-                                                Command.of("sh", "-c", "echo one; sleep 8 &"),
-                                                line -> {}))
-                .isInstanceOf(CommandException.class)
-                .hasMessageContaining("did not end");
+        final long grandchild = streamWithGrandchild("echo one; sleep 8 & echo $!", Duration.ZERO);
+
+        ProcessHandle.of(grandchild).ifPresent(ProcessHandle::destroyForcibly);
         assertThat(Duration.between(started, java.time.Instant.now()))
                 .isLessThan(Duration.ofSeconds(6));
+    }
+
+    @Test
+    void aStreamedOutputIsNotTakenAsEndedWhenTheProgramExitsBetweenTwoReadsOfIt() {
+        final long grandchild =
+                streamWithGrandchild("echo one; sleep 8 & echo $!", Duration.ofMillis(500));
+
+        ProcessHandle.of(grandchild).ifPresent(ProcessHandle::destroyForcibly);
+    }
+
+    @Test
+    void aGrandchildThatCouldNotStartFailsTheTestWithWhatTheShellSaid() {
+        assertThatThrownBy(
+                        () ->
+                                streamWithGrandchild(
+                                        "echo one; echo 0; echo no-such-grandchild >&2",
+                                        Duration.ZERO))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("grandchild did not start")
+                .hasMessageContaining("no-such-grandchild");
+    }
+
+    private static void pause(final Duration pause) {
+        try {
+            Thread.sleep(pause);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Streams a shell that prints a line and then the id of a grandchild holding its output, checks
+     * that the grandchild is alive, and that the runner refuses the output as unended. A shell that
+     * could not start the grandchild, as under a process limit, fails with its own error.
+     *
+     * @return the grandchild's process id, for the caller to end
+     */
+    private static long streamWithGrandchild(final String script, final Duration pause) {
+        final java.util.List<String> lines = new java.util.ArrayList<>();
+        CommandException refused = null;
+        CommandResult ended = null;
+        try {
+            ended =
+                    new ProcessCommandRunner(Duration.ofSeconds(20))
+                            .streamOutput(
+                                    Command.of("sh", "-c", script),
+                                    line -> {
+                                        lines.add(line);
+                                        if (lines.size() == 1) {
+                                            pause(pause);
+                                        }
+                                    });
+        } catch (CommandException ex) {
+            refused = ex;
+        }
+        final long grandchild =
+                lines.size() < 2 || !lines.get(1).matches("[0-9]+")
+                        ? -1
+                        : Long.parseLong(lines.get(1));
+        final boolean alive =
+                grandchild > 0
+                        && ProcessHandle.of(grandchild).map(ProcessHandle::isAlive).orElse(false);
+        if (!alive) {
+            if (grandchild > 0) {
+                ProcessHandle.of(grandchild).ifPresent(ProcessHandle::destroyForcibly);
+            }
+            throw new AssertionError(
+                    "the grandchild did not start ("
+                            + script
+                            + "); output "
+                            + lines
+                            + ", "
+                            + (ended == null
+                                    ? "refused: " + refused.getMessage()
+                                    : "exit "
+                                            + ended.exitCode()
+                                            + ", standard error: "
+                                            + ended.standardError()));
+        }
+        assertThat(refused).as("the runner's refusal").isNotNull();
+        assertThat(refused).hasMessageContaining("did not end");
+        return grandchild;
     }
 
     @Test

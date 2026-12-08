@@ -65,11 +65,31 @@ public class ProcessCommandRunner implements CommandRunner {
 
         try {
 
-            final Process process = start(builder);
+            // A streamed output is read from a FIFO the runner owns: the JDK's own pipe is replaced
+            // by an empty stream when the program exits between two reads of it, which ended an
+            // output a grandchild still held.
+            final Fifo fifo = output == null ? null : Fifo.create(builder);
+            final Process process;
+            try {
+                process = start(builder);
+            } catch (final Throwable ex) {
+                // Whatever ends the start, an Error too, leaves nothing open or on disk.
+                if (fifo != null) {
+                    fifo.abort();
+                }
+                throw ex;
+            }
+            if (fifo != null) {
+                fifo.started();
+            }
 
             final Streamed streamed =
                     output == null ? null : new Streamed(output, () -> end(process));
-            final Drain out = new Drain(process.getInputStream(), null, streamed);
+            final Drain out =
+                    new Drain(
+                            fifo == null ? process.getInputStream() : fifo.reader(),
+                            null,
+                            streamed);
             final Handing handing = lines == null ? null : Handing.to(lines);
             final Drain err = new Drain(process.getErrorStream(), handing, null);
             final Thread outThread = Thread.ofVirtual().start(out);
@@ -144,6 +164,157 @@ public class ProcessCommandRunner implements CommandRunner {
             throw new CommandException(command, failure, standardError);
         }
         return new CommandResult(command, process.exitValue(), "", standardError);
+    }
+
+    /**
+     * A named pipe in a private directory that a program's standard output is redirected to, so no
+     * stream of the JDK stands between the program and the reader: it ends only when the last
+     * writer, the program or any grandchild, has closed it. Java cannot make a named pipe by
+     * itself, so libc's {@code mkfifo} does, called through the foreign function interface.
+     *
+     * <p>Opening a named pipe blocks until the other end is open, so the runner holds both ends
+     * itself while the program starts: it opens it for reading and writing, which does not block,
+     * then for reading alone, and lets go of the writing end once the program holds its own. The
+     * names are removed then; what is open stays open.
+     */
+    private static final class Fifo {
+
+        private final java.nio.file.Path directory;
+
+        private final java.nio.file.Path path;
+
+        private final java.io.RandomAccessFile hold;
+
+        private final java.io.FileInputStream reader;
+
+        private Fifo(
+                final java.nio.file.Path directory,
+                final java.nio.file.Path path,
+                final java.io.RandomAccessFile hold,
+                final java.io.FileInputStream reader) {
+            this.directory = directory;
+            this.path = path;
+            this.hold = hold;
+            this.reader = reader;
+        }
+
+        /** Makes the pipe, and has the builder send its program's standard output to it. */
+        private static Fifo create(final ProcessBuilder builder) throws IOException {
+            final java.nio.file.Path directory =
+                    java.nio.file.Files.createTempDirectory(
+                            "porelo-output",
+                            java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                                    java.nio.file.attribute.PosixFilePermissions.fromString(
+                                            "rwx------")));
+            final java.nio.file.Path path = directory.resolve("output");
+            java.io.RandomAccessFile hold = null;
+            java.io.FileInputStream reader = null;
+            try {
+                Mkfifo.make(path);
+                hold = new java.io.RandomAccessFile(path.toFile(), "rw");
+                reader = new java.io.FileInputStream(path.toFile());
+                builder.redirectOutput(path.toFile());
+                return new Fifo(directory, path, hold, reader);
+            } catch (final Throwable ex) {
+                closeQuietly(reader);
+                closeQuietly(hold);
+                remove(path, directory);
+                throw ex;
+            }
+        }
+
+        private InputStream reader() {
+            return reader;
+        }
+
+        /** The program holds the writing end: ours is let go, and the names go. */
+        private void started() {
+            closeQuietly(hold);
+            remove(path, directory);
+        }
+
+        /** The program did not start: nothing is left open or on disk. */
+        private void abort() {
+            closeQuietly(reader);
+            started();
+        }
+
+        private static void closeQuietly(
+                final java.io.@org.jspecify.annotations.Nullable Closeable closeable) {
+            if (closeable != null) {
+                try {
+                    closeable.close();
+                } catch (IOException ex) {
+                    // Nothing more to release.
+                }
+            }
+        }
+
+        private static void remove(
+                final java.nio.file.Path path, final java.nio.file.Path directory) {
+            try {
+                java.nio.file.Files.deleteIfExists(path);
+                java.nio.file.Files.deleteIfExists(directory);
+            } catch (IOException ex) {
+                // A temporary name left behind; the pipe itself is gone from every reader's view.
+            }
+        }
+    }
+
+    /** libc's {@code mkfifo}, owner-only. */
+    private static final class Mkfifo {
+
+        private static final int OWNER_ONLY = 0600;
+
+        private static final java.lang.foreign.MemoryLayout STATE =
+                java.lang.foreign.Linker.Option.captureStateLayout();
+
+        private static final java.lang.invoke.VarHandle ERRNO =
+                STATE.varHandle(java.lang.foreign.MemoryLayout.PathElement.groupElement("errno"));
+
+        /** Resolved on first use, so a missing symbol fails the call it serves, not a class. */
+        private static final class Handle {
+
+            private static final java.lang.invoke.MethodHandle CALL = call();
+        }
+
+        private static java.lang.invoke.MethodHandle call() {
+            final java.lang.foreign.Linker linker = java.lang.foreign.Linker.nativeLinker();
+            return linker.downcallHandle(
+                    linker.defaultLookup()
+                            .find("mkfifo")
+                            .orElseThrow(
+                                    () ->
+                                            new CommandException(
+                                                    Command.of("mkfifo"),
+                                                    new IllegalStateException(
+                                                            "Symbol 'mkfifo' not found in libc"))),
+                    java.lang.foreign.FunctionDescriptor.of(
+                            java.lang.foreign.ValueLayout.JAVA_INT,
+                            java.lang.foreign.ValueLayout.ADDRESS,
+                            java.lang.foreign.ValueLayout.JAVA_INT),
+                    java.lang.foreign.Linker.Option.captureCallState("errno"));
+        }
+
+        private static void make(final java.nio.file.Path path) {
+            try (java.lang.foreign.Arena arena = java.lang.foreign.Arena.ofConfined()) {
+                final java.lang.foreign.MemorySegment state = arena.allocate(STATE);
+                final int result =
+                        (int)
+                                Handle.CALL.invokeExact(
+                                        state, arena.allocateFrom(path.toString()), OWNER_ONLY);
+                if (result != 0) {
+                    throw new CommandException(
+                            Command.of("mkfifo", path.toString()),
+                            new IllegalStateException(
+                                    "mkfifo failed, errno=" + (int) ERRNO.get(state, 0L)));
+                }
+            } catch (CommandException ex) {
+                throw ex;
+            } catch (Throwable ex) {
+                throw new CommandException(Command.of("mkfifo", path.toString()), ex);
+            }
+        }
     }
 
     /** Starts the child; replaceable for tests of pipe shutdown ordering. */
