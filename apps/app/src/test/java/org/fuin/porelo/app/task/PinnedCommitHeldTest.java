@@ -30,7 +30,7 @@ class PinnedCommitHeldTest {
     void aRunPinnedAtTheCommitNamedGoesOn(@TempDir Path state) throws IOException {
         pinned(state, NAMED);
 
-        assertThat(TaskLaunch.movedSinceNamed(state, NAMED)).isNull();
+        assertThat(RunBeginning.movedSinceNamed(state, NAMED)).isNull();
     }
 
     @Test
@@ -38,7 +38,7 @@ class PinnedCommitHeldTest {
             throws IOException {
         pinned(state, MOVED);
 
-        assertThat(TaskLaunch.movedSinceNamed(state, NAMED))
+        assertThat(RunBeginning.movedSinceNamed(state, NAMED))
                 .as("the push moved after the start's check")
                 .contains("MovedSinceReview")
                 .contains(MOVED);
@@ -46,7 +46,7 @@ class PinnedCommitHeldTest {
 
     @Test
     void aRunThatPinnedNothingIsRefusedWhenACommitWasNamed(@TempDir Path state) {
-        assertThat(TaskLaunch.movedSinceNamed(state, NAMED))
+        assertThat(RunBeginning.movedSinceNamed(state, NAMED))
                 .as("no pin recorded is no proof of the commit")
                 .contains("MovedSinceReview")
                 .contains("no head");
@@ -56,6 +56,6 @@ class PinnedCommitHeldTest {
     void aStartThatNamedNoCommitIsHeldToNone(@TempDir Path state) throws IOException {
         pinned(state, MOVED);
 
-        assertThat(TaskLaunch.movedSinceNamed(state, null)).isNull();
+        assertThat(RunBeginning.movedSinceNamed(state, null)).isNull();
     }
 }

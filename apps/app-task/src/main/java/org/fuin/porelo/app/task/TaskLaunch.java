@@ -4180,143 +4180,233 @@ public final class TaskLaunch {
      */
     private java.util.Optional<StartResult> startHelpers(
             final TaskRunner runner, final String container, final LaunchReporter reporter)
-            throws Exception {
+            throws java.io.IOException {
         final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        final org.fuin.porelo.core.project.Repository repository = at.repository();
-        final TaskWorkspace workspace = at.workspace();
         final org.fuin.porelo.agent.api.InstalledAgent selected = at.selected();
         final java.util.Map<String, String> environmentCache = at.environmentCache();
-        final CredentialWiring.CredentialPlumbing plumbing = at.plumbing();
-        final CredentialWiring.RepositoryPlumbing repositories = at.repositories();
-        final boolean needsRelay = at.needsRelay();
-        final TaskCertification.Issued issued = at.issued();
-        final McpWiring.Endpoint mcp = at.mcp();
         final PrintWriter out = reporter.out();
         final PrintWriter err = reporter.err();
-        final StartNotices notices = reporter.notices();
-        final java.util.function.Supplier<java.util.Optional<StartResult>> setupFailed =
-                () ->
-                        java.util.Optional.of(
-                                cleanedUpAfter(
-                                        runner,
-                                        container,
-                                        reporter,
-                                        new StartResult.Failed(
-                                                StartRefusal.SETUP_FAILED, java.util.List.of()),
-                                        false));
-        // Beside the agent's files, and only in a container made now: one that comes back
-        // keeps what it holds.
-        if (!placeToolSettings(runner, container, at.toolFiles(), notices)) {
-            return setupFailed.get();
-        }
-        // Before anything else is started for it: a setup that fails then leaves no relay or
-        // gate behind, only the container and its broker, which stopping it ends.
-        final java.util.List<org.fuin.porelo.agent.api.ContainerFile> inWorkspace =
-                placeAgentFiles(runner, selected, container, environmentCache, notices);
-        if (inWorkspace == null) {
-            return setupFailed.get();
-        }
-        steps.at(container);
-        steps.started(StartStep.Step.HELPERS);
-        // A helper that did not come up fails the start: answered with 0, the task ran with
-        // no endpoint or no gate, and nothing said so but a line in its log.
-        // A socket agent's socket, too, is the relay's, bound inside the task once it runs:
-        // a file mounted from the host is one the account could have replaced.
-        if (plumbing != null
-                && (needsRelay || plumbing.socketInTask())
-                && !wiring().startRelay(
-                                runner,
-                                container,
-                                plumbing.socket(),
-                                needsRelay,
-                                plumbing.socketInTask(),
-                                out,
-                                err)) {
-            return setupFailed.get();
-        }
-        if (repositories != null
-                && !wiring().startRepositoryRelay(
-                                runner, container, repositories.socket(), out, err)) {
-            return setupFailed.get();
-        }
+        return ended(
+                new HelperStarting(
+                                new HelperStarting.Ports() {
 
-        // Before the gate, which is told whether it started: a watch that did not left the
-        // gate expecting a build report that never came, and the agent waited for it.
-        final org.fuin.porelo.core.project.Builds hostBuilds =
-                BuildsWiring.hostBuilds(project, host.present(), projects);
-        final BuildsWiring buildsWiring = new BuildsWiring(context, this::recordHelper);
-        buildsWiring.owned = cleanup::helperStarted;
-        final boolean buildsWatched =
-                buildsWiring.start(
-                        project,
-                        repository,
-                        container,
-                        launchState.forgeBranch,
-                        hostBuilds,
-                        out,
-                        err);
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean placeToolSettings(
+                                            final java.util.List<
+                                                            org.fuin.porelo.agent.api.ContainerFile>
+                                                    files,
+                                            final StartNotices notices) {
+                                        return TaskLaunch.this.placeToolSettings(
+                                                runner, container, files, notices);
+                                    }
 
-        if (workspace == null && issued != null) {
-            // No gate reads it, but a listing says the task is certified and a renewal finds it.
-            certifiedGate(container, issued, hostPushRepository(project, repository));
-        }
-        if (workspace != null) {
-            if (!gate().reviewer(ReviewerStart.reviewing(launchState.startParts.parts()))
-                    .pushing(ReviewerStart.pushing(launchState.startParts.parts()))
-                    .reading(launchState.reads)
-                    .requiring(launchState.trailers)
-                    .followingBuilds(BuildsWiring.follows(project, hostBuilds))
-                    .watchingBuilds(buildsWatched)
-                    .startGate(
-                            runner,
-                            workspace,
-                            at.taskWiring().gateAddress(),
-                            container,
-                            launchState.request.task(),
-                            project,
-                            launchState.forgeBranch,
-                            issued == null
-                                    ? null
-                                    : certifiedGate(
-                                            container,
-                                            issued,
-                                            hostPushRepository(project, repository)),
-                            out,
-                            err)) {
-                return setupFailed.get();
-            }
-            final boolean prepared =
-                    workspace()
-                            .prepareWorkspace(
-                                    runner, workspace, container, environmentCache, out, err);
-            if (!prepared && launchState.startingBranch != null) {
-                return setupFailed.get();
-            }
-        }
-        if (mcp != null) {
-            // Where the gate starts, and as it does; the task counts as started with it only
-            // once it said 'ready'.
-            recordHelper(
-                    McpWiring.HELPER,
-                    McpWiring.start(context, mcp),
-                    java.util.Map.of(),
-                    TaskHelpers.AFTER);
-            say(reporter.notices(), "mcp       " + mcp.socket() + McpWiring.PATH);
-            reporter.flushSaid();
-        }
-        if (!placeWorkspaceFiles(runner, selected, container, inWorkspace, notices)) {
-            return setupFailed.get();
-        }
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.util.@Nullable List<
+                                                    org.fuin.porelo.agent.api.ContainerFile>
+                                            placeAgentFiles(final StartNotices notices) {
+                                        return TaskLaunch.this.placeAgentFiles(
+                                                runner,
+                                                selected,
+                                                container,
+                                                environmentCache,
+                                                notices);
+                                    }
 
-        reporter.blank();
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void started() {
+                                        steps.at(container);
+                                        steps.started(StartStep.Step.HELPERS);
+                                    }
 
-        // A watcher that did not come up fails the start as any helper does: only warned
-        // about, the task ran with nobody to ask about a blocked connection.
-        if (!clearance().startClearance(runner, project, container, out, err)) {
-            return setupFailed.get();
-        }
-        return LaunchState.CARRY_ON;
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean startRelay(
+                                            final CredentialWiring.CredentialPlumbing plumbing,
+                                            final boolean needsRelay) {
+                                        return wiring().startRelay(
+                                                        runner,
+                                                        container,
+                                                        plumbing.socket(),
+                                                        needsRelay,
+                                                        plumbing.socketInTask(),
+                                                        out,
+                                                        err);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean startRepositoryRelay(
+                                            final CredentialWiring.RepositoryPlumbing
+                                                    repositories) {
+                                        return wiring().startRepositoryRelay(
+                                                        runner,
+                                                        container,
+                                                        repositories.socket(),
+                                                        out,
+                                                        err);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public org.fuin.porelo.core.project.@Nullable Builds hostBuilds(
+                                            final Project project) throws java.io.IOException {
+                                        return BuildsWiring.hostBuilds(
+                                                project, host.present(), projects);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean startBuilds(
+                                            final Project project,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository,
+                                            final org.fuin.porelo.core.project.@Nullable Builds
+                                                    hostBuilds) {
+                                        final BuildsWiring buildsWiring =
+                                                new BuildsWiring(
+                                                        context, TaskLaunch.this::recordHelper);
+                                        buildsWiring.owned = cleanup::helperStarted;
+                                        return buildsWiring.start(
+                                                project,
+                                                repository,
+                                                container,
+                                                launchState.forgeBranch,
+                                                hostBuilds,
+                                                out,
+                                                err);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void certifiersKept(
+                                            final TaskCertification.Issued issued,
+                                            final Project project,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository)
+                                            throws java.io.IOException {
+                                        certifiedGate(
+                                                container,
+                                                issued,
+                                                hostPushRepository(project, repository));
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean startGate(
+                                            final TaskWorkspace workspace,
+                                            final TaskCertification.@Nullable Issued issued,
+                                            final Project project,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository,
+                                            final org.fuin.porelo.core.project.@Nullable Builds
+                                                    hostBuilds,
+                                            final boolean buildsWatched)
+                                            throws java.io.IOException {
+                                        return gate().reviewer(
+                                                        ReviewerStart.reviewing(
+                                                                launchState.startParts.parts()))
+                                                .pushing(
+                                                        ReviewerStart.pushing(
+                                                                launchState.startParts.parts()))
+                                                .reading(launchState.reads)
+                                                .requiring(launchState.trailers)
+                                                .followingBuilds(
+                                                        BuildsWiring.follows(project, hostBuilds))
+                                                .watchingBuilds(buildsWatched)
+                                                .startGate(
+                                                        runner,
+                                                        workspace,
+                                                        at.taskWiring().gateAddress(),
+                                                        container,
+                                                        launchState.request.task(),
+                                                        project,
+                                                        launchState.forgeBranch,
+                                                        issued == null
+                                                                ? null
+                                                                : certifiedGate(
+                                                                        container,
+                                                                        issued,
+                                                                        hostPushRepository(
+                                                                                project,
+                                                                                repository)),
+                                                        out,
+                                                        err);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean prepareWorkspace(final TaskWorkspace workspace) {
+                                        return workspace()
+                                                .prepareWorkspace(
+                                                        runner,
+                                                        workspace,
+                                                        container,
+                                                        environmentCache,
+                                                        out,
+                                                        err);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void startMcp(
+                                            final McpWiring.Endpoint mcp,
+                                            final StartNotices notices) {
+                                        recordHelper(
+                                                McpWiring.HELPER,
+                                                McpWiring.start(context, mcp),
+                                                java.util.Map.of(),
+                                                TaskHelpers.AFTER);
+                                        say(notices, "mcp       " + mcp.socket() + McpWiring.PATH);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean placeWorkspaceFiles(
+                                            final java.util.List<
+                                                            org.fuin.porelo.agent.api.ContainerFile>
+                                                    inWorkspace,
+                                            final StartNotices notices) {
+                                        return TaskLaunch.this.placeWorkspaceFiles(
+                                                runner, selected, container, inWorkspace, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean startClearance(final Project project) {
+                                        return clearance()
+                                                .startClearance(
+                                                        runner, project, container, out, err);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public StartResult setupFailed() {
+                                        return cleanedUpAfter(
+                                                runner,
+                                                container,
+                                                reporter,
+                                                new StartResult.Failed(
+                                                        StartRefusal.SETUP_FAILED,
+                                                        java.util.List.of()),
+                                                false);
+                                    }
+                                })
+                        .run(
+                                new HelpersToStart(
+                                        at.project(),
+                                        at.repository(),
+                                        at.workspace(),
+                                        at.toolFiles(),
+                                        at.plumbing(),
+                                        at.repositories(),
+                                        at.needsRelay(),
+                                        at.issued(),
+                                        at.mcp(),
+                                        launchState.startingBranch != null),
+                                reporter.notices()));
     }
 
     /**
@@ -4324,75 +4414,76 @@ public final class TaskLaunch {
      * start is removed rather than kept, since nobody worked in it yet.
      */
     private java.util.Optional<StartResult> keepHostTokens(
-            final String container, final LaunchReporter reporter) throws Exception {
+            final String container, final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
-        final TaskWorkspace workspace = at.workspace();
-        final TaskCertification.Issued issued = at.issued();
-        // A host's two refusals, its kept key and its forge token, before anything records the
-        // task as one to bring back: refused after, the next start resumed it without either.
-        // A start refused here is removed, not kept, since nobody worked in it yet.
-        launchState.discarding = true;
-        if (issued != null) {
-            // Without its key in the vault the gate cannot sign: say so, as for the tokens.
-            final String unsigned =
-                    new TaskSecrets(context)
-                            .keepSigning(
-                                    container,
-                                    new TaskSecrets.Signing(
-                                            issued.key().seedBase64(),
-                                            issued.certificate().line()));
-            if (!unsigned.isEmpty()) {
-                say(reporter.notices(), "signing   " + unsigned);
-            }
-            // Taken only once its key is kept, which is what has a removal end it: taken
-            // earlier, a start that failed on the way left it live until its certificate ran
-            // out.
-            if (workspace != null && host.present() && !launchState.startParts.parts().noAgent()) {
-                if (!unsigned.isEmpty()) {
-                    throw new TaskCertification.Refused(
-                            "this host makes a task's forge token only when the task's key is"
-                                    + " kept, which is how its removal ends the token: "
-                                    + unsigned);
-                }
-                final String forgeToken =
-                        host.start(launchState.request.task(), issued.certificate().line());
-                if (!forgeToken.isEmpty()) {
-                    final String unkeptToken =
-                            new TaskSecrets(context).keepForgeToken(container, forgeToken);
-                    if (!unkeptToken.isEmpty()) {
-                        say(reporter.notices(), "forge     " + unkeptToken);
-                    }
-                }
-            }
-            // Kept past the task, so a signature by its plain key is traced to whoever vouched.
-            try {
-                new TaskCertificateRecords(context)
-                        .keep(
-                                launchState.request.task(),
-                                System.getProperty("user.name", ""),
-                                issued.certificate());
-            } catch (java.io.IOException ex) {
-                say(
-                        reporter.notices(),
-                        "trace     the certificate is not kept: " + ex.getMessage());
-            }
-        } else if (workspace != null
-                && host.present()
-                && !launchState.startParts.parts().noAgent()
-                && startsUncertified(reporter.notices())) {
-            // The host's test mode, said and agreed to above: an empty input asks for it, and
-            // the host refuses it unless its root's switch holds.
-            final String forgeToken = host.startUncertified(launchState.request.task());
-            if (!forgeToken.isEmpty()) {
-                final String unkeptToken =
-                        new TaskSecrets(context).keepForgeToken(container, forgeToken);
-                if (!unkeptToken.isEmpty()) {
-                    say(reporter.notices(), "forge     " + unkeptToken);
-                }
-            }
-        }
-        launchState.discarding = false;
-        return LaunchState.CARRY_ON;
+        return ended(
+                new HostTokenKeeping(
+                                new HostTokenKeeping.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void discarding(final boolean discarding) {
+                                        launchState.discarding = discarding;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public String keepSigning(
+                                            final TaskCertification.Issued issued) {
+                                        return new TaskSecrets(context)
+                                                .keepSigning(
+                                                        container,
+                                                        new TaskSecrets.Signing(
+                                                                issued.key().seedBase64(),
+                                                                issued.certificate().line()));
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean hostPresent() {
+                                        return host.present();
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public String keepForgeToken(
+                                            final @Nullable String certificate) {
+                                        final String forgeToken =
+                                                certificate == null
+                                                        ? host.startUncertified(
+                                                                launchState.request.task())
+                                                        : host.start(
+                                                                launchState.request.task(),
+                                                                certificate);
+                                        return forgeToken.isEmpty()
+                                                ? ""
+                                                : new TaskSecrets(context)
+                                                        .keepForgeToken(container, forgeToken);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void keepCertificate(
+                                            final TaskCertification.Issued issued)
+                                            throws java.io.IOException {
+                                        new TaskCertificateRecords(context)
+                                                .keep(
+                                                        launchState.request.task(),
+                                                        System.getProperty("user.name", ""),
+                                                        issued.certificate());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean startsUncertified(final StartNotices notices) {
+                                        return TaskLaunch.this.startsUncertified(notices);
+                                    }
+                                })
+                        .run(
+                                new HostTokensToKeep(
+                                        at.issued(),
+                                        at.workspace() != null,
+                                        launchState.startParts.parts().noAgent()),
+                                reporter.notices()));
     }
 
     /**
@@ -4400,32 +4491,45 @@ public final class TaskLaunch {
      * tokens.
      */
     private java.util.Optional<StartResult> keepForReboot(
-            final String container, final LaunchReporter reporter) throws Exception {
-        writeResumeRecord(container, reporter.notices());
-        // What brings it back after a reboot: its description and records saved where a reboot
-        // does not reach, and its two tokens in the vault. A task that cannot keep them runs,
-        // and says so.
-        new TaskState(context).save(container);
-        final String unkept =
-                new TaskSecrets(context)
-                        .keep(
-                                container,
-                                TaskSecrets.fromRuntime(
-                                        context.paths().tasks().containerState(container)),
-                                () -> existingTasks(container));
-        if (!unkept.isEmpty()) {
-            say(reporter.notices(), "reboot    " + unkept);
-        }
+            final String container, final LaunchReporter reporter) {
         final McpWiring.Endpoint mcp = launchState.underway.mcp();
-        if (mcp != null) {
-            // Again, now that its container exists: a start beside this one that kept its
-            // tokens before then pruned the key as a gone task's.
-            final String mcpUnkept = new TaskSecrets(context).keepMcpKey(container, mcp.token());
-            if (!mcpUnkept.isEmpty()) {
-                say(reporter.notices(), "mcp       " + mcpUnkept);
-            }
-        }
-        return LaunchState.CARRY_ON;
+        return ended(
+                new RebootKeeping(
+                                new RebootKeeping.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void writeResumeRecord(final StartNotices notices) {
+                                        TaskLaunch.this.writeResumeRecord(container, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void saveState() {
+                                        new TaskState(context).save(container);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public String keepTokens() {
+                                        return new TaskSecrets(context)
+                                                .keep(
+                                                        container,
+                                                        TaskSecrets.fromRuntime(
+                                                                context.paths()
+                                                                        .tasks()
+                                                                        .containerState(container)),
+                                                        () -> existingTasks(container));
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public String keepMcpKey(final String key) {
+                                        return new TaskSecrets(context).keepMcpKey(container, key);
+                                    }
+                                })
+                        .run(
+                                new RebootToKeep(mcp == null ? null : mcp.token()),
+                                reporter.notices()));
     }
 
     /**
@@ -4433,42 +4537,39 @@ public final class TaskLaunch {
      * head it was named for; refused, the task is cleaned up and the refusal thrown.
      */
     private java.util.Optional<StartResult> beginRunAtPlace(
-            final TaskRunner runner, final String container, final LaunchReporter reporter)
-            throws Exception {
+            final TaskRunner runner, final String container, final LaunchReporter reporter) {
         final StartNotices notices = reporter.notices();
-        final int placeRefused = StartRefusal.RUN_PLACE_NOT_REACHED.exitCode();
-        // Its run at a pull request or at another task's waiting push starts once its gate, its
-        // recorded place and its mailbox exist, and before its agent runs, so the agent's
-        // first look finds the conversation.
-        if (launchState.recordedPlace != null) {
-            try {
-                launchState.runStarts.begin(container, launchState.recordedPlace);
-            } catch (RuntimeException refused) {
-                cleanup.cleanUp(container, placeRefused, false, notices);
-                throw new RunStartRefused(refused);
-            }
-            final String unmoved =
-                    atPinnedHead(
-                            runner,
-                            container,
-                            launchState.recordedPlace,
-                            launchState.underway.environmentCache());
-            if (unmoved != null) {
-                cleanup.cleanUp(container, placeRefused, false, notices);
-                throw new RunStartRefused(new RunStarts.Refused(unmoved, null));
-            }
-            // The push may have moved between the start's check and its run's pin: the head
-            // pinned is the one compared, so a commit nobody named is never what is tried.
-            final String moved =
-                    movedSinceNamed(
-                            context.paths().tasks().containerState(container),
-                            launchState.startParts.commit());
-            if (moved != null) {
-                cleanup.cleanUp(container, placeRefused, false, notices);
-                throw new RunStartRefused(new RunStarts.Refused(moved, null));
-            }
-        }
-        return LaunchState.CARRY_ON;
+        return ended(
+                new RunBeginning(
+                                new RunBeginning.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void begin(final RunPlace place) {
+                                        launchState.runStarts.begin(container, place);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String atPinnedHead(final RunPlace place) {
+                                        return TaskLaunch.this.atPinnedHead(
+                                                runner,
+                                                container,
+                                                place,
+                                                launchState.underway.environmentCache());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void cleanUp(final int code) {
+                                        cleanup.cleanUp(container, code, false, notices);
+                                    }
+                                })
+                        .run(
+                                new RunToBegin(
+                                        launchState.recordedPlace,
+                                        launchState.startParts.commit(),
+                                        context.paths().tasks().containerState(container)),
+                                notices));
     }
 
     /**
@@ -4555,35 +4656,6 @@ public final class TaskLaunch {
      * @return Why the workspace could not be moved, naming it, or {@code null} when it stands at
      *     the head or the place is no reviewer's.
      */
-    /**
-     * Says why a run pinned at another head than the commit its start named does not go on, as the
-     * gate's refusal of a push that moved since its review.
-     *
-     * @param state The task's state directory, where its run recorded the head it pinned.
-     * @param commit The commit the start named, or {@code null} when it named none.
-     * @return The refusal, or {@code null} when none was named or the pinned head is it.
-     */
-    static @Nullable String movedSinceNamed(final Path state, final @Nullable String commit) {
-        if (commit == null) {
-            return null;
-        }
-        final @Nullable RunPlace recorded = RunPlace.readFrom(state);
-        final RunPlace.@Nullable Pin pin = recorded == null ? null : recorded.pinned();
-        final String head = pin == null ? "" : pin.head();
-        if (commit.equals(head)) {
-            return null;
-        }
-        return org.fuin.porelo.wire.Json.write(
-                java.util.Map.of(
-                        "refused",
-                        "PlaceUnreadable",
-                        "reason",
-                        "MovedSinceReview",
-                        "detail",
-                        "the push has moved since the commit named; its run was pinned at "
-                                + (head.isEmpty() ? "no head" : head)));
-    }
-
     private @Nullable String atPinnedHead(
             final TaskRunner runner,
             final String container,
@@ -4615,24 +4687,6 @@ public final class TaskLaunch {
                         + container
                         + " could not be moved to the head its run was pinned to, see "
                         + log;
-    }
-
-    /** A run's start that refused once the task was made, which is cleaned up already. */
-    private static final class RunStartRefused extends RuntimeException {
-
-        private static final long serialVersionUID = 1L;
-
-        /** Not serialized: answered where it is caught. */
-        private final transient RuntimeException refusal;
-
-        RunStartRefused(final RuntimeException refusal) {
-            super(refusal.getMessage(), refusal, false, false);
-            this.refusal = refusal;
-        }
-
-        RuntimeException refusal() {
-            return refusal;
-        }
     }
 
     /**
