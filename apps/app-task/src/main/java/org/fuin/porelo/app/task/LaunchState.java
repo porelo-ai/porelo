@@ -161,6 +161,9 @@ final class LaunchState {
     /** Whether this launch said already that a project of the organization names its repository. */
     boolean namedInDefaultSaid;
 
+    /** What takes back what the current launch made, run when it ends. */
+    LaunchUndo undo = new LaunchUndo();
+
     /** Where a start from the person's machine asks for its certificate, or {@code null}. */
     java.io.@org.jspecify.annotations.Nullable BufferedReader certifyIn;
 

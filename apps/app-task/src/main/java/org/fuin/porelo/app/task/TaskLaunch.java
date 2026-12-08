@@ -49,7 +49,6 @@ import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.GrantRecord;
-import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.ImageChoice;
@@ -104,9 +103,6 @@ import org.jspecify.annotations.Nullable;
  * lifting it out of the command.
  */
 public final class TaskLaunch {
-
-    private static final String MIRROR_IMAGE_AGE_DETAIL =
-            "repository image read from the mirror as of its last fetch";
 
     /**
      * A task that is up, and what a caller needs to do anything with it.
@@ -552,175 +548,6 @@ public final class TaskLaunch {
                             + " changed since this task was created; this task keeps the egress and the other"
                             + " settings it held before, and a new task takes the new ones");
         }
-    }
-
-    /** Says each setting a repository's own file gives, with the file that gave it. */
-    private static void said(final RepositoryOwnSettings.Found own, final StartNotices notices) {
-        for (final var each : own.asked()) {
-            notices.notice(
-                    Notice.said(
-                            "setting        "
-                                    + RepositorySettingsText.line(each)
-                                    + (each.removed()
-                                            ? ""
-                                            : "  (from "
-                                                    + own.sources().getOrDefault(each.key(), "?")
-                                                    + ")")));
-        }
-        notices.flush();
-    }
-
-    /**
-     * Returns the project with a repository's own files in 'default' added, each setting they ask
-     * for shown with its source; asked once when this machine has not allowed it.
-     *
-     * @return The project to start under, or {@code null} when what is asked was not allowed, which
-     *     is said.
-     * @throws ProjectException If a file cannot be read, says what only the project may, or makes
-     *     no valid project.
-     */
-    private @org.jspecify.annotations.Nullable Project withOwnSettings(
-            final Project project,
-            final java.nio.file.Path projectFile,
-            final org.fuin.porelo.core.project.Repository repository,
-            final StartNotices notices) {
-        final RepositoryOwnSettings.Found own =
-                repositorySettings(project, projectFile, repository);
-        if (!DefaultProject.is(project.name())) {
-            launchState.ownSettingsHash = own == null ? "" : own.hash();
-            if (own == null) {
-                return project;
-            }
-            said(own, notices);
-            return own.project();
-        }
-        launchState.ownSettingsHash = own == null ? "" : own.hash();
-        if (own == null) {
-            return project;
-        }
-        said(own, notices);
-        final java.util.List<org.fuin.porelo.core.project.file.RepositorySettings.Asked> toAllow =
-                own.toAllow(context, repository.name());
-        if (toAllow.isEmpty()) {
-            return own.project();
-        }
-        if (launchState.request.dryRun()) {
-            notices.notice(
-                    Notice.said(
-                            "settings       "
-                                    + toAllow.size()
-                                    + " not allowed on this machine yet; a start asks first"));
-            return own.project();
-        }
-        final String refused = RepositorySettingsText.notAllowed(repository.name(), toAllow);
-        // What was said comes before the question about it.
-        notices.flush();
-        if (launchState.offer == Offer.NOBODY
-                || !launchState.offer.confirm(
-                        "the porelo.yml of "
-                                + repository.name()
-                                + " asks for what this machine has not allowed: "
-                                + String.join(
-                                        "; ",
-                                        toAllow.stream()
-                                                .map(RepositorySettingsText::line)
-                                                .toList()),
-                        "Allow it for " + repository.name() + " on this machine?",
-                        "",
-                        true)) {
-            steps.reasoned(java.util.List.of(refused));
-            warn(notices, StartLines.PREFIX + refused);
-            return null;
-        }
-        new RepositoryAllowance(context).allow(repository.name(), own.asked());
-        notices.notice(
-                Notice.said(
-                        "settings       allowed for " + repository.name() + " on this machine"));
-        return own.project();
-    }
-
-    /**
-     * Previews the image, asking once for the lines a repository's unsigned {@code porelo.yml} adds
-     * that this machine has not allowed for the project, as its own settings in 'default' are
-     * asked.
-     *
-     * @return The preview, or {@code null} when what is asked was not allowed, which is said.
-     * @throws ProjectException If a source is refused, or the file changed again before the yes.
-     */
-    private ImageChoice.@org.jspecify.annotations.Nullable Preview allowedPreview(
-            final Project asDeclared,
-            final org.fuin.porelo.core.project.Repository repository,
-            final StartNotices notices) {
-        final ImageChoice.NotAllowed asked;
-        try {
-            return ImageChoice.preview(context, asDeclared, repository);
-        } catch (ImageChoice.NotAllowed ex) {
-            asked = ex;
-        }
-        if (launchState.request.dryRun() && DefaultProject.is(asDeclared.name())) {
-            // The checkout's settings were said with the rest, the image among them.
-            return asked.preview();
-        }
-        for (final var each : asked.toAllow()) {
-            notices.notice(Notice.said("setting        " + RepositorySettingsText.line(each)));
-        }
-        if (launchState.request.dryRun()) {
-            say(
-                    notices,
-                    "settings       "
-                            + asked.toAllow().size()
-                            + " image settings not allowed on this machine yet; a start asks first");
-            return asked.preview();
-        }
-        if (!allowedImage(asked, asDeclared, repository, notices)) {
-            return null;
-        }
-        say(
-                notices,
-                "settings       image allowed for "
-                        + repository.name()
-                        + " of "
-                        + asDeclared.name()
-                        + " on this machine");
-        return ImageChoice.preview(context, asDeclared, repository);
-    }
-
-    /**
-     * Asks once for the image lines a repository's unsigned file adds that this machine has not
-     * allowed, before the fetch or after it, when the fetch brought the file first.
-     *
-     * @return Whether a person allowed them; a refusal is said.
-     */
-    private boolean allowedImage(
-            final ImageChoice.NotAllowed asked,
-            final Project asDeclared,
-            final org.fuin.porelo.core.project.Repository repository,
-            final StartNotices notices) {
-        // What was said comes before the question about it.
-        notices.flush();
-        if (launchState.offer == Offer.NOBODY
-                || !launchState.offer.confirm(
-                        "the "
-                                + asked.origin()
-                                + " adds to the image what this machine has not allowed: "
-                                + String.join(
-                                        "; ",
-                                        asked.toAllow().stream()
-                                                .map(RepositorySettingsText::line)
-                                                .toList()),
-                        "Allow them for "
-                                + repository.name()
-                                + " of "
-                                + asDeclared.name()
-                                + " on this machine?",
-                        "",
-                        true)) {
-            steps.reasoned(java.util.List.of(String.valueOf(asked.getMessage())));
-            warn(notices, StartLines.PREFIX + asked.getMessage());
-            return false;
-        }
-        asked.allow(context);
-        return true;
     }
 
     /** A start uses the same settings snapshot to check credentials and to admit its files. */
@@ -1551,32 +1378,6 @@ public final class TaskLaunch {
     }
 
     /**
-     * Says, once and not as a failure, that a project of the organization names this repository of
-     * {@code default} and how it is taken out, and asks a person who can answer.
-     */
-    private void sayNamedInDefault(final StartNotices notices, final String repository) {
-        final DefaultNamed.@Nullable Named named = DefaultNamed.of(context, repository);
-        if (named == null) {
-            return;
-        }
-        say(notices, "named          " + named.said());
-        if (!launchState.request.dryRun()
-                && launchState.leavingDefault != Offer.NOBODY
-                && launchState.leavingDefault.confirm(
-                        "'" + named.project() + "' names '" + repository + "'",
-                        "Take it out of '"
-                                + DefaultProject.NAME
-                                + "' once this start is through and no task of it works on"
-                                + " it? This start goes on in '"
-                                + DefaultProject.NAME
-                                + "' either way",
-                        "",
-                        true)) {
-            launchState.leaveDefault = repository;
-        }
-    }
-
-    /**
      * Takes the repository out of {@code default} on the person's yes, once the start is through,
      * through the same removal an interface makes: a task of {@code default} still on it, this
      * start's own among them, keeps it there, and that is said with what to do.
@@ -1915,31 +1716,6 @@ public final class TaskLaunch {
         }
     }
 
-    private @Nullable String centralRefusal(
-            Project project, org.fuin.porelo.core.project.Repository repository) {
-        if (launchState.centralUpToDate) {
-            return null;
-        }
-        final OrganizationProjects.Placed placed;
-        try {
-            placed = projects.host(project.name());
-        } catch (java.io.IOException ex) {
-            return "this host's record of " + project.name() + " does not read: " + ex.getMessage();
-        }
-        if (placed == null) {
-            // Not carried by this host's organization: no copy of central to be behind.
-            return null;
-        }
-        final CentralFreshness.Follow asked = launchState.follow;
-        return CentralFreshness.refusal(
-                asked != null ? asked : () -> HostFollow.now(context),
-                HostCentral.published(),
-                project,
-                placed,
-                repository,
-                java.time.Instant.now());
-    }
-
     /**
      * What a shut vault refuses this start as: needed by its messages or its shell, else locked.
      */
@@ -2189,6 +1965,7 @@ public final class TaskLaunch {
      * @return How it ended.
      */
     public StartResult launch(StartNotices notices, AfterStart after) {
+        launchState.undo = new LaunchUndo();
         launchState.credentialRefusal = null;
         launchState.callerKeyUsed = null;
         launchState.noCertifiedKey = null;
@@ -2264,7 +2041,7 @@ public final class TaskLaunch {
             steps.finish(70);
             throw ex;
         } finally {
-            releaseReservation();
+            launchState.undo.run();
             steps.clear();
         }
     }
@@ -2538,60 +2315,135 @@ public final class TaskLaunch {
     private java.util.Optional<StartResult> settleRepository(final LaunchReporter reporter)
             throws java.io.IOException {
         final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        final java.nio.file.Path projectFile = at.projectFile();
-        // After the task name and before the image, the plan and the dry run. Which repository the
-        // work is for is the first thing about a task, and finding out later means finding out
-        // somewhere else; the name is checked first only because a caller who got both wrong should
-        // hear about what they typed before what they left out.
-        final org.fuin.porelo.core.project.Repository repository;
-        try {
-            repository = chosenRepository(project);
-        } catch (ProjectException ex) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.WRONG_USE, false, String.valueOf(ex.getMessage())));
+        final ProjectRead read =
+                new ProjectRead(
+                        launchState.request,
+                        at.project(),
+                        at.projectFile(),
+                        launchState.verifiedAt,
+                        launchState.request.task());
+        final StepOutcome<RepositorySettled> outcome =
+                new RepositorySettling(
+                                repositoryPorts(reporter), reserving(reporter), launchState.undo)
+                        .run(read, reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<RepositorySettled> goOn) {
+            at.repository(goOn.value().repository());
+            return LaunchState.CARRY_ON;
         }
-        at.repository(repository);
+        return ended(outcome);
+    }
 
-        launchState.workedOn = repository;
-        if (host.present()) {
-            // A new task starts on central's newest main: the host follows first, and a copy
-            // still behind refuses the start.
-            final String behind = centralRefusal(project, repository);
-            if (behind != null) {
-                return java.util.Optional.of(
-                        reporter.refuse(StartRefusal.CENTRAL_BEHIND, false, behind));
+    private RepositorySettling.Ports repositoryPorts(final LaunchReporter reporter) {
+        return new RepositorySettling.Ports() {
+            /** {@inheritDoc} */
+            @Override
+            public org.fuin.porelo.core.project.Repository chosenRepository(final Project project) {
+                final org.fuin.porelo.core.project.Repository chosen =
+                        TaskLaunch.this.chosenRepository(project);
+                launchState.workedOn = chosen;
+                return chosen;
             }
-        }
-        if (DefaultProject.is(project.name()) && !launchState.namedInDefaultSaid) {
-            // Once, however often a refused start is tried again on this launch.
-            launchState.namedInDefaultSaid = true;
-            sayNamedInDefault(reporter.notices(), repository.name());
-        }
 
-        if (!launchState.request.dryRun()) {
-            if (!claimCallerKeyAndDraw(project, reporter.err())) {
+            /** {@inheritDoc} */
+            @Override
+            public boolean hostPresent() {
+                return host.present();
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public boolean centralUpToDate() {
+                return launchState.centralUpToDate;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public OrganizationProjects.@Nullable Placed placed(final String name)
+                    throws java.io.IOException {
+                return projects.host(name);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public CentralFreshness.Follow follow() {
+                final CentralFreshness.Follow asked = launchState.follow;
+                return asked != null ? asked : () -> HostFollow.now(context);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public DefaultNamed.@Nullable Named namedIn(final String repository) {
+                return DefaultNamed.of(context, repository);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public Offer leaving() {
+                return launchState.leavingDefault;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void leaveDefault(final String repository) {
+                launchState.leaveDefault = repository;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public boolean namedInDefaultSaid() {
+                return launchState.namedInDefaultSaid;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void namedInDefaultSaying() {
+                launchState.namedInDefaultSaid = true;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public @Nullable StartRefusal credentialRefusal(
+                    final Project project,
+                    final Path file,
+                    final org.fuin.porelo.core.project.Repository repository) {
+                return TaskLaunch.this.credentialRefusal(project, file, repository, reporter);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void remember(final String name, final Path file) {
+                new ProjectRegistry(context.paths().projects().projectRegistry())
+                        .remember(name, file);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public LaunchRequest request() {
+                return launchState.request;
+            }
+        };
+    }
+
+    private RepositorySettling.Reserving reserving(final LaunchReporter reporter) {
+        return new RepositorySettling.Reserving() {
+            /** {@inheritDoc} */
+            @Override
+            public boolean claimAndDraw(final Project project) throws java.io.IOException {
+                return claimCallerKeyAndDraw(project, reporter.err());
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void reserve(final Project project) throws java.io.IOException {
                 reserveTask(project, startContainer(project), reporter.err());
             }
-            try {
-                final StartRefusal credential =
-                        credentialRefusal(project, projectFile, repository, reporter);
-                if (credential != null) {
-                    return java.util.Optional.of(said(credential));
-                }
-            } catch (ProjectException ex) {
-                // The repository's own settings, as the dry run refuses them before its preview.
-                return java.util.Optional.of(
-                        reporter.refuse(
-                                StartRefusal.SETTINGS_REFUSED,
-                                false,
-                                String.valueOf(ex.getMessage())));
+
+            /** {@inheritDoc} */
+            @Override
+            public void release() {
+                releaseReservation();
             }
-            new ProjectRegistry(context.paths().projects().projectRegistry())
-                    .remember(project.name(), projectFile.toAbsolutePath());
-        }
-        return LaunchState.CARRY_ON;
+        };
     }
 
     /**
@@ -2600,103 +2452,108 @@ public final class TaskLaunch {
      */
     private java.util.Optional<StartResult> sayTaskAndImage(final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        final java.nio.file.Path projectFile = at.projectFile();
-        final org.fuin.porelo.core.project.Repository repository = at.repository();
-        steps.started(StartStep.Step.CHECKS);
-        if (launchState.nameNote != null) {
-            say(reporter.notices(), launchState.nameNote);
+        final RepositorySettled settled =
+                new RepositorySettled(
+                        launchState.request, at.project(), at.projectFile(), at.repository());
+        final StepOutcome<ImageNamed> outcome = imageNaming().run(settled, reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<ImageNamed> goOn) {
+            final ImageNamed named = goOn.value();
+            at.gated(named.gated());
+            at.settled(named.settled());
+            at.asDeclared(named.asDeclared());
+            at.image(named.image());
+            at.previewRefusal(named.previewRefusal());
+            at.project(named.applied());
+            return LaunchState.CARRY_ON;
         }
-        say(reporter.notices(), "task           " + launchState.request.task());
-        say(reporter.notices(), "project        " + project.name());
-        say(
-                reporter.notices(),
-                "repository     "
-                        + repository.name()
-                        + (repository.name().equals(project.name()) ? " (the project's own)" : ""));
-        final AgentChoice.Wanted wanted =
-                AgentChoice.wanted(launchState.request.agentName(), repository);
-        if (wanted.source() == AgentChoice.Source.REPOSITORY
-                && !launchState.startParts.parts().noAgent()) {
-            say(
-                    reporter.notices(),
-                    "agent          " + wanted.name() + " (named for the repository)");
-        }
-        say(reporter.notices(), "security class " + project.securityClass().name().toLowerCase());
-        // Chosen per repository, one source taken whole and named with where it came from: the
-        // image
-        // is built as root outside the task's firewall, so which file said what is not a detail.
-        // A task that reads every repository has none open behind a gate: it pushes nothing.
-        final boolean gated =
-                !launchState.request.noGate()
-                        && !launchState.request.reads()
-                        && !launchState.request.dryRun();
-        at.gated(gated);
-        // A repository's own files in 'default' add to the project, the image aside: what they ask
-        // of this machine is allowed once, as CanStart answers, before anything is built.
-        final Project settled;
-        try {
-            settled = withOwnSettings(project, projectFile, repository, reporter.notices());
-        } catch (ProjectException ex) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.SETTINGS_REFUSED, true, String.valueOf(ex.getMessage())));
-        }
-        if (settled == null) {
-            return java.util.Optional.of(reporter.refuse(StartRefusal.SETTINGS_REFUSED, true));
-        }
-        at.settled(settled);
-        final ImageChoice image;
-        final ProjectException previewRefusal;
-        final Project asDeclared = project;
-        at.asDeclared(asDeclared);
-        try {
-            final ImageChoice.Preview preview =
-                    allowedPreview(asDeclared, repository, reporter.notices());
-            if (preview == null) {
-                return java.util.Optional.of(reporter.refuse(StartRefusal.SETTINGS_REFUSED, true));
-            }
-            image = preview.choice();
-            previewRefusal = preview.mirrorRefusal();
-        } catch (ProjectException ex) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.SETTINGS_REFUSED, true, String.valueOf(ex.getMessage())));
-        }
-        at.image(image);
-        at.previewRefusal(previewRefusal);
-        if (!gated && previewRefusal != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.SETTINGS_REFUSED,
-                            true,
-                            String.valueOf(previewRefusal.getMessage()),
-                            MIRROR_IMAGE_AGE_DETAIL));
-        }
-        final Project applied = image.applyTo(settled, repository);
-        at.project(applied);
-        say(
-                reporter.notices(),
-                "base image     "
-                        + applied.baseImage()
-                        + "  (from "
-                        + image.baseFrom()
-                        // The fetch may bring another: then a second line names the one it runs on.
-                        + (fetches(gated, settled, repository)
-                                ? ", as it stands before the fetch"
-                                : "")
-                        + ")");
-        if (image.snippetFrom() != null) {
-            say(reporter.notices(), "image lines    from " + image.snippetFrom());
-        }
-        image.envFrom()
-                .forEach(
-                        (name, from) ->
-                                say(
-                                        reporter.notices(),
-                                        "image env      " + name + " from " + from));
-        say(reporter.notices(), "task image     " + applied.imageName());
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
+    }
+
+    private TaskImageNaming imageNaming() {
+        return new TaskImageNaming(
+                new TaskImageNaming.Ports() {
+                    /** {@inheritDoc} */
+                    @Override
+                    public LaunchRequest request() {
+                        return launchState.request;
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public @Nullable String nameNote() {
+                        return launchState.nameNote;
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public boolean noAgent() {
+                        return launchState.startParts.parts().noAgent();
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public void checking() {
+                        steps.started(StartStep.Step.CHECKS);
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public RepositoryOwnSettings.@Nullable Found repositorySettings(
+                            final Project project,
+                            final Path file,
+                            final org.fuin.porelo.core.project.Repository repository) {
+                        return TaskLaunch.this.repositorySettings(project, file, repository);
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public void ownSettingsHash(final String hash) {
+                        launchState.ownSettingsHash = hash;
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public Offer offer() {
+                        return launchState.offer;
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public java.util.List<
+                                    org.fuin.porelo.core.project.file.RepositorySettings.Asked>
+                            notAllowed(
+                                    final RepositoryOwnSettings.Found own,
+                                    final String repository) {
+                        return own.toAllow(context, repository);
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public void allowSettings(
+                            final String repository, final RepositoryOwnSettings.Found own) {
+                        new RepositoryAllowance(context).allow(repository, own.asked());
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public ImageChoice.Preview preview(
+                            final Project project,
+                            final org.fuin.porelo.core.project.Repository repository) {
+                        return ImageChoice.preview(context, project, repository);
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public void allowImage(final ImageChoice.NotAllowed asked) {
+                        asked.allow(context);
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public void reasoned(final java.util.List<String> lines) {
+                        steps.reasoned(lines);
+                    }
+                });
     }
 
     /** Settles the values the task is started with, its subagents and its forge branch. */
@@ -3529,7 +3386,7 @@ public final class TaskLaunch {
                             StartRefusal.SETTINGS_REFUSED,
                             true,
                             String.valueOf(previewRefusal.getMessage()),
-                            MIRROR_IMAGE_AGE_DETAIL));
+                            TaskImageNaming.MIRROR_IMAGE_AGE_DETAIL));
         }
         if (workspace != null) {
             // A project with no upstream: its mirror was cloned from the checkout once and the
@@ -3607,7 +3464,8 @@ public final class TaskLaunch {
                                 "setting        " + RepositorySettingsText.line(each));
                     }
                     reporter.flushSaid();
-                    if (!allowedImage(ex, asDeclared, repository, reporter.notices())) {
+                    if (!imageNaming()
+                            .allowedImage(ex, asDeclared, repository, reporter.notices())) {
                         return java.util.Optional.of(
                                 reporter.refuse(StartRefusal.SETTINGS_REFUSED, true));
                     }
@@ -5491,16 +5349,6 @@ public final class TaskLaunch {
     private Project project(PrintWriter out, PrintWriter err) {
         // A key this Porelo does not know is refused by the reader, with its line.
         return ProjectReader.read(launchState.request.projectFile());
-    }
-
-    /** Whether a start fetches before its task runs: a gated start of a project that connects. */
-    private boolean fetches(
-            final boolean gated,
-            final Project project,
-            final org.fuin.porelo.core.project.Repository repository) {
-        return gated
-                && project.securityClass() != org.fuin.porelo.core.project.SecurityClass.OFFLINE
-                && (repository.upstream() != null || launchState.request.upstream() != null);
     }
 
     /**
