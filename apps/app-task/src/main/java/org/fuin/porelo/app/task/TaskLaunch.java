@@ -71,7 +71,6 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskSession;
 import org.fuin.porelo.app.model.TaskState;
-import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.AgentSignInRuns;
@@ -238,6 +237,8 @@ public final class TaskLaunch {
 
     /** What this launch learns, settles and makes; its own, never shared. */
     private final LaunchState launchState;
+
+    private final LaunchCleanup cleanup;
 
     /** Decides whether the start's credentials are ready. */
     private final StartCredentialChecks credentialChecks;
@@ -495,6 +496,7 @@ public final class TaskLaunch {
         this.context = context;
         this.installedAgents = agents;
         this.launchState = new LaunchState(request);
+        this.cleanup = new LaunchCleanup(context, cleanupPort());
         this.credentialChecks =
                 new StartCredentialChecks(
                         context,
@@ -512,6 +514,58 @@ public final class TaskLaunch {
         this.host = host;
         this.projects = projects;
         this.starterAgent = starterAgent;
+    }
+
+    private LaunchCleanup.Port cleanupPort() {
+        return new LaunchCleanup.Port() {
+            /** {@inheritDoc} */
+            @Override
+            public boolean keep() {
+                return launchState.request.keep();
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public boolean reads(final String container) {
+                return TaskLaunch.this.reads(container);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public boolean discarding() {
+                return launchState.discarding;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public @Nullable Project enrolledIn() {
+                return launchState.enrolledIn;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public boolean enrolledInConversations() {
+                return launchState.enrolledInConversations;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void cleanUpFailed() {
+                launchState.cleanUpFailed = true;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void forgotten(final boolean all) {
+                launchState.forgotten = all;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void writeResumeRecord(final String container, final StartNotices notices) {
+                TaskLaunch.this.writeResumeRecord(container, notices);
+            }
+        };
     }
 
     private AgentSelection.Ports agentSelectionPorts() {
@@ -2207,13 +2261,10 @@ public final class TaskLaunch {
                     launchState.request.task());
         }
         runner.reserving(launchState.reservation);
-        runner.onCreated(id -> launchState.createdId = id);
+        runner.onCreated(cleanup::created);
         // Until the task is handed on, a failure is a start that failed, which leaves nothing
         // running whether or not the task was to be kept.
-        launchState.handedOver = false;
-        launchState.launching = true;
-        launchState.createdId = null;
-        launchState.ownHelpers.clear();
+        cleanup.begin();
 
         return startWithAgents(runner, container, reporter, after);
     }
@@ -2914,7 +2965,7 @@ public final class TaskLaunch {
             final InstalledAgent selected = at.selected();
             recordStart(container, project.name(), selected, reporter.notices());
             steps.done(StartStep.Step.HELPERS);
-            launchState.handedOver = true;
+            cleanup.handOver();
             releaseReservation();
             final StartNotices cleaningUp = reporter.notices();
             return new StartResult.Started(
@@ -2926,7 +2977,7 @@ public final class TaskLaunch {
                                     container,
                                     at.environmentCache(),
                                     project,
-                                    code -> cleanUp(runner, container, code, cleaningUp),
+                                    code -> cleanup.cleanUp(container, code, cleaningUp),
                                     launchState.model.model(),
                                     launchState.request.effort())));
 
@@ -3041,7 +3092,7 @@ public final class TaskLaunch {
                 container,
                 reporter,
                 new StartResult.Failed(reason, java.util.List.of(detail)),
-                keptIfHanded());
+                cleanup.keptIfHanded());
     }
 
     /**
@@ -3058,13 +3109,8 @@ public final class TaskLaunch {
             final StartResult result,
             final boolean keep) {
         reporter.endNow(result);
-        cleanUp(runner, container, result.exitCode(), keep, reporter.notices());
+        cleanup.cleanUp(container, result.exitCode(), keep, reporter.notices());
         return result;
-    }
-
-    /** Whether a start that failed keeps its task: only one handed over and asked to be kept. */
-    private boolean keptIfHanded() {
-        return launchState.handedOver && launchState.request.keep();
     }
 
     /** Refuses an agent that cannot hold the task's subagents, effort, model or credential. */
@@ -4049,7 +4095,7 @@ public final class TaskLaunch {
         if (launchState.request.reads()) {
             // What it reads cannot be written, so it holds nothing to hand on: said from the
             // start, so a task killed before any stop asked it is still removed without asking.
-            heldNothing(container);
+            cleanup.heldNothing(container);
         }
 
         // Once the container is up, and only one the broker gave a token for: a credential the
@@ -4152,7 +4198,7 @@ public final class TaskLaunch {
         final org.fuin.porelo.core.project.Builds hostBuilds =
                 BuildsWiring.hostBuilds(project, host.present(), projects);
         final BuildsWiring buildsWiring = new BuildsWiring(context, this::recordHelper);
-        buildsWiring.owned = launchState.ownHelpers::add;
+        buildsWiring.owned = cleanup::helperStarted;
         final boolean buildsWatched =
                 buildsWiring.start(
                         project,
@@ -4350,7 +4396,7 @@ public final class TaskLaunch {
             try {
                 launchState.runStarts.begin(container, launchState.recordedPlace);
             } catch (RuntimeException refused) {
-                cleanUp(runner, container, placeRefused, false, notices);
+                cleanup.cleanUp(container, placeRefused, false, notices);
                 throw new RunStartRefused(refused);
             }
             final String unmoved =
@@ -4360,7 +4406,7 @@ public final class TaskLaunch {
                             launchState.recordedPlace,
                             launchState.underway.environmentCache());
             if (unmoved != null) {
-                cleanUp(runner, container, placeRefused, false, notices);
+                cleanup.cleanUp(container, placeRefused, false, notices);
                 throw new RunStartRefused(new RunStarts.Refused(unmoved, null));
             }
             // The push may have moved between the start's check and its run's pin: the head
@@ -4370,7 +4416,7 @@ public final class TaskLaunch {
                             context.paths().tasks().containerState(container),
                             launchState.startParts.commit());
             if (moved != null) {
-                cleanUp(runner, container, placeRefused, false, notices);
+                cleanup.cleanUp(container, placeRefused, false, notices);
                 throw new RunStartRefused(new RunStarts.Refused(moved, null));
             }
         }
@@ -5079,6 +5125,11 @@ public final class TaskLaunch {
         }
     }
 
+    /** Whether the task was handed on, to a session or a run. */
+    boolean handedOver() {
+        return cleanup.handedOver();
+    }
+
     /**
      * Ends a run whose waiter is gone as {@link #promptEnded} ends one that was waited on.
      *
@@ -5091,7 +5142,7 @@ public final class TaskLaunch {
     boolean settledRunEnded(
             final String container, final int code, final PrintWriter out, final PrintWriter err) {
         // Its start handed it over long ago.
-        launchState.handedOver = true;
+        cleanup.handOver();
         promptEnded(container, code, new PrintedNotices(out, err));
         return !launchState.cleanUpFailed;
     }
@@ -6446,7 +6497,7 @@ public final class TaskLaunch {
                             launchState.request.task(),
                             launchState.request.tokenHours(),
                             launchState.request.upstream());
-            wiring.owned = launchState.ownHelpers::add;
+            wiring.owned = cleanup::helperStarted;
         }
         return wiring;
     }
@@ -6637,66 +6688,6 @@ public final class TaskLaunch {
     }
 
     /**
-     * Removes a task that finished, and holds one that failed.
-     *
-     * <p><strong>A failure is kept, because nobody can ask for that in advance.</strong> {@code
-     * --keep} has to be decided before the run, and the run an operator wants to look at is the one
-     * that went wrong - which is known only afterwards. So a non-zero exit stops the container
-     * rather than removing it: the workspace, the logs and anything that never reached the gate
-     * stay where they are, {@code task attach} offers to bring it back, and discarding it is a
-     * separate decision made by name.
-     *
-     * <p>Stopped through {@link TaskControl}, not by leaving it running: a task nobody is watching
-     * that still holds a firewall, a gate and a credential proxy is not "kept", it is abandoned.
-     * That is also what writes down what the workspace held.
-     *
-     * @param runner Runs the container.
-     * @param container Container name.
-     * @param code Exit code of the run.
-     * @param notices Where the decision is said, and what survived.
-     * @return The run's failure, or 70 if cleanup of a successful run failed.
-     */
-    private int cleanUp(TaskRunner runner, String container, int code, StartNotices notices) {
-        return cleanUp(runner, container, code, launchState.request.keep(), notices);
-    }
-
-    /**
-     * Removes a task that finished, and holds one that failed, as {@link #cleanUp(TaskRunner,
-     * String, int, StartNotices)} does.
-     *
-     * @param runner Runs the container.
-     * @param container Container name.
-     * @param code Exit code of the run.
-     * @param keep Whether the container is left as it is; a start that failed never is.
-     * @param notices Where the decision is said, and what survived.
-     * @return The run's failure, or 70 if cleanup of a successful run failed.
-     */
-    private int cleanUp(
-            TaskRunner runner, String container, int code, boolean keep, StartNotices notices) {
-        try {
-            return cleanUpOrFail(runner, container, code, keep, notices);
-        } catch (final RuntimeException ex) {
-            // Said, never in its place: what failed while cleaning up replaced the refusal that
-            // caused the clean-up, and a start refused for its agent answered over the socket that
-            // its container was no task Porelo made.
-            launchState.cleanUpFailed = true;
-            warn(notices, StartLines.PREFIX + "cleaning up after it failed: " + ex.getMessage());
-            return failedIfZero(code);
-        }
-    }
-
-    /** The code a run that succeeded ends with when its clean-up failed. */
-    private static final int CLEAN_UP_FAILED_CODE = 70;
-
-    /**
-     * The code a run ends with once its clean-up did not go through: its own failure, or, for a run
-     * that succeeded, that the clean-up failed.
-     */
-    private static int failedIfZero(final int code) {
-        return code == 0 ? CLEAN_UP_FAILED_CODE : code;
-    }
-
-    /**
      * Returns where a host's forge keeps the copy an online task's push goes to: the repository
      * part of its placed address, {@code <project>/<central's last part>}, as the host's follow
      * made it, never the row's name.
@@ -6740,110 +6731,12 @@ public final class TaskLaunch {
         McpWiring.stop(context, container);
     }
 
-    /**
-     * Notes that a task stopped before it was handed on holds nothing, where its stop could not
-     * say: before its workspace is a checkout nothing can be asked, and the removal its start names
-     * then refused without {@code --force} a task nobody had worked in.
-     *
-     * @param container The task.
-     */
-    private void heldNothing(String container) {
-        final UnhandedWork.Held nothing = new UnhandedWork.Held(true, 0, 0, null);
-        for (final java.nio.file.Path where :
-                java.util.List.of(
-                        context.paths().tasks().containerState(container),
-                        context.paths().tasks().taskRecord(container))) {
-            if (!UnhandedWork.read(where).readable()) {
-                UnhandedWork.note(where, nothing);
-            }
-        }
-    }
-
-    /** Says what a clean-up's stop left running, and keeps that it did not go through. */
-    private boolean cleanedBy(TaskControl.Stopped stopped, StartNotices notices) {
-        final boolean clean = reportStop(stopped, notices);
-        launchState.cleanUpFailed |= !clean;
-        return clean;
-    }
-
-    private static boolean reportStop(TaskControl.Stopped stopped, StartNotices notices) {
+    static boolean reportStop(TaskControl.Stopped stopped, StartNotices notices) {
         for (final String alive : stopped.surviving()) {
             notices.notice(Notice.warning(StartLines.PREFIX + "still running: " + alive));
         }
         notices.flush();
         return stopped.clean();
-    }
-
-    /**
-     * Ends what a start made for a container podman never made: its place in the project's
-     * conversations, its mailbox, its guide and its state, as {@code task remove} ends them for a
-     * task. Without a recorded container, no removal reached them, and the account stayed at the
-     * transport until a prune forgot the only secret that could retire it.
-     *
-     * @param container Container name.
-     * @param notices Where what could not be ended is said.
-     */
-    private void forgetUnmade(String container, StartNotices notices) {
-        final Project enrolled = launchState.enrolledIn;
-        if (enrolled == null) {
-            // Refused before it joined anything: nothing of it was made.
-            launchState.forgotten = true;
-            return;
-        }
-        final NoticeWriter retiring = NoticeWriter.of(notices, Notice.Stream.ERR);
-        boolean all =
-                !launchState.enrolledInConversations
-                        || new TaskConversations(context).retire(enrolled, container, retiring);
-        retiring.flush();
-        try {
-            new Mailbox(context.paths().messaging().mailbox(container)).delete(context.limits());
-            new TaskGuide(context.paths(), container).delete();
-            new TaskResult(context.paths()).forget(container);
-            new TaskGiven(context.paths()).forget(container);
-        } catch (java.io.IOException ex) {
-            all = false;
-            notices.notice(
-                    Notice.warning(
-                            StartLines.PREFIX
-                                    + "could not delete the mailbox of "
-                                    + container
-                                    + ": "
-                                    + ex));
-        }
-        try {
-            new TaskRepositories(context.paths(), container).delete();
-        } catch (java.io.IOException ex) {
-            all = false;
-            notices.notice(
-                    Notice.warning(
-                            StartLines.PREFIX
-                                    + "could not delete what "
-                                    + container
-                                    + " was to read: "
-                                    + ex));
-        }
-        final java.nio.file.Path state = context.paths().tasks().containerState(container);
-        if (java.nio.file.Files.isDirectory(state)) {
-            try (java.util.stream.Stream<java.nio.file.Path> paths =
-                    java.nio.file.Files.walk(state)) {
-                for (final java.nio.file.Path path :
-                        paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                    java.nio.file.Files.deleteIfExists(path);
-                }
-            } catch (java.io.IOException ex) {
-                all = false;
-                notices.notice(
-                        Notice.warning(
-                                StartLines.PREFIX
-                                        + "could not delete the state of "
-                                        + container
-                                        + ": "
-                                        + ex));
-            }
-        }
-        notices.flush();
-        // Everything it made is gone again: its claim would only hold the name and the vault.
-        launchState.forgotten = all;
     }
 
     /** Whether the task reads its whole project: asked for now, or made so. */
@@ -6871,8 +6764,7 @@ public final class TaskLaunch {
         final Path state = context.paths().tasks().containerState(container);
         try {
             if (run == null) {
-                return cleanUp(
-                        context.tasks(), container, code, launchState.request.keep(), notices);
+                return cleanup.cleanUp(container, code, launchState.request.keep(), notices);
             }
             // Under the task's lock, as a start takes it: never a later run's task.
             return new TaskReservations(context)
@@ -6884,8 +6776,7 @@ public final class TaskLaunch {
                                     return code;
                                 }
                                 final int ended =
-                                        cleanUp(
-                                                context.tasks(),
+                                        cleanup.cleanUp(
                                                 container,
                                                 code,
                                                 launchState.request.keep(),
@@ -6909,286 +6800,6 @@ public final class TaskLaunch {
                 RunLimit.released(state, run);
             }
         }
-    }
-
-    private int cleanUpOrFail(
-            TaskRunner runner, String container, int code, boolean keep, StartNotices notices) {
-        final boolean failedOwn = launchState.launching && !launchState.handedOver && code != 0;
-        if (!failedOwn) {
-            return cleanUpRecorded(runner, container, code, keep, notices);
-        }
-        final String onDisk = context.recordedId(container);
-        final String made = launchState.createdId;
-        if (made != null && !made.equals(onDisk)) {
-            return removeUnrecorded(container, made, onDisk == null, code, notices);
-        }
-        // The helpers it leaves, taken before its stop reaps them by their pid files and forgets
-        // those: a stop only asks, and a broker that came up and ignores SIGTERM outlived the
-        // start that failed after it. The state's only when the name's record is this start's.
-        final java.util.Set<ProcessHandle> helpers =
-                new java.util.LinkedHashSet<>(launchState.ownHelpers);
-        if (made != null || onDisk == null) {
-            helpers.addAll(
-                    TaskLifecycle.running(context.paths().tasks().containerState(container)));
-        }
-        try {
-            return cleanUpRecorded(runner, container, code, keep, notices);
-        } finally {
-            if (!org.fuin.porelo.wire.HelperPid.endAll(
-                    helpers,
-                    context.limits().machines(GateWiring.HELPER_GRACE),
-                    context.limits())) {
-                warn(notices, StartLines.PREFIX + "still running: a helper of " + container);
-            }
-        }
-    }
-
-    /**
-     * Removes the container a failed start made when the name's record does not name it: the first
-     * id record failed after the create. Every stop of a task resolves it from that record, and
-     * refused this one, so the container stayed, recorded nowhere, and the broker the start had
-     * started ran on. Removed by the id its create gave back, and its helpers ended by the handles
-     * it holds, and by its pid files when no record names another start.
-     *
-     * @param container The task.
-     * @param made The id its create gave back.
-     * @param unrecorded Whether no record names any container for the name.
-     * @param code The start's failure.
-     * @param notices Where what survived is said.
-     * @return The start's failure.
-     */
-    private int removeUnrecorded(
-            final String container,
-            final String made,
-            final boolean unrecorded,
-            final int code,
-            final StartNotices notices) {
-        final boolean ended =
-                unrecorded
-                        ? TaskLifecycle.endHelpers(
-                                context.paths().tasks().containerState(container),
-                                launchState.ownHelpers,
-                                context.limits().machines(GateWiring.HELPER_GRACE),
-                                context.limits())
-                        : org.fuin.porelo.wire.HelperPid.endAll(
-                                launchState.ownHelpers,
-                                context.limits().machines(GateWiring.HELPER_GRACE),
-                                context.limits());
-        context.podman().remove(made);
-        if (context.podman().stateOf(made)
-                != org.fuin.porelo.runtime.Podman.ContainerState.ABSENT) {
-            notices.notice(
-                    Notice.warning(
-                            StartLines.PREFIX
-                                    + "still running: container "
-                                    + container
-                                    + " ("
-                                    + made
-                                    + ")"));
-        }
-        if (!ended) {
-            notices.notice(
-                    Notice.warning(StartLines.PREFIX + "still running: a helper of " + container));
-        }
-        notices.flush();
-        if (unrecorded) {
-            McpWiring.stop(context, container);
-            // Made and gone again: what the start made for it goes as for one podman never made.
-            forgetUnmade(container, notices);
-        }
-        return code;
-    }
-
-    private int cleanUpRecorded(
-            TaskRunner runner, String container, int code, boolean keep, StartNotices notices) {
-
-        // Only the container it recorded is the start's: one of the same name it never made is
-        // somebody else's, and stopping or removing it by name destroyed what was not Porelo's. A
-        // start that failed trusts only the id its own create gave back: the record on disk is the
-        // name's, and a start of the same name racing this one wrote its own there.
-        final boolean ownStart = launchState.launching && !launchState.handedOver;
-        final String onDisk = context.recordedId(container);
-        final String recorded = ownStart ? launchState.createdId : onDisk;
-        if (ownStart && recorded == null && onDisk != null) {
-            // A record of a container podman no longer knows names nothing: left, it named a task
-            // that was gone. One of a live container is another start's and stays.
-            try {
-                new TaskReservations(context).forgetGone(container, onDisk);
-            } catch (java.io.IOException | org.fuin.porelo.core.process.CommandException ex) {
-                warn(
-                        notices,
-                        StartLines.PREFIX
-                                + "could not forget the record of "
-                                + container
-                                + ": "
-                                + ex);
-            }
-        }
-        if (ownStart
-                && recorded == null
-                && onDisk != null
-                && context.podman().stateOf(onDisk)
-                        != org.fuin.porelo.runtime.Podman.ContainerState.ABSENT) {
-            // Another start's task holds the name: nothing of it is this start's to stop or
-            // forget, its helpers and its state least of all. What this start made before its
-            // create is still its own, a broker first: ended by the handles it holds, since the
-            // pid files in the name's directory may name the other start's helpers by now.
-            for (final ProcessHandle helper : launchState.ownHelpers) {
-                org.fuin.porelo.wire.HelperPid.end(
-                        helper,
-                        context.limits().machines(GateWiring.HELPER_GRACE),
-                        context.limits());
-            }
-            return code;
-        }
-        final boolean exists =
-                recorded != null
-                        && context.podman().stateOf(recorded)
-                                != org.fuin.porelo.runtime.Podman.ContainerState.ABSENT;
-        boolean unmade = false;
-        // A task that read its whole project wrote nothing anybody can take back, so its end asks
-        // nothing about work. It is kept as any task is, for its Result: removed at its end, a
-        // discussion's idea went with it. Asked of the task too: one brought back by its name
-        // alone was made to read all the same.
-        final boolean reading = reads(container);
-        final boolean kept = keep;
-        // A run its limit ended is kept as a failed one is, with its log, whatever it read: its
-        // removal took the log that says why it never ended. By its code and its record both: a
-        // record a later session never cleared is no end of that session.
-        final boolean limited =
-                code == TIMED_OUT
-                        && RunLimit.endedBy(context.paths().tasks().containerState(container))
-                                != null;
-
-        if (code != 0 && exists && launchState.discarding && !launchState.handedOver) {
-            // Refused before anybody worked in it, and before it was recorded as one to bring
-            // back: kept, the next start resumed it without what it was refused for.
-            heldNothing(container);
-            final TaskControl.Stopped removed =
-                    new TaskControl(context).remove(container, false, true);
-            if (!cleanedBy(removed, notices)) return code;
-            notices.notice(
-                    Notice.said(
-                            "removed   "
-                                    + container
-                                    + " - it was refused before it was handed on"));
-            notices.flush();
-        } else if (code != 0 && exists && !kept && (!reading || limited)) {
-            if (!launchState.handedOver) {
-                // Kept to be started again, which brings back what is recorded: a start that failed
-                // had recorded none of what it started for it, and it came back without them.
-                writeResumeRecord(container, notices);
-                // Saved before the stop, which saves only a container that ran: one podman made
-                // but never started, or that ended at once, kept its profile and its caller's key
-                // in the runtime directory alone, and a reboot lost the key its caller finds it by.
-                new TaskState(context).save(container);
-            }
-            final TaskControl.Stopped held = new TaskControl(context).stop(container);
-            if (!cleanedBy(held, notices)) return failedIfZero(code);
-            if (!launchState.handedOver) {
-                heldNothing(container);
-            }
-            notices.notice(
-                    Notice.said(
-                            "kept      "
-                                    + container
-                                    + (limited
-                                            ? " - its time limit passed, so nothing was removed"
-                                            : " - it failed, so nothing was removed")));
-            if (held.work() != null) {
-                notices.notice(Notice.said("          it holds " + held.work()));
-            }
-            notices.notice(
-                    Notice.said(
-                            "          look with 'porelo task list', go back in with"
-                                    + " 'porelo task attach "
-                                    + container
-                                    + "'"));
-            notices.notice(Notice.said("          - which offers to start it again -"));
-            notices.notice(
-                    Notice.said("          discard with 'porelo task remove " + container + "'"));
-            notices.flush();
-        } else if (!kept) {
-            // The same question 'task remove' asks before it removes anything. A workspace is in
-            // the container's own writable layer, so this remove destroys it - and asking there but
-            // not here was the difference between refusing to discard unreviewed work and
-            // discarding it because somebody typed 'exit'. Only answerable while the container
-            // runs, which it still is: the shell was an exec beside 'sleep infinity'. Not asked of
-            // a task that only read: whatever it wrote is nothing it can hand on.
-            final String held =
-                    !reading && exists && context.podman().pidOf(container).orElse(0L) > 0
-                            ? new TaskControl(context).heldBy(container).phrase()
-                            : null;
-            if (held == null) {
-                // The ordinary ending, as 'task remove' ends a task: the container, and its account
-                // in the project's conversations, its tokens and its mailbox with it. Removed with
-                // the container alone, the account stayed at the transport, and a prune later
-                // forgot the only credential that could retire it.
-                if (recorded != null) {
-                    final TaskControl.Stopped removed =
-                            new TaskControl(context).remove(container, false, true);
-                    if (!cleanedBy(removed, notices)) return failedIfZero(code);
-                } else {
-                    unmade = true;
-                }
-            } else {
-                // Stopped rather than left up, for the reason the failed branch is: a task nobody
-                // is watching that still holds a firewall, a gate and a credential proxy is not
-                // kept, it is abandoned.
-                final TaskControl.Stopped stopped = new TaskControl(context).stop(container);
-                if (!cleanedBy(stopped, notices)) return failedIfZero(code);
-                notices.notice(
-                        Notice.said(
-                                "kept      "
-                                        + container
-                                        + " - it holds "
-                                        + held
-                                        + " that never reached the gate"));
-                notices.notice(
-                        Notice.said(
-                                "          go back in with 'porelo task attach "
-                                        + container
-                                        + "',"
-                                        + " which offers to start it again,"));
-                notices.notice(
-                        Notice.said(
-                                "          push it with 'porelo task remove "
-                                        + container
-                                        + " --rescue'"
-                                        + " while it runs,"));
-                notices.notice(
-                        Notice.said(
-                                "          or discard it with 'porelo task remove "
-                                        + container
-                                        + " --force'"));
-                notices.flush();
-            }
-        }
-        if (kept && reading && exists) {
-            // Stopped, never left running: one left up after its session held its project's trees
-            // with nobody watching.
-            final TaskControl.Stopped stopped = new TaskControl(context).stop(container);
-            if (!cleanedBy(stopped, notices)) return failedIfZero(code);
-            notices.notice(
-                    Notice.said("kept      " + container + " - it only read, and is stopped"));
-            notices.notice(
-                    Notice.said("          remove it with 'porelo task remove " + container + "'"));
-            notices.flush();
-        }
-        if (recorded == null) {
-            // Nothing it made runs, whatever of that name does: its helpers are all that is left.
-            TaskLifecycle.stopHelpers(context.paths().tasks().containerState(container));
-            // And the daemon socket opened for its MCP endpoint, which no stop of a container
-            // closes when there is none.
-            McpWiring.stop(context, container);
-        } else {
-            reapOrphans(context, container);
-        }
-        if (unmade) {
-            // After the reaping, which finds the helpers by the pid files in its state.
-            forgetUnmade(container, notices);
-        }
-        return code;
     }
 
     /**

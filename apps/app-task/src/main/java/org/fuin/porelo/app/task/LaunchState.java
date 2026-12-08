@@ -279,28 +279,11 @@ final class LaunchState {
      */
     boolean enrolledInConversations;
 
-    /**
-     * Whether the started task was handed on, to a session or a run: before, nobody worked in it.
-     */
-    boolean handedOver;
-
     /** Whether a start that fails now removes its container rather than keeping it to resume. */
     boolean discarding;
 
-    /** Whether this launch is making a task, rather than bringing back one that exists. */
-    boolean launching;
-
-    /** The id of the container this launch created, or {@code null} while it created none. */
-    @Nullable String createdId;
-
     /** What this run started on the host, written out so a later start can bring them back. */
     final java.util.List<TaskHelpers.Helper> startedHelpers = new java.util.ArrayList<>();
-
-    /**
-     * The helpers this attempt started, by their own handles: what a start that lost its name ends,
-     * since the pid files in the name's directory are every start's of that name.
-     */
-    final java.util.List<ProcessHandle> ownHelpers = new java.util.ArrayList<>();
 
     /** The provider this task was brokered to, once settled, for its profile. */
     @Nullable String servingName;

@@ -1,0 +1,221 @@
+package org.fuin.porelo.app.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Tests {@link LaunchCleanup} alone: what a start that failed takes back, as the commands its fake
+ * runner is given in order, the lines said and the answer, once per point the start failed at.
+ */
+class LaunchCleanupTest {
+
+    private static final String CONTAINER = "porelo-p-work";
+
+    private static final String MADE = "c0ffeec0ffee";
+
+    private static final int FAILED = 64;
+
+    private final FakeCommandRunner runner =
+            new FakeCommandRunner()
+                    .failing("container inspect", 1, "Error: no such container")
+                    .answering("podman version", "5.8.1");
+
+    private final RecordedNotices notices = new RecordedNotices();
+
+    private final Port port = new Port();
+
+    private LaunchCleanup cleanup(final Path dir) {
+        final XdgPaths xdg =
+                new XdgPaths(
+                        dir.resolve("config"),
+                        dir.resolve("data"),
+                        dir.resolve("state"),
+                        dir.resolve("run"),
+                        dir);
+        final PoreloContext context =
+                new PoreloContext(
+                        runner,
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> {
+                            throw new AssertionError("a clean-up must never attach");
+                        });
+        return new LaunchCleanup(context, port);
+    }
+
+    private List<String> podmanCommands() {
+        return runner.lines().stream().filter(line -> line.contains("podman")).toList();
+    }
+
+    @Test
+    void aStartThatFailedBeforeItsContainerExistedRemovesNothingAndSaysNothing(
+            @TempDir final Path dir) {
+        final LaunchCleanup cleanup = cleanup(dir);
+        cleanup.begin();
+
+        final int answer = cleanup.cleanUp(CONTAINER, FAILED, false, notices);
+
+        assertThat(answer).as("the start's own failure").isEqualTo(FAILED);
+        assertThat(podmanCommands()).as("podman is never asked to remove anything").isEmpty();
+        assertThat(notices.lines).as("nothing is said").isEmpty();
+        assertThat(port.forgotten).as("what the start made is gone again").containsExactly(true);
+        assertThat(port.failedCleanUps).isZero();
+    }
+
+    @Test
+    void aStartThatFailedAfterItsContainerWasCreatedRemovesItByTheIdItsCreateGave(
+            @TempDir final Path dir) {
+        final LaunchCleanup cleanup = cleanup(dir);
+        cleanup.begin();
+        cleanup.created(MADE);
+
+        final int answer = cleanup.cleanUp(CONTAINER, FAILED, false, notices);
+
+        assertThat(answer).isEqualTo(FAILED);
+        assertThat(podmanCommands())
+                .as("stopped, removed and asked about, by the id, in this order")
+                .hasSize(3)
+                .satisfiesExactly(
+                        stop -> assertThat(stop).contains("stop").endsWith(MADE),
+                        remove -> assertThat(remove).contains("rm").endsWith(MADE),
+                        asked -> assertThat(asked).contains("container inspect").endsWith(MADE));
+        assertThat(notices.lines).as("it is gone, so nothing is said").isEmpty();
+        assertThat(port.forgotten).containsExactly(true);
+    }
+
+    @Test
+    void aStartThatFailedAfterItsHelpersStartedEndsThemAfterRemovingItsContainer(
+            @TempDir final Path dir) throws Exception {
+        final LaunchCleanup cleanup = cleanup(dir);
+        final Process helper = new ProcessBuilder("sleep", "30").start();
+        try {
+            cleanup.begin();
+            cleanup.helperStarted(helper.toHandle());
+            cleanup.created(MADE);
+            assertThat(helper.isAlive()).as("the helper runs before the clean-up").isTrue();
+
+            final int answer = cleanup.cleanUp(CONTAINER, FAILED, false, notices);
+
+            assertThat(answer).isEqualTo(FAILED);
+            assertThat(helper.waitFor(10, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("the helper the start started has ended")
+                    .isTrue();
+            assertThat(podmanCommands())
+                    .as("its container went by the id its create gave")
+                    .anyMatch(line -> line.contains("rm") && line.endsWith(MADE));
+            assertThat(notices.lines).as("nothing survived, so nothing is said").isEmpty();
+        } finally {
+            helper.destroyForcibly();
+        }
+    }
+
+    @Test
+    void aStartThatFailedAfterItsHandOverIsHeldAsItWasAskedAndNothingIsRemoved(
+            @TempDir final Path dir) {
+        final LaunchCleanup cleanup = cleanup(dir);
+        cleanup.begin();
+        cleanup.created(MADE);
+        cleanup.handOver();
+        cleanup.handOver();
+        port.keep = true;
+
+        assertThat(cleanup.handedOver()).isTrue();
+        assertThat(cleanup.keptIfHanded()).as("handed over and asked to be kept").isTrue();
+
+        final int answer = cleanup.cleanUp(CONTAINER, FAILED, cleanup.keptIfHanded(), notices);
+
+        assertThat(answer).isEqualTo(FAILED);
+        assertThat(podmanCommands())
+                .as("no recorded container is stopped or removed by the name's record")
+                .noneMatch(line -> line.contains(" rm ") || line.contains(" stop "));
+        assertThat(notices.lines).isEmpty();
+    }
+
+    @Test
+    void aCleanUpThatThrowsIsSaidKeptAndAnswersSeventyForARunThatSucceeded(
+            @TempDir final Path dir) {
+        final LaunchCleanup cleanup = cleanup(dir);
+        cleanup.begin();
+        cleanup.created(MADE);
+        runner.missing("podman");
+
+        final int answer = cleanup.cleanUp(CONTAINER, 0, false, notices);
+
+        assertThat(answer).as("a clean-up that failed is no success").isEqualTo(70);
+        assertThat(notices.lines)
+                .singleElement()
+                .asString()
+                .contains("cleaning up after it failed: ");
+        assertThat(port.failedCleanUps).isEqualTo(1);
+    }
+
+    @Test
+    void aLaunchThatNeverBeganHandsOverNothingAndKeepsNothing(@TempDir final Path dir) {
+        final LaunchCleanup cleanup = cleanup(dir);
+
+        assertThat(cleanup.handedOver()).isFalse();
+        assertThat(cleanup.keptIfHanded()).isFalse();
+
+        cleanup.handOver();
+
+        assertThat(cleanup.handedOver()).as("a launch that never began can be handed on").isTrue();
+    }
+
+    /** What the launch keeps for the clean-up, and what the clean-up tells it. */
+    private static final class Port implements LaunchCleanup.Port {
+
+        boolean keep;
+
+        final List<Boolean> forgotten = new ArrayList<>();
+
+        int failedCleanUps;
+
+        @Override
+        public boolean keep() {
+            return keep;
+        }
+
+        @Override
+        public boolean reads(final String container) {
+            return false;
+        }
+
+        @Override
+        public boolean discarding() {
+            return false;
+        }
+
+        @Override
+        public @Nullable Project enrolledIn() {
+            return null;
+        }
+
+        @Override
+        public boolean enrolledInConversations() {
+            return false;
+        }
+
+        @Override
+        public void cleanUpFailed() {
+            failedCleanUps++;
+        }
+
+        @Override
+        public void forgotten(final boolean all) {
+            forgotten.add(all);
+        }
+
+        @Override
+        public void writeResumeRecord(final String container, final StartNotices notices) {}
+    }
+}
