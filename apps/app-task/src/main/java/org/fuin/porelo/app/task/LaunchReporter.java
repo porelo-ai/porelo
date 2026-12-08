@@ -100,6 +100,27 @@ final class LaunchReporter {
     }
 
     /**
+     * Says a refusal, once, in the words of {@link StartLines}, after what the writers hold of a
+     * line.
+     *
+     * @param reason Why.
+     * @param nothingCreated Whether a person is told that nothing of the task was made.
+     * @param detail The lines about it, in order, without Porelo's prefix.
+     * @return {@code reason}.
+     */
+    StartRefusal say(
+            final StartRefusal reason, final boolean nothingCreated, final String... detail) {
+        flushSaid();
+        TaskLaunch.warn(
+                notices,
+                StartLines.lines(
+                                new StartResult.Refused(
+                                        reason, java.util.List.of(detail), nothingCreated))
+                        .toArray(String[]::new));
+        return reason;
+    }
+
+    /**
      * Refuses the start for a given file the message filter stopped.
      *
      * @param stopped What stopped it.

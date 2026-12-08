@@ -781,14 +781,14 @@ class StartExistingReasonTest {
                             new PrintWriter(new StringWriter()),
                             null);
             if (code != 0) {
-                assertThat(TaskLaunch.resumeRefusal(outcome))
+                assertThat(TaskBringBack.resumeRefusal(outcome))
                         .as("the reason of %s, which answers %s", outcome, code)
                         .isNotNull()
                         .extracting(StartRefusal::exitCode)
                         .isEqualTo(code);
             }
         }
-        assertThat(TaskLaunch.resumeRefusal(TaskControl.Outcome.NO_CONTAINER))
+        assertThat(TaskBringBack.resumeRefusal(TaskControl.Outcome.NO_CONTAINER))
                 .isEqualTo(StartRefusal.CONTAINER_GONE);
     }
 

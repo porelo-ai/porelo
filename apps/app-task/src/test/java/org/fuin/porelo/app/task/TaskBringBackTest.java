@@ -1,0 +1,644 @@
+package org.fuin.porelo.app.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
+import org.fuin.porelo.agent.api.InstalledAgents;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TaskHelpers;
+import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.model.ProjectSource;
+import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.app.model.StartSteps;
+import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.TaskMode;
+import org.fuin.porelo.wire.TaskProfile;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Tests {@link TaskBringBack} alone, one case of its answer at a time: over a machine whose podman
+ * is a fake and a launch whose ports are fakes.
+ */
+class TaskBringBackTest {
+
+    private static final String CONTAINER = "porelo-p-work";
+
+    private static final String STOPPED =
+            CONTAINER + "\tExited (0)\t\t\tp\tguarded\tp\t\tc0ffeec0ffee\n";
+
+    private static final String UP = STOPPED.replace("Exited (0)", "Up 4 minutes");
+
+    private static final String PROJECT =
+            """
+            project: {name: p, security_class: guarded}
+            image: {from: 'ubuntu:24.04'}
+            """;
+
+    private final FakeCommandRunner runner =
+            new FakeCommandRunner().answering("podman version", "5.8.1");
+
+    private final Notices notices = new Notices();
+
+    private static LaunchRequest.Builder request(final Path dir) throws IOException {
+        final Path file = dir.resolve("project.yml");
+        if (!Files.exists(file)) {
+            Files.writeString(file, PROJECT);
+        }
+        return LaunchRequest.builder()
+                .task("work")
+                .projectFile(file)
+                .agentName(null)
+                .providerName(null)
+                .credentialType(null)
+                .tokenHours(8)
+                .upstream(null)
+                .noGate(false)
+                .dryRun(false)
+                .clearance("deny")
+                .keep(true)
+                .mode(TaskMode.SHELL)
+                .minutes(1)
+                .repository("p");
+    }
+
+    private PoreloContext context(final Path dir) {
+        final XdgPaths xdg =
+                new XdgPaths(
+                        dir.resolve("config"),
+                        dir.resolve("data"),
+                        dir.resolve("state"),
+                        dir.resolve("run"),
+                        dir);
+        return new PoreloContext(
+                runner,
+                new PoreloPaths(xdg, dir.resolve("bin")),
+                arguments -> {
+                    throw new AssertionError("a task brought back must never attach");
+                });
+    }
+
+    private static LaunchParts parts() {
+        return new LaunchParts(
+                Optional::empty,
+                () -> (peer, text) -> Optional.empty(),
+                ProjectReader::read,
+                name -> new ProjectSource.Found(ProjectSource.Outcome.UNKNOWN, null, ""),
+                (task, project) -> {
+                    throw new AssertionError("a plain name asks nothing");
+                },
+                (project, task) -> Optional.empty());
+    }
+
+    private BringBackOutcome bring(
+            final PoreloContext context,
+            final LaunchRequest request,
+            final Ports ports,
+            final boolean goingIn) {
+        ports.request = request;
+        return new TaskBringBack(parts(), context, request, ports).bringBack(notices, goingIn);
+    }
+
+    private BringBackOutcome bringWithRunEnded(
+            final PoreloContext context,
+            final LaunchRequest request,
+            final Ports ports,
+            final boolean ended) {
+        ports.request = request;
+        return new TaskBringBack(parts(), context, request, ports, container -> ended)
+                .bringBack(notices, false);
+    }
+
+    @Test
+    void aKeyDrawnAheadNamesANewTaskSoNothingIsBroughtBack(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        ports.certifiedAhead = true;
+
+        final BringBackOutcome outcome = bring(context(dir), request(dir).build(), ports, false);
+
+        assertThat(outcome).isEqualTo(new BringBackOutcome.NotThere());
+        assertThat(ports.credentialRefusals).containsExactly((TaskLaunch.CredentialRefusal) null);
+        assertThat(notices.lines).isEmpty();
+    }
+
+    @Test
+    void aDryRunTouchesNothingAndHasNothingToBringBack(@TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+
+        final BringBackOutcome outcome =
+                bring(context(dir), request(dir).dryRun(true).build(), ports, false);
+
+        assertThat(outcome).isEqualTo(new BringBackOutcome.NotThere());
+        assertThat(runner.lines()).as("nothing asked of the runtime").isEmpty();
+        assertThat(ports.reserved).isEmpty();
+        assertThat(ports.released).isEqualTo(1);
+    }
+
+    @Test
+    void aTaskTheRuntimeDoesNotListIsNothingToBringBack(@TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", "");
+
+        final BringBackOutcome outcome = bring(context(dir), request(dir).build(), ports, false);
+
+        assertThat(outcome).isEqualTo(new BringBackOutcome.NotThere());
+        assertThat(ports.reserved).isEmpty();
+        assertThat(notices.lines).isEmpty();
+    }
+
+    @Test
+    void aBranchGivenToATaskThatComesBackIsRefusedAsKeptAsMade(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome =
+                bring(context(dir), request(dir).branch("feature/x").build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.TASK_KEPT_AS_MADE, null));
+        assertThat(((BringBackOutcome.Answered) outcome).code()).isEqualTo(64);
+        assertThat(notices.lines)
+                .containsExactly(
+                        "porelo: "
+                                + CONTAINER
+                                + " was started with its branch, which stays as it was; start a"
+                                + " new task for another branch");
+        assertThat(ports.reserved).as("its name was reserved first").containsExactly(CONTAINER);
+        assertThat(ports.released).as("and let go of").isEqualTo(1);
+    }
+
+    @Test
+    void aTaskListedUnderAnotherProjectIsRefusedAsOfAnotherProject(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED.replace("\tp\tguarded", "\tother\tguarded"));
+
+        final BringBackOutcome outcome = bring(context(dir), request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.TASK_OF_ANOTHER_PROJECT, null));
+        assertThat(notices.lines)
+                .containsExactly(
+                        "porelo: porelo-p-work is a task of project 'other', not of 'p': the two"
+                                + " names meet. Give this task another name");
+    }
+
+    @Test
+    void aPlaceThatMovedIsRefusedAsChangedRightsOrBrokenParts(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        ports.broughtBackAt = "it has no record of what it may do";
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome = bring(context(dir), request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.RIGHTS_CHANGED, null));
+        assertThat(notices.lines)
+                .containsExactly("porelo: " + CONTAINER + ": it has no record of what it may do");
+    }
+
+    @Test
+    void aStoppedTaskWhoseHooksAreNotRegisteredIsRefusedAsAMachineThatCannotRunTasks(
+            @TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        ports.hooksReady = false;
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome = bring(context(dir), request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.MACHINE_UNSUPPORTED, null));
+        assertThat(notices.lines).as("the port said why").isEmpty();
+    }
+
+    @Test
+    void aStoppedTaskAHeldStartWouldRunIsRefusedForTheHold(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        ports.held = "starts are held since the machine restarted";
+        ports.unattended = true;
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome =
+                bring(context(dir), request(dir).prompt("go on").build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.STARTS_HELD, null));
+        assertThat(notices.lines)
+                .containsExactly("porelo: starts are held since the machine restarted");
+    }
+
+    @Test
+    void aStoppedTaskWhoseCredentialsAreRefusedAnswersTheReasonTheyGave(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        ports.credentials = StartRefusal.VAULT_LOCKED;
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome = bring(context(dir), request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.VAULT_LOCKED, null));
+        assertThat(notices.lines).as("the port said why").isEmpty();
+    }
+
+    @Test
+    void aTaskNameAnotherStartHoldsIsRefusedAsTaken(@TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        ports.taken =
+                new TaskReservations.ContainerNameTaken(
+                        "porelo-w_x", "web-app", "x", "web", "first");
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome = bring(context(dir), request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                "porelo-w_x", "web-app", StartRefusal.NAME_TAKEN, null));
+        assertThat(ports.nameTaken).isSameAs(ports.taken);
+        assertThat(ports.released).isEqualTo(1);
+        assertThat(notices.lines).hasSize(1);
+    }
+
+    @Test
+    void aRunningTaskAPersonGoesIntoIsAnsweredRunningWithNothingSaid(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", UP);
+
+        final BringBackOutcome outcome = bring(context(dir), request(dir).build(), ports, true);
+
+        assertThat(outcome).isEqualTo(new BringBackOutcome.Running(CONTAINER, "p", 0, null));
+        assertThat(((BringBackOutcome.Answered) outcome).action()).isEqualTo("RUNNING");
+        assertThat(notices.lines).isEmpty();
+    }
+
+    @Test
+    void aRunningTaskNobodyGoesIntoIsRefusedAsRunningAndSaysHowToGoIn(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", UP);
+
+        final BringBackOutcome outcome =
+                bringWithRunEnded(context(dir), request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.TASK_RUNNING, "RUNNING"));
+        assertThat(((BringBackOutcome.Answered) outcome).code()).isEqualTo(65);
+        assertThat(notices.lines)
+                .containsExactly(
+                        "porelo: " + CONTAINER + " is already running",
+                        "       go into it with 'porelo task attach " + CONTAINER + "'.");
+    }
+
+    @Test
+    void aRunningTaskWhoseRunEndedIsRefusedWithTheWayToRunItAgain(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", UP);
+
+        final BringBackOutcome outcome =
+                bringWithRunEnded(context(dir), request(dir).build(), ports, true);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.TASK_RUNNING, "RUNNING"));
+        assertThat(notices.lines)
+                .containsExactly(
+                        "porelo: "
+                                + CONTAINER
+                                + " is up and its agent's run has ended; start it again with"
+                                + " --prompt to run it,",
+                        "       or go into it with 'porelo task attach " + CONTAINER + "'.");
+    }
+
+    @Test
+    void aRunningTaskWhoseRunEndedAndWhoseStartCarriesAPromptRunsAgainAndKeepsItsName(
+            @TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", UP);
+
+        final BringBackOutcome outcome =
+                bringWithRunEnded(context(dir), request(dir).prompt("go on").build(), ports, true);
+
+        assertThat(outcome).isEqualTo(new BringBackOutcome.Rerun(CONTAINER, "p"));
+        assertThat(((BringBackOutcome.Answered) outcome).action()).isEqualTo("RERUN");
+        assertThat(ports.released).as("the reservation is kept until the run has begun").isZero();
+        assertThat(notices.lines).isEmpty();
+    }
+
+    @Test
+    void aRerunOfAnOpeningTextIsNotHeld(@TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        ports.opening = "the first turn";
+        runner.answering("ps", UP);
+
+        final BringBackOutcome outcome =
+                bringWithRunEnded(
+                        context(dir),
+                        request(dir).mode(TaskMode.AGENT).prompt("go on").build(),
+                        ports,
+                        true);
+
+        assertThat(outcome).isEqualTo(new BringBackOutcome.Rerun(CONTAINER, "p"));
+        assertThat(ports.released).as("the daemon refuses it unrun").isEqualTo(1);
+    }
+
+    @Test
+    void aRerunWhileStartsAreHeldIsRefusedAsHeldAndStillAnsweredRunning(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        ports.held = "starts are held";
+        runner.answering("ps", UP);
+
+        final BringBackOutcome outcome =
+                bringWithRunEnded(context(dir), request(dir).prompt("go on").build(), ports, true);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.STARTS_HELD, "RUNNING"));
+        assertThat(notices.lines).containsExactly("porelo: starts are held");
+    }
+
+    @Test
+    void aSavedTaskWhoseTokensWereNotKeptPredatesTheRestart(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+        final PoreloContext context = context(dir);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "gate",
+                                        List.of("porelo", "gate", "serve"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER)));
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.PredatesRestart(
+                                CONTAINER, "p", 69, StartRefusal.TASK_PREDATES_RESTART));
+        assertThat(((BringBackOutcome.Answered) outcome).action()).isEqualTo("PREDATES_RESTART");
+        assertThat(notices.lines).isNotEmpty();
+    }
+
+    @Test
+    void aResumeThatEndedAnswersTheWordOfItsOutcome() {
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 0, TaskControl.Outcome.RESUMED))
+                .isEqualTo(new BringBackOutcome.Resume("c", "p", 0, null));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 0, TaskControl.Outcome.NO_HELPERS_RECORDED))
+                .isEqualTo(new BringBackOutcome.Resume("c", "p", 0, null));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.HELPERS_INCOMPLETE))
+                .isEqualTo(new BringBackOutcome.Resume("c", "p", 69, StartRefusal.HELPERS_NOT_UP));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.NOT_TAKEN_BACK))
+                .isEqualTo(new BringBackOutcome.Resume("c", "p", 69, StartRefusal.HELPERS_NOT_UP));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 0, TaskControl.Outcome.ALREADY_RUNNING))
+                .isEqualTo(new BringBackOutcome.Running("c", "p", 0, null));
+    }
+
+    @Test
+    void aResumeThatNeedsTheVaultOrPredatesTheRestartAnswersItsOwnWord() {
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.NEEDS_VAULT))
+                .isEqualTo(
+                        new BringBackOutcome.NeedsVault("c", "p", 69, StartRefusal.VAULT_LOCKED));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.PREDATES_RESTART))
+                .isEqualTo(
+                        new BringBackOutcome.PredatesRestart(
+                                "c", "p", 69, StartRefusal.TASK_PREDATES_RESTART));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.TOKENS_NOT_KEPT))
+                .isEqualTo(
+                        new BringBackOutcome.PredatesRestart(
+                                "c", "p", 69, StartRefusal.TASK_PREDATES_RESTART));
+    }
+
+    @Test
+    void aResumeWithoutAWordAnswersItsRefusalOrNone() {
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.NO_CONTAINER))
+                .isEqualTo(
+                        new BringBackOutcome.Refused("c", "p", StartRefusal.CONTAINER_GONE, null));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 64, TaskControl.Outcome.NOT_A_TASK))
+                .isEqualTo(new BringBackOutcome.Refused("c", "p", StartRefusal.WRONG_USE, null));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 70, TaskControl.Outcome.STOPPED))
+                .isEqualTo(new BringBackOutcome.NotResumed("c", "p", 70));
+    }
+
+    /** Takes the lines a bring-back says. */
+    private static final class Notices implements StartNotices {
+
+        final List<String> lines = new ArrayList<>();
+
+        @Override
+        public void notice(final Notice notice) {
+            if (!notice.text().equals("\n")) {
+                lines.add(notice.text());
+            }
+        }
+
+        @Override
+        public void ended(final StartResult result) {}
+    }
+
+    /** What the launch keeps and answers while a task is brought back. */
+    private static final class Ports implements BringBackPorts {
+
+        @org.jspecify.annotations.Nullable LaunchRequest request;
+
+        boolean certifiedAhead;
+
+        boolean hooksReady = true;
+
+        boolean unattended;
+
+        @org.jspecify.annotations.Nullable String held;
+
+        @org.jspecify.annotations.Nullable String opening;
+
+        @org.jspecify.annotations.Nullable String broughtBackAt;
+
+        TaskLaunch.@org.jspecify.annotations.Nullable PartsRefused partsRefused;
+
+        @org.jspecify.annotations.Nullable StartRefusal credentials;
+
+        TaskReservations.@org.jspecify.annotations.Nullable ContainerNameTaken taken;
+
+        TaskReservations.@org.jspecify.annotations.Nullable ContainerNameTaken nameTaken;
+
+        final List<String> reserved = new ArrayList<>();
+
+        final List<TaskLaunch.@org.jspecify.annotations.Nullable CredentialRefusal>
+                credentialRefusals = new ArrayList<>();
+
+        int released;
+
+        @Override
+        public Supplier<InstalledAgents> installedAgents() {
+            return () -> {
+                throw new AssertionError("no agent is asked");
+            };
+        }
+
+        @Override
+        public StartSteps steps() {
+            return new StartSteps(step -> {});
+        }
+
+        @Override
+        public boolean certifiedAhead() {
+            return certifiedAhead;
+        }
+
+        @Override
+        public void credentialRefusal(
+                final TaskLaunch.@org.jspecify.annotations.Nullable CredentialRefusal refusal) {
+            credentialRefusals.add(refusal);
+        }
+
+        @Override
+        public LaunchRequest adopt(final Project project, final StartNotices notices) {
+            return java.util.Objects.requireNonNull(request);
+        }
+
+        @Override
+        public String startContainer(final Project project) {
+            return CONTAINER;
+        }
+
+        @Override
+        public @org.jspecify.annotations.Nullable String opening() {
+            return opening;
+        }
+
+        @Override
+        public boolean continuesFromInbox(final String container) {
+            return false;
+        }
+
+        @Override
+        public boolean runsUnattended() {
+            return unattended;
+        }
+
+        @Override
+        public @org.jspecify.annotations.Nullable String held() {
+            return held;
+        }
+
+        @Override
+        public void reserveTask(
+                final Project project, final String container, final PrintWriter err) {
+            reserved.add(container);
+            if (taken != null) {
+                throw taken;
+            }
+        }
+
+        @Override
+        public void startingBranch(final @org.jspecify.annotations.Nullable TaskBase base) {}
+
+        @Override
+        public @org.jspecify.annotations.Nullable String broughtBackAt(final String container) {
+            return broughtBackAt;
+        }
+
+        @Override
+        public TaskLaunch.@org.jspecify.annotations.Nullable PartsRefused partsRefused() {
+            return partsRefused;
+        }
+
+        @Override
+        public @org.jspecify.annotations.Nullable TaskProfile keptProfile(final String container) {
+            return null;
+        }
+
+        @Override
+        public @org.jspecify.annotations.Nullable StartRefusal credentialsRefused(
+                final Project project,
+                final @org.jspecify.annotations.Nullable Repository worked,
+                final @org.jspecify.annotations.Nullable TaskProfile profile,
+                final String container,
+                final LaunchReporter reporter) {
+            return credentials;
+        }
+
+        @Override
+        public boolean hooksReady(final StartNotices notices) {
+            return hooksReady;
+        }
+
+        @Override
+        public void settingsMovedOn(
+                final Path projectFile,
+                final String project,
+                final Repository repository,
+                final StartNotices notices) {}
+
+        @Override
+        public void informed(final Project project, final String container) {}
+
+        @Override
+        public void beginRun(final String container, final RunPlace place) {}
+
+        @Override
+        public @org.jspecify.annotations.Nullable String atPinnedHead(
+                final String container, final RunPlace place) {
+            return null;
+        }
+
+        @Override
+        public PrintWriter reporting(final PrintWriter err) {
+            return err;
+        }
+
+        @Override
+        public void nameTaken(final TaskReservations.ContainerNameTaken taken) {
+            this.nameTaken = taken;
+        }
+
+        @Override
+        public StartRefusal reservationVaultRefusal() {
+            return StartRefusal.VAULT_LOCKED;
+        }
+
+        @Override
+        public void releaseReservation() {
+            released++;
+        }
+    }
+}

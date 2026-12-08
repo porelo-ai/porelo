@@ -633,6 +633,169 @@ class StartExistingPinTest {
         assertThat(out.toString()).isEqualTo("");
     }
 
+    @Test
+    void aStoppedTaskIsBroughtBackAndAnsweredResume(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED);
+        runner.answering("container inspect", "c0ffeec0ffee");
+        Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+
+        final LaunchExisting existing = start(context, request(dir), false);
+
+        assertThat(existing.code()).as("said: %s", err).isZero();
+        assertThat(existing.action()).isEqualTo("RESUME");
+        assertThat(existing.reason()).isNull();
+        assertThat(err.toString()).isEqualTo("");
+        assertThat(out.toString())
+                .isEqualTo(
+                        "helpers   none recorded, so none were started\n"
+                                + "\n"
+                                + "This task was started by a Porelo that did not record its helpers,\n"
+                                + "or recorded them in a format this version no longer reads.\n"
+                                + "started   "
+                                + CONTAINER
+                                + ", with its workspace and nothing else\n");
+    }
+
+    @Test
+    void aSavedTaskWhoseTokensWaitInAShutVaultIsAnsweredNeedsVault(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        savedGate(context);
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault().write(Map.of(), "test passphrase".toCharArray());
+
+        final LaunchExisting existing = start(context, request(dir), false);
+
+        assertThat(existing.code()).as("said: %s", err).isEqualTo(69);
+        assertThat(existing.action()).isEqualTo("NEEDS_VAULT");
+        assertThat(existing.reason()).isEqualTo(StartRefusal.VAULT_LOCKED);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: the machine restarted since "
+                                + CONTAINER
+                                + " last ran, and bringing it back\n"
+                                + "       needs its two tokens from the vault, which is locked.\n"
+                                + "       Unlock it with 'porelo vault unlock', then start the task"
+                                + " again.\n");
+        assertThat(out.toString()).isEqualTo("");
+    }
+
+    @Test
+    void aStoppedTaskAHeldStartWouldRunUnattendedIsRefusedForTheHold(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        final Path file = context.paths().tasks().startsLetGo();
+        Files.createDirectories(file.getParent());
+        Files.writeString(
+                file, "{\"boot\": \"00000000-0000-0000-0000-000000000000\", \"initStart\": 1}");
+
+        final LaunchExisting existing = start(context, request(dir).prompt("go on"), false);
+
+        assertThat(existing.reason()).as("said: %s", err).isEqualTo(StartRefusal.STARTS_HELD);
+        assertThat(existing.action()).isNull();
+        assertThat(err.toString())
+                .startsWith(
+                        "porelo: unattended starts of this account are held after a restart of the"
+                                + " host (")
+                .endsWith("); nothing was made, and 'porelo lift restart' lets them go on\n");
+        assertThat(out.toString()).isEqualTo("");
+    }
+
+    @Test
+    void aStoppedUnattendedTaskWhoseCertificateEndedIsRefusedWithTheEndTime(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED);
+        profile(
+                context,
+                "{\"version\": 1, \"mode\": \""
+                        + TaskMode.UNATTENDED.wire()
+                        + "\", \"startedAt\": \"2026-01-01T00:00:00Z\"}");
+        org.fuin.porelo.app.model.TaskState.certifiedUntil(
+                context.paths().tasks().taskRecord(CONTAINER),
+                java.time.Instant.parse("2026-01-01T00:00:00Z"));
+
+        final LaunchExisting existing = start(context, request(dir), false);
+
+        assertThat(existing.reason())
+                .as("said: %s", err)
+                .isEqualTo(StartRefusal.CERTIFICATION_REFUSED);
+        assertThat(existing.action()).isNull();
+        assertThat(err.toString())
+                .isEqualTo("porelo: its certificate ended at 2026-01-01T00:00:00Z\n");
+        assertThat(out.toString()).isEqualTo("");
+    }
+
+    @Test
+    void aTaskWithNoRecordOfItsPartsIsRefusedAsChangedRights(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        LegacyTaskFixture.record(context, CONTAINER, "p", "c0ffeec0ffee");
+        runner.answering("ps", STOPPED);
+
+        final LaunchExisting existing = start(context, request(dir), false);
+
+        assertThat(existing.reason()).as("said: %s", err).isEqualTo(StartRefusal.RIGHTS_CHANGED);
+        assertThat(existing.action()).isNull();
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: "
+                                + CONTAINER
+                                + ": it has no record of what it may do, as a task made by an older"
+                                + " Porelo has none; remove it and start a new task\n");
+        assertThat(out.toString()).isEqualTo("");
+    }
+
+    @Test
+    void partsThatBreakARuleAreRefusedAsBroken(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        RunPlace.recordParts(
+                context.paths().tasks().taskRecord(CONTAINER),
+                TaskParts.anothersWork(List.of(org.fuin.porelo.gate.review.Right.PUSH)));
+
+        final LaunchExisting existing = start(context, request(dir), false);
+
+        assertThat(existing.reason()).as("said: %s", err).isEqualTo(StartRefusal.PARTS_BROKEN);
+        assertThat(existing.action()).isNull();
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: " + CONTAINER + ": StartRuleBroken: foreignWorkLeadsOut (push)\n");
+        assertThat(out.toString()).isEqualTo("");
+    }
+
+    @Test
+    void aRecordedEffortItsAgentNoLongerTakesIsRefusedBeforeTheTaskComesBack(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        stub(context, dir);
+        profile(
+                context,
+                "{\"version\":5,\"agent\":\""
+                        + org.fuin.porelo.app.FixtureAgent.name()
+                        + "\",\"mode\":\"shell\",\"effort\":\"high\"}");
+
+        final LaunchExisting existing = start(context, request(dir), false);
+
+        assertThat(existing.reason()).as("said: %s", err).isEqualTo(StartRefusal.EFFORT_GONE);
+        assertThat(existing.action()).isNull();
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: "
+                                + CONTAINER
+                                + " was started with effort 'high', which "
+                                + org.fuin.porelo.app.FixtureAgent.name()
+                                + " no longer takes; it takes no effort now. A task keeps its effort:"
+                                + " start a new task to use another\n");
+        assertThat(out.toString()).isEqualTo("");
+    }
+
     private void assertRefused(
             final LaunchExisting existing, final int code, final String expected) {
         assertRefused(existing, code, expected, "");

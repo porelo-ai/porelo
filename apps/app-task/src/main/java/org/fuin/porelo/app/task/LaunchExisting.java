@@ -54,18 +54,4 @@ public record LaunchExisting(
                             + code);
         }
     }
-
-    /**
-     * A refusal with its reason, answering the reason's exit code.
-     *
-     * @param container Container name.
-     * @param project Project name.
-     * @param reason Why.
-     * @param action What the contract calls it, or {@code null}.
-     * @return The answer.
-     */
-    static LaunchExisting refused(
-            String container, String project, StartRefusal reason, @Nullable String action) {
-        return new LaunchExisting(container, project, reason.exitCode(), action, reason);
-    }
 }
