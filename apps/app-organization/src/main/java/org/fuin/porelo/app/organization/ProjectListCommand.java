@@ -3,10 +3,12 @@ package org.fuin.porelo.app.organization;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationProjects;
@@ -46,10 +48,12 @@ public class ProjectListCommand extends OrgReading {
                 login.flatMap(own -> listed(state, project, own)).ifPresent(rows::add);
             }
         }
+        final Set<String> hostedHere = new HashSet<>();
         for (final OrganizationProjects.HostRead hosted :
                 new OrganizationProjects(
                                 machine.paths().projects().organizationProjects(), hostFiles)
                         .hostedRows(System.getProperty("user.name"))) {
+            hostedHere.add(hosted.project());
             if (!named.contains(hosted.project())) {
                 named.add(hosted.project());
                 rows.add(carried(hosted, machine));
@@ -65,6 +69,9 @@ public class ProjectListCommand extends OrgReading {
             }
         }
         rows.add(other(DefaultProject.NAME, "built-in"));
+        // Whether this machine is a host of the project for this person: its host file is here,
+        // readable or not. On every row, so a program decides it from this field alone.
+        rows.forEach(row -> row.put("hosted_here", hostedHere.contains(row.get("project"))));
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("revision", revision);
         answer.put("stale", stale);

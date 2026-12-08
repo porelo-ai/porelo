@@ -566,6 +566,9 @@ class OrgReadingCommandsTest {
         assertThat(field(rows.getFirst(), "host")).isEqualTo("build");
         assertThat(field(rows.get(1), "source")).isEqualTo("local");
         assertThat(field(rows.get(2), "source")).isEqualTo("built-in");
+        assertThat(rows.stream().map(row -> field(row, "hosted_here")))
+                .as("a client of the person, a project of this machine alone, default: none hosted")
+                .containsExactly(false, false, false);
     }
 
     @Test
@@ -886,6 +889,30 @@ class OrgReadingCommandsTest {
         assertThat(out.toString().lines())
                 .as("the healthy project remains in text too")
                 .contains("other");
+    }
+
+    @Test
+    void everyRowSaysWhetherThisMachineHostsItsProject() throws Exception {
+        environment = Map.of("USER", "alice");
+        PlacedFixture.record(context(), "demo");
+        Files.writeString(hostFiles().resolve("demo.json"), "{\"project\": \"demo\"}");
+        hostFile("other", "build");
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        final Map<Object, Object> hosted = new java.util.LinkedHashMap<>();
+        for (final Object row : (List<?>) answer().get("projects")) {
+            hosted.put(field(row, "project"), field(row, "hosted_here"));
+        }
+        assertThat(hosted)
+                .as("a host file here, readable or not, is a hosted project; default is none")
+                .containsExactly(
+                        Map.entry("demo", true),
+                        Map.entry("other", true),
+                        Map.entry("default", false));
+        assertThat(field(((List<?>) answer().get("projects")).getFirst(), "host_file_error"))
+                .as("demo's host file is here and does not read: hosted, and says why")
+                .isNotNull();
     }
 
     @Test

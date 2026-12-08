@@ -2031,7 +2031,10 @@ projects in a file only that person may read, and does not list them otherwise, 
 they are not in.
 
 A host file that does not read stays on that project's line with its file and reason
-(`host_file_error` in JSON), and the other projects are listed as usual. An organization named here and never read
+(`host_file_error` in JSON), and the other projects are listed as usual. Every row's `hosted_here` in JSON says
+whether this machine is a host of the project for this person: its host file is here, readable or not.
+
+An organization named here and never read
 yet, and out of
 reach, answers 69 `cannot-say`, though a project of this machine alone would start. `Projects()` and `WatchProjects()` carry `lastUsed`: the latest
 recorded task start or message event here, an ISO-8601 instant, or `""` when none is recorded.
@@ -2051,6 +2054,9 @@ absent. Before a carried project is taken, its rows are the repositories the hos
 
 Projects and their repository rows also report optional `hostState` and `hostWhy` from the checked host publication.
 A project's optional `hostFileError` names its unreadable host file and reason without hiding other projects.
+Every project's `hostedHere` is true where this machine is a host of the project for this person, its host file
+here whether it reads or not, and false everywhere else: a program on a host decides from it alone that the project
+is its own to plan, never from `hostState`, which is also absent on a host for an older publication.
 Project states are `pending`, `carried`, `taking`, `waiting-for-token`, `held`, and `refused`; any state other than `carried`
 withholds both the project's `carried` flag and each repository's `carriedHere`.
 

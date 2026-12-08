@@ -61,6 +61,8 @@ public final class ProjectInventory {
      * @param lastUsed Latest recorded task start or message event, ISO-8601, or "".
      * @param carried Whether a host carries it for this person and it has no file here yet.
      * @param hostFileError The host file and why it does not read, or {@code null}.
+     * @param hostedHere Whether this machine is a host of the project for this person: its host
+     *     file is here, readable or not. The one field that decides it, never {@code hostState}.
      * @param fileError Why the project file here does not read, or {@code null} when it reads or
      *     there is none.
      * @param hostTakingDone Completed copies in a live taking run, or {@code null} while counting.
@@ -87,6 +89,7 @@ public final class ProjectInventory {
             @Nullable Integer hostTakingTotal,
             @Nullable String hostTakingSince,
             @Nullable String hostFileError,
+            boolean hostedHere,
             @Nullable String fileError) {
 
         /**
@@ -167,6 +170,10 @@ public final class ProjectInventory {
             return toBuilder().hostFileError(error).build();
         }
 
+        Summary hostedHere(boolean hosted) {
+            return toBuilder().hostedHere(hosted).build();
+        }
+
         Summary fileError(@Nullable String error) {
             return toBuilder().fileError(error).build();
         }
@@ -190,6 +197,7 @@ public final class ProjectInventory {
             if (hostTakingTotal != null) map.put("hostTakingTotal", hostTakingTotal);
             if (hostTakingSince != null) map.put("hostTakingSince", hostTakingSince);
             if (hostFileError != null) map.put("hostFileError", hostFileError);
+            map.put("hostedHere", hostedHere);
             map.put("mirror", mirror == null ? "" : mirror);
             map.put("pending", pending);
             map.put("tasks", tasks);
@@ -266,6 +274,7 @@ public final class ProjectInventory {
             builder.hostTakingTotal = hostTakingTotal;
             builder.hostTakingSince = hostTakingSince;
             builder.hostFileError = hostFileError;
+            builder.hostedHere = hostedHere;
             builder.fileError = fileError;
             builder.supplied.addAll(Builder.REQUIRED);
             return builder;
@@ -314,6 +323,7 @@ public final class ProjectInventory {
             private @Nullable Integer hostTakingTotal;
             private @Nullable String hostTakingSince;
             private @Nullable String hostFileError;
+            private boolean hostedHere;
             private @Nullable String fileError;
 
             private Builder() {}
@@ -552,6 +562,18 @@ public final class ProjectInventory {
             }
 
             /**
+             * Sets {@code hostedHere}. Defaults to {@code false}.
+             *
+             * @param value Whether this machine is a host of the project for this person.
+             * @return This builder.
+             */
+            public Builder hostedHere(final boolean value) {
+                this.hostedHere = value;
+                supplied.add("hostedHere");
+                return this;
+            }
+
+            /**
              * Sets {@code fileError}. Defaults to {@code null}.
              *
              * @param value Why the project file here does not read, or {@code null} when it reads
@@ -597,6 +619,7 @@ public final class ProjectInventory {
                         hostTakingTotal,
                         hostTakingSince,
                         hostFileError,
+                        hostedHere,
                         fileError);
             }
         }
@@ -824,7 +847,8 @@ public final class ProjectInventory {
                                                     ? used.get(summary.name()).toString()
                                                     : "")
                                     .hostStatus(status)
-                                    .hostFileError(read.error());
+                                    .hostFileError(read.error())
+                                    .hostedHere(read.placed() != null || read.error() != null);
                         })
                 .toList();
     }

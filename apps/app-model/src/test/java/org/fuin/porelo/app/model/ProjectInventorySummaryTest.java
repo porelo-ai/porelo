@@ -54,6 +54,7 @@ class ProjectInventorySummaryTest {
                 .hostTakingTotal(5)
                 .hostTakingSince("2026-01-01T00:00:01Z")
                 .hostFileError("bad host file")
+                .hostedHere(true)
                 .fileError("bad file")
                 .build();
     }
@@ -125,6 +126,7 @@ class ProjectInventorySummaryTest {
                                 null,
                                 null,
                                 null,
+                                false,
                                 null));
     }
 
@@ -209,6 +211,7 @@ class ProjectInventorySummaryTest {
         assertThat(full.hostTakingTotal()).as("hostTakingTotal").isEqualTo(5);
         assertThat(full.hostTakingSince()).as("hostTakingSince").isEqualTo("2026-01-01T00:00:01Z");
         assertThat(full.hostFileError()).as("hostFileError").isEqualTo("bad host file");
+        assertThat(full.hostedHere()).as("hostedHere").isEqualTo(true);
         assertThat(full.fileError()).as("fileError").isEqualTo("bad file");
     }
 
@@ -230,6 +233,7 @@ class ProjectInventorySummaryTest {
     void theSetterOrderDoesNotMatter() {
         final ProjectInventory.Summary.Builder reversed = ProjectInventory.Summary.builder();
         reversed.fileError("bad file");
+        reversed.hostedHere(true);
         reversed.hostFileError("bad host file");
         reversed.hostTakingSince("2026-01-01T00:00:01Z");
         reversed.hostTakingTotal(5);
@@ -304,6 +308,7 @@ class ProjectInventorySummaryTest {
                                 5,
                                 "2026-01-01T00:00:01Z",
                                 "bad host file",
+                                true,
                                 "bad file"));
         assertThat(full.classed(null)).isSameAs(full);
     }
@@ -345,6 +350,7 @@ class ProjectInventorySummaryTest {
                                 5,
                                 "2026-01-01T00:00:01Z",
                                 "bad host file",
+                                true,
                                 "bad file"));
     }
 
@@ -377,6 +383,7 @@ class ProjectInventorySummaryTest {
                                 5,
                                 "2026-01-01T00:00:01Z",
                                 "bad host file",
+                                true,
                                 "bad file"));
     }
 
@@ -417,6 +424,7 @@ class ProjectInventorySummaryTest {
                                 5,
                                 "2026-01-01T00:00:01Z",
                                 "bad host file",
+                                true,
                                 "bad file"));
     }
 
@@ -457,6 +465,7 @@ class ProjectInventorySummaryTest {
                                 5,
                                 "2026-01-01T00:00:01Z",
                                 "bad host file",
+                                true,
                                 "bad file"));
     }
 
@@ -503,6 +512,7 @@ class ProjectInventorySummaryTest {
                                 5,
                                 "2026-01-01T00:00:01Z",
                                 "bad host file",
+                                true,
                                 "bad file"));
     }
 
@@ -543,7 +553,18 @@ class ProjectInventorySummaryTest {
                                 5,
                                 "2026-01-01T00:00:01Z",
                                 null,
+                                true,
                                 "bad file"));
+    }
+
+    @Test
+    void hostedHereSetsItAndTheWireRowAlwaysCarriesIt() {
+        final ProjectInventory.Summary full = full();
+        final ProjectInventory.Summary elsewhere = full.hostedHere(false);
+        assertThat(elsewhere.hostedHere()).isFalse();
+        assertThat(elsewhere.hostedHere(true)).as("nothing else changed").isEqualTo(full);
+        assertThat(full.asMap()).containsEntry("hostedHere", true);
+        assertThat(elsewhere.asMap()).containsEntry("hostedHere", false);
     }
 
     @Test
@@ -583,6 +604,7 @@ class ProjectInventorySummaryTest {
                                 5,
                                 "2026-01-01T00:00:01Z",
                                 "bad host file",
+                                true,
                                 null));
     }
 
@@ -617,6 +639,7 @@ class ProjectInventorySummaryTest {
                                 7,
                                 "2026-03-03T00:00:00Z",
                                 "bad host file",
+                                true,
                                 "bad file"));
         assertThat(full.hostStatus(null)).isSameAs(full);
     }

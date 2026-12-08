@@ -1182,6 +1182,38 @@ class ProjectInventoryTest {
                 .allSatisfy(each -> assertThat(each.asMap()).doesNotContainKey("carriedHere"));
     }
 
+    @Test
+    void aProjectWhoseHostFileIsHereIsHostedHereAndNowhereElse(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir);
+        final ProjectInventory inventory = inventory(context);
+        inventory.hostFiles = hostFiles(dir, "quad");
+        placed(context, "quad", FOUR);
+
+        assertThat(row(inventory, "quad").asMap())
+                .as("the host's file for the project is here and reads")
+                .containsEntry("hostedHere", true);
+
+        inventory.hostFiles = dir.resolve("no-such-host/projects");
+        assertThat(row(inventory, "quad").asMap())
+                .as("no host file here: this machine is no host of the project")
+                .containsEntry("hostedHere", false);
+    }
+
+    @Test
+    void aHostFileThatDoesNotReadIsStillHostedHere(@TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir);
+        final ProjectInventory inventory = inventory(context);
+        inventory.hostFiles = hostFiles(dir, "quad");
+        Files.writeString(inventory.hostFiles.resolve("quad.json"), "{not json");
+        placed(context, "quad", FOUR);
+
+        assertThat(row(inventory, "quad").asMap())
+                .as("the file is here though it does not read, and says why beside it")
+                .containsEntry("hostedHere", true)
+                .containsKey("hostFileError");
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void oneBadHostFileKeepsItsErrorAndEveryOtherProject(boolean invalidUtf8, @TempDir Path dir)
