@@ -36,9 +36,64 @@ import org.jspecify.annotations.Nullable;
  * and kept past the removal under a fresh name, as its usage record is. Planning reads them through
  * {@link #since}, never the files.
  *
+ * <p>Beside them it keeps what the task's row says of how its agent ended, what it declared and
+ * where its work landed, as the row answers them when a run ends and when the task is removed.
+ *
  * @param context Where the records are.
+ * @param reader What reads those three values.
  */
-public record TaskRunRecords(PoreloContext context) {
+public record TaskRunRecords(PoreloContext context, Reader reader) {
+
+    /** Reads what a task's row says, for the record to keep. */
+    public interface Reader {
+
+        /**
+         * Returns a task's row as a listing answers it.
+         *
+         * @param container The task's container name.
+         * @return The row, or empty for a task that is not listed.
+         */
+        java.util.Optional<Map<String, Object>> row(String container);
+
+        /**
+         * Returns where a task's work landed, as its row answers it.
+         *
+         * @param project The task's project.
+         * @param repository Its repository, or {@code null}.
+         * @param task The task's name in its project.
+         * @return One entry per branch; empty for none.
+         */
+        List<Map<String, Object>> landed(String project, @Nullable String repository, String task);
+    }
+
+    /**
+     * Creates the records, reading a task's row from the machine's task listing.
+     *
+     * @param context Where the records are.
+     */
+    public TaskRunRecords(final PoreloContext context) {
+        this(context, listing(context));
+    }
+
+    private static Reader listing(final PoreloContext context) {
+        final TaskInventory inventory =
+                new TaskInventory(context, null, org.fuin.porelo.app.model.AgentEnding.of(context));
+        return new Reader() {
+            @Override
+            public java.util.Optional<Map<String, Object>> row(final String container) {
+                return inventory.tasks().stream()
+                        .filter(task -> task.name().equals(container))
+                        .findFirst()
+                        .map(inventory::row);
+            }
+
+            @Override
+            public List<Map<String, Object>> landed(
+                    final String project, final @Nullable String repository, final String task) {
+                return inventory.landed(project, repository, task);
+            }
+        };
+    }
 
     /** The run ended with exit code 0. */
     public static final String DONE = "done";
@@ -229,6 +284,7 @@ public record TaskRunRecords(PoreloContext context) {
      */
     public void runEnded(final String container, final ToolCalls calls, final int exitCode)
             throws IOException {
+        final Seen seen = seen(container);
         update(
                 container,
                 record -> {
@@ -248,6 +304,7 @@ public record TaskRunRecords(PoreloContext context) {
                     record.put("endedAt", Instant.now().toString());
                     record.put("end", exitCode == 0 ? DONE : FAILED);
                     record.put("totals", totals(container));
+                    kept(record, seen, true);
                 });
     }
 
@@ -261,6 +318,7 @@ public record TaskRunRecords(PoreloContext context) {
      * @throws IOException If it cannot be written.
      */
     public void runSettled(final String container, final int exitCode) throws IOException {
+        final Seen seen = seen(container);
         update(
                 container,
                 record -> {
@@ -272,7 +330,81 @@ public record TaskRunRecords(PoreloContext context) {
                     record.put("endedAt", Instant.now().toString());
                     record.put("end", exitCode == 0 ? DONE : FAILED);
                     record.put("totals", totals(container));
+                    kept(record, seen, true);
                 });
+    }
+
+    /**
+     * What a task's row said of how its agent ended, what it declared and where its work landed,
+     * read before the records' lock is taken: the listing asks the runtime and the mirror, which no
+     * other task's record waits for.
+     *
+     * @param row The row, empty when the task is not listed; {@code null} when it did not read.
+     * @param landed Where its work landed; {@code null} when that did not read or was not asked.
+     */
+    private record Seen(
+            @Nullable Map<String, Object> row, @Nullable List<Map<String, Object>> landed) {}
+
+    private Seen seen(final String container) {
+        Map<String, Object> row;
+        try {
+            row = reader.row(container).orElse(Map.of());
+        } catch (RuntimeException unreadable) {
+            row = null;
+        }
+        List<Map<String, Object>> landed = null;
+        try {
+            // Unlocked: a record is replaced whole, so this reads one write or the next.
+            final Path file = file(container);
+            if (TaskUsage.validTask(container)
+                    && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                final Map<String, Object> record = read(file);
+                if (record.get("project") instanceof String project
+                        && record.get("task") instanceof String task) {
+                    landed =
+                            reader.landed(
+                                    project,
+                                    record.get("repository") instanceof String repository
+                                            ? repository
+                                            : null,
+                                    org.fuin.porelo.runtime.ContainerName.taskIn(project, task));
+                }
+            }
+        } catch (IOException | RuntimeException unreadable) {
+            landed = null;
+        }
+        return new Seen(row, landed);
+    }
+
+    /**
+     * Keeps what the task's row said of how its agent ended, what it declared and where its work
+     * landed, each as the row puts it. A value the task does not have is left out; one that cannot
+     * be read is left out too, and never fails what writes the record.
+     *
+     * @param replace Whether a value the task does not have now removes an earlier one: a run's end
+     *     says how that run ended, while a removal has nothing to read and keeps what was kept.
+     */
+    private static void kept(
+            final Map<String, Object> record, final Seen seen, final boolean replace) {
+        final Map<String, Object> row = seen.row();
+        if (row != null && (replace || !row.isEmpty())) {
+            for (final String field : List.of("agentEnded", "ended")) {
+                if (row.get(field) != null) {
+                    record.put(field, row.get(field));
+                } else if (replace) {
+                    record.remove(field);
+                }
+            }
+        } else if (replace) {
+            record.remove("agentEnded");
+            record.remove("ended");
+        }
+        final List<Map<String, Object>> landed = seen.landed();
+        if (landed != null && !landed.isEmpty()) {
+            record.put("landed", landed);
+        } else if (replace) {
+            record.remove("landed");
+        }
     }
 
     /** A count a record keeps, 0 for one an older record does not; held where no sum overflows. */
@@ -314,6 +446,7 @@ public record TaskRunRecords(PoreloContext context) {
         if (!TaskUsage.validTask(container)) {
             return;
         }
+        final Seen seen = seen(container);
         locked(
                 () -> {
                     final Path file = file(container);
@@ -322,6 +455,7 @@ public record TaskRunRecords(PoreloContext context) {
                     }
                     final Map<String, Object> record = read(file);
                     ending(record, REMOVED, container);
+                    kept(record, seen, false);
                     write(file, record);
                     long at = System.currentTimeMillis();
                     Path retained = file.resolveSibling(container + RETAINED + at + ".json");

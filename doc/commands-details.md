@@ -816,6 +816,7 @@ answer a project's records, oldest first:
 | `startedAt`, `endedAt` | Start and end times. |
 | `end` | `done` or `failed` by a run's exit code, else `stopped` or `removed`, whichever came first since its last run. |
 | `totals` | As `Usage` answers them. |
+| `agentEnded`, `ended`, `landed` | As a task's row answers them, kept at a run's end and at the task's removal, so a reader that comes after the task left the list still reads how its run ended, what its task declared and where its work landed; absent where the record kept none, and in older records. |
 | `toolCallsAsked` | `ASKED`, `CANNOT_SAY` for an agent that cannot say, or `DID_NOT_ASK` where no unattended run was read. An agent that cannot say is never read as no tool having run. |
 | `toolCalls`, `runs` | Every call of all runs, and the unattended runs read. |
 | `reports` | Only in `porelo task records`: what the task reported back, each with `seq`, `kind`, `text` and `at` as `Reports` answers them. The daemon's `Records` leaves these to `Reports`. |

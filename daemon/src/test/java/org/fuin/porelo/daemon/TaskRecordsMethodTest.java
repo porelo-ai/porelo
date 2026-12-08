@@ -156,6 +156,106 @@ class TaskRecordsMethodTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void recordsAnswersWhatARecordKeptOfItsEndAndNothingForAnOlderOne(@TempDir final Path dir)
+            throws Exception {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final var context =
+                new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        args -> 0);
+        final Map<String, Object> agentEnded =
+                Map.of("at", "2026-11-10T11:58:00Z", "finished", true, "error", "");
+        final Map<String, Object> ended =
+                Map.of("outcome", "DONE", "why", "all built", "at", "2026-11-10T11:59:00Z");
+        final java.util.List<Map<String, Object>> landed =
+                java.util.List.of(
+                        Map.of(
+                                "branch",
+                                "main",
+                                "ref",
+                                "refs/landed/work/main",
+                                "remote",
+                                "origin/landed/work/main",
+                                "commit",
+                                "abc123"));
+        final org.fuin.porelo.app.task.TaskRunRecords.Reader reader =
+                new org.fuin.porelo.app.task.TaskRunRecords.Reader() {
+                    @Override
+                    public java.util.Optional<Map<String, Object>> row(final String container) {
+                        return container.endsWith("-kept")
+                                ? java.util.Optional.of(
+                                        Map.of("agentEnded", agentEnded, "ended", ended))
+                                : java.util.Optional.empty();
+                    }
+
+                    @Override
+                    public java.util.List<Map<String, Object>> landed(
+                            final String project, final String repository, final String task) {
+                        return task.equals("kept") ? landed : java.util.List.of();
+                    }
+                };
+        final var records = new TaskRunRecords(context, reader);
+        records.started("porelo-uc-kept", "uc", "work", Map.of(), "worker-one", null, "agent");
+        records.started("porelo-uc-older", "uc", "work", Map.of(), "worker-one", null, "agent");
+        records.runEnded(
+                "porelo-uc-kept",
+                new org.fuin.porelo.app.task.ToolCalls(
+                        "porelo-uc-kept",
+                        new org.fuin.porelo.app.task.CommandMask(java.util.List.of())),
+                0);
+
+        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+            Thread.ofVirtual().start(server);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                final var reply =
+                        client.call(
+                                PoreloDaemon.INTERFACE + ".Records",
+                                Map.of("project", "uc", "since", "2026-01-01T00:00:00Z"));
+                final java.util.List<Map<String, Object>> answered =
+                        (java.util.List<Map<String, Object>>) reply.get("records");
+                assertThat(answered).hasSize(2);
+                assertThat(answered)
+                        .filteredOn(record -> "porelo-uc-kept".equals(record.get("task")))
+                        .singleElement()
+                        .as("the three values, in the row's shape")
+                        .satisfies(
+                                record ->
+                                        assertThat(record)
+                                                .containsEntry("agentEnded", agentEnded)
+                                                .containsEntry("ended", ended)
+                                                .containsEntry("landed", landed));
+                assertThat(answered)
+                        .filteredOn(record -> "porelo-uc-older".equals(record.get("task")))
+                        .singleElement()
+                        .as("a record that kept none answers none")
+                        .satisfies(
+                                record ->
+                                        assertThat(record)
+                                                .doesNotContainKeys(
+                                                        "agentEnded", "ended", "landed"));
+            }
+        }
+        new TaskUsage(context).archive("porelo-uc-kept");
+        assertThat(records.since("uc", Instant.parse("2026-01-01T00:00:00Z")))
+                .filteredOn(record -> "porelo-uc-kept".equals(record.get("task")))
+                .singleElement()
+                .as("the removed task's retained record keeps them")
+                .satisfies(record -> assertThat(record).containsKeys("agentEnded", "ended"));
+    }
+
+    @Test
     void aLaterPageOfRecordsReadsNoRecordFileAndAReadingGoneIsReadAgain() throws Exception {
         // Each page of a project's records read and parsed every record file of it again.
         final java.util.concurrent.atomic.AtomicReference<Instant> now =

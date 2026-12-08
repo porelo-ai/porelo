@@ -1431,12 +1431,7 @@ public final class TaskInventory {
         final Map<String, Object> row = new LinkedHashMap<>(task.asMap());
         final String within = String.valueOf(row.getOrDefault("task", ""));
         final String project = task.project();
-        final List<GitGate.Landed> found =
-                project == null || within.isEmpty()
-                        ? List.of()
-                        : GitGate.landedIn(
-                                GateSupport.mirror(context, project, task.repository()), within);
-        row.put("landed", found.stream().map(landed -> landed(within, landed)).toList());
+        row.put("landed", landed(project, task.repository(), within));
         row.put("minutes", RunLimit.minutes(context.paths().tasks().containerState(task.name())));
         row.put("callerKey", callerKey(task.name()));
         final String recordUpdatedAt = recordUpdatedAt(task.name());
@@ -1593,6 +1588,25 @@ public final class TaskInventory {
         return running != null
                 ? running
                 : RunPlace.readFrom(context.paths().tasks().taskRecord(container));
+    }
+
+    /**
+     * Returns where a task's reviewed work landed, as a task's row answers it, read from the
+     * project's mirror, so it can be read for a task whose container is gone.
+     *
+     * @param project The project, or {@code null} for a task that records none.
+     * @param repository The repository the task worked on, or {@code null}.
+     * @param task The task's name in its project, empty when not known.
+     * @return One entry per branch; empty while the work waits, for no project and for none landed.
+     */
+    public List<Map<String, Object>> landed(
+            final @Nullable String project, final @Nullable String repository, final String task) {
+        if (project == null || task.isEmpty()) {
+            return List.of();
+        }
+        return GitGate.landedIn(GateSupport.mirror(context, project, repository), task).stream()
+                .map(landed -> landed(task, landed))
+                .toList();
     }
 
     private static Map<String, Object> landed(String task, GitGate.Landed landed) {
