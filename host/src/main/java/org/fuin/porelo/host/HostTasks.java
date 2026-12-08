@@ -74,7 +74,7 @@ final class HostTasks {
                     "porelo task check-certificate answered for another certificate than the one given");
         }
         final var entry = certificate.entry(person.login(), task, line);
-        for (Task recorded : read()) {
+        for (Task recorded : readAll()) {
             if (certificate.fingerprint().equals(recorded.entry().get("fingerprint"))
                     && !(recorded.login().equals(person.login())
                             && recorded.name().equals(task)
@@ -181,7 +181,62 @@ final class HostTasks {
                 session.drop("porelo-" + person.login(), java.util.Set.of(recorded.token()));
             }
         }
+        retire(recorded, project);
         return fields("task", task, "ended", true);
+    }
+
+    /**
+     * Moves a certified task's record to {@code <project>/ended/<fingerprint>.json}, marked ended,
+     * so the task's name is free for a new certificate while the record stays readable by its
+     * fingerprint. The record is linked to its new place before the old one is removed, so it is
+     * never lost between the two. A task started uncertified holds no fingerprint and stays.
+     */
+    private void retire(Task recorded, String project) {
+        final Object fingerprint = recorded.entry().get("fingerprint");
+        if (!(fingerprint instanceof String print)) {
+            return;
+        }
+        try {
+            final String home = recorded.project() == null ? project : recorded.project();
+            final Path directory =
+                    files.path("/var/lib/porelo-host/tasks/" + recorded.login() + "/" + home);
+            final Path ended = directory.resolve("ended");
+            files.directories(ended);
+            final Path target = ended.resolve(endedName(print));
+            final Map<String, @Nullable Object> marked = new java.util.LinkedHashMap<>();
+            marked.putAll(recorded.entry());
+            marked.put("ended", true);
+            final Path temporary =
+                    ProjectFiles.stagePrivate(
+                            target, ProjectFiles.STAGED_PREFIX, write(marked) + "\n", null);
+            try {
+                try {
+                    Files.createLink(target, temporary);
+                } catch (FileAlreadyExistsException ex) {
+                    // The same certificate ended before: its record is there already.
+                }
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+            Files.delete(
+                    recorded.project() == null
+                            ? files.path(
+                                    "/var/lib/porelo-host/tasks/"
+                                            + recorded.login()
+                                            + "/"
+                                            + recorded.name()
+                                            + ".json")
+                            : directory.resolve(recorded.name() + ".json"));
+        } catch (IOException ex) {
+            throw new HostRefusal(73, "cannot record the end of task " + recorded.name());
+        }
+    }
+
+    /** A fingerprint as a file name: its base64 made URL-safe, as {@code /} cannot be in one. */
+    static String endedName(String fingerprint) {
+        checkFingerprint(fingerprint);
+        return fingerprint.substring("SHA256:".length()).replace('/', '_').replace('+', '-')
+                + ".json";
     }
 
     private boolean uncertified(String login, String project, String task) {
@@ -298,10 +353,11 @@ final class HostTasks {
             }
         }
         Map<String, @Nullable Object> found = null;
-        for (Task task : read()) {
-            if (found == null
-                    && fingerprint.equals(task.entry().get("fingerprint"))
-                    && (caller == null || task.visibleTo(caller))) {
+        for (Task task : readAll()) {
+            if (fingerprint.equals(task.entry().get("fingerprint"))
+                    && (caller == null || task.visibleTo(caller))
+                    && (found == null || Boolean.TRUE.equals(found.get("ended")))) {
+                // A live record wins over an ended one of the same certificate.
                 found = task.entry();
             }
         }
@@ -358,11 +414,21 @@ final class HostTasks {
         }
     }
 
+    /** The live records: an ended task's is not among them, so it grants nothing. */
     List<Task> read() {
         return read(null);
     }
 
     List<Task> read(@Nullable String login) {
+        return read(login, false);
+    }
+
+    /** The live records and those of ended tasks, which are kept to be shown by fingerprint. */
+    List<Task> readAll() {
+        return read(null, true);
+    }
+
+    private List<Task> read(@Nullable String login, boolean withEnded) {
         final Path root = files.path("/var/lib/porelo-host/tasks");
         if (!files.check(root, 73, false, true, 0700)) {
             return List.of();
@@ -381,6 +447,22 @@ final class HostTasks {
                         && !files.isPlainFile(path)) {
                     // Listing checks it is root's directory alone, and refuses a link.
                     for (Path recorded : files.list(path, 73, 0700)) {
+                        if (recorded.getFileName().toString().equals("ended")
+                                && !files.isPlainFile(recorded)) {
+                            if (withEnded) {
+                                for (Path old : files.list(recorded, 73, 0700)) {
+                                    if (ProjectFiles.isStaged(old.getFileName().toString())) {
+                                        // A leftover of an interrupted end: not a record yet.
+                                        continue;
+                                    }
+                                    final Map<String, @Nullable Object> entry =
+                                            taskRecord(old, user, name, null);
+                                    found.add(
+                                            new Task(user, name, string(entry.get("task")), entry));
+                                }
+                            }
+                            continue;
+                        }
                         final String task = taskName(path, recorded);
                         found.add(
                                 new Task(user, name, task, taskRecord(recorded, user, name, task)));
@@ -405,11 +487,19 @@ final class HostTasks {
     }
 
     private Map<String, @Nullable Object> taskRecord(
-            Path path, String login, @Nullable String project, String task) {
+            Path path, String login, @Nullable String project, @Nullable String named) {
         files.check(path, 73, true, false, 0600);
         final String text = files.read(path);
         try {
             final Map<String, @Nullable Object> entry = object(parse(text));
+            // An ended task's file is named by its fingerprint: the task is the record's own.
+            final String task = named == null ? string(entry.get("task")) : named;
+            if (named == null
+                    && (!task.matches("[a-z0-9][a-z0-9._-]{0,63}")
+                            || !(entry.get("fingerprint") instanceof String print)
+                            || !path.getFileName().toString().equals(endedName(print)))) {
+                throw new IllegalArgumentException("Invalid ended task name");
+            }
             // An uncertified task's record holds no certificate, key or principal at all.
             final boolean wellFormed =
                     Boolean.TRUE.equals(entry.get("uncertified"))

@@ -632,9 +632,16 @@ it only by that path, through `sudo -n`, never with a shell, and never passes a 
   So one person's tasks of one name in two projects
   keep their own record and token, and neither's start or end touches the other's.
 
+  Ending a certified task moves its record to `tasks/<login>/<project>/ended/<fingerprint>.json`, marked
+  `"ended":true`, so the task's name is free at once for a new certificate, while `porelo-host task show` still
+  answers the ended record by its fingerprint. A start while the earlier task is not ended is still refused
+  with 65. An ended record is no live task: it admits no pusher and no end, and only its certificate still counts for a push's signed commits until it expires. A task started uncertified holds
+  no fingerprint, so its record stays where it is.
+
   A record of the earlier layout,
   `tasks/<login>/<task>.json`, is still listed and swept, and ended by its token `porelo-task-<task>` when its
-  certificate names the project the end names; such records are not moved.
+  certificate names the project the end names; the end moves it to the project's `ended/` directory like any other.
+
 - **Show:** `porelo task certificate <fingerprint>` asks `porelo-host task show <fingerprint>` for a
   certificate this machine did not keep, and does not believe an answer naming another key.
 

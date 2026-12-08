@@ -419,7 +419,8 @@ final class HostPush {
     String certificates(String project) {
         final StringBuilder text = new StringBuilder();
         final Instant now = clock.instant();
-        for (var task : new HostTasks(files, runtime, clock).read()) {
+        // An ended task's certificate holds until its own end, as it did before an end moved it.
+        for (var task : new HostTasks(files, runtime, clock).readAll()) {
             final var item = task.entry();
             try {
                 final Instant after = time(string(item.get("valid_after")));

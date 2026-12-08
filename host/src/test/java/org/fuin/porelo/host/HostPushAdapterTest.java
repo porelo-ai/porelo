@@ -890,6 +890,28 @@ class HostPushAdapterTest {
     }
 
     @Test
+    void anEndedTasksCertificateStillJudgesItsSignedCommitsButItsTaskAdmitsNoPusher()
+            throws Exception {
+        final var f = new Fixture();
+        final var ended =
+                HostJson.object(
+                        HostJson.parse(
+                                HostReadFixture.task(
+                                        "alice", "gone", HostReadFixture.FINGERPRINT)));
+        ended.put("valid_after", "2026-10-30T12:00:00Z");
+        ended.put("valid_before", "2026-10-31T12:00:00Z");
+        ended.put("ended", true);
+        f.tree.put(
+                "/var/lib/porelo-host/tasks/alice/alpha/ended/"
+                        + HostTasks.endedName(HostReadFixture.FINGERPRINT),
+                HostJson.write(ended));
+        assertThat(f.push.certificates("alpha"))
+                .as("the certificate holds until its own end, ended task or not")
+                .isEqualTo(ProjectRecords.pythonJson(ended, true) + "\n");
+        assertThat(new HostTasks(f.tree.files()).read("alice")).isEmpty();
+    }
+
+    @Test
     void anOversizedRevocationListRefusesBeforeTheWorkerAndRemovesThePushDirectory()
             throws Exception {
         final var f = new Fixture();

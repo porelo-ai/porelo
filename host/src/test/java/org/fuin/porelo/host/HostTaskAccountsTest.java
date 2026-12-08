@@ -243,6 +243,90 @@ class HostTaskAccountsTest {
         assertThat(host.names("porelo-alice")).containsExactly("porelo-task-alpha_t1");
     }
 
+    private Path ended(String project, String key) throws Exception {
+        return host.record(project, "x")
+                .getParent()
+                .resolve("ended")
+                .resolve(
+                        host.fingerprint(key)
+                                        .substring("SHA256:".length())
+                                        .replace('/', '_')
+                                        .replace('+', '-')
+                                + ".json");
+    }
+
+    private String certificateOf(String key) throws Exception {
+        return cert(
+                "alice",
+                key,
+                List.of("task:alpha:t1"),
+                "20261030000000Z:20261031000000Z",
+                false,
+                "porelo task t1 by alice");
+    }
+
+    @Test
+    void anEndedTasksNameTakesANewCertificateAtOnce() throws Exception {
+        final String first = host.fingerprint("task");
+        assertThat(start(certificateOf("task")).code()).isZero();
+        assertThat(host.run("", "task", "end", "alpha", "t1").code()).isZero();
+        final String second = certificateOf("other-task");
+        assertThat(start(second).code()).as("the name is free once the task ended").isZero();
+        assertThat(host.record("t1")).exists();
+        assertThat(ended("alpha", "task")).exists();
+        assertThat(host.run("", "task", "show", first).out())
+                .as("the ended task's record is shown by its fingerprint")
+                .contains("\"ended\":true", first);
+        assertThat(host.run("", "task", "show", host.fingerprint("other-task")).out())
+                .doesNotContain("\"ended\"");
+        assertThat(host.run("", "task", "end", "alpha", "t1").code())
+                .as("the live record is the new task's")
+                .isZero();
+    }
+
+    @Test
+    void showPrefersALiveRecordOverAnEndedOneOfTheSameCertificate() throws Exception {
+        final String first = host.fingerprint("task");
+        assertThat(start(certificateOf("task")).code()).isZero();
+        assertThat(host.run("", "task", "end", "alpha", "t1").code()).isZero();
+        assertThat(start(certificateOf("task")).code()).as("the same certificate again").isZero();
+        assertThat(host.record("t1")).exists();
+        assertThat(ended("alpha", "task")).exists();
+        assertThat(host.run("", "task", "show", first).out()).doesNotContain("\"ended\"");
+    }
+
+    @Test
+    void aStagedLeftoverInTheEndedDirectoryFailsNeitherStartNorShow() throws Exception {
+        assertThat(start(certificateOf("task")).code()).isZero();
+        assertThat(host.run("", "task", "end", "alpha", "t1").code()).isZero();
+        Files.writeString(
+                ended("alpha", "task").resolveSibling(ProjectFiles.STAGED_PREFIX + "left"),
+                "{",
+                java.nio.charset.StandardCharsets.UTF_8);
+        Files.setPosixFilePermissions(
+                ended("alpha", "task").resolveSibling(ProjectFiles.STAGED_PREFIX + "left"),
+                java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        assertThat(start(certificateOf("other-task")).code()).isZero();
+        assertThat(host.run("", "task", "show", host.fingerprint("task")).code()).isZero();
+    }
+
+    @Test
+    void aTaskNameStaysTakenWhileTheEarlierTaskIsNotEnded() throws Exception {
+        assertThat(start(certificateOf("task")).code()).isZero();
+        final var refused = start(certificateOf("other-task"));
+        assertThat(refused.code()).isEqualTo(65);
+        assertThat(refused.err()).contains("is recorded already, with another certificate");
+    }
+
+    @Test
+    void anEndedTaskGrantsNoPushAndIsNotRecordedToEndAgain() throws Exception {
+        assertThat(start(certificateOf("task")).code()).isZero();
+        assertThat(host.run("", "task", "end", "alpha", "t1").code()).isZero();
+        assertThat(new HostTasks(host.tree.files()).read()).isEmpty();
+        assertThat(new HostTasks(host.tree.files()).readAll()).hasSize(1);
+        assertThat(host.run("", "task", "end", "alpha", "t1").code()).isEqualTo(65);
+    }
+
     @Test
     void endingOneTaskLeavesItsRecordAndEveryOtherToken() throws Exception {
         assertThat(start(host.certificate()).code()).isZero();
@@ -252,7 +336,8 @@ class HostTaskAccountsTest {
                 .isEqualTo(new HostReadFixture.Answer(0, "{\"task\":\"t1\",\"ended\":true}\n", ""));
         assertThat(host.names("porelo-alice")).containsExactly("porelo-task-alpha_t2");
         assertThat(host.names("alice")).containsExactly("person");
-        assertThat(host.record("t1")).exists();
+        assertThat(host.record("t1")).doesNotExist();
+        assertThat(ended("alpha", "task")).exists();
         assertThat(host.run("", "task", "end", "alpha", "missing").code()).isEqualTo(65);
         assertThat(host.run("", "task", "end", "beta", "t1").code())
                 .as("another project's task of that name is not recorded")
@@ -299,7 +384,8 @@ class HostTaskAccountsTest {
                 .hasSize(1);
         assertThat(HostJson.object(HostJson.parse(Files.readString(host.record("beta", "shell")))))
                 .containsEntry("principals", List.of("task:beta:shell"));
-        assertThat(host.record("alpha", "shell")).as("an end keeps its record").exists();
+        assertThat(host.record("alpha", "shell")).as("an end moves its record").doesNotExist();
+        assertThat(ended("alpha", "task")).as("an end keeps its record").exists();
         assertThat(host.oldRecord("shell")).doesNotExist();
     }
 
@@ -333,7 +419,8 @@ class HostTaskAccountsTest {
         assertThat(host.run("", "task", "end", "alpha", "t1"))
                 .isEqualTo(new HostReadFixture.Answer(0, "{\"task\":\"t1\",\"ended\":true}\n", ""));
         assertThat(host.names("porelo-alice")).containsExactly("porelo-task-alpha_t2");
-        assertThat(host.oldRecord("t1")).exists();
+        assertThat(host.oldRecord("t1")).doesNotExist();
+        assertThat(ended("alpha", "task")).exists();
     }
 
     @Test
