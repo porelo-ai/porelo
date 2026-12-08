@@ -27,7 +27,7 @@ class FeatureGlueTest {
      * How many features the module holds. A feature added or removed changes it here, so a walk
      * that stopped finding them cannot pass on an empty set.
      */
-    private static final int FEATURES = 63;
+    private static final int FEATURES = 64;
 
     private static final Set<String> RAN = ConcurrentHashMap.newKeySet();
 

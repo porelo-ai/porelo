@@ -515,6 +515,212 @@ class StubAgentTest {
         assertThat(sessionOf(continued)).as("it continues the session it was given").isEqualTo(id);
     }
 
+    private static final String FINDINGS_INSTRUCTION =
+            "End with exactly one final Findings: block, through the end of the answer. Write"
+                    + " Findings: alone on its line. For no findings write nothing after it;"
+                    + " otherwise write one numbered line per finding below it, with no blank line"
+                    + " between them: <n>. <blocking|note> | <relative file or -> | <line,"
+                    + " first-last or -> | <text>";
+
+    @Test
+    void aPromptWhoseWorkOrderSaysToSleepLastsThatLong(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        final long begun = System.nanoTime();
+        runUnattended(dir, "Work order:\nstub sleeps 2\n\nRelevant issues:\n- one\n");
+        final long seconds =
+                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begun);
+
+        assertThat(seconds)
+                .as("milliseconds a run took whose work order says 'stub sleeps 2'")
+                .isGreaterThanOrEqualTo(2_000);
+    }
+
+    @Test
+    void aPromptThatStartsWithTheSleepLineStillSleepsAndANonNumberDoesNot(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        final long begun = System.nanoTime();
+        runUnattended(dir, "stub sleeps 2");
+        final long first =
+                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begun);
+        final long other = System.nanoTime();
+        final String said = runUnattended(dir, "Work order:\nstub sleeps 2x\n");
+        final long second =
+                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - other);
+
+        assertThat(first).as("milliseconds the old form took").isGreaterThanOrEqualTo(2_000);
+        assertThat(second).as("milliseconds a non-number took: %s", said).isLessThan(2_000);
+    }
+
+    @Test
+    void aReaderPromptEndsItsResultWithAnEmptyFindingsBlock(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        final String said =
+                runUnattended(
+                        dir,
+                        "Work order:\nreview the head\n\nRelevant issues:\n- one\n\n"
+                                + FINDINGS_INSTRUCTION);
+
+        assertThat(resultOf(said))
+                .as("the result's said value of a reader's run")
+                .isEqualTo("stub: finished\nFindings:");
+    }
+
+    @Test
+    void aContinuedReaderRunEndsItsResultWithTheEmptyBlockToo(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        final String id = sessionOf(runUnattended(dir, "lantern"));
+
+        final String continued =
+                runUnattended(dir, "--resume", id, "again\n\n" + FINDINGS_INSTRUCTION);
+
+        assertThat(resultOf(continued))
+                .as("the result's said value of a continued reader's run")
+                .isEqualTo("stub: continued, remembering lantern\nFindings:");
+    }
+
+    @Test
+    void aPromptWithoutTheFindingsInstructionKeepsItsOldAnswer(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        final String said = runUnattended(dir, "Work order:\nreview the head\n");
+
+        assertThat(said)
+                .as("what a run without the instruction says")
+                .contains("{\"stub\":\"result\",\"said\":\"stub: finished\"}");
+    }
+
+    private static String git(final java.nio.file.Path in, final String... arguments)
+            throws Exception {
+        final List<String> command = new ArrayList<>(List.of("git"));
+        command.addAll(List.of(arguments));
+        final Process process =
+                new ProcessBuilder(command)
+                        .directory(in.toFile())
+                        .redirectErrorStream(true)
+                        .start();
+        final String said =
+                new String(
+                        process.getInputStream().readAllBytes(),
+                        java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(process.waitFor()).as("git %s said:%n%s", List.of(arguments), said).isZero();
+        return said.strip();
+    }
+
+    /** A workspace on branch {@code task-branch} with one commit, pushing to {@code remote}. */
+    private static java.nio.file.Path workspaceOn(final java.nio.file.Path dir, final String remote)
+            throws Exception {
+        final java.nio.file.Path workspace =
+                java.nio.file.Files.createDirectories(dir.resolve("workspace"));
+        git(workspace, "init", "-q", "-b", "task-branch", ".");
+        git(workspace, "config", "user.email", "s@example.com");
+        git(workspace, "config", "user.name", "S");
+        git(workspace, "commit", "-q", "--allow-empty", "-m", "start");
+        git(workspace, "remote", "add", "origin", remote);
+        return workspace;
+    }
+
+    private static String stubWorkIn(final java.nio.file.Path workspace) throws Exception {
+        return git(workspace, "log", "--format=%s");
+    }
+
+    @Test
+    void aWorkOrderThatSaysToPushCommitsItsWorkAndPushesItToTheBranchTheWorkspaceHas(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        final java.nio.file.Path remote =
+                java.nio.file.Files.createDirectories(dir.resolve("r.git"));
+        git(remote, "init", "-q", "--bare");
+        final java.nio.file.Path workspace = workspaceOn(dir, remote.toString());
+        git(workspace, "push", "-q", "-u", "origin", "task-branch");
+
+        final String said =
+                runUnattended(
+                        dir,
+                        java.util.Map.of("PORELO_STUB_WORKSPACE", workspace.toString()),
+                        "Work order:\nstub sleeps 1\nstub pushes\n\nRelevant issues:\n- one\n");
+
+        assertThat(said).contains("stub: pushed its work");
+        assertThat(stubWorkIn(workspace).lines().toList()).containsExactly("stub: work", "start");
+        assertThat(git(remote, "log", "--format=%s", "task-branch").lines().toList())
+                .as("what reached the bare remote's task-branch")
+                .containsExactly("stub: work", "start");
+        assertThat(resultOf(said)).isEqualTo("stub: finished");
+    }
+
+    @Test
+    void aWorkOrderThatPushesBeforeItSleepsStillSleeps(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        final java.nio.file.Path remote =
+                java.nio.file.Files.createDirectories(dir.resolve("r.git"));
+        git(remote, "init", "-q", "--bare");
+        final java.nio.file.Path workspace = workspaceOn(dir, remote.toString());
+        git(workspace, "push", "-q", "-u", "origin", "task-branch");
+
+        final long begun = System.nanoTime();
+        final String said =
+                runUnattended(
+                        dir,
+                        java.util.Map.of("PORELO_STUB_WORKSPACE", workspace.toString()),
+                        "Work order:\nstub pushes\nstub sleeps 2\n\nRelevant issues:\n");
+        final long millis =
+                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begun);
+
+        assertThat(millis).as("milliseconds the run took: %s", said).isGreaterThanOrEqualTo(2_000);
+        assertThat(said).contains("stub: pushed its work");
+    }
+
+    @Test
+    void aWorkOrderWithoutThePushLineMakesNoCommit(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        final java.nio.file.Path remote =
+                java.nio.file.Files.createDirectories(dir.resolve("r.git"));
+        git(remote, "init", "-q", "--bare");
+        final java.nio.file.Path workspace = workspaceOn(dir, remote.toString());
+
+        final String said =
+                runUnattended(
+                        dir,
+                        java.util.Map.of("PORELO_STUB_WORKSPACE", workspace.toString()),
+                        "Work order:\nstub sleeps 1\n\nstub pushes\n");
+
+        assertThat(said).doesNotContain("stub: pushed").doesNotContain("its push failed");
+        assertThat(stubWorkIn(workspace).lines().toList()).containsExactly("start");
+        assertThat(workspace.resolve(".porelo-stub-work")).doesNotExist();
+    }
+
+    @Test
+    void aPushThatFailsSaysSoAndTheRunStillEndsWithItsResult(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        final java.nio.file.Path workspace =
+                workspaceOn(dir, dir.resolve("no-such-remote.git").toString());
+
+        final String said =
+                runUnattended(
+                        dir,
+                        java.util.Map.of("PORELO_STUB_WORKSPACE", workspace.toString()),
+                        "Work order:\nstub pushes\n");
+
+        assertThat(said).contains("stub: its push failed").doesNotContain("stub: pushed");
+        assertThat(resultOf(said)).isEqualTo("stub: finished");
+    }
+
+    /** The {@code said} value of the run's closing result line, parsed as JSON. */
+    private static String resultOf(final String output) throws Exception {
+        final String line =
+                output.lines()
+                        .filter(l -> l.startsWith("{\"stub\":\"result\""))
+                        .reduce((a, b) -> b)
+                        .orElseThrow(() -> new AssertionError("no result line:\n" + output));
+        return (String) ((java.util.Map<?, ?>) org.fuin.porelo.wire.Json.parse(line)).get("said");
+    }
+
     @Test
     void aSessionIdItNeverKeptIsNotTakenForAContinuation(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {

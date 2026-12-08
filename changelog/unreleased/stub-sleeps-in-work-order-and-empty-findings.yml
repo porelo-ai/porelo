@@ -1,0 +1,2 @@
+title: The stub agent also sleeps for a `stub sleeps <n>` line under `Work order:` and ends the answer of a prompt that asks for a findings block with an empty one
+type: changed

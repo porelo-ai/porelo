@@ -42,7 +42,13 @@ session:
     # it is empty). 'load' after the seconds adds, at every step, a streamed request through the provider's
     # socket and 8 MiB written to the disk, for measuring a machine whose agents talk and write.
     # PORELO_STUB_WORKSPACE names another workspace, for a test outside a container.
-    # A prompt 'stub sleeps <seconds>' makes the run last that long, for a run that outlasts its time limit.
+    # A prompt that starts with 'stub sleeps <seconds>', or holding that line among the lines that directly follow a line
+    # reading 'Work order:' (before the first blank line), makes the run last that many whole seconds, for a run that
+    # outlasts its time limit. A line reading 'stub pushes' among those same lines makes the run, after its sleep, write the
+    # date into '.porelo-stub-work' in its workspace, commit it as 'stub: work' and push it with a plain 'git push -q' to
+    # the workspace's current branch and configured remote, saying 'stub: pushed its work' or 'stub: its push failed'. A prompt holding the line 'End
+    # with exactly one final Findings: block' ends the run's final answer with an empty findings block, 'Findings:'
+    # alone on its last line, as a reader's answer is read.
     # A workspace holding '.porelo-stub-review' makes an unattended run write to the review, as a reviewer's or an
     # author's run at a pull request does; the file comes with the pull request's head. Its first line 'submit <name>'
     # sends the rest of the file, a profile 2 submission, as one 'comment' message to 'review' with one data part and
@@ -145,7 +151,8 @@ install:
         - "      '[ -z \"$1\" ] && [ -t 0 ] && w=/workspace; [ -n \"$PORELO_STUB_WORKSPACE\" ] && w=$PORELO_STUB_WORKSPACE; [ -e \"$w/.porelo-stub-works\" ] && { echo \"stub: \"\"at work, nothing asked\"; cd \"$w\"; read p load < .porelo-stub-works; [ -n \"$p\" ] || p=2; n=0; while :; do n=$((n+1)); date > .porelo-stub-step; echo \"stub: \"\"step $n\"; [ \"$load\" = load ] && { curl -s -o /dev/null --max-time 60 --unix-socket \"$PORELO_STUB_SOCKET\" -H \"x-api-key: $ANTHROPIC_API_KEY\" -H \"anthropic-version: 2023-06-01\" -H \"content-type: application/json\" -X POST http://api.anthropic.com/v1/messages -d \"{\\\"stream\\\":true}\"; dd if=/dev/zero of=.porelo-stub-disk bs=1M count=8 conv=fsync 2>/dev/null; }; git add .porelo-stub-step >/dev/null 2>&1; git commit -q -m \"stub: \"\"step $n\" >/dev/null 2>&1; [ $((n % 10)) -eq 0 ] && git push -q >/dev/null 2>&1; sleep $p; done; }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && { [ -e /workspace/.porelo-stub-asks ] && { printf \"Trust this folder? [y/N] \"; read answer; }; echo \"stub: \"\"at work, nothing asked\"; while IFS= read -r line; do echo \"$line\"; [ -s \"$s/$id.session\" ] || { printf \"%s\\\\n\" \"$line\" > \"$s/$id.session\"; echo \"stub: \"\"noted $line\"; }; done; exit 0; }' \\"
         - "      '[ -n \"$1\" ] && { mkdir -p \"$s\"; [ -n \"$resumed\" ] || printf \"%s\\\\n\" \"$1\" > \"$s/$id.session\"; }' \\"
-        - "      'case \"$1\" in \"stub sleeps \"*) sleep \"$(echo \"$1\" | cut -d \" \" -f 3)\";; esac' \\"
+        - "      'sl=$(printf \"%s\\\\n\" \"$1\" | sed -n -e \"1s/^stub sleeps //p\" -e \"/^Work order:$/,/^$/s/^stub sleeps //p\" | head -n 1); case \"$sl\" in \"\"|*[!0-9]*) ;; *) sleep \"$sl\";; esac' \\"
+        - "      'printf \"%s\\\\n\" \"$1\" | sed -n -e \"/^Work order:$/,/^$/p\" | grep -qx \"stub pushes\" && { pw=/workspace; [ -n \"$PORELO_STUB_WORKSPACE\" ] && pw=$PORELO_STUB_WORKSPACE; ( cd \"$pw\" && date > .porelo-stub-work && git add .porelo-stub-work && git commit -q -m \"stub: work\" && git push -q ) >/dev/null 2>&1 && echo \"stub: \"\"pushed its work\" || echo \"stub: \"\"its push failed\"; }' \\"
         - "      'rv=/workspace/.porelo-stub-review; [ -n \"$PORELO_STUB_WORKSPACE\" ] && rv=\"$PORELO_STUB_WORKSPACE/.porelo-stub-review\"; mb=/run/porelo/mail; [ -n \"$PORELO_STUB_MAIL\" ] && mb=$PORELO_STUB_MAIL; rb=\"\"' \\"
         - "      '[ -n \"$1\" ] && [ -f \"$rv\" ] && [ \"$(head -n 1 \"$rv\" | cut -d \" \" -f 1)\" = submit ] && rb=$(tail -n +2 \"$rv\")' \\"
         - "      '[ -n \"$1\" ] && [ -f \"$rv\" ] && [ \"$(head -n 1 \"$rv\")\" = replies ] && { ri=$(cat \"$mb\"/inbox/new/* \"$mb\"/inbox/cur/* 2>/dev/null | tr -d \"\\n\" | sed \"s/porelo\\/threadId/\\n&/g\" | grep \"^porelo/threadId.*porelo/threadState[^a-z]*open\" | sed -n \"s/^porelo\\/threadId[^0-9A-Za-z_-]*\\([0-9A-Za-z_-]*\\).*/\\1/p\" | sort -u); rt=$(tail -n +2 \"$rv\"); rr=$(printf \"%s\\n\" \"$rt\" | grep PORELO_STUB_THREAD); [ -n \"$ri\" ] && rb=$(printf \"%s\\n\" \"$rt\" | sed \"/PORELO_STUB_THREAD/,\\$d\"; for t in $ri; do printf \"%s\\n\" \"$rr\" | sed \"s/PORELO_STUB_THREAD/$t/g\"; done | sed \"\\$!s/\\$/,/\"; printf \"%s\\n\" \"$rt\" | sed \"1,/PORELO_STUB_THREAD/d\"); [ -n \"$ri\" ] || echo \"stub: \"\"no open thread to reply to\"; }' \\"
@@ -154,7 +161,8 @@ install:
         - "      'getent hosts example.com >/dev/null 2>&1 && echo \"stub: \"\"example.com resolved\" || echo \"stub: \"\"example.com did not resolve\"' \\"
         - "      'getent hosts example.net >/dev/null 2>&1 && echo \"stub: \"\"example.net resolved\" || echo \"stub: \"\"example.net refused\"' \\"
         - "      'echo \"{\\\"stub\\\":\\\"session\\\",\\\"id\\\":\\\"$id\\\"}\"' \\"
-        - "      '[ -n \"$resumed\" ] && echo \"{\\\"stub\\\":\\\"result\\\",\\\"said\\\":\\\"stub: \"\"continued, remembering $kept\\\"}\" || echo \"{\\\"stub\\\":\\\"result\\\",\\\"said\\\":\\\"stub: \"\"finished\\\"}\"' \\"
+        - "      'fb=\"\"; printf \"%s\" \"$1\" | grep -q \"End with exactly one final Findings: block\" && fb=\"\\\\nFindings:\"' \\"
+        - "      '[ -n \"$resumed\" ] && printf \"%s\\\\n\" \"{\\\"stub\\\":\\\"result\\\",\\\"said\\\":\\\"stub: \"\"continued, remembering $kept$fb\\\"}\" || printf \"%s\\\\n\" \"{\\\"stub\\\":\\\"result\\\",\\\"said\\\":\\\"stub: \"\"finished$fb\\\"}\"' \\"
         - "      '[ -S \"$PORELO_STUB_SOCKET\" ] || { echo \"stub: \"\"no proxy socket\"; exit 0; }' \\"
         - "      'curl -s --max-time 30 --unix-socket \"$PORELO_STUB_SOCKET\" -H \"x-api-key: $ANTHROPIC_API_KEY\" -H \"anthropic-version: 2023-06-01\" -H \"content-type: application/json\" -X POST http://api.anthropic.com/v1/messages -d \"{}\"' \\"
         - "      'echo' \\"
