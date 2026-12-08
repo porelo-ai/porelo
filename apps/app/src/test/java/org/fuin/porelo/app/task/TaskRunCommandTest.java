@@ -15734,7 +15734,7 @@ public class TaskRunCommandTest {
                 exit 69
                 err:
                 porelo: repository 'backend' is not read, and the task starts without it: the mirror's main holds no commit yet, and it has no main
-                porelo: repository 'backend' could be read here, so this task would have nothing to read; fix what is said above and start again
+                porelo: repository 'backend' could not be read here, so this task would have nothing to read; fix what is said above and start again
                 porelo: nothing was created
                 out:
                 step      Reading the project and its source
