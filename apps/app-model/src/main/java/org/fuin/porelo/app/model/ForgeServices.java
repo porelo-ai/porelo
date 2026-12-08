@@ -172,7 +172,10 @@ public final class ForgeServices {
                             .map(each -> java.util.Objects.requireNonNull(each.description()))
                             .toList();
         } catch (BuildReaderException ex) {
-            return Optional.empty();
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    "the installed forge adapters could not be listed: " + ex.getMessage(),
+                    null);
         }
         final AddressInstance.Found found = AddressInstance.of(described, repository);
         if (!found.found()) {
@@ -189,8 +192,8 @@ public final class ForgeServices {
         if (!serves) {
             return Optional.empty();
         }
+        final Path sockets = context.paths().xdg().runtime().resolve("porelo");
         try {
-            final Path sockets = context.paths().xdg().runtime().resolve("porelo");
             Directories.create(sockets);
             return Optional.of(
                     new Covering(
@@ -202,7 +205,10 @@ public final class ForgeServices {
                                     each -> covers(each, repository, name, api)),
                             api));
         } catch (BuildReaderException | IOException ex) {
-            return Optional.empty();
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    "the socket directory " + sockets + " cannot be made: " + ex.getMessage(),
+                    null);
         }
     }
 

@@ -71,6 +71,10 @@ class FollowLimitsLineTest {
         final int porelo = command.indexOf(f.runtime.checked("porelo").toString());
         assertThat(porelo).as("porelo is started at all").isPositive();
         assertThat(command).as("it runs as the person").contains("User=alice");
+        assertThat(command)
+                .as("it writes its sockets in a runtime directory of its own")
+                .anyMatch(a -> a.startsWith("RuntimeDirectory="))
+                .anyMatch(a -> a.startsWith("Environment=XDG_RUNTIME_DIR=/run/"));
         assertThat(command.subList(porelo + 1, command.size()))
                 .as("the person's config.yml names the factors, never the host's")
                 .containsExactly("org", "fetch");

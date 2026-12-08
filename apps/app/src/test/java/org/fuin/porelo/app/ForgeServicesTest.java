@@ -37,6 +37,17 @@ class ForgeServicesTest {
                 arguments -> 0);
     }
 
+    private PoreloContext machineWithRuntime(final Path runtime) {
+        return new PoreloContext(
+                new ProcessCommandRunner(),
+                new PoreloPaths(
+                        XdgPaths.of(
+                                name -> "XDG_RUNTIME_DIR".equals(name) ? runtime.toString() : null,
+                                dir),
+                        dir.resolve("bin")),
+                arguments -> 0);
+    }
+
     /**
      * Installs an adapter that describes itself as the stub does, with the given address forms and
      * without the directory and administration services when asked; every start but its describe
@@ -117,6 +128,30 @@ class ForgeServicesTest {
                                         machine(), "git@forge.example.org:acme/org.git", TOKEN))
                 .isInstanceOf(Refused.class);
         assertThat(wild).doesNotExist();
+    }
+
+    @Test
+    void aRuntimeDirectoryThatCannotBeMadeIsNamedNeverReportedAsNoAdapterCovering()
+            throws IOException {
+        install("covering", List.of("https://forge.example.org/"), true);
+        final Path blocker = Files.writeString(dir.resolve("blocker"), "file");
+        final Path runtime = blocker.resolve("run");
+
+        assertThatThrownBy(
+                        () ->
+                                ForgeServices.readKeys(
+                                        machineWithRuntime(runtime),
+                                        "git@forge.example.org:acme/org.git",
+                                        TOKEN))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(Refused.CANNOT_SAY);
+                            assertThat(refused.getMessage())
+                                    .contains(runtime.resolve("porelo").toString())
+                                    .doesNotContain("no installed forge adapter covers")
+                                    .doesNotContain(TOKEN);
+                        });
     }
 
     @Test

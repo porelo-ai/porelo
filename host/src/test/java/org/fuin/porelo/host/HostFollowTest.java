@@ -337,6 +337,8 @@ class HostFollowTest {
                         "StateDirectoryMode=0700",
                         "Environment=XDG_STATE_HOME=/var/lib/porelo-host-org-fetch",
                         "DynamicUser=yes",
+                        "RuntimeDirectory=porelo-host-org-fetch",
+                        "Environment=XDG_RUNTIME_DIR=/run/porelo-host-org-fetch",
                         "PrivateNetwork=no",
                         "ProtectHome=yes");
         assertThat(f.timeouts.get(i))
@@ -506,6 +508,21 @@ class HostFollowTest {
                         bytes ->
                                 assertThat(new String(bytes, StandardCharsets.UTF_8))
                                         .doesNotContain("private-central-token"));
+    }
+
+    @Test
+    void theReadKeyChildOfADynamicUserHasARuntimeDirectoryOfItsOwn() throws Exception {
+        Files.delete(f.path(FollowFixture.ORG + "read/organization.added"));
+        f.refresh("private-central-token\n");
+        assertThat(
+                        f.commands.stream()
+                                .filter(a -> a.contains("add-read-key"))
+                                .findFirst()
+                                .orElseThrow())
+                .contains(
+                        "DynamicUser=yes",
+                        "RuntimeDirectory=porelo-host-org-read-key",
+                        "Environment=XDG_RUNTIME_DIR=/run/porelo-host-org-read-key");
     }
 
     @Test

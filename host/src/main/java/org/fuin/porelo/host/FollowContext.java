@@ -231,6 +231,14 @@ final class FollowContext {
                             "-p",
                             "Environment=HOME=/tmp"));
         }
+        // The child makes its sockets under XDG_RUNTIME_DIR; systemd makes this directory for the
+        // child's account and removes it at the unit's end, also under ProtectSystem=strict.
+        command.addAll(
+                List.of(
+                        "-p",
+                        "RuntimeDirectory=" + unit,
+                        "-p",
+                        "Environment=XDG_RUNTIME_DIR=/run/" + unit));
         command.addAll(
                 List.of(
                         "-p",
