@@ -502,7 +502,7 @@ class CertifiedAheadStartTest {
                 "-s",
                 dir.resolve("certifier").toString(),
                 "-I",
-                wanted.name(),
+                wanted.keyId(),
                 "-n",
                 wanted.principal(),
                 "-V",

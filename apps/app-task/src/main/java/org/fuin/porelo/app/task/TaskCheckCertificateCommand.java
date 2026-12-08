@@ -220,7 +220,7 @@ public class TaskCheckCertificateCommand implements Callable<Integer>, PoreloFac
             throw new TaskCertification.Refused(
                     "the certificate must name exactly one principal, task:<project>:" + task);
         }
-        final String keyId = "porelo task " + task + " by " + login;
+        final String keyId = TaskCertification.keyId(task, login);
         if (!certificate.keyId().equals(keyId)) {
             throw new TaskCertification.Refused("the certificate's key id is not '" + keyId + "'");
         }

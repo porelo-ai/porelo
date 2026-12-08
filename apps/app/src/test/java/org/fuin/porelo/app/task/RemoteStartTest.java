@@ -488,7 +488,8 @@ class RemoteStartTest {
                         stockLine("task:default:ahead-0123abcd", hour),
                         stockLine("task:uc:ahead-0123abcd", hour)
                                 .replace(
-                                        "\"key_id\":\"ahead-0123abcd\"", "\"key_id\":\"other\""))) {
+                                        "\"key_id\":\"porelo task ahead-0123abcd by alice\"",
+                                        "\"key_id\":\"ahead-0123abcd\""))) {
             Files.deleteIfExists(dir.resolve("answered"));
             final String project = request.contains("task:default") ? "default" : "uc";
 
@@ -513,7 +514,9 @@ class RemoteStartTest {
         return principalLine(principal, before)
                 .replace(
                         "porelo task fix by alice",
-                        principal.substring(principal.lastIndexOf(':') + 1));
+                        "porelo task "
+                                + principal.substring(principal.lastIndexOf(':') + 1)
+                                + " by alice");
     }
 
     /**

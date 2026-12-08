@@ -48,6 +48,9 @@ class KeyStockTest {
 
     private String stranger;
 
+    /** The login of this machine's person, who fills the stock and starts its tasks. */
+    private static final String LOGIN = System.getProperty("user.name", "");
+
     private KeyStock stock;
 
     @BeforeEach
@@ -134,7 +137,7 @@ class KeyStockTest {
     }
 
     @Test
-    void aCertificateWhoseKeyIdIsNotTheKeysNameIsRefused() throws Exception {
+    void aCertificateWhoseKeyIdIsNotTheTasksIsRefused() throws Exception {
         final Instant until = now.instant().plus(Duration.ofDays(2));
         final KeyStock.Wanted wanted = stock.keyStock(PROJECT, PURPOSE, 1, until).wanted().get(0);
 
@@ -143,11 +146,11 @@ class KeyStockTest {
                         "certifier",
                         wanted.key(),
                         wanted.principal(),
-                        "porelo task by alice",
+                        wanted.name(),
                         "-1m",
                         stamp(until)),
                 wanted.name(),
-                "key id must be " + wanted.name());
+                "key id must be porelo task " + wanted.name() + " by " + LOGIN);
         assertThat(stock.left(PROJECT, PURPOSE)).isEmpty();
     }
 
@@ -501,7 +504,7 @@ class KeyStockTest {
 
         final TaskCertification.Issued issued =
                 TaskCertification.fromStock(
-                        drawn, PROJECT, List.of(certifier), Duration.ofDays(7), now);
+                        drawn, LOGIN, PROJECT, List.of(certifier), Duration.ofDays(7), now);
         assertThat(issued.principal()).isEqualTo("task:" + PROJECT + ":" + name);
         assertThat(issued.certificate().validAt(now.instant())).isTrue();
         assertThat(
@@ -618,7 +621,7 @@ class KeyStockTest {
                 .as("the seed is not the key's")
                 .isInstanceOf(TaskCertification.Refused.class);
         assertThatThrownBy(() -> fromStock(otherId))
-                .as("the key id is not the key's name")
+                .as("the key id is not the one a task's certificate carries")
                 .isInstanceOf(TaskCertification.Refused.class);
         assertThat(fromStock(first).principal()).isEqualTo(first.principal());
     }
@@ -683,7 +686,32 @@ class KeyStockTest {
 
     private TaskCertification.Issued fromStock(KeyStock.Drawn drawn) {
         return TaskCertification.fromStock(
-                drawn, PROJECT, List.of(certifier), Duration.ofDays(7), now);
+                drawn, LOGIN, PROJECT, List.of(certifier), Duration.ofDays(7), now);
+    }
+
+    @Test
+    void aStockKeyIsCertifiedWithTheKeyIdAHostChecksAndATaskTakesIt() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        final List<String> asked = new ArrayList<>();
+        final TaskCertification.Certifier person =
+                (key, principal, keyId, validBefore) -> {
+                    asked.add(keyId);
+                    try {
+                        return signAs("certifier", key, principal, keyId, "-1m", stamp(until));
+                    } catch (IOException | InterruptedException ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                };
+
+        assertThat(stock.fill(PROJECT, PURPOSE, 1, until, person)).isEqualTo(1);
+
+        final String name = stock.left(PROJECT, PURPOSE).get(0).name();
+        assertThat(asked)
+                .as("the key id a host's check-certificate demands of the task's certificate")
+                .containsExactly("porelo task " + name + " by " + LOGIN);
+        final KeyStock.Drawn drawn =
+                stock.draw(PROJECT, PURPOSE, name, "porelo-demo-" + name).orElseThrow();
+        assertThat(fromStock(drawn).principal()).isEqualTo("task:" + PROJECT + ":" + name);
     }
 
     private void certifyAll(int count, Instant until) throws Exception {
@@ -731,7 +759,10 @@ class KeyStockTest {
                 ca,
                 key,
                 principal,
-                principal.substring(principal.lastIndexOf(':') + 1),
+                "porelo task "
+                        + principal.substring(principal.lastIndexOf(':') + 1)
+                        + " by "
+                        + LOGIN,
                 start,
                 end);
     }

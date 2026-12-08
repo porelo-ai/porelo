@@ -81,8 +81,11 @@ public final class KeyStock {
      * @param name The task name Porelo chose, {@code ahead-<8 hex>}.
      * @param principal Its principal, {@code task:<project>:<name>}.
      * @param key Its public key, {@code ssh-ed25519 AAAA...}.
+     * @param keyId The key id its certificate carries: the one a task's certificate carries
+     *     anywhere, {@code porelo task <name> by <login>}, so a host takes it as one certified at a
+     *     start.
      */
-    public record Wanted(String name, String principal, String key) {}
+    public record Wanted(String name, String principal, String key, String keyId) {}
 
     /**
      * A key lacking a certificate, with the end its certificate may have.
@@ -436,7 +439,10 @@ public final class KeyStock {
                 pending.add(
                         new Pending(
                                 new Wanted(
-                                        each.name(), principal(project, each.name()), each.key()),
+                                        each.name(),
+                                        principal(project, each.name()),
+                                        each.key(),
+                                        keyId(each.name())),
                                 each.until()));
             }
         }
@@ -579,8 +585,8 @@ public final class KeyStock {
             throw new CertificateRefused(
                     name, "the certificate must name exactly " + principal(project, name));
         }
-        if (!certificate.keyId().equals(name)) {
-            throw new CertificateRefused(name, "the certificate's key id must be " + name);
+        if (!certificate.keyId().equals(keyId(name))) {
+            throw new CertificateRefused(name, "the certificate's key id must be " + keyId(name));
         }
         try {
             TaskCertification.checkValidity(certificate, now, TaskCertification.validity(context));
@@ -933,7 +939,7 @@ public final class KeyStock {
                     certifier.certify(
                             each.wanted().key(),
                             each.wanted().principal(),
-                            each.wanted().name(),
+                            each.wanted().keyId(),
                             each.until()));
         }
         return certify(project, purpose, lines);
@@ -941,6 +947,11 @@ public final class KeyStock {
 
     private static final Comparator<Entry> ORDER =
             Comparator.comparing(Entry::made).thenComparing(Entry::name);
+
+    /** The key id of a stock key's certificate: the person who fills the stock starts its task. */
+    private static String keyId(String name) {
+        return TaskCertification.keyId(name, System.getProperty("user.name", ""));
+    }
 
     private static String principal(String project, String name) {
         return "task:" + project + ":" + name;

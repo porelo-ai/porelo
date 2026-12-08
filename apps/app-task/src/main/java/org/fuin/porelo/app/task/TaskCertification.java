@@ -139,7 +139,7 @@ public final class TaskCertification {
                 project,
                 task,
                 login,
-                SigningKey.generate("porelo task " + task + " by " + login),
+                SigningKey.generate(keyId(task, login)),
                 certifier,
                 certifiers,
                 validity,
@@ -175,12 +175,24 @@ public final class TaskCertification {
             throw new Refused("no key of project " + project + "'s members may certify it");
         }
         final String principal = "task:" + project + ":" + task;
-        final String keyId = "porelo task " + task + " by " + login;
+        final String keyId = keyId(task, login);
         final Instant now = clock.instant();
         final String[] fields = key.authorizedKeysLine().split(" ");
         final String publicKey = fields[0] + " " + fields[1];
         final String line = certifier.certify(publicKey, principal, keyId, now.plus(validity));
         return accepted(project, principal, key, publicKey, line, certifiers, validity, now);
+    }
+
+    /**
+     * Returns the key id of a task's certificate, the one form every certificate of a task carries,
+     * whether certified at its start or ahead in a stock, and the one a host checks.
+     *
+     * @param task The task's name.
+     * @param login The person's login that starts it.
+     * @return The key id.
+     */
+    static String keyId(final String task, final String login) {
+        return "porelo task " + task + " by " + login;
     }
 
     /**
@@ -197,6 +209,7 @@ public final class TaskCertification {
      */
     static Issued fromStock(
             KeyStock.Drawn drawn,
+            String login,
             String project,
             List<String> certifiers,
             Duration validity,
@@ -218,8 +231,11 @@ public final class TaskCertification {
             throw new Refused("the stock's private key is not the key its certificate is for");
         }
         try {
-            if (!SshCertificate.read(drawn.certificate()).keyId().equals(drawn.name())) {
-                throw new Refused("the certificate's key id is not the key's name " + drawn.name());
+            if (!SshCertificate.read(drawn.certificate())
+                    .keyId()
+                    .equals(keyId(drawn.name(), login))) {
+                throw new Refused(
+                        "the certificate's key id is not '" + keyId(drawn.name(), login) + "'");
             }
         } catch (CardException ex) {
             throw new Refused("the task's certificate is not accepted: " + ex.getMessage());

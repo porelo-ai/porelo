@@ -411,6 +411,16 @@ final class RemoteStart {
         throw new TaskCertification.Refused("the host's request does not read");
     }
 
+    /**
+     * Whether a key id is the one a task's certificate carries for this name, by a login that is
+     * one: the host's login is not known here, and nothing else may ride in the key id.
+     */
+    static boolean stockKeyId(final String name, final String keyId) {
+        final String prefix = TaskCertification.keyId(name, "");
+        return keyId.startsWith(prefix)
+                && keyId.substring(prefix.length()).matches("[a-z_][a-z0-9_.-]{0,31}");
+    }
+
     /** Checks what the host asks to have certified, and has the agent certify it. */
     private String certify(
             Map<?, ?> request, String project, @Nullable String task, @Nullable Instant until) {
@@ -440,14 +450,18 @@ final class RemoteStart {
         }
         if (task == null) {
             // A key of a stock: only a project that names certifiers has a stock that takes the
-            // certificate, its name is the key id, and the person's end bounds the host's ask.
+            // certificate, its key id is a task's, of its name and the login that starts it, and
+            // the person's end bounds the host's ask.
             if (TaskCertification.NO_PROJECT.equals(project)) {
                 throw new TaskCertification.Refused(
                         "a stock needs a project that names the keys that may certify it");
             }
-            if (!keyId.equals(principal.substring(principal.lastIndexOf(':') + 1))) {
+            final String name = principal.substring(principal.lastIndexOf(':') + 1);
+            if (!stockKeyId(name, keyId)) {
                 throw new TaskCertification.Refused(
-                        "the host asked for a key id other than the key's name");
+                        "the host asked for a key id other than 'porelo task "
+                                + printable(name)
+                                + " by <login>'");
             }
             if (until != null && before.isAfter(until)) {
                 throw new TaskCertification.Refused(

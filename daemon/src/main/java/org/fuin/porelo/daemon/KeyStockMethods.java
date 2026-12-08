@@ -107,6 +107,7 @@ final class KeyStockMethods {
         row.put("name", wanted.name());
         row.put("principal", wanted.principal());
         row.put("key", wanted.key());
+        row.put("key_id", wanted.keyId());
         return row;
     }
 

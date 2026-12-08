@@ -3678,6 +3678,7 @@ public final class TaskLaunch {
         try {
             return TaskCertification.fromStock(
                     drawn,
+                    System.getProperty("user.name", ""),
                     project.name(),
                     TaskCertifying.certifiers(context, project),
                     TaskCertification.validity(context),

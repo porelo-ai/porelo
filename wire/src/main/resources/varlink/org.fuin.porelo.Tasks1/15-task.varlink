@@ -1235,11 +1235,13 @@ method Certify(start: string, certificate: ?string, refused: ?string) -> ()
 # ---------------------------------------------------------------------------- keys certified ahead
 
 # A key of a stock: the task name Porelo chose for it (ahead-<8 hex>), its principal
-# task:<project>:<name>, and its public key in OpenSSH form.
+# task:<project>:<name>, its public key in OpenSSH form, and the key id its certificate carries,
+# porelo task <name> by <login>, as every certificate of a task does and a host checks.
 type StockKey (
   name: string,
   principal: string,
-  key: string
+  key: string,
+  key_id: string
 )
 
 # A certified key left in a stock, by the task name it will give, and the end of its certificate,
@@ -1258,7 +1260,7 @@ type StockLeftKey (
 # nothing. The private halves lie in the person's vault: VaultLocked while it is locked. Never over a
 # task's endpoint or an MCP client. certifiers are the keys that may certify the project's keys, as a
 # start's CertifyRequest gives them, once for the whole answer; empty for the default project, which its
-# starter's key certifies. Each certificate's key id is its key's name.
+# starter's key certifies. Each certificate's key id is its key's key_id.
 # x-mcp: false the person's own certificates for tasks not yet started
 method KeyStock(project: string, purpose: string, count: int, until: string) -> (wanted: []StockKey, left: int, certifiers: []string)
 
