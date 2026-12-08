@@ -1,0 +1,2 @@
+title: A failed acceptance scenario prints the recent logs of the account's task run directories, so a helper that did not come up shows its own reason in the run's output
+type: changed
