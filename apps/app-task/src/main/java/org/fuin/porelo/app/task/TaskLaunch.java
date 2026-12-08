@@ -242,6 +242,9 @@ public final class TaskLaunch {
     /** Decides whether the start's credentials are ready. */
     private final StartCredentialChecks credentialChecks;
 
+    /** Chooses the agent the start works with, for the whole launch. */
+    private final AgentSelection agentSelection;
+
     /**
      * Settles the model with the provider and refuses one the start cannot take: a model that is no
      * word, a provider the files name that this machine does not know, a model the agent has no
@@ -504,10 +507,81 @@ public final class TaskLaunch {
                         this::startContainer,
                         this::signInCommand,
                         this::signIn);
+        this.agentSelection = new AgentSelection(agents, agentSelectionPorts());
         this.steps = steps;
         this.host = host;
         this.projects = projects;
         this.starterAgent = starterAgent;
+    }
+
+    private AgentSelection.Ports agentSelectionPorts() {
+        return new AgentSelection.Ports() {
+            /** {@inheritDoc} */
+            @Override
+            public LaunchRequest request() {
+                return launchState.request;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public org.fuin.porelo.core.project.@Nullable Repository workedOn() {
+                return launchState.workedOn;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public Offer offer() {
+                return launchState.offer;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public boolean noAgent() {
+                return launchState.startParts.parts().noAgent();
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public AgentChoice.Choice consider(
+                    final InstalledAgents installed,
+                    final @Nullable String agentName,
+                    final org.fuin.porelo.core.project.@Nullable Repository repository) {
+                return AgentChoice.considerAgent(context, installed, agentName, repository);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public AgentChoice.Choice decided(
+                    final InstalledAgents installed,
+                    final @Nullable String agentName,
+                    final org.fuin.porelo.core.project.@Nullable Repository repository) {
+                return AgentChoice.decided(context, installed, agentName, repository);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public AgentChoice.Found found(final InstalledAgent agent) {
+                return AgentChoice.found(context, agent);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public Path home() {
+                return context.paths().xdg().home();
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public boolean signsInHere(final org.fuin.porelo.agent.api.AgentDefinition definition) {
+                return AgentLogin.signsInHere(context, definition);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public @Nullable SelectedProvider provider(final InstalledAgent agent) {
+                return credentials().provider(agent);
+            }
+        };
     }
 
     /**
@@ -614,8 +688,8 @@ public final class TaskLaunch {
             return credentialReason();
         }
         try (InstalledAgents agents = installedAgents.get()) {
-            final InstalledAgent agent = select(agents);
-            reportAgentChoice(reporter.notices());
+            final InstalledAgent agent = agentSelection.select(agents);
+            agentSelection.reportAgentChoice(reporter.notices());
             if (agent != null && refusesSubagents(agent, reporter.notices())) {
                 return StartRefusal.WRONG_USE;
             }
@@ -2555,259 +2629,236 @@ public final class TaskLaunch {
                 });
     }
 
+    private RepositorySettled settledAt() {
+        final LaunchState.Underway at = launchState.underway;
+        return new RepositorySettled(
+                launchState.request, at.project(), at.projectFile(), at.repository());
+    }
+
     /** Settles the values the task is started with, its subagents and its forge branch. */
     private java.util.Optional<StartResult> settleValuesAndBranch(final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        final org.fuin.porelo.core.project.Repository repository = at.repository();
-        // Settled before anything exists, as the daemon's CanStart settles them: a value nothing
-        // allows must never reach a task, and a start that names the wrong one hears it now.
-        try {
-            launchState.values = project.parameters().resolve(launchState.request.parameters());
-            launchState.trailers = filledTrailers(project, repository);
-        } catch (ProjectException ex) {
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.WRONG_USE, true, String.valueOf(ex.getMessage())));
+        final StepOutcome<ValuesSettled> outcome =
+                new ValuesAndBranchSettling(
+                                new ValuesAndBranchSettling.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void values(
+                                            final java.util.Map<
+                                                            String,
+                                                            org.fuin.porelo.core.project.Parameters
+                                                                    .Given>
+                                                    values) {
+                                        launchState.values = values;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.util.Map<String, java.util.List<String>> trailers(
+                                            final Project project,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository) {
+                                        return filledTrailers(project, repository);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean subagentsSettled(
+                                            final Project project, final StartNotices notices) {
+                                        return settleSubagents(project, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String branchRefusal(
+                                            final Project project,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository) {
+                                        return settleForgeBranch(project, repository);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String forgeBranch() {
+                                        return launchState.forgeBranch;
+                                    }
+                                })
+                        .run(settledAt(), reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<ValuesSettled> goOn) {
+            launchState.trailers = goOn.value().trailers();
+            return LaunchState.CARRY_ON;
         }
-        launchState.values.forEach(
-                (name, given) ->
-                        say(
-                                reporter.notices(),
-                                "value          "
-                                        + name
-                                        + "="
-                                        + String.join(",", given.values())
-                                        + " ("
-                                        + given.origin()
-                                        + ")"));
-        if (!settleSubagents(project, reporter.notices())) {
-            return java.util.Optional.of(said(StartRefusal.WRONG_USE));
-        }
-        if (!launchState.request.noGate() && !launchState.request.reads()) {
-            // Settled here, before anything exists, and kept with the task: a resume and a later
-            // change to the project file leave it as it is.
-            final String refused = settleForgeBranch(project, repository);
-            if (refused != null) {
-                return java.util.Optional.of(
-                        reporter.refuse(StartRefusal.WRONG_USE, true, refused));
-            }
-            say(
-                    reporter.notices(),
-                    "branch         "
-                            + launchState.forgeBranch
-                            + (launchState.request.branch() == null
-                                    ? ""
-                                    : " (named with --branch)"));
-        } else {
-            final String refused = StartCheck.hostServicesWithoutAGate(project);
-            if (refused != null) {
-                return java.util.Optional.of(
-                        reporter.refuse(
-                                StartRefusal.WRONG_USE,
-                                true,
-                                (launchState.request.allRepositories()
-                                                ? "--all-repositories"
-                                                : launchState.request.readOnly()
-                                                        ? "--read-only"
-                                                        : "--no-gate")
-                                        + ": "
-                                        + refused
-                                        + (launchState.request.allRepositories()
-                                                ? "; a task that reads them all has none"
-                                                : launchState.request.readOnly()
-                                                        ? "; a task that reads its repository has none"
-                                                        : "; start it with its gate")));
-            }
-        }
-        reporter.flushSaid();
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
     }
 
     /** Settles what the project lets the task reach, each with where it came from. */
     private java.util.Optional<StartResult> settleProjectEgress(final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
-        // Resolved here rather than at the point of use: a set name that does not exist is a
-        // mistake in the project file, and the place to report one of those is beside the other
-        // project-file errors - before an image is built, and where --dry-run can still see it.
-        final java.util.Map<String, String> projectOrigins;
-        try {
-            projectOrigins =
-                    EgressReport.projectEgress(at.project(), context.paths().egress().egressSets());
-        } catch (org.fuin.porelo.shield.EgressSetException ex) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.PROJECT_REFUSED, false, String.valueOf(ex.getMessage())));
-        }
-        at.projectOrigins(projectOrigins);
-        return LaunchState.CARRY_ON;
-    }
-
-    /**
-     * Says what a dry run would start, and ends it; a start that is no dry run goes on.
-     *
-     * @return The dry run's exit code, or {@link LaunchState#CARRY_ON} for a start that is no dry
-     *     run.
-     */
-    private java.util.Optional<StartResult> dryRun(final LaunchReporter reporter) {
-        if (!launchState.request.dryRun()) {
+        final StepOutcome<EgressSettled> outcome =
+                new ProjectEgressSettling(
+                                project ->
+                                        EgressReport.projectEgress(
+                                                project, context.paths().egress().egressSets()))
+                        .run(settledAt(), reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<EgressSettled> goOn) {
+            launchState.underway.projectOrigins(goOn.value().projectOrigins());
             return LaunchState.CARRY_ON;
         }
-        final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        final org.fuin.porelo.core.project.Repository repository = at.repository();
-        try (InstalledAgents agents = installedAgents.get()) {
-            final AgentChoice.Choice choice =
-                    launchState.startParts.parts().noAgent()
-                            // None is asked for, so none is looked for.
-                            ? new AgentChoice.Choice(
-                                    null, null, "", AgentChoice.Source.OPTION, java.util.List.of())
-                            : AgentChoice.considerAgent(
-                                    context, agents, launchState.request.agentName(), repository);
-            if (launchState.startParts.parts().noAgent()) {
-                say(reporter.notices(), "agent          none, started with --no-agent");
-            }
-            // The provider it was found signed in to is the one its model is settled for.
-            launchState.decision = choice;
-            sayFoundWarnings(choice, reporter.notices());
-            sayChoice(choice, reporter.notices());
-            if (choice.refusal() == AgentChoice.AgentRefusal.SEVERAL_AGENTS) {
-                say(
-                        reporter.notices(),
-                        "note           name an agent with --agent to include its hosts and refusals");
-            } else if (choice.refusal() != null) {
-                return java.util.Optional.of(
-                        reporter.refuse(StartRefusal.AGENT_REFUSED, false, choice.detail()));
-            }
-            final InstalledAgent selected = choice.agent();
-            if (selected != null && refusesSubagents(selected, reporter.notices())) {
-                return java.util.Optional.of(said(StartRefusal.WRONG_USE));
-            }
-            // As the start refuses it; where several agents are installed none is chosen yet.
-            if ((selected != null || choice.refusal() == null)
-                    && refusesEffort(selected, reporter.notices())) {
-                return java.util.Optional.of(said(StartRefusal.WRONG_USE));
-            }
-            SelectedProvider serving = null;
-            if (selected != null) {
-                // Refused as the start refuses it, in one line and 2: a provider the run
-                // cannot use is the caller's to fix, not a defect to report.
-                final SelectedProvider.Choice provider =
-                        SelectedProvider.consider(
-                                context.providers(),
-                                selected.definition(),
-                                launchState.request.providerName() != null
-                                        ? launchState.request.providerName()
-                                        : choice.provider());
-                if (provider.refusal() != null) {
-                    return java.util.Optional.of(
-                            reporter.refuse(StartRefusal.AGENT_REFUSED, false, provider.detail()));
-                }
-                serving = provider.selection();
-            }
-            // As the start refuses it, so a dry run promises no start that would not come.
-            if (refusesModel(selected, project, at.projectFile(), reporter.notices())) {
-                return java.util.Optional.of(said(StartRefusal.AGENT_REFUSED));
-            }
-            EgressReport.reportReachable(
-                    project,
-                    ReviewerStart.reachable(
-                                    launchState.startParts.parts(),
-                                    selected,
-                                    serving,
-                                    at.projectOrigins())
-                            .origins(),
-                    EgressReport.refusals(selected, project),
-                    ReviewerStart.started(launchState.startParts.parts(), project)
-                            .egress()
-                            .hostServices(),
-                    org.fuin.porelo.app.base.ForgeFactsView.shown(context),
-                    reporter.out());
-        } catch (org.fuin.porelo.agent.api.AgentException ex) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.AGENT_REFUSED, false, String.valueOf(ex.getMessage())));
-        }
-        if ((launchState.request.repository() == null || launchState.request.repository().isBlank())
-                && !project.repositories().isEmpty()) {
-            // Said, because otherwise a project-level plan reads as a task's. A repository adds
-            // to this, so what a task actually reaches is this or more - never less.
-            say(
-                    reporter.notices(),
-                    "note      this is what every repository of '"
-                            + project.name()
-                            + "' gets; name one with --repository to see what it adds");
-        }
-        reporter.flushSaid();
-        return java.util.Optional.of(new StartResult.Previewed());
+        return ended(outcome);
+    }
+
+    /** Says what a dry run would start, and ends it; a start that is no dry run goes on. */
+    private java.util.Optional<StartResult> dryRun(final LaunchReporter reporter) {
+        final StepOutcome<NotPreviewed> outcome =
+                new DryRun(
+                                agentSelection,
+                                new DryRun.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean noAgent() {
+                                        return launchState.startParts.parts().noAgent();
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public AgentChoice.Choice consider(
+                                            final InstalledAgents agents,
+                                            final @Nullable String agentName,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository) {
+                                        return AgentChoice.considerAgent(
+                                                context, agents, agentName, repository);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public SelectedProvider.Choice provider(
+                                            final InstalledAgent agent,
+                                            final @Nullable String name) {
+                                        return SelectedProvider.consider(
+                                                context.providers(), agent.definition(), name);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean refusesSubagents(
+                                            final InstalledAgent agent,
+                                            final StartNotices notices) {
+                                        return TaskLaunch.this.refusesSubagents(agent, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean refusesEffort(
+                                            final @Nullable InstalledAgent agent,
+                                            final StartNotices notices) {
+                                        return TaskLaunch.this.refusesEffort(agent, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean refusesModel(
+                                            final @Nullable InstalledAgent agent,
+                                            final Project project,
+                                            final Path projectFile,
+                                            final StartNotices notices) {
+                                        return TaskLaunch.this.refusesModel(
+                                                agent, project, projectFile, notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void reportReachable(
+                                            final Project project,
+                                            final @Nullable InstalledAgent selected,
+                                            final @Nullable SelectedProvider serving) {
+                                        final java.util.Map<String, String> origins =
+                                                launchState.underway.projectOrigins();
+                                        EgressReport.reportReachable(
+                                                project,
+                                                ReviewerStart.reachable(
+                                                                launchState.startParts.parts(),
+                                                                selected,
+                                                                serving,
+                                                                origins)
+                                                        .origins(),
+                                                EgressReport.refusals(selected, project),
+                                                ReviewerStart.started(
+                                                                launchState.startParts.parts(),
+                                                                project)
+                                                        .egress()
+                                                        .hostServices(),
+                                                org.fuin.porelo.app.base.ForgeFactsView.shown(
+                                                        context),
+                                                reporter.out());
+                                    }
+                                })
+                        .run(settledAt(), reporter.notices());
+        return ended(outcome);
     }
 
     /**
      * Refuses a machine below podman's or OpenSSH's floor, or one whose commit hooks are not set.
      */
     private java.util.Optional<StartResult> refusedByMachine(final LaunchReporter reporter) {
-        final java.util.Optional<String> tooOld = context.podman().unsupportedVersion();
-        if (tooOld.isPresent()) {
-            // Refused rather than run with less than the guarantees Porelo describes. podman 4 has
-            // no pasta, so the git gate cannot bind loopback and the endpoint a task pushes to sits
-            // on the operator's network. Ubuntu 24.04 LTS ships 4.9.3 and never will ship anything
-            // newer - podman is in universe, and a stable release does not change major versions -
-            // so this is a real refusal, and the way out is a newer distribution.
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.MACHINE_UNSUPPORTED, false, tooOld.get()));
-        }
+        return ended(machineCheck().run(new Requested(launchState.request), reporter.notices()));
+    }
 
-        // Beside podman's floor, before anything is made: otherwise this machine learns it from
-        // whichever 'ssh-keygen -Y' fails first. One that cannot be read refuses nothing, and
-        // doctor
-        // says so.
-        if (OpenSshFloor.ask(context.runner()) instanceof OpenSshFloor.TooOld old) {
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.MACHINE_UNSUPPORTED, false, old.refusal()));
-        }
+    private MachineCheck machineCheck() {
+        return new MachineCheck(
+                new MachineCheck.Ports() {
+                    /** {@inheritDoc} */
+                    @Override
+                    public java.util.Optional<String> unsupportedPodman() {
+                        return context.podman().unsupportedVersion();
+                    }
 
-        if (!hooksReady(reporter.notices())) {
-            return java.util.Optional.of(said(StartRefusal.MACHINE_UNSUPPORTED));
-        }
-        return LaunchState.CARRY_ON;
+                    /** {@inheritDoc} */
+                    @Override
+                    public OpenSshFloor.Found openSsh() {
+                        return OpenSshFloor.ask(context.runner());
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public org.fuin.porelo.runtime.HookInstaller hooks() {
+                        return context.hooks();
+                    }
+                });
     }
 
     /** Settles which credential reads each tool repository, and the tool settings placed. */
     private java.util.Optional<StartResult> settleToolSettings(final LaunchReporter reporter) {
-        final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        // Asked before anything of the task is made: a build that cannot reach the repositories
-        // the project declares would ask the tool's default hosts, which the egress refuses.
-        // Which repositories a credential reads is settled once, by their addresses and paths:
-        // the settings are written for it, and the broker serves it.
-        final java.util.List<PackagesNeed.Resolved> readBy;
-        try {
-            readBy = PackagesNeed.resolve(new NeedCredentials(context), project.toolRepositories());
-        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.TOOL_SETTINGS_REFUSED,
-                            true,
-                            "the credentials this machine records cannot be read, so the project's"
-                                    + " tool repositories cannot be matched to one: "
-                                    + ex.getMessage()));
+        final StepOutcome<ToolsSettled> outcome =
+                new ToolSettingsSettling(
+                                new ToolSettingsSettling.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.util.List<PackagesNeed.Resolved> readBy(
+                                            final Project project) {
+                                        return PackagesNeed.resolve(
+                                                new NeedCredentials(context),
+                                                project.toolRepositories());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public ToolSettings.Answer ask(
+                                            final Project project,
+                                            final java.util.Set<String> brokered) {
+                                        return ToolSettings.ask(
+                                                project,
+                                                context.paths().adapters().roots(),
+                                                launchState.adapters,
+                                                context.limits(),
+                                                brokered);
+                                    }
+                                })
+                        .run(settledAt(), reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<ToolsSettled> goOn) {
+            launchState.underway.readBy(goOn.value().readBy());
+            launchState.underway.toolFiles(goOn.value().files());
+            return LaunchState.CARRY_ON;
         }
-        at.readBy(readBy);
-        final ToolSettings.Answer toolSettings =
-                ToolSettings.ask(
-                        project,
-                        context.paths().adapters().roots(),
-                        launchState.adapters,
-                        context.limits(),
-                        readBy.stream()
-                                .filter(PackagesNeed.Resolved::brokered)
-                                .map(each -> each.repository().name())
-                                .collect(java.util.stream.Collectors.toSet()));
-        if (toolSettings instanceof ToolSettings.Answer.Refused refused) {
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.TOOL_SETTINGS_REFUSED, true, refused.reason()));
-        }
-        at.toolFiles(((ToolSettings.Answer.Files) toolSettings).files());
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
     }
 
     /**
@@ -3023,8 +3074,8 @@ public final class TaskLaunch {
         final LaunchState.Underway at = launchState.underway;
         // First, before a credential is looked at or anything is made: a task its agent cannot
         // hold to its number is not one to prepare.
-        final InstalledAgent asked = select(agents);
-        reportAgentChoice(reporter.notices());
+        final InstalledAgent asked = agentSelection.select(agents);
+        agentSelection.reportAgentChoice(reporter.notices());
         final String subagents = asked == null ? null : subagentsRefusal(asked);
         if (subagents != null) {
             return java.util.Optional.of(reporter.refuse(StartRefusal.WRONG_USE, true, subagents));
@@ -3043,9 +3094,9 @@ public final class TaskLaunch {
             return java.util.Optional.of(reporter.refuse(StartRefusal.AGENT_REFUSED, true, model));
         }
 
-        credentials().reportStaleCredential(select(agents), reporter.out());
+        credentials().reportStaleCredential(agentSelection.select(agents), reporter.out());
 
-        final StartResult.Refused credential = credentialRefusal(select(agents));
+        final StartResult.Refused credential = credentialRefusal(agentSelection.select(agents));
         if (credential != null) {
             return java.util.Optional.of(credential);
         }
@@ -3185,12 +3236,12 @@ public final class TaskLaunch {
         steps.started(StartStep.Step.CREDENTIALS);
         context.openIfShut(
                 !declaredOrAdded.isEmpty()
-                        || wiring().unavailableFor(select(agents))
+                        || wiring().unavailableFor(agentSelection.select(agents))
                                 != StartCredentials.State.PRESENT,
                 true,
                 reporter.err());
         // Unlocking can reveal a refused kind that the early check could not read.
-        final StartResult.Refused credential = credentialRefusal(select(agents));
+        final StartResult.Refused credential = credentialRefusal(agentSelection.select(agents));
         if (credential != null) {
             return java.util.Optional.of(credential);
         }
@@ -3239,7 +3290,7 @@ public final class TaskLaunch {
         // Only what the task is given: none is bought for one without the project's services.
         final java.util.Set<String> held =
                 new java.util.LinkedHashSet<>(launchState.extras.keySet());
-        final org.fuin.porelo.agent.api.InstalledAgent agentHere = select(agents);
+        final org.fuin.porelo.agent.api.InstalledAgent agentHere = agentSelection.select(agents);
         if (agentHere != null) {
             final String recorded = credentials().credentialName(agentHere);
             if (recorded != null) {
@@ -3290,13 +3341,13 @@ public final class TaskLaunch {
         // Only for AGENT. A SHELL task deliberately needs no agent - working inside the
         // container by hand is exactly what it is for.
         if (launchState.request.mode() == org.fuin.porelo.wire.TaskMode.AGENT
-                && select(agents) == null
+                && agentSelection.select(agents) == null
                 && (launchState.retry = shellInstead("no agent to attach", launchState.offer))
                         != null) {
             return java.util.Optional.of(new StartResult.Ended(RETRY));
         }
         if (launchState.request.mode() == org.fuin.porelo.wire.TaskMode.AGENT
-                && select(agents) == null) {
+                && agentSelection.select(agents) == null) {
             final String wanted =
                     AgentChoice.wanted(launchState.request.agentName(), launchState.workedOn)
                             .name();
@@ -3313,7 +3364,7 @@ public final class TaskLaunch {
         }
         // An attended task given a prompt hands it to its agent as the session's first turn;
         // one whose agent cannot take it is refused here, before anything is made.
-        if (refusesOpening(select(agents), reporter.notices())) {
+        if (refusesOpening(agentSelection.select(agents), reporter.notices())) {
             return java.util.Optional.of(reporter.refuse(StartRefusal.WRONG_USE, true));
         }
         return LaunchState.CARRY_ON;
@@ -3584,7 +3635,7 @@ public final class TaskLaunch {
         final TaskWorkspace workspace = at.workspace();
         final PrintWriter out = reporter.out();
         final PrintWriter err = reporter.err();
-        final org.fuin.porelo.agent.api.InstalledAgent selected = select(agents);
+        final org.fuin.porelo.agent.api.InstalledAgent selected = agentSelection.select(agents);
         at.selected(selected);
 
         // Into the project's conversations before anything exists, and after every other
@@ -5364,7 +5415,7 @@ public final class TaskLaunch {
 
         org.fuin.porelo.runtime.ImageLayers layers = org.fuin.porelo.runtime.ImageLayers.none();
 
-        final org.fuin.porelo.agent.api.InstalledAgent agent = select(agents);
+        final org.fuin.porelo.agent.api.InstalledAgent agent = agentSelection.select(agents);
         if (agent != null) {
             notices.notice(
                     Notice.said(
@@ -5607,127 +5658,6 @@ public final class TaskLaunch {
                 + " 'subagents: count'";
     }
 
-    @Nullable
-    private InstalledAgent select(InstalledAgents agents) {
-        // A start without an agent selects none, so nothing after builds, places, buys or brokers
-        // one: every later step already takes no agent as a task with none.
-        if (launchState.startParts.parts().noAgent()) {
-            return null;
-        }
-        if (launchState.chosenAgent[0] != null) {
-            return agents.require(launchState.chosenAgent[0]);
-        }
-        if (AgentChoice.wanted(launchState.request.agentName(), launchState.workedOn).name()
-                != null) {
-            if (launchState.decision == null) {
-                launchState.decision =
-                        AgentChoice.decided(
-                                context,
-                                agents,
-                                launchState.request.agentName(),
-                                launchState.workedOn);
-            }
-            return agentOf(agents, launchState.decision);
-        }
-        // Asked once per start: this is called at every step, and each asks every agent.
-        if (launchState.decision == null) {
-            launchState.decision =
-                    AgentChoice.considerAgent(context, agents, null, launchState.workedOn);
-        }
-        if (launchState.decision.refusal() == null) {
-            return agentOf(agents, launchState.decision);
-        }
-        // A person is asked to choose only when neither --agent, the repository nor what was found
-        // named one.
-        final String named =
-                launchState.decision.refusal() != AgentChoice.AgentRefusal.SEVERAL_AGENTS
-                                || launchState.offer == Offer.NOBODY
-                        ? null
-                        : agentName(
-                                launchState.decision.found().stream()
-                                        .map(AgentChoice.Found::agent)
-                                        .toList(),
-                                null,
-                                launchState.offer,
-                                launchState.chosenAgent);
-        if (named == null) {
-            throw new org.fuin.porelo.agent.api.AgentException(launchState.decision.detail());
-        }
-        return agents.require(named);
-    }
-
-    /**
-     * Returns the chosen agent from the agents in hand: a step may hold another lookup's, each with
-     * its own processes.
-     */
-    private static @Nullable InstalledAgent agentOf(
-            final InstalledAgents agents, final AgentChoice.Choice choice) {
-        return choice.agent() == null ? null : agents.require(choice.agent().name());
-    }
-
-    private void reportAgentChoice(final StartNotices notices) {
-        if (launchState.agentChoiceReported || launchState.decision == null) {
-            return;
-        }
-        sayFoundWarnings(launchState.decision, notices);
-        if (launchState.chosenAgent[0] == null) {
-            sayChoice(launchState.decision, notices);
-        } else {
-            final String picked = launchState.decision.picked(launchState.chosenAgent[0]);
-            if (picked != null) {
-                notices.notice(Notice.said(picked));
-                notices.flush();
-            }
-        }
-        launchState.agentChoiceReported = true;
-    }
-
-    private void sayChoice(final AgentChoice.Choice choice, final StartNotices notices) {
-        final String line = choice.line(context.paths().xdg().home());
-        if (line != null) {
-            notices.notice(Notice.said(line));
-            notices.flush();
-        }
-    }
-
-    private static void sayFoundWarnings(
-            final AgentChoice.Choice choice, final StartNotices notices) {
-        for (final AgentChoice.Found found : choice.found()) {
-            if (found.warning() != null) {
-                warn(notices, StartLines.PREFIX + found.warning());
-            }
-        }
-    }
-
-    private AgentChoice.Found foundBy(final InstalledAgent agent) {
-        final AgentChoice.Found decided =
-                launchState.decision == null ? null : launchState.decision.foundBy(agent.name());
-        return decided != null
-                ? decided
-                : launchState.foundLater.computeIfAbsent(
-                        agent.name(), name -> AgentChoice.found(context, agent));
-    }
-
-    /**
-     * The sign-in and the import that would give this agent its credential, the sign-in said first.
-     * A provider that is a grant is signed in by none of them.
-     */
-    private AgentChoice.SignInWays signInWays(final @Nullable InstalledAgent agent) {
-        if (agent == null) {
-            return AgentChoice.SignInWays.of("", false, java.util.List.of());
-        }
-        final SelectedProvider selection = credentials().provider(agent);
-        final var declared = agent.definition().provider();
-        final boolean grant = selection != null && !selection.definition().grant().isEmpty();
-        return AgentChoice.SignInWays.of(
-                agent.name(),
-                !grant && AgentLogin.signsInHere(context, agent.definition()),
-                AgentChoice.importCommand(
-                        foundBy(agent),
-                        selection == null ? null : selection.name(),
-                        declared == null ? null : declared.defaultProvider()));
-    }
-
     /**
      * Returns the agent a start works with: the one named, else the one a person chooses when
      * several are installed, asked once and kept for the rest of the start.
@@ -5744,17 +5674,7 @@ public final class TaskLaunch {
             final @Nullable String named,
             final Offer offer,
             final @Nullable String[] chosen) {
-        if (named != null) {
-            return named;
-        }
-        if (chosen[0] == null && installed.size() > 1) {
-            chosen[0] =
-                    offer.choose(
-                            "several agents are installed (" + String.join(", ", installed) + ")",
-                            installed,
-                            "porelo task start --agent <name>");
-        }
-        return chosen[0];
+        return AgentSelection.agentName(installed, named, offer, chosen);
     }
 
     /**
@@ -5835,7 +5755,7 @@ public final class TaskLaunch {
     private java.util.Map<String, String> environment(
             org.fuin.porelo.agent.api.InstalledAgents agents, StartNotices notices) {
 
-        final org.fuin.porelo.agent.api.InstalledAgent agent = select(agents);
+        final org.fuin.porelo.agent.api.InstalledAgent agent = agentSelection.select(agents);
         if (agent == null) {
             return java.util.Map.of();
         }
@@ -6072,105 +5992,11 @@ public final class TaskLaunch {
     /**
      * Makes sure podman will run Porelo's hooks, repairing what a command may repair.
      *
-     * <p><strong>Two of the four states are just "write the files".</strong> A user who has never
-     * run {@code porelo setup}, and one whose descriptors an upgrade left behind, were both told to
-     * go and run a command - and being told to run a command is a thing people forget, which is how
-     * a machine ends up with an installation nobody completed. Doing it here costs nothing and
-     * removes the remembering.
-     *
-     * <p><strong>Why this is not the package's job.</strong> podman reads hook descriptors per
-     * user, so an install script running as root does not know whose configuration to write, and
-     * putting a {@code hooks_dir} in the system configuration would point every user's podman at
-     * Porelo - which is the {@code SHADOWED} offence Porelo refuses to tolerate in other people's
-     * drop-ins. Here it runs as the user, in their own configuration, because they asked for a
-     * task.
-     *
-     * <p><strong>Why the other two still refuse.</strong> Missing binaries are a broken
-     * installation and writing descriptors would not fix them; a drop-in of somebody else's that
-     * sorts later is theirs, and Porelo does not get to delete or reorder it. And the repair is
-     * verified rather than assumed: what podman will do is asked again afterwards, because
-     * installing cannot rule either of those out.
-     *
      * @param notices Where a repair and a refusal are said.
      * @return {@code true} if a task may start.
      */
     private boolean hooksReady(StartNotices notices) {
-        return !printed(hooksRefusal(notices), notices);
-    }
-
-    /**
-     * Makes sure podman will run Porelo's hooks, as {@link #hooksReady(StartNotices)} does, saying
-     * a repair.
-     *
-     * @param notices Where a repair is said.
-     * @return Why a task may not start, or {@code null} when it may.
-     */
-    private StartResult.@Nullable Refused hooksRefusal(final StartNotices notices) {
-
-        final org.fuin.porelo.runtime.HookInstaller installer = context.hooks();
-        org.fuin.porelo.runtime.HookInstaller.Registration hooks = installer.registration();
-
-        if (hooks == org.fuin.porelo.runtime.HookInstaller.Registration.MISSING
-                || hooks == org.fuin.porelo.runtime.HookInstaller.Registration.STALE) {
-            final boolean first =
-                    hooks == org.fuin.porelo.runtime.HookInstaller.Registration.MISSING;
-            try {
-                // Said out loud rather than done quietly: this writes into the operator's own
-                // podman configuration, and somebody who removed the hooks on purpose should see
-                // them come back rather than discover it later.
-                final java.util.List<java.nio.file.Path> written = installer.install();
-                notices.notice(
-                        Notice.said(
-                                "hooks     "
-                                        + (first ? "registered with podman" : "brought up to date")
-                                        + ", "
-                                        + written.size()
-                                        + " files"));
-                notices.flush();
-            } catch (java.io.IOException ex) {
-                return new StartResult.Refused(
-                        StartRefusal.MACHINE_UNSUPPORTED,
-                        java.util.List.of(
-                                "the hooks could not be registered with podman: "
-                                        + ex.getMessage()
-                                        + " - try 'porelo setup'"),
-                        false);
-            }
-            hooks = installer.registration();
-        }
-
-        if (hooks == org.fuin.porelo.runtime.HookInstaller.Registration.ACTIVE) {
-            return null;
-        }
-
-        // Without the hooks the container comes up with no firewall at all. Saying so is the only
-        // safe outcome: starting it anyway is the failure Porelo exists to prevent. The binaries
-        // being present is not enough - podman has to be told to run them, and a later drop-in can
-        // point it somewhere else.
-        return new StartResult.Refused(
-                StartRefusal.MACHINE_UNSUPPORTED,
-                java.util.List.of(
-                        switch (hooks) {
-                            case MISSING ->
-                                    "the hooks are not registered with podman,"
-                                            + " run 'porelo setup' first";
-                            case DANGLING ->
-                                    "the hook descriptors name binaries that are not"
-                                            + " installed, run 'porelo setup' again";
-                            case SHADOWED ->
-                                    "another containers.conf.d drop-in points hooks_dir at "
-                                            + installer.effectiveHooksDirectories()
-                                            + ", so Porelo's hooks would not run";
-                            // Names the files, because "run setup again" after an upgrade that
-                            // changed nothing visible reads like superstition until you can see
-                            // what differs.
-                            case STALE ->
-                                    "the installed hook files are from a different version of"
-                                            + " Porelo, run 'porelo setup' again - "
-                                            + installer.outdated();
-                            case ACTIVE -> "";
-                        }),
-                false);
+        return machineCheck().hooksReady(notices);
     }
 
     /**
@@ -6212,7 +6038,7 @@ public final class TaskLaunch {
      * @return The sentence, ending in a space, or "".
      */
     private java.util.List<String> signInCommand(@Nullable InstalledAgent agent) {
-        final AgentChoice.SignInWays ways = signInWays(agent);
+        final AgentChoice.SignInWays ways = agentSelection.signInWays(agent);
         if (!ways.login().isEmpty()) {
             return ways.login();
         }
@@ -6230,7 +6056,7 @@ public final class TaskLaunch {
     }
 
     private String signIn(@Nullable InstalledAgent agent) {
-        final AgentChoice.SignInWays ways = signInWays(agent);
+        final AgentChoice.SignInWays ways = agentSelection.signInWays(agent);
         if (!ways.none()) {
             final String said = ways.say();
             return Character.toUpperCase(said.charAt(0)) + said.substring(1) + "; ";
@@ -6336,13 +6162,15 @@ public final class TaskLaunch {
 
     /** The provider the agent this start took was found signed in to; a flag still wins. */
     private @Nullable String foundProvider() {
-        if (launchState.decision == null) {
+        final AgentChoice.Choice decision = agentSelection.decision();
+        if (decision == null) {
             return null;
         }
-        if (launchState.chosenAgent[0] == null) {
-            return launchState.decision.provider();
+        final String chosenAgent = agentSelection.chosenAgent();
+        if (chosenAgent == null) {
+            return decision.provider();
         }
-        final AgentChoice.Found chosen = launchState.decision.foundBy(launchState.chosenAgent[0]);
+        final AgentChoice.Found chosen = decision.foundBy(chosenAgent);
         return chosen == null ? null : chosen.provider();
     }
 

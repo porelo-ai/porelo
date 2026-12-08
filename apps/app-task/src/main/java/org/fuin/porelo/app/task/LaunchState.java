@@ -1,6 +1,5 @@
 package org.fuin.porelo.app.task;
 
-import org.fuin.porelo.app.agents.AgentChoice;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.SelectedProvider;
@@ -223,20 +222,6 @@ final class LaunchState {
      * claim then protects nothing and would block a vault clear and a lockout.
      */
     boolean forgotten;
-
-    boolean agentChoiceReported;
-
-    /** The choice this start made; agents are asked what they find once per start. */
-    AgentChoice.@Nullable Choice decision;
-
-    /** What an agent found that a named choice never asked, asked once when an import may help. */
-    final java.util.Map<String, AgentChoice.Found> foundLater = new java.util.HashMap<>();
-
-    /**
-     * The agent a person chose when several were installed and none was named: asked once per
-     * start.
-     */
-    final String[] chosenAgent = new String[1];
 
     int credentialCheckCode = 69;
 
