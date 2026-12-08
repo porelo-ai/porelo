@@ -385,6 +385,161 @@ class RemoteStartTest {
         assertThat(code).as("today's answer").isEqualTo(255);
     }
 
+    @Test
+    void aHostsKeyStockRequestsAreEachCertifiedByTheAgentForANameOfAStocksForm() throws Exception {
+        final Instant until = Instant.now().plusSeconds(3600);
+        final Path host =
+                stockHost(
+                        stockLine("task:uc:ahead-0123abcd", until),
+                        stockLine("task:uc:ahead-4567ef01", until));
+        final StringWriter out = new StringWriter();
+
+        final int code =
+                new RemoteStart(List.of(host.toString()), socket)
+                        .runStock(
+                                List.of("task", "certify", "--stock=uc", "--for=nightly"),
+                                "uc",
+                                2,
+                                until,
+                                new PrintWriter(out),
+                                new PrintWriter(new StringWriter()));
+
+        assertThat(code).isZero();
+        assertThat(out.toString()).contains("2 certified keys left").doesNotContain("certify\":");
+        final List<String> answers = Files.readAllLines(dir.resolve("answered"));
+        assertThat(answers).hasSize(2);
+        assertThat(answers.stream().map(line -> SshCertificate.read(line.strip())))
+                .allSatisfy(certificate -> assertThat(certificate.signer()).isEqualTo(person))
+                .extracting(certificate -> certificate.principals().get(0))
+                .containsExactly("task:uc:ahead-0123abcd", "task:uc:ahead-4567ef01");
+        assertThat(Files.readString(dir.resolve("command")))
+                .isEqualTo("porelo 'task' 'certify' '--stock=uc' '--for=nightly'\n");
+    }
+
+    @Test
+    void aKeyStockRequestForAnotherProjectOrANameNotOfAStocksFormIsNotCertified() throws Exception {
+        final Instant hour = Instant.now().plusSeconds(3600);
+        for (final String principal :
+                List.of(
+                        "task:prod:ahead-0123abcd",
+                        "task:uc:fix",
+                        "task:uc:ahead-0123abc",
+                        "task:uc:ahead-0123ABCD",
+                        "task:uc:ahead-0123abcd,root",
+                        "task:uc:porelo-uc-fix")) {
+            Files.deleteIfExists(dir.resolve("answered"));
+            final StringWriter err = new StringWriter();
+
+            final int code =
+                    new RemoteStart(
+                                    List.of(stockHost(stockLine(principal, hour)).toString()),
+                                    socket)
+                            .runStock(
+                                    List.of("task", "certify", "--stock=uc"),
+                                    "uc",
+                                    1,
+                                    hour,
+                                    new PrintWriter(new StringWriter()),
+                                    new PrintWriter(err));
+
+            assertThat(code).as(principal).isEqualTo(65);
+            assertThat(Files.readString(dir.resolve("answered")).strip())
+                    .as("nothing certified for " + principal)
+                    .isEmpty();
+            assertThat(err.toString()).contains("not certified").contains("a key of a stock");
+        }
+    }
+
+    @Test
+    void aStockHostAskingForAnEndLaterThanThePersonChoseGetsNoSignature() throws Exception {
+        final Instant until = Instant.now().plusSeconds(3600);
+        final StringWriter err = new StringWriter();
+
+        final int code =
+                new RemoteStart(
+                                List.of(
+                                        stockHost(
+                                                        stockLine(
+                                                                "task:uc:ahead-0123abcd",
+                                                                until.plusSeconds(3600)))
+                                                .toString()),
+                                socket)
+                        .runStock(
+                                List.of("task", "certify", "--stock=uc"),
+                                "uc",
+                                1,
+                                until,
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(err));
+
+        assertThat(code).isEqualTo(65);
+        assertThat(Files.readString(dir.resolve("answered")).strip()).isEmpty();
+        assertThat(err.toString()).contains("longer than you chose");
+    }
+
+    @Test
+    void aStockOfTheProjectlessProjectOrWithAKeyIdThatIsNotTheNameIsNotCertified()
+            throws Exception {
+        final Instant hour = Instant.now().plusSeconds(3600);
+        for (final String request :
+                List.of(
+                        stockLine("task:default:ahead-0123abcd", hour)
+                                .replace("[\"" + person + "\"]", "[]"),
+                        stockLine("task:default:ahead-0123abcd", hour),
+                        stockLine("task:uc:ahead-0123abcd", hour)
+                                .replace(
+                                        "\"key_id\":\"ahead-0123abcd\"", "\"key_id\":\"other\""))) {
+            Files.deleteIfExists(dir.resolve("answered"));
+            final String project = request.contains("task:default") ? "default" : "uc";
+
+            final int code =
+                    new RemoteStart(List.of(stockHost(request).toString()), socket)
+                            .runStock(
+                                    List.of("task", "certify", "--stock=" + project),
+                                    project,
+                                    1,
+                                    hour,
+                                    new PrintWriter(new StringWriter()),
+                                    new PrintWriter(new StringWriter()));
+
+            assertThat(code).as(request).isEqualTo(65);
+            assertThat(Files.readString(dir.resolve("answered")).strip())
+                    .as("nothing certified for " + request)
+                    .isEmpty();
+        }
+    }
+
+    private String stockLine(String principal, Instant before) throws Exception {
+        return principalLine(principal, before)
+                .replace(
+                        "porelo task fix by alice",
+                        principal.substring(principal.lastIndexOf(':') + 1));
+    }
+
+    /**
+     * A host that asks for each request in turn, as filling a stock does, and says what is left.
+     */
+    private Path stockHost(String... requests) throws Exception {
+        final Path script = dir.resolve("stock-host.sh");
+        final StringBuilder body =
+                new StringBuilder("#!/bin/sh\nprintf '%s\\n' \"$1\" > '")
+                        .append(dir.resolve("command"))
+                        .append("'\n: > '")
+                        .append(dir.resolve("answered"))
+                        .append("'\n");
+        for (final String request : requests) {
+            body.append("printf '%s\\n' '")
+                    .append(request)
+                    .append("'\nIFS= read -r answer\nprintf '%s\\n' \"$answer\" >> '")
+                    .append(dir.resolve("answered"))
+                    .append("'\n[ -n \"$answer\" ] || exit 65\n");
+        }
+        body.append("echo '" + requests.length + " certified keys left'\n");
+        Files.writeString(script, body.toString());
+        script.toFile().setExecutable(true);
+        return script;
+    }
+
     private Path host(String request) throws Exception {
         final Path script = dir.resolve("host.sh");
         Files.writeString(

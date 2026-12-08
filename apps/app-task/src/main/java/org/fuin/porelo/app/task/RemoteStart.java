@@ -241,6 +241,42 @@ final class RemoteStart {
      */
     int run(List<String> arguments, String project, String task, PrintWriter out, PrintWriter err)
             throws IOException {
+        return run(arguments, project, task, 1, null, out, err);
+    }
+
+    /**
+     * Runs the filling of a key stock on the host: the host asks for a certificate of each key it
+     * made, each for a name of a stock's form, and the person's own agent certifies them.
+     *
+     * @param arguments The host's Porelo arguments, {@code task certify --stock ...}.
+     * @param project The stock's project, which every certificate must name.
+     * @param most The most certificates the host may ask for.
+     * @param until The end the person chose: no certificate is asked to hold longer.
+     * @param out Where the host's output goes.
+     * @param err Where its errors and refusals go.
+     * @return The host's exit code, or 65 when a request was not certified.
+     * @throws IOException If the connection cannot be run.
+     */
+    int runStock(
+            List<String> arguments,
+            String project,
+            int most,
+            Instant until,
+            PrintWriter out,
+            PrintWriter err)
+            throws IOException {
+        return run(arguments, project, null, most, until, out, err);
+    }
+
+    private int run(
+            List<String> arguments,
+            String project,
+            @Nullable String task,
+            int most,
+            @Nullable Instant until,
+            PrintWriter out,
+            PrintWriter err)
+            throws IOException {
         final List<String> command = new ArrayList<>(connection);
         command.add(remoteCommand(arguments));
         final ProcessBuilder builder = new ProcessBuilder(command);
@@ -278,20 +314,20 @@ final class RemoteStart {
         try (BufferedReader lines =
                 new BufferedReader(
                         new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            boolean asked = false;
+            int asked = 0;
             String line;
             while ((line = line(lines)) != null) {
-                if (asked || !line.startsWith(REQUEST)) {
+                if (asked >= most || !line.startsWith(REQUEST)) {
                     out.println(printable(line));
                     out.flush();
                     continue;
                 }
-                // Asked once: a request that does not read is refused, never shown, since the
-                // host waits for an answer to it.
-                asked = true;
+                // Asked as often as the start allows: a request that does not read is refused,
+                // never shown, since the host waits for an answer to it.
+                asked++;
                 String certificate = "";
                 try {
-                    certificate = certify(request(line), project, task);
+                    certificate = certify(request(line), project, task, until);
                 } catch (TaskCertification.Refused ex) {
                     refused = true;
                     synchronized (err) {
@@ -376,7 +412,8 @@ final class RemoteStart {
     }
 
     /** Checks what the host asks to have certified, and has the agent certify it. */
-    private String certify(Map<?, ?> request, String project, String task) {
+    private String certify(
+            Map<?, ?> request, String project, @Nullable String task, @Nullable Instant until) {
         final String key = String.valueOf(request.get("key"));
         final String principal = String.valueOf(request.get("principal"));
         final String keyId = String.valueOf(request.get("key_id"));
@@ -392,16 +429,30 @@ final class RemoteStart {
         }
         // The project too: a host asking for another project's task would be certified for it.
         // Both are checked by name, since ssh-keygen reads a comma as a second principal.
-        if (!project.matches(PROJECT)
-                || org.fuin.porelo.runtime.ContainerName.refusal(project, task).isPresent()
-                || !principal.equals("task:" + project + ":" + task)) {
+        if (!project.matches(PROJECT) || !named(project, task, principal)) {
             throw new TaskCertification.Refused(
                     "the host asked for "
                             + printable(principal)
-                            + ", not for task "
-                            + task
+                            + ", not for "
+                            + (task == null ? "a key of a stock" : "task " + task)
                             + " of "
                             + printable(project));
+        }
+        if (task == null) {
+            // A key of a stock: only a project that names certifiers has a stock that takes the
+            // certificate, its name is the key id, and the person's end bounds the host's ask.
+            if (TaskCertification.NO_PROJECT.equals(project)) {
+                throw new TaskCertification.Refused(
+                        "a stock needs a project that names the keys that may certify it");
+            }
+            if (!keyId.equals(principal.substring(principal.lastIndexOf(':') + 1))) {
+                throw new TaskCertification.Refused(
+                        "the host asked for a key id other than the key's name");
+            }
+            if (until != null && before.isAfter(until)) {
+                throw new TaskCertification.Refused(
+                        "the host asked for a certificate longer than you chose, until " + until);
+            }
         }
         if (!before.isAfter(Instant.now())) {
             throw new TaskCertification.Refused("the host asked for an end already past");
@@ -438,6 +489,20 @@ final class RemoteStart {
         }
         return new AgentCertifier(held, agent, limits)
                 .certify(key, principal, printable(keyId), before);
+    }
+
+    /**
+     * Whether a principal is the one asked for: a task's own, or with no task named the principal
+     * of a name of a stock's form, {@link KeyStock#NAME}, in the project.
+     */
+    private static boolean named(String project, @Nullable String task, String principal) {
+        final String prefix = "task:" + project + ":";
+        if (task != null) {
+            return org.fuin.porelo.runtime.ContainerName.refusal(project, task).isEmpty()
+                    && principal.equals(prefix + task);
+        }
+        return principal.startsWith(prefix)
+                && KeyStock.NAME.matcher(principal.substring(prefix.length())).matches();
     }
 
     /**

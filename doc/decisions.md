@@ -182,6 +182,8 @@ the `porelo` package (`/usr/share/porelo/setup/porelo-setup.sh`, which keeps the
 from) after adding the repository by its pinned key, the machine file names no task and no agent, `up` installs every
 agent the setup script's catalogue offers and starts nothing, the person starts each task by hand, and `down` stops
 every task with `task stop --all` before `vault clear`.
+A program the person switched on starts only what the person released: the host starts nothing itself, and a key the person
+certified ahead for a purpose is the person's release of that purpose.
 A vault on a host nobody sits at is opened from outside: a person at `ssh -t`, or a program writing the passphrase to
 `vault unlock --passphrase-stdin`. The contract is `doc/hosts.md`. **What would change it:** a second machine file of
 another shape, which would bring a version of its own.
@@ -383,6 +385,8 @@ repository's acceptance step that the agent reaches work without being asked any
 A task that a reboot took down comes back only through `start` - at the terminal or over the socket - never on its
 own; `task list` shows that the machine took it down. On a shared machine nothing restarts by surprise, and nobody is
 prompted for the vault at boot with nobody there to answer.
+A program that starts tasks must therefore ask the person again after a reboot: a stock of keys certified ahead is kept
+by its end, not by the reboot, and the vault it needs is shut until the person opens it.
 
 ## Only the last session is recorded, and a failed continuation is forgotten
 
@@ -805,6 +809,9 @@ the task, because a key a task can reach is a key it can copy. The signature say
 task, not that the agent typed it. A person certifies the key for that one task through their own agent, so a
 receiver traces it to who let the task act. It is not a person's login key: one lets a person connect, the other
 says what one task may vouch for, and ending the task must not touch the person's key.
+A person may also certify keys ahead, for one purpose and until an end they chose, in a stock only they and their own agent reach
+(never a task, never an MCP client); a task that later takes one is traced by its certificate to the person who released that
+purpose, and the key's private half lies in the vault like any other.
 
 ## No model decides what a message may contain
 

@@ -1,0 +1,555 @@
+package org.fuin.porelo.app.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Stream;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.vault.VaultEntry;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Tests for {@link KeyStock}: task keys the person certified ahead are kept per project and
+ * purpose, each valid only until the end the person chose, and nothing but the person's own
+ * certifier makes one usable.
+ */
+class KeyStockTest {
+
+    private static final String PROJECT = "demo";
+
+    private static final String PURPOSE = "nightly build";
+
+    @TempDir Path dir;
+
+    private PoreloContext context;
+
+    private final Now now = new Now(Instant.now());
+
+    private String certifier;
+
+    private String stranger;
+
+    private KeyStock stock;
+
+    @BeforeEach
+    void machine() throws Exception {
+        PoreloContext.forgetAsked();
+        context =
+                new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(
+                                XdgPaths.of(
+                                        name ->
+                                                "XDG_RUNTIME_DIR".equals(name)
+                                                        ? dir.resolve("run").toString()
+                                                        : null,
+                                        dir.resolve("home")),
+                                dir.resolve("bin")),
+                        args -> 0);
+        context.vault().write(Map.of(), "passphrase".toCharArray());
+        unlock();
+        certifier = keygen("certifier");
+        stranger = keygen("stranger");
+        stock = new KeyStock(context, now, project -> List.of(certifier));
+    }
+
+    @AfterEach
+    void forget() {
+        PoreloContext.forgetAsked();
+    }
+
+    @Test
+    void aCertificateForAnotherPrincipalFromANonCertifierPastItsEndOrTooFarIsRefused()
+            throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(2));
+        final KeyStock.Wanted wanted = stock.keyStock(PROJECT, PURPOSE, 1, until).wanted().get(0);
+        final String start = "-1m";
+        final String end = stamp(until);
+
+        assertRefused(
+                sign("certifier", wanted.key(), "task:" + PROJECT + ":ahead-00000000", start, end),
+                wanted.name(),
+                "must name exactly");
+        assertRefused(
+                sign("stranger", wanted.key(), wanted.principal(), start, end),
+                wanted.name(),
+                "not a certifier");
+        assertRefused(
+                sign(
+                        "certifier",
+                        wanted.key(),
+                        wanted.principal(),
+                        start,
+                        stamp(until.plusSeconds(3600))),
+                wanted.name(),
+                "longer than the key's end");
+        assertRefused(
+                sign(
+                        "certifier",
+                        wanted.key(),
+                        wanted.principal(),
+                        "-3d",
+                        stamp(now.instant().minus(Duration.ofDays(1)))),
+                wanted.name(),
+                "not valid now");
+        now.set(now.instant().minus(Duration.ofDays(6)));
+        assertRefused(
+                sign("certifier", wanted.key(), wanted.principal(), "-30d", stamp(until)),
+                wanted.name(),
+                "valid longer than 7 days");
+        now.set(Instant.now());
+        assertThat(stock.left(PROJECT, PURPOSE)).as("nothing of those was kept").isEmpty();
+        assertThat(
+                        stock.certify(
+                                PROJECT,
+                                PURPOSE,
+                                List.of(
+                                        sign(
+                                                "certifier",
+                                                wanted.key(),
+                                                wanted.principal(),
+                                                start,
+                                                end))))
+                .as("the same key, certified as it should be, is taken")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aCertificateWhoseKeyIdIsNotTheKeysNameIsRefused() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(2));
+        final KeyStock.Wanted wanted = stock.keyStock(PROJECT, PURPOSE, 1, until).wanted().get(0);
+
+        assertRefused(
+                signAs(
+                        "certifier",
+                        wanted.key(),
+                        wanted.principal(),
+                        "porelo task by alice",
+                        "-1m",
+                        stamp(until)),
+                wanted.name(),
+                "key id must be " + wanted.name());
+        assertThat(stock.left(PROJECT, PURPOSE)).isEmpty();
+    }
+
+    @Test
+    void keyStockAnswersTheKeysThatMayCertifyAsAStartGivesThem() {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+
+        assertThat(stock.keyStock(PROJECT, PURPOSE, 2, until).certifiers())
+                .containsExactly(certifier);
+        assertThat(
+                        new KeyStock(context, now, project -> List.of())
+                                .keyStock(PROJECT, PURPOSE, 2, until)
+                                .certifiers())
+                .as("empty for a project that names none")
+                .isEmpty();
+    }
+
+    @Test
+    void aKeyWhoseVaultEntryIsGoneIsReplacedAndAPurposeWithASurrogateIsRefused() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        final KeyStock.Wanted lost = stock.keyStock(PROJECT, PURPOSE, 1, until).wanted().get(0);
+        context.vault()
+                .update(
+                        context.opener().orElseThrow(),
+                        entries -> {
+                            final Map<String, VaultEntry> kept =
+                                    new java.util.LinkedHashMap<>(entries);
+                            kept.keySet().removeIf(name -> name.startsWith("task/stock-"));
+                            return kept;
+                        });
+
+        final List<KeyStock.Wanted> wanted = stock.keyStock(PROJECT, PURPOSE, 1, until).wanted();
+
+        assertThat(wanted).hasSize(1);
+        assertThat(wanted.get(0).name())
+                .as("a replacement, not the lost key")
+                .isNotEqualTo(lost.name());
+        assertThat(vaultStockEntries()).hasSize(1);
+        assertThat(KeyStock.purposeRefusal("\uD800")).contains("surrogate");
+        assertThat(KeyStock.purposeRefusal("\uDC00x")).isNotNull();
+        assertThat(KeyStock.purposeRefusal("smile \uD83D\uDE00")).isNull();
+    }
+
+    @Test
+    void theStockDirectoriesAreClosedToEveryoneButTheAccountAndStrayEntriesAreSkipped()
+            throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        final Path root = context.paths().xdg().state().resolve("task-key-stocks");
+        final Path other = Files.createDirectories(dir.resolve("elsewhere"));
+        Files.writeString(other.resolve("ahead-deadbeef.json"), "{}");
+        Files.createDirectories(root.resolve(PROJECT));
+        Files.writeString(root.resolve(PROJECT).resolve("stray"), "x");
+        Files.createSymbolicLink(root.resolve(PROJECT).resolve("link"), other);
+
+        stock.keyStock(PROJECT, PURPOSE, 1, until);
+
+        try (Stream<Path> walked = Files.walk(root)) {
+            for (final Path each :
+                    walked.filter(
+                                    path ->
+                                            Files.isDirectory(
+                                                    path, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                            .toList()) {
+                if (each.getParent().equals(root.resolve(PROJECT))
+                        && !each.getFileName().toString().equals("link")) {
+                    assertThat(
+                                    java.nio.file.attribute.PosixFilePermissions.toString(
+                                            Files.getPosixFilePermissions(each)))
+                            .as(each.toString())
+                            .isEqualTo("rwx------");
+                }
+            }
+        }
+        assertThat(Files.readString(other.resolve("ahead-deadbeef.json"))).isEqualTo("{}");
+    }
+
+    @Test
+    void aKeyCertifiedAlreadyIsRefusedSayingAnotherCallMayHaveDoneIt() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        final KeyStock.Wanted wanted = stock.keyStock(PROJECT, PURPOSE, 1, until).wanted().get(0);
+        final String line =
+                sign("certifier", wanted.key(), wanted.principal(), "-1m", stamp(until));
+        stock.certify(PROJECT, PURPOSE, List.of(line));
+
+        assertRefused(line, wanted.name(), "perhaps by another call");
+    }
+
+    @Test
+    void aCallWithOneCertificateThatDoesNotHoldKeepsNoneOfItsCertificates() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(2));
+        final List<KeyStock.Wanted> wanted = stock.keyStock(PROJECT, PURPOSE, 2, until).wanted();
+
+        assertThatThrownBy(
+                        () ->
+                                stock.certify(
+                                        PROJECT,
+                                        PURPOSE,
+                                        List.of(
+                                                sign(
+                                                        "certifier",
+                                                        wanted.get(0).key(),
+                                                        wanted.get(0).principal(),
+                                                        "-1m",
+                                                        stamp(until)),
+                                                sign(
+                                                        "stranger",
+                                                        wanted.get(1).key(),
+                                                        wanted.get(1).principal(),
+                                                        "-1m",
+                                                        stamp(until)))))
+                .isInstanceOf(KeyStock.CertificateRefused.class);
+        assertThat(stock.left(PROJECT, PURPOSE)).isEmpty();
+        assertThat(stock.keyStock(PROJECT, PURPOSE, 2, until).wanted())
+                .as("both still lack their certificate")
+                .hasSize(2);
+    }
+
+    @Test
+    void anEmptyPurposeOneOf201CharactersAndOneWithAControlCharacterAreRefusedByEveryMethod() {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        for (final String purpose : List.of("", "a".repeat(201), "line\nbreak", "tab\there")) {
+            assertThatThrownBy(() -> stock.keyStock(PROJECT, purpose, 1, until))
+                    .as("KeyStock %s", purpose.length())
+                    .isInstanceOfSatisfying(
+                            KeyStock.BadParameter.class,
+                            ex -> assertThat(ex.parameter()).isEqualTo("purpose"));
+            assertThatThrownBy(() -> stock.certify(PROJECT, purpose, List.of()))
+                    .as("CertifyStock %s", purpose.length())
+                    .isInstanceOf(KeyStock.BadParameter.class);
+            assertThatThrownBy(() -> stock.end(PROJECT, purpose))
+                    .as("EndStock %s", purpose.length())
+                    .isInstanceOf(KeyStock.BadParameter.class);
+            assertThatThrownBy(() -> stock.left(PROJECT, purpose))
+                    .as("StockLeft %s", purpose.length())
+                    .isInstanceOf(KeyStock.BadParameter.class);
+        }
+        assertThat(KeyStock.purposeRefusal("a".repeat(200)))
+                .as("200 characters are as many as are taken")
+                .isNull();
+        assertThat(KeyStock.purposeRefusal("an opaque: purpose/with $ signs")).isNull();
+    }
+
+    @Test
+    void aHigherCountAddsKeysTheSameCountAddsNoneAndANewEndHoldsForNewKeysOnly() {
+        final Instant first = now.instant().plus(Duration.ofDays(1));
+        final Instant second = now.instant().plus(Duration.ofDays(3));
+
+        final List<KeyStock.Pending> two = stock.pending(PROJECT, PURPOSE, 2, first);
+        final List<KeyStock.Pending> again = stock.pending(PROJECT, PURPOSE, 2, second);
+        now.set(now.instant().plusSeconds(1));
+        final List<KeyStock.Pending> three = stock.pending(PROJECT, PURPOSE, 3, second);
+
+        assertThat(two).hasSize(2);
+        assertThat(again).as("the same count adds none").isEqualTo(two);
+        assertThat(three).as("a higher count adds one").hasSize(3).containsAll(two);
+        assertThat(three.stream().map(each -> each.until()).toList())
+                .as("the new end is the new key's alone")
+                .containsExactly(first, first, second);
+        assertThat(two.stream().map(each -> each.wanted().name()).toList())
+                .allSatisfy(name -> assertThat(name).matches("ahead-[0-9a-f]{8}"));
+        assertThat(two.get(0).wanted().principal())
+                .isEqualTo("task:" + PROJECT + ":" + two.get(0).wanted().name());
+    }
+
+    @Test
+    void aSecondPurposeAndAnotherProjectKeepStocksOfTheirOwn() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        final KeyStock.Wanted wanted = stock.keyStock(PROJECT, PURPOSE, 1, until).wanted().get(0);
+        stock.certify(
+                PROJECT,
+                PURPOSE,
+                List.of(sign("certifier", wanted.key(), wanted.principal(), "-1m", stamp(until))));
+
+        assertThat(stock.left(PROJECT, PURPOSE)).hasSize(1);
+        assertThat(stock.left(PROJECT, "another purpose")).isEmpty();
+        assertThat(stock.left("other", PURPOSE)).isEmpty();
+        assertThat(stock.keyStock(PROJECT, "another purpose", 1, until).left()).isZero();
+    }
+
+    @Test
+    void endingAStockLeavesNothingAndItsPrivateHalvesGoFromTheVault() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(2, until);
+        assertThat(stock.left(PROJECT, PURPOSE)).hasSize(2);
+        assertThat(vaultStockEntries()).hasSize(2);
+
+        stock.end(PROJECT, PURPOSE);
+
+        assertThat(stock.left(PROJECT, PURPOSE)).isEmpty();
+        assertThat(stock.pending(PROJECT, PURPOSE, 1, until))
+                .as("nothing was left to be asked for again")
+                .hasSize(1);
+        assertThat(vaultStockEntries()).as("only the new key's").hasSize(1);
+    }
+
+    @Test
+    void aKeyPastItsEndIsDroppedAndCountsAsMissing() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofHours(2));
+        certifyAll(2, until);
+        final List<String> before =
+                stock.left(PROJECT, PURPOSE).stream().map(KeyStock.Left::name).toList();
+        assertThat(before).hasSize(2);
+
+        now.set(until.plusSeconds(1));
+
+        assertThat(stock.left(PROJECT, PURPOSE)).as("not answered past its end").isEmpty();
+        final KeyStock.Wants wants =
+                stock.keyStock(PROJECT, PURPOSE, 2, now.instant().plus(Duration.ofHours(1)));
+        assertThat(wants.left()).isZero();
+        assertThat(wants.wanted())
+                .as("asked for a certificate again, by keys of their own")
+                .hasSize(2)
+                .noneMatch(each -> before.contains(each.name()));
+        assertThat(vaultStockEntries()).as("the ended keys' private halves are gone").hasSize(2);
+    }
+
+    @Test
+    void withTheVaultLockedKeyStockAndCertifyStockAnswerVaultLockedAndStockLeftStillAnswers()
+            throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        final KeyStock.Wanted wanted = stock.keyStock(PROJECT, PURPOSE, 1, until).wanted().get(0);
+        final String line =
+                sign("certifier", wanted.key(), wanted.principal(), "-1m", stamp(until));
+        stock.certify(PROJECT, PURPOSE, List.of(line));
+        PoreloContext.forgetAsked();
+
+        assertThatThrownBy(() -> stock.keyStock(PROJECT, PURPOSE, 2, until))
+                .isInstanceOf(KeyStock.VaultLocked.class);
+        assertThatThrownBy(() -> stock.certify(PROJECT, PURPOSE, List.of(line)))
+                .isInstanceOf(KeyStock.VaultLocked.class);
+        assertThat(stock.left(PROJECT, PURPOSE))
+                .extracting(KeyStock.Left::name)
+                .containsExactly(wanted.name());
+        stock.end(PROJECT, PURPOSE);
+        assertThat(stock.left(PROJECT, PURPOSE)).as("ended without the vault").isEmpty();
+    }
+
+    @Test
+    void noPrivateHalfLiesBesideTheVaultAndEveryFileHoldsOnlyWhatIsPublic() throws Exception {
+        final Instant until = now.instant().plus(Duration.ofDays(1));
+        certifyAll(1, until);
+        final String seed = vaultStockEntries().get(0).value();
+
+        try (Stream<Path> files = Files.walk(dir.resolve("home"))) {
+            for (final Path file : files.filter(Files::isRegularFile).toList()) {
+                if (file.equals(context.vault().path())) {
+                    continue;
+                }
+                assertThat(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1))
+                        .as(file.toString())
+                        .doesNotContain(seed)
+                        .doesNotContain("PRIVATE KEY");
+            }
+        }
+        assertThat(
+                        Files.readString(context.vault().path(), StandardCharsets.ISO_8859_1)
+                                .contains(seed))
+                .as("the vault is encrypted")
+                .isFalse();
+    }
+
+    @Test
+    void anUntilThatIsPastOrFurtherThanTheCertificateDaysIsNotTaken() {
+        for (final Instant until :
+                List.of(now.instant().minusSeconds(1), now.instant().plus(Duration.ofDays(8)))) {
+            assertThatThrownBy(() -> stock.keyStock(PROJECT, PURPOSE, 1, until))
+                    .isInstanceOfSatisfying(
+                            KeyStock.BadParameter.class,
+                            ex -> assertThat(ex.parameter()).isEqualTo("until"));
+        }
+        assertThatThrownBy(() -> stock.keyStock(PROJECT, PURPOSE, 0, now.instant().plusSeconds(60)))
+                .isInstanceOfSatisfying(
+                        KeyStock.BadParameter.class,
+                        ex -> assertThat(ex.parameter()).isEqualTo("count"));
+        assertThatThrownBy(
+                        () -> stock.keyStock("a,root", PURPOSE, 1, now.instant().plusSeconds(60)))
+                .isInstanceOfSatisfying(
+                        KeyStock.BadParameter.class,
+                        ex -> assertThat(ex.parameter()).isEqualTo("project"));
+    }
+
+    private void certifyAll(int count, Instant until) throws Exception {
+        final List<String> lines = new ArrayList<>();
+        for (final KeyStock.Wanted each : stock.keyStock(PROJECT, PURPOSE, count, until).wanted()) {
+            lines.add(sign("certifier", each.key(), each.principal(), "-1m", stamp(until)));
+        }
+        assertThat(stock.certify(PROJECT, PURPOSE, lines)).isEqualTo(count);
+    }
+
+    private void assertRefused(String line, String name, String reason) {
+        assertThatThrownBy(() -> stock.certify(PROJECT, PURPOSE, List.of(line)))
+                .isInstanceOfSatisfying(
+                        KeyStock.CertificateRefused.class,
+                        ex -> {
+                            assertThat(ex.name()).isEqualTo(name);
+                            assertThat(ex.reason()).contains(reason);
+                        });
+    }
+
+    private List<VaultEntry> vaultStockEntries() {
+        final Map<String, VaultEntry> entries =
+                context.vault().read(context.opener().orElseThrow());
+        return entries.entrySet().stream()
+                .filter(each -> each.getKey().startsWith("task/stock-"))
+                .map(Map.Entry::getValue)
+                .toList();
+    }
+
+    private void unlock() {
+        context.requireOpener(() -> Optional.of("passphrase".toCharArray()));
+    }
+
+    private static String stamp(Instant instant) {
+        return DateTimeFormatter.ofPattern("uuuuMMddHHmmss")
+                        .withZone(ZoneOffset.UTC)
+                        .format(instant)
+                + "Z";
+    }
+
+    /** Signs a key with {@code ssh-keygen -s}, as the person's own agent does. */
+    private String sign(String ca, String key, String principal, String start, String end)
+            throws IOException, InterruptedException {
+        return signAs(
+                ca,
+                key,
+                principal,
+                principal.substring(principal.lastIndexOf(':') + 1),
+                start,
+                end);
+    }
+
+    private String signAs(
+            String ca, String key, String principal, String keyId, String start, String end)
+            throws IOException, InterruptedException {
+        final Path work = Files.createTempDirectory(dir, "sign-");
+        Files.writeString(work.resolve("key.pub"), key + " stock\n");
+        run(
+                "ssh-keygen",
+                "-q",
+                "-s",
+                dir.resolve(ca).toString(),
+                "-I",
+                keyId,
+                "-n",
+                principal,
+                "-V",
+                start + ":" + end,
+                work.resolve("key.pub").toString());
+        return Files.readString(work.resolve("key-cert.pub")).strip();
+    }
+
+    private String keygen(String name) throws IOException, InterruptedException {
+        run(
+                "ssh-keygen",
+                "-q",
+                "-t",
+                "ed25519",
+                "-N",
+                "",
+                "-C",
+                name,
+                "-f",
+                dir.resolve(name).toString());
+        final String[] fields = Files.readString(dir.resolve(name + ".pub")).strip().split(" ");
+        return fields[0] + " " + fields[1];
+    }
+
+    private void run(String... command) throws IOException, InterruptedException {
+        final Process process =
+                new ProcessBuilder(command)
+                        .redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .start();
+        assertThat(process.waitFor()).as(String.join(" ", command)).isZero();
+    }
+
+    /** A clock a test moves. */
+    private static final class Now extends Clock {
+
+        private Instant now;
+
+        Now(Instant now) {
+            this.now = now;
+        }
+
+        void set(Instant instant) {
+            this.now = instant;
+        }
+
+        @Override
+        public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+}

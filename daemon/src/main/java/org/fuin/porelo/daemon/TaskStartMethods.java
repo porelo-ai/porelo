@@ -544,6 +544,8 @@ final class TaskStartMethods {
                 "Certify",
                 (parameters, replies) -> replies.last(certified(certificates, parameters)));
 
+        KeyStockMethods.register(server, context);
+
         // A start that is not the daemon's own begins its run here, where every task's run is kept.
         server.method(
                 "BeginRun",

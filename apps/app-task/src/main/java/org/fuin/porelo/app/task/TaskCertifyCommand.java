@@ -3,6 +3,7 @@ package org.fuin.porelo.app.task;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
@@ -41,9 +42,43 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
 
     @Parameters(
             index = "0",
+            arity = "0..1",
             paramLabel = "TASK",
-            description = "The task, by either of its names; with --host by its own name.")
-    private String task;
+            description =
+                    "The task, by either of its names; with --host by its own name. Not with"
+                            + " --stock.")
+    private @Nullable String taskOption;
+
+    @Option(
+            names = "--stock",
+            paramLabel = "PROJECT",
+            description =
+                    "Certifies task keys ahead for one purpose of this project, started by nobody:"
+                            + " with --for, --count and --until, or --end.")
+    private @Nullable String stock;
+
+    @Option(
+            names = "--for",
+            paramLabel = "PURPOSE",
+            description = "The stock's purpose: 1 to 200 characters of text, no control character.")
+    private @Nullable String purpose;
+
+    @Option(
+            names = "--count",
+            paramLabel = "N",
+            description = "How many keys the stock holds, certified or not.")
+    private @Nullable Integer count;
+
+    @Option(
+            names = "--until",
+            paramLabel = "TIME",
+            description =
+                    "The end of the new keys' certificates, UTC like 2030-01-01T00:00:00Z, at most"
+                            + " task.certificate_days away.")
+    private @Nullable String until;
+
+    @Option(names = "--end", description = "Drops the keys the stock still holds.")
+    private boolean end;
 
     @Option(
             names = "--host",
@@ -72,7 +107,7 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     /** Says why a certificate cannot be asked for on a host as given, or {@code null}. */
-    private @Nullable String hostRefusal(String host) {
+    private @Nullable String hostRefusal(String host, String task) {
         if (!host.matches(RemoteStart.HOST)) {
             return "--host takes <login>@<host>";
         }
@@ -97,8 +132,26 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
+        if (stock != null) {
+            return keyStock(java.util.Objects.requireNonNull(stock), out, err);
+        }
+        final @Nullable String named = taskOption;
+        if (named == null) {
+            err.println("porelo: name a task, or a project's stock with --stock");
+            err.flush();
+            return 64;
+        }
+        if (purpose != null || count != null || until != null || end) {
+            err.println("porelo: --for, --count, --until and --end go with --stock");
+            err.flush();
+            return 64;
+        }
+        return certifyTask(named, out, err);
+    }
+
+    private Integer certifyTask(String task, PrintWriter out, PrintWriter err) {
         if (host != null) {
-            final String refused = hostRefusal(host);
+            final String refused = hostRefusal(host, task);
             if (refused != null) {
                 err.println("porelo: " + refused);
                 err.flush();
@@ -296,6 +349,192 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             err.println("porelo: the certificate is kept, but not its record: " + ex.getMessage());
             err.flush();
             return 0;
+        }
+    }
+
+    /** Says why the options of a stock cannot be run as given, or {@code null}. */
+    private @Nullable String stockRefusal(String project) {
+        if (!project.matches(RemoteStart.PROJECT)) {
+            return "--stock needs a project's name, " + RemoteStart.PROJECT;
+        }
+        if (taskOption != null) {
+            return "--stock takes no task";
+        }
+        if (projectOption != null) {
+            return "--stock names its project itself and takes no --project";
+        }
+        if (purpose == null) {
+            return "--stock needs --for: the purpose of the keys";
+        }
+        final @Nullable String refused = KeyStock.purposeRefusal(purpose);
+        if (refused != null) {
+            return "the purpose " + refused;
+        }
+        if (end) {
+            return count != null || until != null
+                    ? "--end drops what is left and takes neither --count nor --until"
+                    : null;
+        }
+        if (count == null || count < 1 || count > KeyStock.COUNT_MOST) {
+            return "--stock needs --count, a number from 1 to " + KeyStock.COUNT_MOST;
+        }
+        if (until == null) {
+            return "--stock needs --until, the end of the certificates";
+        }
+        try {
+            KeyStock.until(until);
+        } catch (KeyStock.BadParameter ex) {
+            return "--until takes a time like 2030-01-01T00:00:00Z";
+        }
+        return null;
+    }
+
+    private Integer keyStock(String project, PrintWriter out, PrintWriter err) {
+        final @Nullable String refused = stockRefusal(project);
+        if (refused != null) {
+            err.println("porelo: " + refused);
+            err.flush();
+            return 64;
+        }
+        final String purposeText = java.util.Objects.requireNonNull(purpose);
+        if (host != null) {
+            return stockOnHost(host, project, purposeText, out, err);
+        }
+        final KeyStock keys = KeyStock.of(context);
+        try {
+            if (end) {
+                keys.end(project, purposeText);
+                out.println("ended the stock of " + project + " for that purpose");
+                out.flush();
+                return 0;
+            }
+            final List<String> certifiers = keys.certifiersOf(project);
+            if (certifiers.isEmpty()) {
+                err.println(
+                        "porelo: no key of project "
+                                + project
+                                + "'s access file may certify its tasks");
+                err.flush();
+                return 65;
+            }
+            final TaskCertification.Certifier certifier;
+            if (certifyStdin) {
+                certifier =
+                        new StdinCertifier(
+                                new java.io.BufferedReader(
+                                        new java.io.InputStreamReader(
+                                                System.in,
+                                                java.nio.charset.StandardCharsets.UTF_8)),
+                                out,
+                                certifiers);
+            } else {
+                final @Nullable Path agent = RemoteStart.agent(context);
+                final String key =
+                        agent == null
+                                ? null
+                                : TaskCertifying.agentHolds(agent, certifiers, context.limits());
+                if (key == null) {
+                    err.println(
+                            "porelo: your agent holds no key that may certify a task of "
+                                    + project
+                                    + " (ssh-add it)");
+                    err.flush();
+                    return 65;
+                }
+                certifier =
+                        new AgentCertifier(
+                                key, java.util.Objects.requireNonNull(agent), context.limits());
+            }
+            keys.fill(
+                    project,
+                    purposeText,
+                    java.util.Objects.requireNonNull(count),
+                    KeyStock.until(java.util.Objects.requireNonNull(until)),
+                    certifier);
+            final List<KeyStock.Left> left = keys.left(project, purposeText);
+            out.println(left.size() + " certified key" + (left.size() == 1 ? "" : "s") + " left");
+            for (final KeyStock.Left each : left) {
+                out.println(each.name() + " until " + each.until());
+            }
+            out.flush();
+            return 0;
+        } catch (KeyStock.NoSuchProject ex) {
+            err.println("porelo: there is no project " + project + " here");
+            err.flush();
+            return 66;
+        } catch (KeyStock.VaultLocked ex) {
+            err.println("porelo: the vault is shut; run 'porelo vault unlock' first");
+            err.flush();
+            return 66;
+        } catch (KeyStock.BadParameter ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 64;
+        } catch (KeyStock.CertificateRefused | TaskCertification.Refused ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 65;
+        }
+    }
+
+    private Integer stockOnHost(
+            String host, String project, String purposeText, PrintWriter out, PrintWriter err) {
+        if (!host.matches(RemoteStart.HOST)) {
+            err.println("porelo: --host takes <login>@<host>");
+            err.flush();
+            return 64;
+        }
+        final @Nullable Path agent = RemoteStart.agent(context);
+        if (agent == null && !end) {
+            err.println("porelo: --host certifies with your agent, and none is running");
+            err.flush();
+            return 64;
+        }
+        if (TaskCertification.NO_PROJECT.equals(project)) {
+            err.println("porelo: a stock needs a project that names the keys that may certify it");
+            err.flush();
+            return 64;
+        }
+        final OrganizationHostPin.@Nullable Pin pin;
+        try {
+            pin = OrganizationHostPin.choose(host, OrganizationHostPin.ORGANIZATION.read(context));
+        } catch (OrganizationHostPin.Refused ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return ex.code();
+        } catch (java.io.IOException ex) {
+            err.println(
+                    "porelo: your organization could not be read; check it with porelo org --json");
+            err.flush();
+            return 69;
+        }
+        final List<String> arguments = new java.util.ArrayList<>();
+        arguments.addAll(List.of("task", "certify", "--stock=" + project, "--for=" + purposeText));
+        if (end) {
+            arguments.add("--end");
+        } else {
+            arguments.addAll(List.of("--certify-stdin", "--count=" + count, "--until=" + until));
+        }
+        try (RemoteStart.Connection connection = RemoteStart.connection(context, host, pin)) {
+            return new RemoteStart(
+                            connection.command(),
+                            agent == null ? Path.of("/nonexistent") : agent,
+                            pin,
+                            TaskCertification.validity(context),
+                            context.limits())
+                    .runStock(
+                            arguments,
+                            project,
+                            end ? 0 : java.util.Objects.requireNonNull(count),
+                            end
+                                    ? Instant.now()
+                                    : KeyStock.until(java.util.Objects.requireNonNull(until)),
+                            out,
+                            err);
+        } catch (java.io.IOException ex) {
+            err.println("porelo: could not reach " + host + ": " + ex.getMessage());
+            err.flush();
+            return 69;
         }
     }
 }

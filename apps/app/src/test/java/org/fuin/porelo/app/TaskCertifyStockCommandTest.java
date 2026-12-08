@@ -1,0 +1,212 @@
+package org.fuin.porelo.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.task.KeyStock;
+import org.fuin.porelo.app.testsupport.TestSshAgent;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
+
+/**
+ * Tests for {@code porelo task certify --stock}: the person's own agent certifies keys ahead for
+ * one purpose of a project, from the console, and {@code --end} drops what is left.
+ */
+class TaskCertifyStockCommandTest {
+
+    private static final String PURPOSE = "nightly build";
+
+    @TempDir Path dir;
+
+    @RegisterExtension final TestSshAgent agents = new TestSshAgent();
+
+    private PoreloContext context;
+
+    private final StringWriter out = new StringWriter();
+
+    private final StringWriter err = new StringWriter();
+
+    @BeforeEach
+    void machine() throws Exception {
+        PoreloContext.forgetAsked();
+        keygen("person");
+        final Path socket = dir.resolve("agent.sock");
+        agents.start(socket);
+        final ProcessBuilder add =
+                new ProcessBuilder("ssh-add", "-q", dir.resolve("person").toString());
+        add.environment().put("SSH_AUTH_SOCK", socket.toString());
+        assertThat(
+                        add.redirectErrorStream(true)
+                                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                                .start()
+                                .waitFor())
+                .isZero();
+        context =
+                new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(
+                                XdgPaths.of(
+                                        name ->
+                                                "XDG_RUNTIME_DIR".equals(name)
+                                                        ? dir.resolve("run").toString()
+                                                        : null,
+                                        dir.resolve("home")),
+                                dir.resolve("bin")),
+                        args -> 0,
+                        name -> "SSH_AUTH_SOCK".equals(name) ? socket.toString() : null);
+        PlacedFixture.place(
+                context,
+                "demo",
+                "project:\n  name: demo\n  security_class: guarded\n"
+                        + "image:\n  from: ubuntu:24.04\n"
+                        + "repositories:\n  app:\n    upstream: \"https://forge.example.org/team/app.git\"\n",
+                PlacedFixture.key("alice", personKey()));
+        context.vault().write(Map.of(), "passphrase".toCharArray());
+        context.requireOpener(() -> Optional.of("passphrase".toCharArray()));
+    }
+
+    @AfterEach
+    void forget() {
+        PoreloContext.forgetAsked();
+    }
+
+    @Test
+    void theCommandFillsAStockForThisMachineAndEndsItWithEnd() {
+        final String until = Instant.now().plus(Duration.ofDays(2)).toString();
+
+        assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "2", "--until", until))
+                .as(err.toString())
+                .isZero();
+
+        assertThat(out.toString()).contains("2 certified keys left").contains("ahead-");
+        final List<KeyStock.Left> left = KeyStock.of(context).left("demo", PURPOSE);
+        assertThat(left).hasSize(2);
+        assertThat(out.toString()).contains(left.get(0).name() + " until " + left.get(0).until());
+
+        out.getBuffer().setLength(0);
+        assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "2", "--until", until))
+                .as("the same count adds none")
+                .isZero();
+        assertThat(KeyStock.of(context).left("demo", PURPOSE)).isEqualTo(left);
+
+        assertThat(run("--stock", "demo", "--for", PURPOSE, "--end")).as(err.toString()).isZero();
+        assertThat(KeyStock.of(context).left("demo", PURPOSE)).isEmpty();
+    }
+
+    @Test
+    void withTheVaultShutFillingRefusesAndEndingStillWorks() {
+        final String until = Instant.now().plus(Duration.ofDays(2)).toString();
+        assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "1", "--until", until))
+                .isZero();
+        PoreloContext.forgetAsked();
+
+        assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "2", "--until", until))
+                .isEqualTo(66);
+        assertThat(err.toString()).contains("the vault is shut");
+        assertThat(KeyStock.of(context).left("demo", PURPOSE)).hasSize(1);
+        assertThat(run("--stock", "demo", "--for", PURPOSE, "--end")).isZero();
+        assertThat(KeyStock.of(context).left("demo", PURPOSE)).isEmpty();
+    }
+
+    @Test
+    void optionsThatDoNotFitAStockAreRefusedBeforeAnythingIsMade() {
+        final String until = Instant.now().plus(Duration.ofDays(2)).toString();
+        final List<List<String>> refused =
+                List.of(
+                        List.of("--stock", "demo", "fix", "--for", PURPOSE, "--end"),
+                        List.of("--stock", "demo", "--count", "1", "--until", until),
+                        List.of("--stock", "demo", "--for", "", "--count", "1", "--until", until),
+                        List.of(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                "a".repeat(201),
+                                "--count",
+                                "1",
+                                "--until",
+                                until),
+                        List.of("--stock", "demo", "--for", PURPOSE, "--until", until),
+                        List.of("--stock", "demo", "--for", PURPOSE, "--count", "1"),
+                        List.of(
+                                "--stock", "demo", "--for", PURPOSE, "--count", "0", "--until",
+                                until),
+                        List.of(
+                                "--stock", "demo", "--for", PURPOSE, "--count", "1", "--until",
+                                "soon"),
+                        List.of("--stock", "a,root", "--for", PURPOSE, "--end"),
+                        List.of("--stock", "demo", "--for", PURPOSE, "--end", "--count", "1"),
+                        List.of("--stock", "demo", "--project", "demo", "--for", PURPOSE, "--end"),
+                        List.of(
+                                "--stock", "default", "--host", "a@h", "--for", PURPOSE, "--count",
+                                "1", "--until", until),
+                        List.of("--for", PURPOSE),
+                        List.of());
+        for (final List<String> given : refused) {
+            err.getBuffer().setLength(0);
+            assertThat(run(given.toArray(String[]::new))).as(String.join(" ", given)).isEqualTo(64);
+            assertThat(err.toString()).as(String.join(" ", given)).startsWith("porelo: ");
+        }
+        assertThat(KeyStock.of(context).left("demo", PURPOSE)).isEmpty();
+    }
+
+    @Test
+    void aProjectThisMachineDoesNotHaveIsNamedAndNothingIsMade() {
+        final String until = Instant.now().plus(Duration.ofDays(2)).toString();
+
+        assertThat(run("--stock", "nope", "--for", PURPOSE, "--count", "1", "--until", until))
+                .isEqualTo(66);
+        assertThat(err.toString()).contains("there is no project nope here");
+    }
+
+    private int run(String... arguments) {
+        final CommandLine cli = PoreloCli.commandLine(context);
+        cli.setOut(new PrintWriter(out, true));
+        cli.setErr(new PrintWriter(err, true));
+        final String[] all = new String[arguments.length + 2];
+        all[0] = "task";
+        all[1] = "certify";
+        System.arraycopy(arguments, 0, all, 2, arguments.length);
+        return cli.execute(all);
+    }
+
+    private String personKey() throws Exception {
+        final String[] fields = Files.readString(dir.resolve("person.pub")).strip().split(" ");
+        return fields[0] + " " + fields[1];
+    }
+
+    private void keygen(String name) throws Exception {
+        assertThat(
+                        new ProcessBuilder(
+                                        "ssh-keygen",
+                                        "-q",
+                                        "-t",
+                                        "ed25519",
+                                        "-N",
+                                        "",
+                                        "-C",
+                                        name,
+                                        "-f",
+                                        dir.resolve(name).toString())
+                                .redirectErrorStream(true)
+                                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                                .start()
+                                .waitFor())
+                .isZero();
+    }
+}

@@ -121,16 +121,31 @@
           "name": "certifyStdin"
         },
         {
+          "name": "count"
+        },
+        {
+          "name": "end"
+        },
+        {
           "name": "host"
         },
         {
           "name": "projectOption"
         },
         {
+          "name": "purpose"
+        },
+        {
           "name": "spec"
         },
         {
+          "name": "stock"
+        },
+        {
           "name": "task"
+        },
+        {
+          "name": "until"
         }
       ],
       "methods": [

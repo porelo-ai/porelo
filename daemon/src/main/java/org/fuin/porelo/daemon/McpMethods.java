@@ -46,6 +46,11 @@ final class McpMethods {
                     "VerifyCommitSignature",
                     // A run begins for a task its start placed, never at a task's own asking.
                     "BeginRun",
+                    // The person's own certificates for tasks not yet started, never a task's.
+                    "KeyStock",
+                    "CertifyStock",
+                    "EndStock",
+                    "StockLeft",
                     // A host-credentialed query returns unfiltered server names for the operator.
                     "RoomMembers",
                     "RoomMembersPage",
