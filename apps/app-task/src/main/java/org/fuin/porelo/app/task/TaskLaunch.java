@@ -59,7 +59,6 @@ import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.PackagesNeed;
-import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RepositorySettingsText;
@@ -244,6 +243,9 @@ public final class TaskLaunch {
 
     /** What this launch learns, settles and makes; its own, never shared. */
     private final LaunchState launchState;
+
+    /** Decides whether the start's credentials are ready. */
+    private final StartCredentialChecks credentialChecks;
 
     /**
      * Settles the model with the provider and refuses one the start cannot take: a model that is no
@@ -496,6 +498,18 @@ public final class TaskLaunch {
         this.context = context;
         this.installedAgents = agents;
         this.launchState = new LaunchState(request);
+        this.credentialChecks =
+                new StartCredentialChecks(
+                        context,
+                        () -> launchState.request,
+                        this::credentials,
+                        this::wiring,
+                        () -> launchState.offer,
+                        () -> java.util.Optional.ofNullable(launchState.signIns),
+                        () -> launchState.waitForSignIn,
+                        this::startContainer,
+                        this::signInCommand,
+                        this::signIn);
         this.steps = steps;
         this.host = host;
         this.projects = projects;
@@ -745,19 +759,13 @@ public final class TaskLaunch {
         launchState.credentialCheckCode = 69;
         launchState.credentialRefusal = null;
         final StartRefusal refusal = credentialRefusalSteps(project, file, repository, reporter);
-        if (refusal != null) {
-            launchState.credentialCheckCode = refusal.exitCode();
-        }
+        launchState.credentialCheckCode = StartCredentialChecks.codeOf(refusal);
         return refusal;
     }
 
     /** Why a refused credential refuses, from what the check recorded of it. */
     private StartRefusal credentialReason() {
-        final CredentialRefusal refusal = launchState.credentialRefusal;
-        if (refusal == null) {
-            return StartRefusal.CREDENTIAL_REFUSED;
-        }
-        return refusal.locked() ? StartRefusal.VAULT_LOCKED : StartRefusal.SIGN_IN_NEEDED;
+        return StartCredentialChecks.reasonOf(launchState.credentialRefusal);
     }
 
     private @Nullable StartRefusal credentialRefusalSteps(
@@ -4045,7 +4053,7 @@ public final class TaskLaunch {
             if (refused == null) {
                 continue;
             }
-            if (ungrantedAuthorization(name)) {
+            if (credentialChecks.ungrantedAuthorization(name)) {
                 // Asked of a person too, not only said here: somebody else may be the one who
                 // can grant it.
                 AuthorizationsNeeded.raise(
@@ -6575,8 +6583,7 @@ public final class TaskLaunch {
      * @return Whether a credential that cannot be had refuses the start.
      */
     static boolean refusesWithoutCredential(org.fuin.porelo.wire.TaskMode mode) {
-        return mode == org.fuin.porelo.wire.TaskMode.UNATTENDED
-                || mode == org.fuin.porelo.wire.TaskMode.AGENT;
+        return StartCredentialChecks.refusesWithoutCredential(mode);
     }
 
     /**
@@ -7064,16 +7071,7 @@ public final class TaskLaunch {
             boolean logsIn,
             org.fuin.porelo.agent.api.@Nullable ProviderDefinition provider,
             String credential) {
-        final java.util.List<String> command = nextCommand(agent, logsIn, provider, credential);
-        if (command.isEmpty()) {
-            return "";
-        }
-        final String said = "'porelo " + String.join(" ", command) + "'";
-        return switch (command.get(1)) {
-            case "authorize" -> "Grant it first with " + said + "; ";
-            case "login" -> "Sign in first with " + said + "; ";
-            default -> "Store its key first with " + said + "; ";
-        };
+        return StartCredentialChecks.nextStep(agent, logsIn, provider, credential);
     }
 
     /**
@@ -7091,21 +7089,12 @@ public final class TaskLaunch {
             boolean logsIn,
             org.fuin.porelo.agent.api.@Nullable ProviderDefinition provider,
             String credential) {
-        if (provider != null && !provider.grant().isEmpty()) {
-            return java.util.List.of("vault", "authorize", provider.name());
-        }
-        if (agent != null && logsIn) {
-            return java.util.List.of("vault", "login", agent);
-        }
-        return credential.isEmpty()
-                ? java.util.List.of()
-                : java.util.List.of("vault", "put", credential);
+        return StartCredentialChecks.nextCommand(agent, logsIn, provider, credential);
     }
 
     /**
      * Returns the remedy for a credential a start lacks: the command a refusal would name, run on
-     * this terminal - its own code, which asks a key without echo or runs the agent's sign-in - and
-     * the credential looked for again after.
+     * this terminal, and the credential looked for again after.
      *
      * @param unavailable What is missing, as the refusal says it.
      * @param command The command's arguments after {@code porelo}.
@@ -7116,46 +7105,17 @@ public final class TaskLaunch {
             final String unavailable,
             final java.util.List<String> command,
             final java.util.function.BooleanSupplier holds) {
-        final String said = "porelo " + String.join(" ", command);
-        return new Offer.Remedy(
-                unavailable,
-                "Run '" + said + "' now?",
-                said,
-                "",
-                false,
-                () ->
-                        context.exec()
-                                        .applyAsInt(
-                                                java.util.stream.Stream.concat(
-                                                                java.util.stream.Stream.of(
-                                                                        PoreloBinary.path()),
-                                                                command.stream())
-                                                        .toList())
-                                == 0,
-                holds);
+        return credentialChecks.credentialRemedy(unavailable, command, holds);
     }
 
     private boolean refusesCredential(
             org.fuin.porelo.agent.api.@Nullable InstalledAgent agent, StartNotices notices) {
-        return printed(credentialRefusal(agent), notices);
+        return credentialChecks.refusesCredential(agent, notices);
     }
 
-    /**
-     * Says why the agent's credential cannot be brokered, and what to do about it.
-     *
-     * @param agent The task's agent, or {@code null}.
-     * @return The refusal, or {@code null} when it can be.
-     */
     private StartResult.@Nullable Refused credentialRefusal(
             org.fuin.porelo.agent.api.@Nullable InstalledAgent agent) {
-        final var refusal = credentials().unbrokerable(agent);
-        if (refusal == null) {
-            return null;
-        }
-        return new StartResult.Refused(
-                StartRefusal.CREDENTIAL_REFUSED,
-                java.util.List.of(refusal.reason(), refusal.remedy()),
-                false);
+        return credentialChecks.credentialRefusal(agent);
     }
 
     /**
@@ -7176,7 +7136,7 @@ public final class TaskLaunch {
      * @param notices Where its lines are said, each as a warning.
      * @return Whether there was one.
      */
-    private static boolean printed(
+    static boolean printed(
             final StartResult.@Nullable Refused refused, final StartNotices notices) {
         if (refused == null) {
             return false;
@@ -7278,102 +7238,7 @@ public final class TaskLaunch {
     /** Refuses every missing non-model credential before considering a wait on the agent. */
     private boolean refusesOtherCredentials(
             Project project, org.fuin.porelo.wire.TaskMode mode, StartNotices notices) {
-        return printed(otherCredentialsRefusal(project, mode), notices);
-    }
-
-    /**
-     * Refuses every missing non-model credential before considering a wait on the agent.
-     *
-     * @param project The project the start reads.
-     * @param mode How the task is to run.
-     * @return The refusal, or {@code null} when none is missing.
-     */
-    private StartResult.@Nullable Refused otherCredentialsRefusal(
-            Project project, org.fuin.porelo.wire.TaskMode mode) {
-        // A destination nobody declared refuses a start in every mode, before whether its
-        // credential is there: the same words and the same rule the launch and CanStart answer
-        // with, so the earlier check cannot say it otherwise.
-        final String undeclared =
-                StartCheck.undeclared(
-                        context,
-                        launchState.request.projectFile(),
-                        launchState.request.credentials());
-        if (undeclared != null) {
-            return new StartResult.Refused(
-                    StartRefusal.CREDENTIAL_REFUSED,
-                    java.util.List.of(
-                            undeclared.substring(undeclared.indexOf('\n') + 1),
-                            "nothing was created; declare it in "
-                                    + context.paths().xdg().data().resolve("destinations")
-                                    + ", or correct what names it"),
-                    false);
-        }
-        if (mode != org.fuin.porelo.wire.TaskMode.UNATTENDED) {
-            return null;
-        }
-        final java.util.Set<String> names =
-                new java.util.LinkedHashSet<>(project.credentials().keySet());
-        names.addAll(launchState.request.credentials().keySet());
-        for (final String name : names) {
-            final StartCredentials.State state =
-                    CredentialWiring.credentialUnavailable(context.namedCredentials(), name);
-            if (state == StartCredentials.State.PRESENT && authorizationMissing(name)) {
-                // Asked of a person too, not only said here, in the launch's words: somebody else
-                // may be the one who can grant it.
-                AuthorizationsNeeded.raise(
-                        context,
-                        name,
-                        startContainer(project),
-                        project.name(),
-                        AuthorizationsNeeded.NEVER);
-                return new StartResult.Refused(
-                        StartRefusal.CREDENTIAL_REFUSED,
-                        java.util.List.of(
-                                "credential '"
-                                        + name
-                                        + "': nobody has granted it yet; a person authorizes it once with"
-                                        + " 'porelo vault authorize "
-                                        + name
-                                        + "'",
-                                UNATTENDED_REFUSED),
-                        false);
-            }
-            if (state != StartCredentials.State.PRESENT) {
-                if (state == StartCredentials.State.VAULT_LOCKED) {
-                    launchState.credentialRefusal = new CredentialRefusal("", true, null);
-                }
-                return new StartResult.Refused(
-                        state == StartCredentials.State.VAULT_LOCKED
-                                ? StartRefusal.VAULT_LOCKED
-                                : StartRefusal.CREDENTIAL_REFUSED,
-                        java.util.List.of(
-                                "the project names credential '"
-                                        + name
-                                        + "', and "
-                                        + CredentialWiring.reason(state, name),
-                                UNATTENDED_REFUSED),
-                        false);
-            }
-        }
-        return null;
-    }
-
-    /** What a refusal of an unattended start for a credential says last. */
-    private static final String UNATTENDED_REFUSED =
-            "nothing was created; an unattended run cannot ask anybody, so it is refused rather than started to fail";
-
-    /** Other missing credentials cannot be repaired by the agent's sign-in. */
-    private boolean otherCredentialsPresent(Project project) {
-        final java.util.Set<String> names =
-                new java.util.LinkedHashSet<>(project.credentials().keySet());
-        names.addAll(launchState.request.credentials().keySet());
-        return names.stream()
-                .allMatch(
-                        name ->
-                                CredentialWiring.credentialUnavailable(
-                                                        context.namedCredentials(), name)
-                                                == StartCredentials.State.PRESENT
-                                        && !authorizationMissing(name));
+        return taken(credentialChecks.refusesOtherCredentials(project, mode, notices));
     }
 
     /**
@@ -7386,123 +7251,9 @@ public final class TaskLaunch {
             Project project,
             org.fuin.porelo.wire.TaskMode mode,
             LaunchReporter reporter) {
-        return printed(
-                recordedCredentialsRefusal(profile, container, project, mode, reporter.err()),
-                reporter.notices());
-    }
-
-    /**
-     * Refuses a stopped task whose recorded agent's credential is missing, as {@link
-     * #refusesRecordedCredentials} does.
-     *
-     * @param asking Where a shut vault asks to be opened.
-     * @return The refusal, saying nothing where the daemon's sign-in registry answers it; or {@code
-     *     null} when the task may start.
-     */
-    private StartResult.@Nullable Refused recordedCredentialsRefusal(
-            org.fuin.porelo.wire.TaskProfile profile,
-            String container,
-            Project project,
-            org.fuin.porelo.wire.TaskMode mode,
-            PrintWriter asking) {
-        if (!refusesWithoutCredential(mode)) {
-            return null;
-        }
-        final String agent = profile.agent();
-        final String provider = profile.provider();
-        context.openIfShut(
-                provider != null
-                        || !project.credentials().isEmpty()
-                        || !launchState.request.credentials().isEmpty(),
-                true,
-                asking);
-        final StartResult.Refused others = otherCredentialsRefusal(project, mode);
-        if (others != null) {
-            return others;
-        }
-        if (agent == null || provider == null) {
-            return null;
-        }
-        // The broker's original key wins over a provider alias.
-        final Path runtime = context.paths().tasks().containerState(container);
-        final TaskHelpers helpers =
-                TaskHelpers.readFrom(
-                        java.nio.file.Files.isDirectory(runtime)
-                                ? runtime
-                                : context.paths().tasks().taskRecord(container));
-        final String recordedKey = brokerCredential(helpers);
-        final String[] unsaid = {null};
-        final java.util.function.Supplier<StartCredentials.State> available =
-                () -> {
-                    unsaid[0] = null;
-                    if (recordedKey != null) {
-                        return CredentialWiring.credentialUnavailable(context, recordedKey);
-                    }
-                    final var stored = context.readableCredentials();
-                    if (stored.isEmpty()) {
-                        return StartCredentials.State.VAULT_LOCKED;
-                    }
-                    final var definition = context.providers().get(provider);
-                    try {
-                        return definition != null
-                                        && new ProviderCredentials(context)
-                                                .held(
-                                                        definition,
-                                                        launchState.request.credentialType(),
-                                                        java.util.List.of())
-                                                .isPresent()
-                                ? StartCredentials.State.PRESENT
-                                : StartCredentials.State.MISSING;
-                    } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
-                        unsaid[0] = ex.getMessage();
-                        return StartCredentials.State.MISSING;
-                    }
-                };
-        final StartCredentials.Refusal refusal =
-                StartCredentials.check(
-                        agent,
-                        available,
-                        launchState.signIns,
-                        launchState.waitForSignIn && otherCredentialsPresent(project));
-        if (refusal == null) {
-            return null;
-        }
-        launchState.credentialRefusal =
-                new CredentialRefusal(
-                        agent,
-                        refusal.state() == StartCredentials.State.VAULT_LOCKED,
-                        refusal.running());
-        if (launchState.signIns != null) {
-            // The daemon answers it with the sign-in it waits for, in words of its own.
-            return new StartResult.Refused(credentialReason(), java.util.List.of(), false);
-        }
-        return new StartResult.Refused(
-                credentialReason(),
-                java.util.List.of(
-                        String.valueOf(
-                                CredentialWiring.reason(
-                                        refusal.state(),
-                                        recordedKey == null ? provider : recordedKey,
-                                        unsaid[0])),
-                        "nothing was created; "
-                                + nextStep(
-                                        agent,
-                                        false,
-                                        context.providers().get(provider),
-                                        recordedKey == null ? provider : recordedKey)),
-                false);
-    }
-
-    private static @Nullable String brokerCredential(TaskHelpers helpers) {
-        for (final TaskHelpers.Helper helper : helpers.helpers()) {
-            if ("vault".equals(helper.name())) {
-                final int option = helper.command().indexOf("--credential");
-                if (option >= 0 && option + 1 < helper.command().size()) {
-                    return helper.command().get(option + 1);
-                }
-            }
-        }
-        return null;
+        return taken(
+                credentialChecks.refusesRecordedCredentials(
+                        profile, container, project, mode, reporter));
     }
 
     /** Keeps terminal remedies and words on the same gate the daemon reads as values. */
@@ -7511,111 +7262,20 @@ public final class TaskLaunch {
             Project project,
             org.fuin.porelo.wire.TaskMode mode,
             LaunchReporter reporter) {
-        return printed(
-                startCredentialsRefusal(agent, project, mode, reporter.notices(), reporter.err()),
-                reporter.notices());
+        return taken(credentialChecks.refusesStartCredentials(agent, project, mode, reporter));
     }
 
     /**
-     * Keeps terminal remedies and words on the same gate the daemon reads as values, as {@link
-     * #refusesStartCredentials} does.
+     * Keeps what a check recorded of a refused credential where the daemon reads it.
      *
-     * @param notices Where a credential put in place is said.
-     * @param asking Where a shut vault asks to be opened and a remedy is offered.
-     * @return The refusal, saying nothing where the daemon's sign-in registry answers it; or {@code
-     *     null} when the task may start.
+     * @param verdict What the check found.
+     * @return Whether it refuses the start.
      */
-    private StartResult.@Nullable Refused startCredentialsRefusal(
-            @Nullable InstalledAgent agent,
-            Project project,
-            org.fuin.porelo.wire.TaskMode mode,
-            StartNotices notices,
-            PrintWriter asking) {
-        if (!refusesWithoutCredential(mode)) {
-            return null;
+    private boolean taken(StartCredentialChecks.Verdict verdict) {
+        if (verdict.credential() != null) {
+            launchState.credentialRefusal = verdict.credential();
         }
-        context.openIfShut(
-                !project.credentials().isEmpty()
-                        || !launchState.request.credentials().isEmpty()
-                        || wiring().unavailableFor(agent) != StartCredentials.State.PRESENT,
-                true,
-                asking);
-        final StartResult.Refused others = otherCredentialsRefusal(project, mode);
-        if (others != null) {
-            return others;
-        }
-        final StartResult.Refused unbrokerable = credentialRefusal(agent);
-        if (unbrokerable != null) {
-            return unbrokerable;
-        }
-        if (agent == null) {
-            return null;
-        }
-        final StartCredentials.Refusal refusal =
-                StartCredentials.check(
-                        agent.name(),
-                        () -> wiring().unavailableFor(agent),
-                        launchState.signIns,
-                        launchState.waitForSignIn && otherCredentialsPresent(project));
-        if (refusal == null) {
-            return null;
-        }
-        launchState.credentialRefusal =
-                new CredentialRefusal(
-                        agent.name(),
-                        refusal.state() == StartCredentials.State.VAULT_LOCKED,
-                        refusal.running());
-        if (launchState.signIns != null) {
-            // The daemon answers it with the sign-in it waits for, in words of its own.
-            return new StartResult.Refused(credentialReason(), java.util.List.of(), false);
-        }
-        final String unavailable =
-                java.util.Objects.requireNonNull(
-                        CredentialWiring.reason(
-                                refusal.state(),
-                                credentials().credentialLabel(agent),
-                                credentials().refusal()),
-                        "a refused credential has a reason");
-        final java.util.List<String> command =
-                launchState.offer == Offer.NOBODY ? java.util.List.of() : signInCommand(agent);
-        if (!command.isEmpty()
-                && launchState.offer.resolve(
-                        credentialRemedy(
-                                unavailable,
-                                command,
-                                () ->
-                                        wiring().unavailableFor(agent)
-                                                == StartCredentials.State.PRESENT),
-                        asking)) {
-            launchState.credentialRefusal = null;
-            notices.notice(
-                    Notice.said(
-                            "credential "
-                                    + String.join(" ", command.subList(1, command.size()))
-                                    + " - in place"));
-            notices.flush();
-            return null;
-        }
-        launchState.credentialRefusal =
-                new CredentialRefusal(
-                        agent.name(),
-                        refusal.state() == StartCredentials.State.VAULT_LOCKED,
-                        refusal.running());
-        if (command.isEmpty()) {
-            return new StartResult.Refused(
-                    credentialReason(),
-                    java.util.List.of(
-                            unavailable,
-                            "nothing was created; "
-                                    + (mode == org.fuin.porelo.wire.TaskMode.UNATTENDED
-                                            ? "an unattended run cannot ask anybody, so it is refused rather than started to fail. "
-                                                    + signIn(agent).replaceFirst("; $", "")
-                                            : "the agent would start without a credential and fail on its first request. "
-                                                    + signIn(agent)
-                                                    + "'--attach shell' starts the task without one.")),
-                    false);
-        }
-        return new StartResult.Refused(credentialReason(), java.util.List.of(), true);
+        return verdict.refuses();
     }
 
     private CredentialChoice credentials() {
@@ -7640,34 +7300,13 @@ public final class TaskLaunch {
      * @param name The credential's vault entry.
      * @return Why it could not be bought, or {@code null} when it could or is not of that kind.
      */
-    /** A declared grant is usable only after its authorization has been stored. */
-    private boolean authorizationMissing(String name) {
-        return ungrantedAuthorization(name) && !authorizationStored(name);
-    }
-
-    private boolean authorizationStored(String name) {
-        return context.opener()
-                .map(
-                        opener ->
-                                context.vault()
-                                        .read(opener)
-                                        .containsKey(TaskSecrets.GRANT_PREFIX + name))
-                .orElse(false);
-    }
-
-    private boolean ungrantedAuthorization(String name) {
-        final org.fuin.porelo.vault.VaultEntry entry =
-                context.namedCredentials().map(stored -> stored.get(name)).orElse(null);
-        return entry != null && org.fuin.porelo.supervisor.Grants.isGrant(entry.type());
-    }
-
     private @Nullable String purchaseRefused(String name) {
         final org.fuin.porelo.vault.VaultEntry entry =
                 context.namedCredentials().map(stored -> stored.get(name)).orElse(null);
         if (entry != null && org.fuin.porelo.supervisor.Grants.isGrant(entry.type())) {
             // Only whether a person has granted it: spending it here could rotate it under the
             // broker.
-            final boolean granted = authorizationStored(name);
+            final boolean granted = credentialChecks.authorizationStored(name);
             return granted
                     ? null
                     : "nobody has granted it yet; a person authorizes it once with 'porelo vault authorize "
