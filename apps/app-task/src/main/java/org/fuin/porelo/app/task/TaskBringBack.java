@@ -3,25 +3,14 @@ package org.fuin.porelo.app.task;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.function.Supplier;
-import org.fuin.porelo.agent.api.InstalledAgent;
-import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHelpers;
-import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.base.TaskReservations;
-import org.fuin.porelo.app.base.TaskResult;
-import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartStep;
-import org.fuin.porelo.app.model.TaskBase;
-import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
-import org.fuin.porelo.app.model.TaskSession;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.Project;
@@ -89,7 +78,10 @@ final class TaskBringBack {
         this.context = context;
         this.request = request;
         this.ports = ports;
-        this.runEnded = runEnded == null ? this::runEndedOnMachine : runEnded;
+        this.runEnded =
+                runEnded == null
+                        ? container -> RunEndedReading.onMachine(context, ports, container)
+                        : runEnded;
     }
 
     /**
@@ -145,7 +137,7 @@ final class TaskBringBack {
      * with the reason, whose exit code the answer carries; {@code action} is the word the contract
      * calls the refusal by, or {@code null} for one it names none for.
      */
-    private static BringBackOutcome.Refused refused(
+    static BringBackOutcome.Refused refused(
             final LaunchReporter reporter,
             final String container,
             final String project,
@@ -194,278 +186,13 @@ final class TaskBringBack {
             }
             return new BringBackOutcome.NotThere();
         }
-        if (request.prompt() != null
-                || ports.opening() != null
-                || !goingIn && ports.continuesFromInbox(container)) {
-            NoAgent.requireAgent(context, container);
-        }
-        if (request.shortName() != null) {
-            final Optional<String> immutable =
-                    TaskIdentities.shortNameRefusal(
-                            new TaskIdentities(context).read(summary.get()), request.shortName());
-            if (immutable.isPresent()) {
-                return refused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.TASK_KEPT_AS_MADE,
-                        null,
-                        container + ": " + immutable.orElseThrow());
-            }
-        }
-        ports.reserveTask(project, container, err);
-        // Refused by the launch: a stopped task needs 'ssh-keygen -Y' as a new one does. A running
-        // one is only gone into, which needs no signature.
-        if (!summary.get().running()
-                && org.fuin.porelo.app.base.OpenSshFloor.ask(context.runner())
-                        instanceof org.fuin.porelo.app.base.OpenSshFloor.TooOld) {
-            return new BringBackOutcome.NotThere();
-        }
-        final String theirs = TaskInventory.ofAnotherProject(summary.get(), project.name());
-        if (theirs != null) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    StartRefusal.TASK_OF_ANOTHER_PROJECT,
-                    null,
-                    theirs);
-        }
-        ports.startingBranch(TaskBase.recorded(context, container));
-        // The parts it recorded stay, and a place given to a start that brings it back is its
-        // run's, never dropped.
-        final String moved = ports.broughtBackAt(container);
-        if (moved != null) {
-            final TaskLaunch.PartsRefused partsRefused = ports.partsRefused();
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    partsRefused != null && partsRefused.rule() != null
-                            ? StartRefusal.PARTS_BROKEN
-                            : StartRefusal.RIGHTS_CHANGED,
-                    null,
-                    container + ": " + moved);
-        }
-        // Its branch at the forge was settled when it was created and recorded; one handed to a
-        // start that brings it back would change nothing, and say nothing.
-        if (request.branch() != null
-                || (request.base() != null && "FROM".equals(request.base().source()))) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    StartRefusal.TASK_KEPT_AS_MADE,
-                    null,
-                    container
-                            + " was started with its branch, which stays as it was; start a new task"
-                            + " for another branch");
-        }
-        // Fixed when it was created, as its agent was set up then, and handed to its agent again
-        // from its record; a different number handed to a start that brings it back would change
-        // nothing, and say nothing.
-        final int kept = keptSubagents(container);
-        if (request.subagents() != null && request.subagents() != kept) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    StartRefusal.TASK_KEPT_AS_MADE,
-                    null,
-                    container
-                            + " was started with --subagents "
-                            + kept
-                            + ", which stays as it was; start it again without --subagents, or"
-                            + " remove it and start a new task");
-        }
-        // A task's values were fixed when it was created, in its environment and its record; a
-        // value handed to a start that brings it back would change neither, and said nothing.
-        if (!request.parameters().isEmpty()) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    StartRefusal.TASK_KEPT_AS_MADE,
-                    null,
-                    container
-                            + " was started with its values, which stay as they were; start it"
-                            + " again without --set, --set-file and --set-env, or remove it and start"
-                            + " a new task");
-        }
-        // Its files were written and mounted when it was made; a start that brings it back changes
-        // none of them.
-        if (!request.given().isEmpty()) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    StartRefusal.TASK_KEPT_AS_MADE,
-                    null,
-                    container
-                            + " was started with the files it was given, which stay as they were;"
-                            + " start it again without --given, or remove it and start a new task");
-        }
-        // Its box was mounted when it was made, under the name it was made with.
-        if (request.result() != null) {
-            final String keptResult = new TaskResult(context.paths()).name(container);
-            if (!request.result().equals(keptResult)) {
-                return refused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.TASK_KEPT_AS_MADE,
-                        null,
-                        container
-                                + (keptResult == null
-                                        ? " was started without --result"
-                                        : " was started with --result " + keptResult)
-                                + ", which stays as it was; start it again without --result, or"
-                                + " remove it and start a new task");
-            }
-        }
-        if (request.stopOnExit() || request.endWithAgent()) {
-            final TaskProfile profile = ports.keptProfile(container);
-            if (profile == null
-                    || (request.stopOnExit() && !profile.stopOnExit())
-                    || (request.endWithAgent() && !profile.endWithAgent())) {
-                return refused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.TASK_KEPT_AS_MADE,
-                        null,
-                        container
-                                + " keeps the session end choices it was started with; start it"
-                                + " again without --stop-on-exit and --end-with-agent, or give a"
-                                + " new task name");
-            }
-        }
-        if (request.model() != null) {
-            final TaskProfile profile = ports.keptProfile(container);
-            if (profile != null && !request.model().equals(profile.model())) {
-                return refused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.TASK_KEPT_AS_MADE,
-                        null,
-                        container
-                                + " was started with "
-                                + (profile.model() == null
-                                        ? "the agent's default model"
-                                        : "model '" + profile.model() + "'")
-                                + "; start it again without --model, or give a new task name to use"
-                                + " another model");
-            }
-        }
-        // Handed to its agent again from its record, which its agent, updated since, may no longer
-        // take: refused before the task is brought back, since it keeps its effort.
-        final String gone = recordedEffortGone(container);
-        if (gone != null) {
-            return refused(
-                    reporter, container, project.name(), StartRefusal.EFFORT_GONE, null, gone);
-        }
-        // Handed to its agent again from its record, as its model is: another would change
-        // nothing, and say nothing.
-        if (request.effort() != null) {
-            final TaskProfile profile = ports.keptProfile(container);
-            if (profile != null && !request.effort().equals(profile.effort())) {
-                return refused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.TASK_KEPT_AS_MADE,
-                        null,
-                        container
-                                + " was started with "
-                                + (profile.effort() == null
-                                        ? "no effort"
-                                        : "effort '" + profile.effort() + "'")
-                                + "; start it again without --effort, or give a new task name to"
-                                + " use another effort");
-            }
-        }
-        // A task's repository was fixed when it was created and cannot change, so a caller that
-        // names a different one believes something false about work it is about to resume - and
-        // would then look for that work where it is not. Ignoring it silently is the one answer
-        // that leaves them believing it; the recorded one wins either way, so this says so rather
-        // than acting on either.
-        final String named;
-        try {
-            named =
-                    request.repository() == null || request.repository().isBlank()
-                            ? request.repository()
-                            : GateSupport.repository(project, request.repository()).name();
-        } catch (ProjectException ex) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    StartRefusal.WRONG_USE,
-                    null,
-                    String.valueOf(ex.getMessage()));
+        final BringBackOutcome kept =
+                new BringBackChecks(context, ports)
+                        .refusal(request, reporter, goingIn, project, container, summary.get());
+        if (kept != null) {
+            return kept;
         }
         final String recorded = summary.get().repository();
-        if (named != null
-                && !named.isBlank()
-                && recorded != null
-                && !recorded.isBlank()
-                && !named.equals(recorded)) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    StartRefusal.TASK_KEPT_AS_MADE,
-                    null,
-                    container
-                            + " works on '"
-                            + recorded
-                            + "', not '"
-                            + named
-                            + "'. A task's repository is fixed when the task is created.");
-        }
-        final String otherKind = otherKind(container);
-        if (otherKind != null) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    StartRefusal.TASK_KEPT_AS_MADE,
-                    null,
-                    otherKind);
-        }
-
-        if (!(summary.get().running() && goingIn && request.prompt() == null)) {
-            // Its last run's record, session and result, which this start replaces.
-            final RunSettling.Before before;
-            try {
-                before =
-                        RunSettling.of(context).keepBeforeStart(container, summary.get().running());
-            } catch (java.io.IOException ex) {
-                return refused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.LAST_RUN_NOT_KEPT,
-                        null,
-                        "what the last run of "
-                                + container
-                                + " left could not be kept, so it was not started: "
-                                + ex.getMessage());
-            }
-            if (before == RunSettling.Before.TOO_SOON) {
-                return refused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.LAST_RUN_JUST_ENDED,
-                        null,
-                        "the last run of "
-                                + container
-                                + " ended just now and how cannot be read yet; start it again in"
-                                + " about ten seconds");
-            }
-        }
 
         if (summary.get().running()) {
             return running(reporter, goingIn, container, project);
@@ -840,173 +567,5 @@ final class TaskBringBack {
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
             default -> null;
         };
-    }
-
-    /**
-     * Says why an existing task cannot be brought back as this start asks, when it was made the
-     * other kind: one that reads its whole project, or one with a gate on one repository.
-     *
-     * <p>Its kind was fixed when it was made, by what its container mounts: a gated task brought
-     * back for reading would still hold its gate, its token and its certificate, and a reading task
-     * brought back for one repository still has none of them. Read from the directory of what it
-     * reads, which is there from before its container until its removal.
-     *
-     * @param container The existing task.
-     * @return The refusal, a usage error, or {@code null} when the start asks for its own kind.
-     */
-    private @Nullable String otherKind(final String container) {
-        final TaskRepositories made = new TaskRepositories(context.paths(), container);
-        final boolean reads = made.exists();
-        if (request.reads() && !reads) {
-            final String option = request.readOnly() ? "--read-only" : "--all-repositories";
-            return container
-                    + " was made to work on one repository and stays so; start a new task with "
-                    + option
-                    + " under another name to "
-                    + (request.readOnly() ? "read its repository" : "read every repository");
-        }
-        if (made.single()) {
-            // Made read only on its repository: named again, or by its name alone, it comes back.
-            if (request.allRepositories() || request.noGate()) {
-                return container
-                        + " was made to read one repository and stays so; start it again without "
-                        + (request.noGate() ? "--no-gate" : "--all-repositories")
-                        + ", or start a new task under another name";
-            }
-            return null;
-        }
-        if (reads && request.readOnly()) {
-            return container
-                    + " was made to read every repository and stays so; start it again without"
-                    + " --read-only, or start a new task under another name";
-        }
-        final boolean namesOne =
-                request.repository() != null && !request.repository().isBlank() || request.noGate();
-        if (reads && namesOne) {
-            return container
-                    + " was made to read every repository and stays so; start it again without "
-                    + (request.noGate() ? "--no-gate" : "--repository")
-                    + ", or start a new task under another name";
-        }
-        return null;
-    }
-
-    /**
-     * Returns the number of subagents a task's start settled, as its record keeps it.
-     *
-     * @param container The task's container.
-     * @return The number; 0 for a task whose record does not say, which is what it was told.
-     */
-    private int keptSubagents(final String container) {
-        final TaskProfile profile = ports.keptProfile(container);
-        return profile == null ? 0 : profile.subagents();
-    }
-
-    /**
-     * Says why a task's recorded effort cannot be handed to its agent as installed now, if it
-     * cannot.
-     *
-     * @param container The task's container.
-     * @return The refusal, or {@code null} when it has none, the agent still takes it, or the agent
-     *     is not installed (refused where that is).
-     */
-    private @Nullable String recordedEffortGone(final String container) {
-        final TaskProfile profile = ports.keptProfile(container);
-        if (profile == null || profile.effort() == null || profile.agent() == null) {
-            return null;
-        }
-        try (InstalledAgents agents = ports.installedAgents().get()) {
-            final InstalledAgent agent = agents.find(profile.agent()).orElse(null);
-            return agent == null
-                    ? null
-                    : TaskSession.effortGone(container, agent.definition(), profile.effort());
-        } catch (org.fuin.porelo.agent.api.AgentException ex) {
-            // An agent that cannot be asked is refused where it is started, in its own words.
-            return null;
-        }
-    }
-
-    /**
-     * Says whether the agent of a task whose container is up has ended its run, by the reading the
-     * task list takes for {@code ENDED}, and with nothing of it still live.
-     *
-     * <p>That reading alone let a second agent start beside a live one: an end at the time limit is
-     * recorded before the stop that may fail, a log can read as ended while its waiter still waits,
-     * and a person's agent in the task's session writes no log at all. So a run counts as ended
-     * only when nothing waits on it and no agent runs in the container; what cannot be read counts
-     * as running, and the start then refuses.
-     */
-    private boolean runEndedOnMachine(final String container) {
-        final TaskProfile profile = ports.keptProfile(container);
-        if (profile == null || profile.agent() == null) {
-            return false;
-        }
-        final Path state = context.paths().tasks().containerState(container);
-        if (AgentEnding.of(context).about(container, true, profile.agent(), state) == null) {
-            return false;
-        }
-        return !RunLimit.mayBeWaitedOn(state, RunLimit.Waiter::alive)
-                && !agentMayRunIn(context, ports.installedAgents(), container, profile.agent());
-    }
-
-    /**
-     * Says whether the task's agent may run in its container: a process of its binary is there,
-     * started by a run or by a person in the session alike, or the container's processes or the
-     * agent's binary cannot be read.
-     *
-     * @param context The machine.
-     * @param agents Where the installed agents come from.
-     * @param container The task's container.
-     * @param agent The task's agent.
-     * @return {@code true} when it may.
-     */
-    static boolean agentMayRunIn(
-            final PoreloContext context,
-            final Supplier<InstalledAgents> agents,
-            final String container,
-            final String agent) {
-        final String binary = agentBinaryName(agents, agent);
-        if (binary == null) {
-            return true;
-        }
-        final Optional<java.util.List<java.util.List<String>>> processes =
-                context.podman().processes(container);
-        return processes.isEmpty()
-                || processes.get().stream().anyMatch(words -> runsBinary(words, binary));
-    }
-
-    /** Returns the bare name of an installed agent's binary, or {@code null} when none is read. */
-    private static @Nullable String agentBinaryName(
-            final Supplier<InstalledAgents> agents, final String agent) {
-        try (InstalledAgents installed = agents.get()) {
-            return installed.find(agent).map(found -> found.definition().binary()).orElse(null);
-        } catch (RuntimeException ex) {
-            // An agent that cannot be asked has no binary to tell its process by.
-            return null;
-        }
-    }
-
-    /**
-     * Says whether a process runs a binary: by any of its words, which may be the binary's path
-     * after an interpreter and its options, a script named after it, or the title the program gave
-     * itself. A tmux process is not the agent, though its command line may name the agent it
-     * started.
-     */
-    private static boolean runsBinary(final java.util.List<String> words, final String binary) {
-        if (words.isEmpty() || baseName(words.get(0)).equals("tmux")) {
-            return false;
-        }
-        return words.stream()
-                .map(TaskBringBack::baseName)
-                .anyMatch(
-                        name ->
-                                name.equals(binary)
-                                        || name.equals(binary + ".js")
-                                        || name.equals(binary + ".mjs")
-                                        || name.equals(binary + ".cjs"));
-    }
-
-    private static String baseName(final String word) {
-        return word.substring(word.lastIndexOf('/') + 1);
     }
 }

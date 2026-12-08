@@ -145,7 +145,7 @@ class StartCredentialChecksTest {
         assertThat(verdict.refused().reason()).isEqualTo(StartRefusal.VAULT_LOCKED);
         assertThat(verdict.credential())
                 .isEqualTo(new TaskLaunch.CredentialRefusal("", true, null));
-        assertThat(StartCredentialChecks.reasonOf(verdict.credential()))
+        assertThat(StartCredentialRefusals.reasonOf(verdict.credential()))
                 .isEqualTo(StartRefusal.VAULT_LOCKED);
     }
 
@@ -233,8 +233,8 @@ class StartCredentialChecksTest {
 
     @Test
     void theExitCodeIsTheRefusalsOwnOrTheDefault() {
-        assertThat(StartCredentialChecks.codeOf(null)).isEqualTo(69);
-        assertThat(StartCredentialChecks.codeOf(StartRefusal.WRONG_USE))
+        assertThat(StartCredentialRefusals.codeOf(null)).isEqualTo(69);
+        assertThat(StartCredentialRefusals.codeOf(StartRefusal.WRONG_USE))
                 .isEqualTo(StartRefusal.WRONG_USE.exitCode());
     }
 }

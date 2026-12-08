@@ -71,12 +71,12 @@ class CredentialWiringTest {
         // refusal for a missing agent two checks later already argues this exact case: a person who
         // asked for an agent must not be handed something that is not one.
         assertThat(
-                        StartCredentialChecks.refusesWithoutCredential(
+                        StartCredentialRefusals.refusesWithoutCredential(
                                 org.fuin.porelo.wire.TaskMode.AGENT))
                 .as("--attach agent asked for the agent itself")
                 .isTrue();
         assertThat(
-                        StartCredentialChecks.refusesWithoutCredential(
+                        StartCredentialRefusals.refusesWithoutCredential(
                                 org.fuin.porelo.wire.TaskMode.UNATTENDED))
                 .as("nobody is watching an unattended run")
                 .isTrue();
@@ -89,7 +89,7 @@ class CredentialWiringTest {
         // shell task is for, and it is the fallback the agent refusal points people at - so
         // refusing it too would close the door the message holds open.
         assertThat(
-                        StartCredentialChecks.refusesWithoutCredential(
+                        StartCredentialRefusals.refusesWithoutCredential(
                                 org.fuin.porelo.wire.TaskMode.SHELL))
                 .isFalse();
     }
@@ -122,11 +122,11 @@ class CredentialWiringTest {
                         """),
                         "openrouter.yaml");
 
-        assertThat(StartCredentialChecks.nextStep(null, false, providerA, "provider-a"))
+        assertThat(StartCredentialRefusals.nextStep(null, false, providerA, "provider-a"))
                 .isEqualTo("Grant it first with 'porelo vault authorize provider-a'; ");
-        assertThat(StartCredentialChecks.nextStep("agent-a", true, null, "provider-a"))
+        assertThat(StartCredentialRefusals.nextStep("agent-a", true, null, "provider-a"))
                 .isEqualTo("Sign in first with 'porelo vault login agent-a'; ");
-        assertThat(StartCredentialChecks.nextStep("pi", false, openrouter, "openrouter"))
+        assertThat(StartCredentialRefusals.nextStep("pi", false, openrouter, "openrouter"))
                 .isEqualTo("Store its key first with 'porelo vault put openrouter'; ");
     }
 

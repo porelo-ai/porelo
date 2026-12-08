@@ -43,13 +43,13 @@ class TaskStartValuesTest {
                 state.resolve(TaskInventory.PARAMETERS_FILE),
                 "{\"DEPLOY_ID\":{\"values\":[\"FAKEdeploy1234\"],\"origin\":\"command line\"}}");
 
-        final CommandMask mask = new CommandMask(AgentRun.startValues(paths, TASK));
+        final CommandMask mask = new CommandMask(AgentRunSettling.startValues(paths, TASK));
 
         assertThat(mask.mask("echo FAKEdeploy1234")).isEqualTo("echo ***");
     }
 
     @Test
     void aTaskWithoutARecordOfItsValuesHasNone() {
-        assertThat(AgentRun.startValues(paths(), TASK)).isEmpty();
+        assertThat(AgentRunSettling.startValues(paths(), TASK)).isEmpty();
     }
 }

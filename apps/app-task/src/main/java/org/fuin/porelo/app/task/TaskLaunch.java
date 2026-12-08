@@ -939,13 +939,13 @@ public final class TaskLaunch {
         credentialCheckCode = 69;
         credentialRefusal = null;
         final StartRefusal refusal = credentialRefusalSteps(project, file, repository, reporter);
-        credentialCheckCode = StartCredentialChecks.codeOf(refusal);
+        credentialCheckCode = StartCredentialRefusals.codeOf(refusal);
         return refusal;
     }
 
     /** Why a refused credential refuses, from what the check recorded of it. */
     private StartRefusal credentialReason() {
-        return StartCredentialChecks.reasonOf(credentialRefusal);
+        return StartCredentialRefusals.reasonOf(credentialRefusal);
     }
 
     private @Nullable StartRefusal credentialRefusalSteps(
@@ -1087,7 +1087,7 @@ public final class TaskLaunch {
      * agent's binary cannot be read.
      */
     boolean agentMayRunIn(final String container, final String agent) {
-        return TaskBringBack.agentMayRunIn(context, installedAgents, container, agent);
+        return RunEndedReading.agentMayRunIn(context, installedAgents, container, agent);
     }
 
     /**
@@ -1372,7 +1372,7 @@ public final class TaskLaunch {
                                 : credentialProject(project, request.projectFile(), worked);
                 if (profile != null) {
                     final org.fuin.porelo.wire.TaskMode mode =
-                            StartCredentialChecks.refusesWithoutCredential(request.mode())
+                            StartCredentialRefusals.refusesWithoutCredential(request.mode())
                                     ? request.mode()
                                     : profile.mode();
                     return refusesRecordedCredentials(profile, container, effective, mode, reporter)
@@ -4868,11 +4868,11 @@ public final class TaskLaunch {
      * @param minutes The limit that passed.
      * @param notices Where a failure is said, and what the stop left running.
      * @return Whether the stop went through: a task stopped, with nothing of it left running.
-     * @see AgentRun#endAtLimit
+     * @see AgentRunSettling#endAtLimit
      */
     public static boolean endAtLimit(
             PoreloContext context, String container, int minutes, StartNotices notices) {
-        return AgentRun.endAtLimit(context, container, minutes, notices);
+        return AgentRunSettling.endAtLimit(context, container, minutes, notices);
     }
 
     /**
@@ -4884,7 +4884,7 @@ public final class TaskLaunch {
      */
     org.fuin.porelo.agent.api.@Nullable AgentDefinition definitionOf(
             @Nullable String agent, PrintWriter err) {
-        return agentRun.definitionOf(agent, err);
+        return agentRun.settling().definitionOf(agent, err);
     }
 
     /**
@@ -4898,7 +4898,7 @@ public final class TaskLaunch {
             String container,
             org.fuin.porelo.agent.api.@Nullable AgentDefinition definition,
             PrintWriter err) {
-        agentRun.settledOutcome(container, definition, err);
+        agentRun.settling().settledOutcome(container, definition, err);
     }
 
     /**
@@ -4912,7 +4912,7 @@ public final class TaskLaunch {
      */
     boolean settledRunEnded(
             final String container, final int code, final PrintWriter out, final PrintWriter err) {
-        return agentRun.settledRunEnded(container, code, out, err);
+        return agentRun.settling().settledRunEnded(container, code, out, err);
     }
 
     /**
@@ -5523,7 +5523,7 @@ public final class TaskLaunch {
         final SelectedProvider selection = agent == null ? null : credentials().provider(agent);
         final org.fuin.porelo.agent.api.ProviderDefinition provider =
                 selection == null ? null : context.providers().get(selection.name());
-        return StartCredentialChecks.nextCommand(
+        return StartCredentialRefusals.nextCommand(
                 agent == null ? null : agent.name(),
                 agent != null && AgentLogin.signsInHere(context, agent.definition()),
                 provider,
@@ -5539,7 +5539,7 @@ public final class TaskLaunch {
         final SelectedProvider selection = agent == null ? null : credentials().provider(agent);
         final org.fuin.porelo.agent.api.ProviderDefinition provider =
                 selection == null ? null : context.providers().get(selection.name());
-        return StartCredentialChecks.nextStep(
+        return StartCredentialRefusals.nextStep(
                 agent == null ? null : agent.name(),
                 agent != null && AgentLogin.signsInHere(context, agent.definition()),
                 provider,

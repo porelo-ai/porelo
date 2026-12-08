@@ -101,90 +101,6 @@ final class StartCredentialChecks {
     }
 
     /**
-     * Returns the exit code a refusal answers with.
-     *
-     * @param refusal Why the credentials are refused, or {@code null} when they are ready.
-     * @return The refusal's exit code, or 69 where there is none.
-     */
-    static int codeOf(@Nullable StartRefusal refusal) {
-        return refusal == null ? 69 : refusal.exitCode();
-    }
-
-    /**
-     * Returns why a refused credential refuses, from what the check recorded of it.
-     *
-     * @param credential What was recorded, or {@code null}.
-     * @return The reason.
-     */
-    static StartRefusal reasonOf(TaskLaunch.@Nullable CredentialRefusal credential) {
-        if (credential == null) {
-            return StartRefusal.CREDENTIAL_REFUSED;
-        }
-        return credential.locked() ? StartRefusal.VAULT_LOCKED : StartRefusal.SIGN_IN_NEEDED;
-    }
-
-    /**
-     * Returns whether a credential that cannot be had refuses the start.
-     *
-     * @param mode The mode asked for.
-     * @return Whether it does.
-     */
-    static boolean refusesWithoutCredential(TaskMode mode) {
-        return mode == TaskMode.UNATTENDED || mode == TaskMode.AGENT;
-    }
-
-    /**
-     * Returns the one command that gets a task its credential, said where a start is refused for
-     * want of it.
-     *
-     * @param agent The agent's name, or {@code null} when none is installed.
-     * @param logsIn Whether the agent declares a login of its own.
-     * @param provider The provider chosen, or {@code null}.
-     * @param credential The vault entry the credential would be under.
-     * @return The sentence, ending in "; ", or empty when there is nothing to name.
-     */
-    static String nextStep(
-            @Nullable String agent,
-            boolean logsIn,
-            org.fuin.porelo.agent.api.@Nullable ProviderDefinition provider,
-            String credential) {
-        final List<String> command = nextCommand(agent, logsIn, provider, credential);
-        if (command.isEmpty()) {
-            return "";
-        }
-        final String said = "'porelo " + String.join(" ", command) + "'";
-        return switch (command.get(1)) {
-            case "authorize" -> "Grant it first with " + said + "; ";
-            case "login" -> "Sign in first with " + said + "; ";
-            default -> "Store its key first with " + said + "; ";
-        };
-    }
-
-    /**
-     * Returns the one command that gets a task its credential, as {@link #nextStep} says it, as
-     * arguments.
-     *
-     * @param agent The agent's name, or {@code null} when none is installed.
-     * @param logsIn Whether the agent declares a login of its own.
-     * @param provider The provider chosen, or {@code null}.
-     * @param credential The vault entry the credential would be under.
-     * @return Its arguments after {@code porelo}, or empty when there is nothing to name.
-     */
-    static List<String> nextCommand(
-            @Nullable String agent,
-            boolean logsIn,
-            org.fuin.porelo.agent.api.@Nullable ProviderDefinition provider,
-            String credential) {
-        if (provider != null && !provider.grant().isEmpty()) {
-            return List.of("vault", "authorize", provider.name());
-        }
-        if (agent != null && logsIn) {
-            return List.of("vault", "login", agent);
-        }
-        return credential.isEmpty() ? List.of() : List.of("vault", "put", credential);
-    }
-
-    /**
      * Returns the remedy for a credential a start lacks: the command a refusal would name, run on
      * this terminal - its own code, which asks a key without echo or runs the agent's sign-in - and
      * the credential looked for again after.
@@ -393,7 +309,7 @@ final class StartCredentialChecks {
             Project project,
             TaskMode mode,
             PrintWriter asking) {
-        if (!refusesWithoutCredential(mode)) {
+        if (!StartCredentialRefusals.refusesWithoutCredential(mode)) {
             return Verdict.NONE;
         }
         final String agent = profile.agent();
@@ -464,11 +380,13 @@ final class StartCredentialChecks {
         if (runs.isPresent()) {
             // The daemon answers it with the sign-in it waits for, in words of its own.
             return new Verdict(
-                    new StartResult.Refused(reasonOf(recorded), List.of(), false), recorded);
+                    new StartResult.Refused(
+                            StartCredentialRefusals.reasonOf(recorded), List.of(), false),
+                    recorded);
         }
         return new Verdict(
                 new StartResult.Refused(
-                        reasonOf(recorded),
+                        StartCredentialRefusals.reasonOf(recorded),
                         List.of(
                                 String.valueOf(
                                         CredentialWiring.reason(
@@ -476,7 +394,7 @@ final class StartCredentialChecks {
                                                 recordedKey == null ? provider : recordedKey,
                                                 unsaid[0])),
                                 "nothing was created; "
-                                        + nextStep(
+                                        + StartCredentialRefusals.nextStep(
                                                 agent,
                                                 false,
                                                 context.providers().get(provider),
@@ -533,7 +451,7 @@ final class StartCredentialChecks {
             TaskMode mode,
             StartNotices notices,
             PrintWriter asking) {
-        if (!refusesWithoutCredential(mode)) {
+        if (!StartCredentialRefusals.refusesWithoutCredential(mode)) {
             return Verdict.NONE;
         }
         context.openIfShut(
@@ -571,7 +489,9 @@ final class StartCredentialChecks {
         if (runs.isPresent()) {
             // The daemon answers it with the sign-in it waits for, in words of its own.
             return new Verdict(
-                    new StartResult.Refused(reasonOf(recorded), List.of(), false), recorded);
+                    new StartResult.Refused(
+                            StartCredentialRefusals.reasonOf(recorded), List.of(), false),
+                    recorded);
         }
         final String unavailable =
                 java.util.Objects.requireNonNull(
@@ -603,7 +523,7 @@ final class StartCredentialChecks {
         if (command.isEmpty()) {
             return new Verdict(
                     new StartResult.Refused(
-                            reasonOf(recorded),
+                            StartCredentialRefusals.reasonOf(recorded),
                             List.of(
                                     unavailable,
                                     "nothing was created; "
@@ -617,7 +537,10 @@ final class StartCredentialChecks {
                             false),
                     recorded);
         }
-        return new Verdict(new StartResult.Refused(reasonOf(recorded), List.of(), true), recorded);
+        return new Verdict(
+                new StartResult.Refused(
+                        StartCredentialRefusals.reasonOf(recorded), List.of(), true),
+                recorded);
     }
 
     /**

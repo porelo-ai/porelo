@@ -90,7 +90,7 @@ final class PurchaseCheck implements LaunchStep<PurchasesAsked, NotRefused> {
                 // can grant it.
                 ports.askForGrant(name, input.container(), settled.project().name());
             }
-            if (StartCredentialChecks.refusesWithoutCredential(settled.request().mode())) {
+            if (StartCredentialRefusals.refusesWithoutCredential(settled.request().mode())) {
                 return new StepOutcome.Refused<>(
                         new StartResult.Refused(
                                 StartRefusal.CREDENTIAL_REFUSED,

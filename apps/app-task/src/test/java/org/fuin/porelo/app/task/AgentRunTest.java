@@ -291,12 +291,20 @@ class AgentRunTest {
         final AgentRun run = run(context(dir), dir, ports);
 
         final boolean clean =
-                run.settledRunEnded(
-                        CONTAINER, 3, new PrintWriter(out, true), new PrintWriter(err, true));
+                run.settling()
+                        .settledRunEnded(
+                                CONTAINER,
+                                3,
+                                new PrintWriter(out, true),
+                                new PrintWriter(err, true));
         ports.cleanUpFailed = true;
         final boolean failed =
-                run.settledRunEnded(
-                        CONTAINER, 4, new PrintWriter(out, true), new PrintWriter(err, true));
+                run.settling()
+                        .settledRunEnded(
+                                CONTAINER,
+                                4,
+                                new PrintWriter(out, true),
+                                new PrintWriter(err, true));
 
         assertThat(clean).isTrue();
         assertThat(failed).isFalse();
@@ -309,7 +317,7 @@ class AgentRunTest {
             @TempDir final Path dir) {
         final AgentRun run = run(context(dir), dir, new Ports(request(dir).build()));
 
-        run.settledOutcome(CONTAINER, null, new PrintWriter(err, true));
+        run.settling().settledOutcome(CONTAINER, null, new PrintWriter(err, true));
 
         assertThat(err.toString()).isEmpty();
     }
@@ -318,14 +326,14 @@ class AgentRunTest {
     void anAgentThatIsNotInstalledHasNoDefinition(@TempDir final Path dir) {
         final AgentRun run = run(context(dir), dir, new Ports(request(dir).build()));
 
-        assertThat(run.definitionOf("gone", new PrintWriter(err, true))).isNull();
-        assertThat(run.definitionOf(null, new PrintWriter(err, true))).isNull();
+        assertThat(run.settling().definitionOf("gone", new PrintWriter(err, true))).isNull();
+        assertThat(run.settling().definitionOf(null, new PrintWriter(err, true))).isNull();
         assertThat(err.toString()).isEmpty();
     }
 
     @Test
     void aTaskStartedWithNoValuesHasNoneToMask(@TempDir final Path dir) {
-        assertThat(AgentRun.startValues(context(dir).paths(), CONTAINER)).isEmpty();
+        assertThat(AgentRunSettling.startValues(context(dir).paths(), CONTAINER)).isEmpty();
     }
 
     @Test
@@ -333,7 +341,7 @@ class AgentRunTest {
             @TempDir final Path dir) {
         runner.answering("ps", "");
 
-        final boolean stopped = AgentRun.endAtLimit(context(dir), CONTAINER, 1, notices());
+        final boolean stopped = AgentRunSettling.endAtLimit(context(dir), CONTAINER, 1, notices());
 
         assertThat(stopped).isFalse();
         assertThat(RunLimit.endedBy(context(dir).paths().tasks().containerState(CONTAINER)))
