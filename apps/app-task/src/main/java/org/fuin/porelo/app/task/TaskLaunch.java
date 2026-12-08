@@ -59,7 +59,6 @@ import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
-import org.fuin.porelo.app.model.RepositorySettingsText;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
@@ -3411,249 +3410,258 @@ public final class TaskLaunch {
      * Opens the task's workspace behind its gate, certifies it can be signed, and settles and reads
      * the branch it starts from.
      */
-    private java.util.Optional<StartResult> openWorkspace(final LaunchReporter reporter)
-            throws Exception {
+    private java.util.Optional<StartResult> openWorkspace(final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
-        final Project project = at.project();
-        final org.fuin.porelo.core.project.Repository repository = at.repository();
-        final boolean gated = at.gated();
-        if (gated) {
-            steps.started(StartStep.Step.WORKSPACE);
+        final StepOutcome<WorkspaceOpened> outcome =
+                new WorkspaceOpening(
+                                new WorkspaceOpening.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void opening() {
+                                        steps.started(StartStep.Step.WORKSPACE);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String branchHeld(final Project project) {
+                                        return branchHeldElsewhere(project);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String forgeBranch() {
+                                        return launchState.forgeBranch;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void branchTaken(final BranchTaken taken) {
+                                        launchState.heldElsewhere = taken;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable TaskWorkspace open(
+                                            final Project project, final boolean gated) {
+                                        workspace().forgeBranch(launchState.forgeBranch);
+                                        return workspace()
+                                                .openWorkspace(
+                                                        project,
+                                                        gated,
+                                                        reporter.out(),
+                                                        reporter.err());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean hostPresent() {
+                                        // A key drawn from a stock certifies the task itself.
+                                        return agentMustCertify(
+                                                true, host.present(), launchState.drawn != null);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.util.List<String> certifiers(
+                                            final Project project) {
+                                        return TaskCertifying.certifiers(context, project);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean canCertify(
+                                            final Project project,
+                                            final java.util.List<String> certifiers) {
+                                        return TaskCertifying.canCertify(
+                                                project.name(),
+                                                certifiers,
+                                                remoteCertifier(project.name(), true, certifiers),
+                                                starterAgent,
+                                                context.limits());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean startsUncertified(final StartNotices notices) {
+                                        return TaskLaunch.this.startsUncertified(notices);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String earlierRefusal() {
+                                        return workspace().refusal();
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean startsInstead(final String earlier) {
+                                        launchState.retry =
+                                                nameInstead(
+                                                        earlier,
+                                                        workspace().freeName(),
+                                                        launchState.offer);
+                                        return launchState.retry != null;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public String followedCheckout(
+                                            final TaskWorkspace workspace,
+                                            final java.nio.file.Path checkout,
+                                            final String branch) {
+                                        return workspace.gate().followCheckout(checkout, branch);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable TaskBase startingBranch(
+                                            final TaskWorkspace workspace,
+                                            final Project project,
+                                            final @Nullable TaskBase base) {
+                                        launchState.startingBranch =
+                                                TaskBase.select(
+                                                        context,
+                                                        project,
+                                                        workspace.gate().mirror(),
+                                                        base);
+                                        if (launchState.startingBranch != null) {
+                                            workspace.startingFrom(launchState.startingBranch);
+                                        }
+                                        return launchState.startingBranch;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean secretsClean(
+                                            final TaskWorkspace workspace,
+                                            final Project settled,
+                                            final String repository,
+                                            final String branch) {
+                                        return new SecretCheck(
+                                                        context,
+                                                        settled,
+                                                        reporter.out(),
+                                                        reporter.err())
+                                                .check(
+                                                        repository,
+                                                        workspace.gate().mirror(),
+                                                        "refs/heads/" + branch,
+                                                        branch);
+                                    }
+                                })
+                        .run(
+                                new WorkspaceToOpen(
+                                        launchState.request,
+                                        at.project(),
+                                        at.settled(),
+                                        at.repository(),
+                                        at.gated(),
+                                        at.previewRefusal()),
+                                reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<WorkspaceOpened> goOn) {
+            at.workspace(goOn.value().workspace());
+            return LaunchState.CARRY_ON;
         }
-        if (gated) {
-            final String branchHeld = branchHeldElsewhere(project);
-            if (branchHeld != null) {
-                launchState.heldElsewhere =
-                        new BranchTaken(
-                                launchState.request.task(),
-                                java.util.Objects.requireNonNull(launchState.forgeBranch),
-                                branchHeld);
-                return java.util.Optional.of(
-                        reporter.refuse(StartRefusal.BRANCH_TAKEN, true, branchHeld));
-            }
-        }
-        workspace().forgeBranch(launchState.forgeBranch);
-        final TaskWorkspace workspace =
-                workspace().openWorkspace(project, gated, reporter.out(), reporter.err());
-        at.workspace(workspace);
-        // Refused here, as the start would refuse it after its broker holds the credential:
-        // only an actual workspace needs a certificate, and it is known from this line on.
-        if (agentMustCertify(workspace != null, host.present(), launchState.drawn != null)) {
-            final java.util.List<String> certifiers = TaskCertifying.certifiers(context, project);
-            if (!TaskCertifying.canCertify(
-                            project.name(),
-                            certifiers,
-                            remoteCertifier(project.name(), true, certifiers),
-                            starterAgent,
-                            context.limits())
-                    && !startsUncertified(reporter.notices())) {
-                throw new TaskCertification.Refused(
-                        TaskCertifying.noCertificate(
-                                project.name(),
-                                launchState.request.task(),
-                                System.getProperty("user.name", ""),
-                                certifiers,
-                                repository.name()));
-            }
-        }
-        final String earlier = workspace().refusal();
-        if (earlier != null
-                && (launchState.retry =
-                                nameInstead(earlier, workspace().freeName(), launchState.offer))
-                        != null) {
-            return java.util.Optional.of(new StartResult.Ended(RETRY));
-        }
-        if (earlier != null) {
-            return java.util.Optional.of(reporter.refuse(StartRefusal.EARLIER_WORK, true, earlier));
-        }
-        final ProjectException previewRefusal = at.previewRefusal();
-        if (workspace == null && previewRefusal != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.SETTINGS_REFUSED,
-                            true,
-                            String.valueOf(previewRefusal.getMessage()),
-                            TaskImageNaming.MIRROR_IMAGE_AGE_DETAIL));
-        }
-        if (workspace != null) {
-            // A project with no upstream: its mirror was cloned from the checkout once and the
-            // refresh follows nothing, so a start from the checkout brings it up here, before
-            // the branch is settled and scanned.
-            final TaskBase fromCheckout = launchState.request.base();
-            final java.nio.file.@Nullable Path checkout =
-                    fromCheckout == null ? null : fromCheckout.checkout();
-            if (fromCheckout != null
-                    && checkout != null
-                    && "CHECKOUT".equals(fromCheckout.source())) {
-                final String behind =
-                        workspace.gate().followCheckout(checkout, fromCheckout.branch());
-                if (!behind.isEmpty()) {
-                    warn(reporter.notices(), StartLines.PREFIX + behind);
-                }
-            }
-            try {
-                launchState.startingBranch =
-                        TaskBase.select(
-                                context,
-                                project,
-                                workspace.gate().mirror(),
-                                launchState.request.base());
-                if (launchState.startingBranch != null) {
-                    workspace.startingFrom(launchState.startingBranch);
-                    say(
-                            reporter.notices(),
-                            "starts from    "
-                                    + launchState.startingBranch.branch()
-                                    + " ("
-                                    + launchState.startingBranch.phrase()
-                                    + ")");
-                    reporter.flushSaid();
-                }
-            } catch (ProjectException ex) {
-                return java.util.Optional.of(
-                        reporter.refuse(
-                                StartRefusal.WRONG_USE, true, String.valueOf(ex.getMessage())));
-            }
-            // The tree the agent gets, read here before it can: a resume does not come this
-            // way, its tree is in the agent's hands already. The check says what it found.
-            if (launchState.startingBranch != null
-                    && !new SecretCheck(context, at.settled(), reporter.out(), reporter.err())
-                            .check(
-                                    repository.name(),
-                                    workspace.gate().mirror(),
-                                    "refs/heads/" + launchState.startingBranch.branch(),
-                                    launchState.startingBranch.branch())) {
-                return java.util.Optional.of(reporter.refuse(StartRefusal.SECRETS_FOUND, false));
-            }
-        }
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
     }
 
     /**
      * Settles the image again from the file the fetch brought; only it can settle a refused
      * preview.
      */
-    private java.util.Optional<StartResult> settleFetchedImage(final LaunchReporter reporter)
-            throws Exception {
+    private java.util.Optional<StartResult> settleFetchedImage(final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
-        if (at.workspace() != null) {
-            final Project asDeclared = at.asDeclared();
-            final org.fuin.porelo.core.project.Repository repository = at.repository();
-            ImageChoice fetched;
-            try {
-                try {
-                    fetched = ImageChoice.of(context, asDeclared, repository);
-                } catch (ImageChoice.NotAllowed ex) {
-                    // The fetch brought the file, or changed it: asked here, as before it.
-                    for (final var each : ex.toAllow()) {
-                        say(
-                                reporter.notices(),
-                                "setting        " + RepositorySettingsText.line(each));
-                    }
-                    reporter.flushSaid();
-                    if (!imageNaming()
-                            .allowedImage(ex, asDeclared, repository, reporter.notices())) {
-                        return java.util.Optional.of(
-                                reporter.refuse(StartRefusal.SETTINGS_REFUSED, true));
-                    }
-                    say(
-                            reporter.notices(),
-                            "settings       image allowed for "
-                                    + repository.name()
-                                    + " of "
-                                    + asDeclared.name()
-                                    + " on this machine");
-                    fetched = ImageChoice.of(context, asDeclared, repository);
-                }
-            } catch (ProjectException ex) {
-                return java.util.Optional.of(
-                        reporter.refuse(
-                                StartRefusal.SETTINGS_REFUSED,
-                                true,
-                                String.valueOf(ex.getMessage())));
-            }
-            if (at.previewRefusal() != null || !fetched.equals(at.image())) {
-                final Project project = fetched.applyTo(at.settled(), repository);
-                at.project(project);
-                say(
-                        reporter.notices(),
-                        "base image     "
-                                + project.baseImage()
-                                + "  (from "
-                                + fetched.baseFrom()
-                                + ", read after the fetch)");
-                if (fetched.snippetFrom() != null) {
-                    say(reporter.notices(), "image lines    from " + fetched.snippetFrom());
-                }
-                fetched.envFrom()
-                        .forEach(
-                                (name, from) ->
-                                        say(
-                                                reporter.notices(),
-                                                "image env      " + name + " from " + from));
-                say(reporter.notices(), "task image     " + project.imageName());
-                reporter.flushSaid();
-            }
-            at.image(fetched);
+        final StepOutcome<ImageReady> outcome =
+                new FetchedImageSettling(
+                                new FetchedImageSettling.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public ImageChoice image(
+                                            final Project project,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository) {
+                                        return ImageChoice.of(context, project, repository);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public boolean allowed(
+                                            final ImageChoice.NotAllowed asked,
+                                            final Project asDeclared,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository,
+                                            final StartNotices notices) {
+                                        return imageNaming()
+                                                .allowedImage(
+                                                        asked, asDeclared, repository, notices);
+                                    }
+                                })
+                        .run(
+                                new ImageToSettle(
+                                        at.workspace() != null,
+                                        at.asDeclared(),
+                                        at.settled(),
+                                        at.project(),
+                                        at.image(),
+                                        at.previewRefusal(),
+                                        at.repository()),
+                                reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<ImageReady> goOn) {
+            at.project(goOn.value().project());
+            at.image(goOn.value().image());
+            return LaunchState.CARRY_ON;
         }
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
     }
 
     /** Refuses a gated task whose gate did not open: it would reach nothing it asked for. */
     private java.util.Optional<StartResult> refusedGateless(final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
-        final boolean gated = at.gated();
-        final TaskWorkspace workspace = at.workspace();
-        // Every mode: a shell without a gate cannot reach the host services either.
-        final String gateless =
-                gated && workspace == null
-                        ? StartCheck.hostServicesWithoutAGate(at.project())
-                        : null;
-        if (gateless != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.GATE_NOT_OPEN,
-                            false,
-                            "nothing was created; "
-                                    + gateless
-                                    + ", since it did not open: fix what is said above"));
-        }
-        // No shell offered in its place: a shell without a gate has an empty workspace and
-        // fixes nothing about what stopped the gate, which is said above.
-        if (gated
-                && workspace == null
-                && launchState.request.mode() != org.fuin.porelo.wire.TaskMode.SHELL) {
-            // An agent's work leaves through the gate. Started without one, it has an empty
-            // workspace and nowhere to hand back what it does - which is how a task in
-            // 'default' whose origin was over ssh started, worked on nothing and said exit 0. A
-            // shell, which a person drives, still starts.
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.GATE_NOT_OPEN,
-                            false,
-                            "nothing was created; the agent would work in an empty workspace with nowhere to"
-                                    + " hand its work back. Fix what is said above, or '--attach shell' starts a shell without"
-                                    + " a gate"));
-        }
-        return LaunchState.CARRY_ON;
+        return ended(
+                new GatelessCheck()
+                        .run(
+                                new GateToCheck(
+                                        at.project(),
+                                        at.gated(),
+                                        at.workspace() != null,
+                                        launchState.request.mode()),
+                                reporter.notices()));
     }
 
     /** Settles the layers the task's image is built from. */
     private java.util.Optional<StartResult> settleLayers(
-            final InstalledAgents agents, final LaunchReporter reporter) throws Exception {
+            final InstalledAgents agents, final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
-        final org.fuin.porelo.runtime.ImageLayers layers;
-        try {
-            layers = layers(agents, at.project(), at.image(), reporter.notices());
-        } catch (org.fuin.porelo.agent.api.AgentException ex) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.AGENT_UNAVAILABLE,
-                            false,
-                            String.valueOf(ex.getMessage())));
+        final StepOutcome<LayersSettled> outcome =
+                new LayerSettling(
+                                new LayerSettling.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public org.fuin.porelo.agent.api.@Nullable InstalledAgent
+                                            agent() {
+                                        return agentSelection.select(agents);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.util.List<String> staged(
+                                            final org.fuin.porelo.agent.api.InstalledAgent agent,
+                                            final Project project,
+                                            final NoticeWriter notices) {
+                                        return AgentStaging.stage(
+                                                agent,
+                                                project,
+                                                context.paths(),
+                                                context.runner(),
+                                                notices);
+                                    }
+                                })
+                        .run(new LayersToSettle(at.project(), at.image()), reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<LayersSettled> goOn) {
+            at.layers(goOn.value().layers());
+            return LaunchState.CARRY_ON;
         }
-        at.layers(layers);
-        return LaunchState.CARRY_ON;
+        return ended(outcome);
     }
 
     /**
@@ -5360,68 +5368,6 @@ public final class TaskLaunch {
     private Project project(PrintWriter out, PrintWriter err) {
         // A key this Porelo does not know is refused by the reader, with its line.
         return ProjectReader.read(launchState.request.projectFile());
-    }
-
-    /**
-     * Builds the image layers for this run: the agent's, then the chosen image's.
-     *
-     * <p>The project's go last so they can rely on the agent already being installed - which is the
-     * usual reason for having them at all.
-     */
-    private org.fuin.porelo.runtime.ImageLayers layers(
-            org.fuin.porelo.agent.api.InstalledAgents agents,
-            Project project,
-            ImageChoice image,
-            StartNotices notices) {
-
-        org.fuin.porelo.runtime.ImageLayers layers = org.fuin.porelo.runtime.ImageLayers.none();
-
-        final org.fuin.porelo.agent.api.InstalledAgent agent = agentSelection.select(agents);
-        if (agent != null) {
-            notices.notice(
-                    Notice.said(
-                            "agent     "
-                                    + agent.name()
-                                    + " "
-                                    + (agent.definition().version() == null
-                                            ? ""
-                                            : agent.definition().version())));
-            // The definition's own layers, so each artifact is fetched on its owner's side of the
-            // user switch: a root one before the root steps, the agent's after it.
-            final org.fuin.porelo.agent.api.ImageLayer own = agent.definition().imageLayer();
-            layers = layers.and(own.asRoot(), own.asAgent());
-            final NoticeWriter staging = NoticeWriter.of(notices, Notice.Stream.OUT);
-            try {
-                layers =
-                        layers.and(
-                                AgentStaging.stage(
-                                        agent, project, context.paths(), context.runner(), staging),
-                                java.util.List.of());
-            } finally {
-                staging.flush();
-            }
-            // Porelo's one commit hook, running the command the agent names for its trailers.
-            layers =
-                    layers.and(
-                            org.fuin.porelo.runtime.CommitHook.layer(
-                                    agent.definition().commitTrailerArguments()),
-                            java.util.List.of());
-            // Resolved after every layer, the project's too, as the start will find it.
-            layers = layers.pinning(agent.definition().binary());
-        }
-
-        if (!project.imageSnippetLines().isEmpty()) {
-            notices.notice(
-                    Notice.said(
-                            "snippet   "
-                                    + project.imageSnippetLines().size()
-                                    + " lines from "
-                                    + (image.snippetFrom() == null
-                                            ? "the image environment"
-                                            : image.snippetFrom())));
-            layers = layers.and(project.imageSnippetLines(), java.util.List.of());
-        }
-        return layers.recording(ImageRecording.of(project, image, agent));
     }
 
     /**
