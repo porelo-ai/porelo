@@ -135,11 +135,16 @@ Feature: A task outlives the daemon that started it
             # What the agent wrote after the restart is in the log.
             grep -o 'stub: finished' "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/porelo-outlived_after/task.log" | sed 's/^/kept: /'
             porelo task start killed --project outlived --repository outlived --agent stub -P 'stub sleeps 30' --clearance deny \
-                >/dev/null 2>&1 &
+                >~/outlived-killed.log 2>&1 &
             waiting=$!
-            client killed >/dev/null
-            kill -9 "$waiting"
-            end killed
+            if [ -n "$(client killed)" ] && kill -9 "$waiting" 2>/dev/null; then
+                end killed
+            else
+                # The start ended before its run was found: what it said is the only account of why.
+                wait "$waiting"; echo "the killed start ended by itself, exit $?, before its run was found:"
+                sed 's/^/  /' ~/outlived-killed.log | tail -n 30
+            fi
+            rm -f ~/outlived-killed.log
             rm -f ~/outlived-runs.sh
             for task in before after killed; do porelo task remove "porelo-outlived_$task" --force >/dev/null 2>&1; done
             true
