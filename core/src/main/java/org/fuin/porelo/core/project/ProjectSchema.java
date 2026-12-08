@@ -673,7 +673,9 @@ final class ProjectSchema {
                             "mcp",
                             "Allows each task of the project an MCP endpoint, through which it"
                                     + " starts, lists and stops tasks within these limits; without it a"
-                                    + " task gets none.",
+                                    + " task gets none. The limits bind a task's own starts only; a"
+                                    + " person's start takes mcp.minutes as its default and is never"
+                                    + " refused by one.",
                             "map",
                             "",
                             false),
@@ -693,7 +695,8 @@ final class ProjectSchema {
                             "agents",
                             "The agents a task started through it may use, each to the models it"
                                     + " may be asked for; an agent with nothing under it takes any"
-                                    + " model, one with a list must be given one of them.",
+                                    + " model, one with a list must be given one of them. It binds"
+                                    + " a task's own starts only, never a person's.",
                             "map",
                             "",
                             true),
@@ -707,7 +710,9 @@ final class ProjectSchema {
                     key(
                             "mcp",
                             "minutes",
-                            "The longest run a task started through it may be given, in minutes.",
+                            "The longest run a task's own start may be given, in minutes, and the"
+                                    + " default for a person's start that names none; a person may"
+                                    + " always give another.",
                             "integer",
                             String.valueOf(McpEndpoint.DEFAULT_MINUTES),
                             false),

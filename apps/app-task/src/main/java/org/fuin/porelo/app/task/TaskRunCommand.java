@@ -276,11 +276,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             paramLabel = "<n>",
             description =
                     "How long the agent may run, in minutes; then the task is stopped and its log,"
-                            + " workspace and result are kept. Default: ${DEFAULT-VALUE}")
-    private String minutesGiven = "30";
+                            + " workspace and result are kept. Default: the project file's"
+                            + " mcp.minutes where it names one, otherwise 30.")
+    private @Nullable String minutesGiven;
 
     /** The limit as read from {@link #minutesGiven}, once it is a whole number from 1 up. */
-    private int minutes = 30;
+    private int minutes = TaskLaunch.DEFAULT_MINUTES;
 
     @Option(
             names = "--upstream",
@@ -1206,12 +1207,14 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         // of a fraction or a word is exit code 2 in its
         // own words, where Tasks1 Start refuses the same with 64 in these. An option parse the
         // start never makes: it is given the whole minutes.
-        final Object givenMinutes = number(minutesGiven);
-        final String badMinutes = RunLimit.refusal(givenMinutes);
-        if (badMinutes == null) {
-            minutes = java.util.Objects.requireNonNull(RunLimit.wholeMinutes(givenMinutes));
-        } else {
-            return refused(err, StartRefusal.WRONG_USE, "--minutes " + badMinutes);
+        if (minutesGiven != null) {
+            final Object givenMinutes = number(minutesGiven);
+            final String badMinutes = RunLimit.refusal(givenMinutes);
+            if (badMinutes == null) {
+                minutes = java.util.Objects.requireNonNull(RunLimit.wholeMinutes(givenMinutes));
+            } else {
+                return refused(err, StartRefusal.WRONG_USE, "--minutes " + badMinutes);
+            }
         }
 
         if (noAgent) {
@@ -1635,7 +1638,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                         .prompt(prompt)
                                         .model(model)
                                         .maxTurns(maxTurns)
-                                        .minutes(minutes)
+                                        .minutes(
+                                                minutesGiven == null
+                                                        ? StartMinutes.defaultFor(projectFile)
+                                                        : minutes)
                                         .repository(repository)
                                         .credentials(credentials)
                                         .parameters(given)

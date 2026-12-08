@@ -339,12 +339,12 @@ extensions:
 # stops tasks within these limits; without it a task gets none. See "A task's MCP endpoint" below.
 # mcp:
 #   methods: ["List", "Start", "Stop", "Events"]   # required
-#   agents:                        # required; the operator's own start
+#   agents:                        # required; binds a task's own starts only
 #     agent-a: ["model-a", "model-b"]   # an agent with a list is given one of its models
 #     agent-b:                     # one with nothing under it takes any model
 #     agy:
-#   tasks: 6                       # optional: the most it has running at once
-#   minutes: 240                   # optional: the longest run it may give one
+#   tasks: 6                       # optional: the most a task has running through it at once
+#   minutes: 240                   # optional: the longest run a task's own start may give; the default of a person's start that names none
 ```
 
 ## A build tool's repositories

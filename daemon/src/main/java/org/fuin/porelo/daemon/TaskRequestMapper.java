@@ -116,7 +116,10 @@ final class TaskRequestMapper {
                 .maxTurns(
                         org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(
                                 parameters, "maxTurns"))
-                .minutes(minutes(parameters))
+                .minutes(
+                        parameters.get("minutes") == null && McpTaskSockets.caller() == null
+                                ? org.fuin.porelo.app.task.StartMinutes.defaultFor(projectFile)
+                                : minutes(parameters))
                 // Not defaulted here. A project is a unit of work over one or more repositories,
                 // and a client that does not say which one the task is for gets the same refusal
                 // the CLI gives, naming what there is to choose from.

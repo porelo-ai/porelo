@@ -115,6 +115,20 @@ public final class ProjectReader {
         return java.util.Optional.ofNullable(endpoint(ProjectFileReader.read(file)));
     }
 
+    /**
+     * Reads the run length a project's file names for a start that gives none.
+     *
+     * @param file Path to {@code project.yml}.
+     * @return {@code mcp.minutes} when the file names it itself, never the longest run a section
+     *     without it holds; empty when it has no {@code mcp} section or the section names none.
+     * @throws ProjectException If the file cannot be read or is not usable.
+     */
+    public static java.util.OptionalInt namedMinutes(final Path file) {
+        final org.fuin.porelo.core.project.file.Mcp mcp = ProjectFileReader.read(file).mcp();
+        final Integer minutes = mcp == null ? null : mcp.minutes();
+        return minutes == null ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(minutes);
+    }
+
     private static @Nullable McpEndpoint endpoint(
             final org.fuin.porelo.core.project.file.ProjectFile file) {
         final org.fuin.porelo.core.project.file.Mcp mcp = file.mcp();

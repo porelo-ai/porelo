@@ -340,9 +340,19 @@ at once; a start past it is refused with `ChildLimitReached`.
 
 ### Run duration
 
-`minutes`, 240 unless the file says otherwise, is the longest run a start through the endpoint may give;
+`minutes`, 240 unless the file says otherwise, is the longest run a task's own start through the endpoint may give;
 `minutes` above it, or a default of 30 above it, is refused with `RunTooLong`, below 1 with `RunTooShort`, and an
 agent or model not allowed with `AgentNotAllowed`.
+
+### What binds a person's start
+
+The `mcp` values bind a task's own starts only, which guards the person from agents. A person's start, through
+`porelo task start` or the person's own socket, is never refused by one of them, and its own value wins: it may give
+any number of minutes above or below `mcp.minutes`, and name an agent `mcp.agents` does not list. Where a person's
+start gives no minutes and the file names `mcp.minutes` itself, that is its run length; otherwise it is 30, as in the
+default project and in a project without an `mcp` section. `mcp.agents` offers no default and `mcp.tasks` counts only
+the starts running through one task, so neither is read for a person's start. A program that starts through the
+person's socket is held by what the person certified for it, never by an `mcp` value.
 
 ### Start parameters
 

@@ -3511,6 +3511,77 @@ public class TaskRunCommandTest {
                 .doesNotContain("do the work");
     }
 
+    private static final String MCP_MINUTES =
+            """
+            mcp:
+              methods: ["Start"]
+              agents:
+                other:
+              minutes: 45
+            """;
+
+    /** Starts the up task's agent again in a project whose file holds mcp, with these options. */
+    private String runAgainWithMcpFile(Path dir, String... options) throws IOException {
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(RUNNING_SHELL);
+        final String project = projectFile(dir, MINIMAL + MCP_MINUTES);
+        final java.util.List<String> args =
+                new java.util.ArrayList<>(java.util.List.of("-p", project, "--detach"));
+        args.addAll(java.util.List.of(options));
+
+        final int code =
+                withEchoingPodman(dir, () -> startAt(context, false, args.toArray(String[]::new)));
+
+        assertThat(code).as("said: %s", err).isZero();
+        return out.toString();
+    }
+
+    @Test
+    void aStartWithoutMinutesRunsTheFilesMcpMinutesAndNamesNoAgentItLists(@TempDir Path dir)
+            throws IOException {
+        // mcp.minutes is the default of a person's start; mcp.agents does not bind it.
+        assertThat(runAgainWithMcpFile(dir, "--prompt", "go on"))
+                .contains("running   preview (up to 45 minutes)");
+    }
+
+    @Test
+    void aStartWithItsOwnMinutesAboveTheFilesMcpMinutesRunsThem(@TempDir Path dir)
+            throws IOException {
+        assertThat(runAgainWithMcpFile(dir, "--prompt", "go on", "--minutes", "90"))
+                .contains("running   preview (up to 90 minutes)");
+    }
+
+    @Test
+    void aStartWithItsOwnMinutesBelowTheFilesMcpMinutesRunsThem(@TempDir Path dir)
+            throws IOException {
+        assertThat(runAgainWithMcpFile(dir, "--prompt", "go on", "--minutes", "30"))
+                .contains("running   preview (up to 30 minutes)");
+    }
+
+    @Test
+    void aStartWithoutMinutesInAFileWithNoMcpMinutesRunsThirty(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(RUNNING_SHELL);
+        final String project = projectFile(dir, MINIMAL);
+
+        final int code =
+                withEchoingPodman(
+                        dir,
+                        () ->
+                                startAt(
+                                        context,
+                                        false,
+                                        "-p",
+                                        project,
+                                        "--detach",
+                                        "--prompt",
+                                        "go on"));
+
+        assertThat(code).as("said: %s", err).isZero();
+        assertThat(out.toString()).contains("running   preview (up to 30 minutes)");
+    }
+
     @Test
     void aTaskNotUnattendedUpWhoseRunEndedStartedWithoutAPromptIsNotCalledRunning(@TempDir Path dir)
             throws IOException {
