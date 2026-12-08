@@ -38,6 +38,11 @@ type Project (
   # The project's host file and why it does not read. Absent when the file reads or this machine
   # is no host of the project for this person; other projects remain listed when one file fails.
   hostFileError: ?string,
+  # Whether this machine is a host of the project for this person: true where the host's file for it
+  # is here, readable or not (hostFileError then says why not), false everywhere else. The one field
+  # that decides "this machine is the project's host"; never read that from hostState, which is also
+  # absent on a host for a valid older publication without progress.
+  hostedHere: bool,
   # The gate's mirror for it. "" when it has never used the gate.
   mirror: string,
   # How many pushes are waiting for review in that mirror.

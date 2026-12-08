@@ -321,6 +321,15 @@ type Task (
   # resume and through a restart of the caller, the daemon and the machine, and carried by a task
   # whose start failed once its container was made.
   callerKey: string,
+  # What became of the task after a restart of the host took it down; absent for a task no restart
+  # took. HELD: interrupted, waiting for the person's Go on (LiftStartsHold). WAITING: Go on was
+  # given and it waits for something named in afterRestartWhy (the vault's unlock, another hold).
+  # BACK: brought back by Go on, its session continued. NOT_BACK: it cannot come back by itself,
+  # afterRestartWhy says why; the person's own start is the way. PERSON: a task a person drove,
+  # which waits for the person to open it. Kept through a restart of porelod.
+  afterRestart: ?(HELD, WAITING, BACK, NOT_BACK, PERSON),
+  # Why a task is WAITING or NOT_BACK, in words for the person; absent otherwise.
+  afterRestartWhy: ?string,
   # When its work record was last written, as TaskRecord.updatedAt, so Watch sends the row again once a run's end, a
   # stop or a removal is in the record. Absent without a record, and where the record cannot be read.
   recordUpdatedAt: ?string,
@@ -605,8 +614,37 @@ type Log (
 # unrecognized names the containers named like a task that are not one: Porelo holds no container id for them
 # (made before it recorded one, or by something else), so no method acts on them and none adopts them. A client
 # shows them as what they are, never as tasks: removing one removes what is in it.
+#
+# startsHeld names what keeps the account's unattended starts back: a start that runs an agent with nobody
+# attached is refused StartsHeld while one stands. Absent where it was not read; an empty list is none.
+# restartedAt is when the host last started, ISO-8601 UTC, read once per porelod process; absent where it
+# cannot be read.
 # x-mcp: true
-method List() -> (tasks: []Task, unrecognized: []string)
+method List() -> (tasks: []Task, unrecognized: []string, startsHeld: ?[]StartsHold, restartedAt: ?string)
+
+# One thing that keeps the account's unattended starts back. kind is restart, after a restart of the host
+# until the person says Go on. id names this one hold: a lift names it, and a hold set anew (a second
+# restart) has another. since is when it began, ISO-8601 UTC. by names who set it where somebody did;
+# absent for a restart.
+type StartsHold (
+  kind: string,
+  id: string,
+  since: string,
+  by: ?string
+)
+
+# The person's Go on: lifts the hold kind/id for this account alone; no other account on the host is
+# released. For kind restart it keeps the host's present boot as the one the person let go on, and every
+# unattended task of the account that the restart interrupted comes back with its own rights,
+# certificate and session (afterRestart on its row says how it fares); listed names those tasks.
+# A second lift of the same hold brings nothing back twice. NotHeld when kind/id no longer stands,
+# NotLiftable when kind is none a person lifts, NotAllowed (the project part's error) over a task's endpoint.
+# x-mcp: false the person's own decision to let unattended starts go on
+method LiftStartsHold(kind: string, id: string) -> (listed: []string)
+
+error StartsHeld(holds: []StartsHold)
+error NotHeld(kind: string, id: string)
+error NotLiftable(kind: string)
 
 # The task's own declaration of how its work ended, carried only by a task socket whose project's
 # mcp.methods includes Done. task must be that socket's task, never even a child or another project.
@@ -747,8 +785,10 @@ method VerifySignature(service: string, project: string, bytes: string, signatur
 # Called with "more" it sends the whole list on every change and nothing in between. The age
 # in state is deliberately not a change: it moves on its own, and a view that redrew for it
 # would redraw every second forever.
+#
+# startsHeld and restartedAt as List answers them; a hold set or lifted is a change.
 # x-mcp: true
-method Watch() -> (tasks: []Task, unrecognized: []string)
+method Watch() -> (tasks: []Task, unrecognized: []string, startsHeld: ?[]StartsHold, restartedAt: ?string)
 
 # The purposes a credential may serve: "git" and "any". "git" is the only one anything reads
 # today; a record with another is kept and used by nothing. When a second consumer appears it will
@@ -994,7 +1034,21 @@ method Start(
   # it is never shown as a caption, Label never changes it, and a start that brings back an existing
   # task keeps the key that task was created with. At most 200 characters and no control characters,
   # else org.varlink.service.InvalidParameter. Default: none.
+  #
+  # A key names one task for ever: per project, a start with a key that a task has or had, running,
+  # ended or removed (as long as the project's records are kept), makes nothing and is refused
+  # CallerKeyUsed naming that task. A start that brings that same task back by its name keeps its key
+  # and is never refused for it. A start that made nothing frees its key. The key proves nothing about
+  # its caller, and a task's endpoint cannot give one (ParameterNotAllowed).
   callerKey: ?string,
+  # The purpose of a key the person certified ahead (KeyStock, CertifyStock): the start takes the oldest
+  # key of exactly this purpose from the project's stock, that key names the task, and the task starts
+  # certified with no ssh agent asked, attended or not, with a workspace or without one. It needs
+  # callerKey and no task name; the caller key's claim is checked first, so a start refused CallerKeyUsed
+  # draws nothing. With no key left it is refused NoCertifiedKey. A start refused before its container
+  # gives its key back; after that the key is spent. A task's endpoint cannot give it
+  # (ParameterNotAllowed). Default: none, and the start certifies as before.
+  certifiedAhead: ?string,
   # Asks the person's own computer for the task's certificate, on a stream only: one continuing reply
   # may carry certify, answered by Certify on another connection. An interface sends it for a machine
   # that is not its own, as a host starts no task uncertified and holds no person's agent.
@@ -1072,6 +1126,7 @@ method Start(
   # "last_run_not_kept" (70): what the task's last run left could not be kept.
   # "last_run_just_ended" (75): the task's last run ended just now and how cannot be read yet.
   # "run_place_not_reached" (69): the task's workspace could not be moved to where its run begins.
+  # "starts_held" (75): the account's unattended starts are held after a restart of the host; nothing was made.
   # "task_predates_restart" (69): the machine restarted since the task ran, and it cannot come back.
   # "helpers_not_up" (70): the task's helpers did not all come up.
   # "credential_refused" (69): a credential the task needs is missing, cannot be lent, or goes nowhere.
@@ -1174,6 +1229,57 @@ type CertifyRequest (
 # start waits five minutes, or until its stream closes. An id no start waits by is NoSuchStart.
 # x-mcp: false the person's own decision about a start or a project
 method Certify(start: string, certificate: ?string, refused: ?string) -> ()
+
+# ---------------------------------------------------------------------------- keys certified ahead
+
+# A key of a stock: the task name Porelo chose for it (ahead-<8 hex>), its principal
+# task:<project>:<name>, and its public key in OpenSSH form.
+type StockKey (
+  name: string,
+  principal: string,
+  key: string
+)
+
+# A certified key left in a stock, by the task name it will give, and the end of its certificate,
+# ISO-8601 UTC.
+type StockLeftKey (
+  name: string,
+  until: string
+)
+
+# The person's own agent fills a stock of task keys for one project and one purpose. purpose is the
+# caller's opaque text, 1 to 200 characters without control characters (else
+# org.varlink.service.InvalidParameter, in every stock method); Porelo reads no structure from it and keeps
+# one stock per project and purpose. Makes keys on this machine up to count and answers in wanted those
+# that lack a certificate; left counts the certified keys left. A higher count later adds keys, the
+# same count adds none; until (ISO-8601 UTC) holds for the keys made by this call only. Certifying starts
+# nothing. The private halves lie in the person's vault: VaultLocked while it is locked. Never over a
+# task's endpoint or an MCP client. certifiers are the keys that may certify the project's keys, as a
+# start's CertifyRequest gives them, once for the whole answer; empty for the default project, which its
+# starter's key certifies. Each certificate's key id is its key's name.
+# x-mcp: false the person's own certificates for tasks not yet started
+method KeyStock(project: string, purpose: string, count: int, until: string) -> (wanted: []StockKey, left: int, certifiers: []string)
+
+# Takes back the certificates for the keys KeyStock wanted, one OpenSSH certificate each. Each is
+# checked as a start checks one: this key, exactly its principal, valid now, ending no later than its
+# key's until and at most task.certificate_days away, signed by a certifier of the project; one that
+# does not hold is refused StockCertificateRefused and none of the call is kept. VaultLocked while the
+# vault is locked.
+# x-mcp: false the person's own certificates for tasks not yet started
+method CertifyStock(project: string, purpose: string, certificates: []string) -> (left: int)
+
+# Drops the keys of the stock not yet drawn. A key a start has drawn belongs to its task and keeps its
+# certificate until its own end, so ending right after a start that drew is safe.
+# x-mcp: false the person's own certificates for tasks not yet started
+method EndStock(project: string, purpose: string) -> ()
+
+# The certified keys left in the stock and the end of each; a key past its end is dropped and counts as
+# missing at the next KeyStock. Makes none and needs no open vault.
+# x-mcp: false the person's own certificates for tasks not yet started
+method StockLeft(project: string, purpose: string) -> (left: []StockLeftKey)
+
+# CertifyStock refused a certificate; name is the stock key's task name, reason says which check failed.
+error StockCertificateRefused(name: string, reason: string)
 
 # Begins a task's run at the pull request its start recorded as its place, in this daemon, which keeps
 # every task's current run: its head pinned, its whole conversation read and checked, and what passed
@@ -1287,6 +1393,9 @@ method Panic(
   # Every helper and container that outlived its stop, across all tasks. Non-empty means somebody has
   # processes to stop by hand, and they are named rather than counted.
   surviving: []string,
+  # Every stopped task whose end could not be written into its work record, each with why. Non-empty
+  # means the stop happened and its record stays open, so the task can come back as interrupted.
+  unrecorded: []string,
   # Whether this only listed what would happen.
   previewed: bool,
   # The line written to the account's stop journal, stops.log: when, who, from where, what stopped and what
@@ -2043,6 +2152,13 @@ error TaskUncertified(reason: string)
 error CertificateEnded(principal: string, ended: string)
 # A Start named another project than the caller's own, or none. 'own' is the caller's.
 error ProjectNotItsOwn(project: string, own: string)
+# A Start's callerKey names a task of the project already: task is that task's container name,
+# startedAt its start (ISO-8601 UTC), ended whether it has ended or was removed. Nothing was made and no key
+# left a stock.
+error CallerKeyUsed(task: string, startedAt: string, ended: bool)
+# A Start's certifiedAhead found no certified key of that purpose left in the project's stock; the
+# start waits for the person to certify more.
+error NoCertifiedKey(project: string, purpose: string)
 # A Start carried no prompt: a task starts another only to run one, unattended.
 error PromptRequired()
 # A Start asked for another mode than UNATTENDED; 'mode' is what it asked for.
@@ -2218,6 +2334,18 @@ type TaskRecord (
   updatedAt: ?string,
   # As Task.callerKey; absent when its start was given none.
   callerKey: ?string,
+  # As Task.afterRestart and afterRestartWhy; absent for a task no restart took.
+  afterRestart: ?(HELD, WAITING, BACK, NOT_BACK, PERSON),
+  afterRestartWhy: ?string,
+  # When Go on last brought the task back after a restart of the host, ISO-8601 UTC; the record stays the
+  # same one, not ended, with its name and caller key. Absent when it was never brought back.
+  resumedAt: ?string,
+  # As Task.agentEnded, ended and landed, kept with the record at a run's end and at the task's removal,
+  # so a reader that comes after the task left the list still reads how its run ended, what its task
+  # declared and where its work landed. Absent where the record kept none, and in older records.
+  agentEnded: ?AgentEnded,
+  ended: ?TaskEnded,
+  landed: ?[]Landed,
   endedAt: ?string,
   # done or failed for a run's exit code, else stopped or removed, whichever came first since its last run.
   end: ?string,
