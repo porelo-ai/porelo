@@ -217,7 +217,7 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
             try {
                 startingBranch = ports.startingBranch(workspace, project, input.request().base());
                 if (startingBranch != null) {
-                    say(
+                    LaunchStep.say(
                             notices,
                             "starts from    "
                                     + startingBranch.branch()
@@ -246,10 +246,5 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
     private static StepOutcome<WorkspaceOpened> refused(
             final StartRefusal reason, final String... detail) {
         return new StepOutcome.Refused<>(new StartResult.Refused(reason, List.of(detail), true));
-    }
-
-    private static void say(final StartNotices notices, final String line) {
-        notices.notice(Notice.said(line));
-        notices.flush();
     }
 }

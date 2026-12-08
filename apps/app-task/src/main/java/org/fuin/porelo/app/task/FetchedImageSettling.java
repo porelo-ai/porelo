@@ -70,14 +70,14 @@ final class FetchedImageSettling implements LaunchStep<ImageToSettle, ImageReady
             } catch (ImageChoice.NotAllowed ex) {
                 // The fetch brought the file, or changed it: asked here, as before it.
                 for (final var each : ex.toAllow()) {
-                    say(notices, "setting        " + RepositorySettingsText.line(each));
+                    LaunchStep.say(notices, "setting        " + RepositorySettingsText.line(each));
                 }
                 if (!ports.allowed(ex, asDeclared, repository, notices)) {
                     return new StepOutcome.Refused<>(
                             new StartResult.Refused(
                                     StartRefusal.SETTINGS_REFUSED, List.of(), true));
                 }
-                say(
+                LaunchStep.say(
                         notices,
                         "settings       image allowed for "
                                 + repository.name()
@@ -96,7 +96,7 @@ final class FetchedImageSettling implements LaunchStep<ImageToSettle, ImageReady
         Project project = input.project();
         if (input.previewRefusal() != null || !fetched.equals(input.image())) {
             project = fetched.applyTo(input.settled(), repository);
-            say(
+            LaunchStep.say(
                     notices,
                     "base image     "
                             + project.baseImage()
@@ -104,19 +104,15 @@ final class FetchedImageSettling implements LaunchStep<ImageToSettle, ImageReady
                             + fetched.baseFrom()
                             + ", read after the fetch)");
             if (fetched.snippetFrom() != null) {
-                say(notices, "image lines    from " + fetched.snippetFrom());
+                LaunchStep.say(notices, "image lines    from " + fetched.snippetFrom());
             }
             fetched.envFrom()
                     .forEach(
                             (name, from) ->
-                                    say(notices, "image env      " + name + " from " + from));
-            say(notices, "task image     " + project.imageName());
+                                    LaunchStep.say(
+                                            notices, "image env      " + name + " from " + from));
+            LaunchStep.say(notices, "task image     " + project.imageName());
         }
         return new StepOutcome.GoOn<>(new ImageReady(project, fetched));
-    }
-
-    private static void say(final StartNotices notices, final String line) {
-        notices.notice(Notice.said(line));
-        notices.flush();
     }
 }

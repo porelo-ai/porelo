@@ -112,7 +112,7 @@ class DestinationSettlingTest {
     }
 
     @Test
-    void aNamedCredentialIsResolvedByItsDestinationAndItsKindInTheOrderNamed() {
+    void aNamedCredentialIsResolvedByItsDestinationAndItsKind() {
         declared.put("github", GITHUB);
         final Map<String, String> named = new LinkedHashMap<>();
         named.put("forge", "github");

@@ -94,7 +94,7 @@ class LaunchCleanupTest {
     }
 
     @Test
-    void aStartThatFailedAfterItsHelpersStartedEndsThemAfterRemovingItsContainer(
+    void aStartThatFailedAfterItsHelpersStartedEndsThemAndRemovesItsContainerByItsId(
             @TempDir final Path dir) throws Exception {
         final LaunchCleanup cleanup = cleanup(dir);
         final Process helper = new ProcessBuilder("sleep", "30").start();
@@ -139,6 +139,7 @@ class LaunchCleanupTest {
                 .as("no recorded container is stopped or removed by the name's record")
                 .noneMatch(line -> line.contains(" rm ") || line.contains(" stop "));
         assertThat(notices.lines).isEmpty();
+        assertThat(port.forgotten).as("nothing of the kept task is forgotten").isEmpty();
     }
 
     @Test

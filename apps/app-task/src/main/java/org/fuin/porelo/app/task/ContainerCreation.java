@@ -74,13 +74,15 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
         /**
          * Says what the task may reach and what it may not.
          *
-         * @param project The project as the container is started with.
+         * @param project The project.
+         * @param hostServices The names the task reaches on this host.
          * @param origins Where each reachable host came from.
          * @param refusals What the agent's refused hosts are.
          * @param out Where it is said.
          */
         void reportReachable(
                 Project project,
+                List<String> hostServices,
                 Map<String, String> origins,
                 Map<String, String> refusals,
                 java.io.PrintWriter out);
@@ -207,7 +209,12 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
         final Map<String, String> refusals = EgressReport.refusals(selected, project);
         // A reviewer's container gets no host service of the project, as no other host of it.
         final Project started = ReviewerStart.started(input.parts(), project);
-        ports.reportReachable(started, input.wired().origins(), refusals, input.out());
+        ports.reportReachable(
+                project,
+                started.egress().hostServices(),
+                input.wired().origins(),
+                refusals,
+                input.out());
         ports.refusing(List.copyOf(refusals.keySet()));
 
         // Asked again right before the container: a restart while this start went on holds it too.

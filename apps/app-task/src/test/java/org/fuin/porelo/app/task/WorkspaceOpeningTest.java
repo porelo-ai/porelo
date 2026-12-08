@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.StringReader;
 import java.nio.file.Path;
@@ -12,6 +13,9 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.gate.GateMode;
+import org.fuin.porelo.gate.GitGate;
+import org.fuin.porelo.testing.FakeCommandRunner;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -40,6 +44,26 @@ class WorkspaceOpeningTest {
 
     private boolean startInstead;
 
+    private boolean opens;
+
+    private boolean host;
+
+    private boolean certifiable = true;
+
+    private boolean startsUncertified;
+
+    private @Nullable TaskBase requested;
+
+    private String behind = "";
+
+    private @Nullable ProjectException branchRefused;
+
+    private @Nullable TaskBase startsFrom;
+
+    private boolean secretsClean = true;
+
+    private final Path mirror = Path.of("mirror.git");
+
     private LaunchRequest request() {
         return LaunchRequest.builder()
                 .task("t")
@@ -55,6 +79,7 @@ class WorkspaceOpeningTest {
                 .keep(true)
                 .minutes(60)
                 .parameters(Map.of())
+                .base(requested)
                 .build();
     }
 
@@ -88,12 +113,20 @@ class WorkspaceOpeningTest {
                             public @Nullable TaskWorkspace open(
                                     final Project project, final boolean wanted) {
                                 seen.add("open " + wanted);
-                                return null;
+                                return opens
+                                        ? TaskWorkspace.gated(
+                                                new GitGate(
+                                                        new FakeCommandRunner(),
+                                                        mirror,
+                                                        GateMode.GATEKEEPING,
+                                                        null),
+                                                "127.0.0.1")
+                                        : null;
                             }
 
                             @Override
                             public boolean hostPresent() {
-                                return false;
+                                return host;
                             }
 
                             @Override
@@ -104,12 +137,13 @@ class WorkspaceOpeningTest {
                             @Override
                             public boolean canCertify(
                                     final Project project, final List<String> certifiers) {
-                                return true;
+                                return certifiable;
                             }
 
                             @Override
                             public boolean startsUncertified(final StartNotices notices) {
-                                return false;
+                                seen.add("asked about uncertified");
+                                return startsUncertified;
                             }
 
                             @Override
@@ -128,7 +162,8 @@ class WorkspaceOpeningTest {
                                     final TaskWorkspace workspace,
                                     final Path checkout,
                                     final String branch) {
-                                throw new AssertionError("no workspace opened");
+                                seen.add("followed " + checkout + " " + branch);
+                                return behind;
                             }
 
                             @Override
@@ -136,7 +171,11 @@ class WorkspaceOpeningTest {
                                     final TaskWorkspace workspace,
                                     final Project project,
                                     final @Nullable TaskBase base) {
-                                throw new AssertionError("no workspace opened");
+                                seen.add("starting branch");
+                                if (branchRefused != null) {
+                                    throw branchRefused;
+                                }
+                                return startsFrom;
                             }
 
                             @Override
@@ -145,7 +184,8 @@ class WorkspaceOpeningTest {
                                     final Project settled,
                                     final String repository,
                                     final String branch) {
-                                throw new AssertionError("no workspace opened");
+                                seen.add("secrets " + repository + " " + branch);
+                                return secretsClean;
                             }
                         })
                 .run(
@@ -212,5 +252,98 @@ class WorkspaceOpeningTest {
         assertThat(refused.reason()).isEqualTo(StartRefusal.SETTINGS_REFUSED);
         assertThat(refused.detail())
                 .containsExactly("mirror marker", TaskImageNaming.MIRROR_IMAGE_AGE_DETAIL);
+    }
+
+    @Test
+    void aHostThatCanFindNoCertificateRefusesAfterAskingWhetherToGoOnWithoutOne() {
+        opens = true;
+        host = true;
+        certifiable = false;
+
+        assertThatThrownBy(() -> open(true, null, new RecordedNotices()))
+                .isInstanceOf(TaskCertification.Refused.class);
+
+        assertThat(seen).containsExactly("opening", "open true", "asked about uncertified");
+    }
+
+    @Test
+    void aHostThatCanFindNoCertificateGoesOnOnceThePersonAgreedToStartWithoutOne() {
+        opens = true;
+        host = true;
+        certifiable = false;
+        startsUncertified = true;
+
+        final StepOutcome<WorkspaceOpened> outcome = open(true, null, new RecordedNotices());
+
+        assertThat(outcome).isInstanceOf(StepOutcome.GoOn.class);
+    }
+
+    @Test
+    void aStartFromTheCheckoutBringsTheMirrorUpAndWarnsOfWhatItIsBehind() {
+        opens = true;
+        final Path checkout = Path.of("checkout");
+        requested = new TaskBase("main", "CHECKOUT", checkout);
+        behind = "the mirror is 3 commits behind";
+        startsFrom = requested;
+        final RecordedNotices notices = new RecordedNotices();
+
+        final StepOutcome<WorkspaceOpened> outcome = open(true, null, notices);
+
+        assertThat(seen)
+                .containsSubsequence(
+                        "followed " + checkout + " main", "starting branch", "secrets app main");
+        assertThat(notices.lines)
+                .containsExactly(StartLines.PREFIX + behind, "starts from    main (your checkout)");
+        final WorkspaceOpened opened = ((StepOutcome.GoOn<WorkspaceOpened>) outcome).value();
+        assertThat(opened.workspace()).isNotNull();
+        assertThat(opened.startingBranch()).isEqualTo(startsFrom);
+    }
+
+    @Test
+    void aStartNotFromTheCheckoutDoesNotFollowIt() {
+        opens = true;
+        requested = new TaskBase("main", "FROM");
+        startsFrom = requested;
+
+        open(true, null, new RecordedNotices());
+
+        assertThat(seen).noneMatch(line -> line.startsWith("followed"));
+    }
+
+    @Test
+    void aStartingBranchThatCannotBeStartedFromRefusesAsWrongUseAndReadsNoTree() {
+        opens = true;
+        branchRefused = new ProjectException("no branch 'gone' to start from");
+
+        final StartResult.Refused refused = refusal(open(true, null, new RecordedNotices()));
+
+        assertThat(refused.reason()).isEqualTo(StartRefusal.WRONG_USE);
+        assertThat(refused.detail()).containsExactly("no branch 'gone' to start from");
+        assertThat(refused.nothingCreated()).isTrue();
+        assertThat(seen).noneMatch(line -> line.startsWith("secrets"));
+    }
+
+    @Test
+    void aTreeWithSecretsInItRefusesTheStartAndLeavesWhatWasMade() {
+        opens = true;
+        startsFrom = new TaskBase("main", "FROM");
+        secretsClean = false;
+
+        final StartResult.Refused refused = refusal(open(true, null, new RecordedNotices()));
+
+        assertThat(refused.reason()).isEqualTo(StartRefusal.SECRETS_FOUND);
+        assertThat(refused.detail()).isEmpty();
+        assertThat(refused.nothingCreated()).isFalse();
+        assertThat(seen).contains("secrets app main");
+    }
+
+    @Test
+    void aStartWithNoStartingBranchReadsNoTree() {
+        opens = true;
+
+        final StepOutcome<WorkspaceOpened> outcome = open(true, null, new RecordedNotices());
+
+        assertThat(((StepOutcome.GoOn<WorkspaceOpened>) outcome).value().startingBranch()).isNull();
+        assertThat(seen).noneMatch(line -> line.startsWith("secrets"));
     }
 }

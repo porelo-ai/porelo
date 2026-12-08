@@ -34,4 +34,27 @@ record BrokerWired(
         Objects.requireNonNull(domains, "domains");
         Objects.requireNonNull(origins, "origins");
     }
+
+    /**
+     * Lists the parts, naming the environment's keys and never a value: it holds the phantom token
+     * the broker gave.
+     */
+    @Override
+    public String toString() {
+        return "BrokerWired[taskWiring="
+                + taskWiring
+                + ", environmentKeys="
+                + new java.util.TreeSet<>(environmentCache.keySet())
+                + ", serving="
+                + serving
+                + ", domains="
+                + domains
+                + ", origins="
+                + origins
+                + ", mcp="
+                + mcp
+                + ", plumbing="
+                + plumbing
+                + "]";
+    }
 }

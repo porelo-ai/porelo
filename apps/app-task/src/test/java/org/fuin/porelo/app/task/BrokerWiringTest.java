@@ -26,6 +26,10 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Tests {@link BrokerWiring} alone, over fake ports and the clean-up a start takes back with: what
  * a wired broker hands the next steps, what each refusal says and what the clean-up is left to end.
+ *
+ * <p>The fake port hands the clean-up the broker's process itself, as the launch's wiring does by
+ * giving the builds port {@code cleanup::helperStarted}; that wiring is not reached here, so these
+ * tests pin the step and {@link LaunchCleanup} alone.
  */
 class BrokerWiringTest {
 
@@ -224,14 +228,17 @@ class BrokerWiringTest {
     }
 
     @Test
-    void anEndpointWhoseKeyCannotBeKeptRefusesBeforeTheBrokerStartsAndLeavesNothingToEnd()
+    void anEndpointWhoseKeyCannotBeKeptRefusesBeforeTheBrokerStartsAndItsSocketIsTakenBack()
             throws IOException {
         world = new StepWorld(dir);
+        final Path socket = McpWiring.socket(world.context, StepWorld.CONTAINER);
+        Files.createDirectories(socket.getParent());
+        Files.createFile(socket);
         mcp =
                 new McpWiring.Endpoint(
                         StepWorld.CONTAINER,
                         dir.resolve("mcp"),
-                        dir.resolve("mcp.sock"),
+                        socket,
                         dir.resolve("daemon.sock"),
                         "t0k3n");
         unkept = "the vault is full";
@@ -243,9 +250,12 @@ class BrokerWiringTest {
                 .isEqualTo(McpWiring.Refusal.KEY_NOT_KEPT);
         assertThat(seen).doesNotContain("start vault");
 
+        assertThat(socket).as("the endpoint is open before the clean-up").exists();
+
         world.takeBack();
 
-        assertThat(world.podmanCommands()).isEmpty();
+        assertThat(world.podmanCommands()).as("no container was made to remove").isEmpty();
+        assertThat(socket).as("the endpoint the step opened is ended").doesNotExist();
     }
 
     @Test

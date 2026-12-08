@@ -23,6 +23,10 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Tests {@link EnvironmentSettling} alone, over fake ports and the clean-up a start takes back
  * with: what fills the container's environment, what is said and what the clean-up is left to end.
+ *
+ * <p>The fake port hands the clean-up the broker's process itself, as the launch's wiring does by
+ * giving the builds port {@code cleanup::helperStarted}; that wiring is not reached here, so these
+ * tests pin the step and {@link LaunchCleanup} alone.
  */
 class EnvironmentSettlingTest {
 

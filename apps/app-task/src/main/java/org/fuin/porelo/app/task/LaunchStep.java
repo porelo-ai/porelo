@@ -19,4 +19,15 @@ interface LaunchStep<I, O> {
      * @throws java.io.IOException When the step cannot read or write what it needs.
      */
     StepOutcome<O> run(I input, StartNotices notices) throws java.io.IOException;
+
+    /**
+     * Says a line of progress and shows it.
+     *
+     * @param notices Where the start says it.
+     * @param line The line.
+     */
+    static void say(final StartNotices notices, final String line) {
+        notices.notice(Notice.said(line));
+        notices.flush();
+    }
 }

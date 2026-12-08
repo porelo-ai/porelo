@@ -4226,15 +4226,16 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public void reportReachable(
-                                            final Project started,
+                                            final Project project,
+                                            final java.util.List<String> hostServices,
                                             final java.util.Map<String, String> origins,
                                             final java.util.Map<String, String> refusals,
                                             final PrintWriter out) {
                                         EgressReport.reportReachable(
-                                                started,
+                                                project,
                                                 origins,
                                                 refusals,
-                                                started.egress().hostServices(),
+                                                hostServices,
                                                 org.fuin.porelo.app.base.ForgeFactsView.shown(
                                                         context),
                                                 out);
@@ -6284,20 +6285,6 @@ public final class TaskLaunch {
         }
     }
 
-    /**
-     * Makes a task's mailbox as it is now, tells its agent how it works and whom it can reach, and
-     * writes the guide to all of Porelo in the task.
-     *
-     * <p>Before its agent starts: an agent takes the guide in when it starts, and a missing one is
-     * never added to its command. The guide's directory is made only with the task, before its
-     * container, which mounts it; a task made before has no mount for it, and a directory made now
-     * would point its agent at a file it cannot see.
-     *
-     * @param project The task's project.
-     * @param container The task.
-     * @param created Whether the task is being made now, rather than started again.
-     * @throws java.io.IOException Writing failed.
-     */
     /**
      * What a task's recorded gate judges by: whether it has one, and the trailers on its command
      * line.

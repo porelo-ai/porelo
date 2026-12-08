@@ -15,6 +15,7 @@ import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.StartSpec;
 import org.fuin.porelo.app.base.TaskWiring;
+import org.fuin.porelo.core.project.Egress;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
@@ -29,6 +30,10 @@ import org.junit.jupiter.api.io.TempDir;
  * Tests {@link ContainerCreation} alone, over fake ports and the clean-up a start takes back with:
  * what is written and spent before the container, what each refusal stops and what the clean-up is
  * asked to take back when the container's creation fails.
+ *
+ * <p>The fake port hands the clean-up the container's id itself, as the launch's wiring does by
+ * giving the runner {@code cleanup::created}; that wiring is not reached here, so these tests pin
+ * the step and {@link LaunchCleanup} alone.
  */
 class ContainerCreationTest {
 
@@ -64,6 +69,12 @@ class ContainerCreationTest {
 
     private boolean createdBeforeFailing;
 
+    private Project project = AgentSideFixture.project("");
+
+    private final List<Project> reachableProjects = new ArrayList<>();
+
+    private final List<List<String>> reachableHostServices = new ArrayList<>();
+
     private ContainerAsked asked(
             final LaunchRequest request,
             final @Nullable TaskWorkspace workspace,
@@ -72,7 +83,7 @@ class ContainerCreationTest {
             final Map<String, String> environment,
             final CredentialWiring.@Nullable CredentialPlumbing plumbing) {
         return new ContainerAsked(
-                AgentSideFixture.project(""),
+                project,
                 AgentSideFixture.APP,
                 StepWorld.CONTAINER,
                 workspace,
@@ -135,10 +146,13 @@ class ContainerCreationTest {
                     @Override
                     public void reportReachable(
                             final Project given,
+                            final List<String> hostServices,
                             final Map<String, String> origins,
                             final Map<String, String> refusals,
                             final PrintWriter out) {
                         seen.add("reachable");
+                        reachableProjects.add(given);
+                        reachableHostServices.add(hostServices);
                     }
 
                     @Override
@@ -277,11 +291,43 @@ class ContainerCreationTest {
                                                 new LinkedHashMap<>(),
                                                 null)))
                 .isInstanceOf(TaskCertification.Refused.class);
-        assertThat(seen).endsWith("asked about uncertified").doesNotContain("profile", "start");
+        assertThat(seen)
+                .endsWith("asked about uncertified")
+                .doesNotContain("profile", "spend", "start");
+        assertThat(started).as("no container was started").isEmpty();
+        assertThat(profileRefs).as("no profile was written").isEmpty();
+        assertThat(credentialsGiven).as("no credential was recorded").isEmpty();
+    }
 
-        world.takeBack();
+    @Test
+    void anOwnWorkTaskIsToldTheProjectAndItsHostServicesAndAReviewerTheProjectAndNone()
+            throws IOException {
+        world = new StepWorld(dir);
+        project =
+                AgentSideFixture.project("")
+                        .withEgress(
+                                new Egress(
+                                        List.of(),
+                                        List.of(),
+                                        List.of(),
+                                        List.of("svc.example.org")));
 
-        assertThat(world.podmanCommands()).as("nothing was created to remove").isEmpty();
+        run(asked(request(), null, TaskParts.ownWork(), Map.of(), new LinkedHashMap<>(), null));
+        run(
+                asked(
+                        request(),
+                        null,
+                        TaskParts.anothersWork(List.of()),
+                        Map.of(),
+                        new LinkedHashMap<>(),
+                        null));
+
+        assertThat(reachableProjects)
+                .as("the project as it is, both times")
+                .containsExactly(project, project);
+        assertThat(reachableHostServices)
+                .as("its host services for its own work, none for a reviewer")
+                .containsExactly(List.of("svc.example.org"), List.of());
     }
 
     @Test
