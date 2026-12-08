@@ -53,7 +53,7 @@ class RepositorySettlingTest {
     }
 
     private static ProjectRead input(final boolean dryRun) {
-        return new ProjectRead(requestOf(dryRun), PROJECT, Path.of("porelo.yml"), "", "t");
+        return new ProjectRead(requestOf(dryRun), PROJECT, Path.of("porelo.yml"), "");
     }
 
     /** What the fakes saw, in order. */
@@ -345,7 +345,7 @@ class RepositorySettlingTest {
     }
 
     @Test
-    void releasingTwiceReleasesOnceThroughTheUndo() throws IOException {
+    void anUndoRunTwiceReleasesTheReservationOnce() throws IOException {
         settle(false);
 
         undo.run();

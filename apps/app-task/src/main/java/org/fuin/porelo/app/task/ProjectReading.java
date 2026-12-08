@@ -73,8 +73,7 @@ final class ProjectReading implements LaunchStep<Requested, ProjectRead> {
             // sidecar are on disk - and those stayed behind, named for a task that never was.
             return refusal(StartRefusal.WRONG_USE, badName.get());
         }
-        return new StepOutcome.GoOn<>(
-                new ProjectRead(request, project, projectFile, verifiedAt, request.task()));
+        return new StepOutcome.GoOn<>(new ProjectRead(request, project, projectFile, verifiedAt));
     }
 
     /**

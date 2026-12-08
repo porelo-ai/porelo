@@ -85,6 +85,24 @@ class RequestCheckTest {
     }
 
     @Test
+    void aRequestWithTwoFaultsIsRefusedForTheOneCheckedFirst() {
+        final LaunchRequest asked =
+                request()
+                        .shortName("Not A Short Name!")
+                        .allRepositories(true)
+                        .repository("r")
+                        .build();
+
+        final StartResult.Refused refused =
+                refusedBy(check(asked, Optional.empty(), Optional.empty()));
+
+        assertThat(refused.detail()).hasSize(1);
+        assertThat(refused.detail().getFirst())
+                .as("the short name is checked before the repositories")
+                .startsWith("--short: ");
+    }
+
+    @Test
     void readOnlyBesideAllRepositoriesIsRefusedForTheReadOnly() {
         final LaunchRequest asked = request().readOnly(true).allRepositories(true).build();
 

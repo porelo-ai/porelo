@@ -86,11 +86,7 @@ class ProjectReadingTest {
                 .isEqualTo(
                         new StepOutcome.GoOn<>(
                                 new ProjectRead(
-                                        request("marker"),
-                                        PROJECT,
-                                        Path.of("porelo.yml"),
-                                        "",
-                                        "marker")));
+                                        request("marker"), PROJECT, Path.of("porelo.yml"), "")));
         assertThat(notices.lines).isEmpty();
     }
 
@@ -117,7 +113,6 @@ class ProjectReadingTest {
 
         assertThat(outcome).isInstanceOf(StepOutcome.GoOn.class);
         final ProjectRead found = ((StepOutcome.GoOn<ProjectRead>) outcome).value();
-        assertThat(found.task()).isEqualTo("other");
         assertThat(found.request().task()).isEqualTo("other");
         assertThat(notices.lines)
                 .containsExactly(

@@ -811,10 +811,22 @@ final class TaskBringBack {
             case ALREADY_RUNNING -> new BringBackOutcome.Running(container, project, code, reason);
             case RESUMED, NO_HELPERS_RECORDED, HELPERS_INCOMPLETE, NOT_TAKEN_BACK ->
                     new BringBackOutcome.Resume(container, project, code, reason);
-            default ->
-                    reason == null
-                            ? new BringBackOutcome.NotResumed(container, project, code)
-                            : new BringBackOutcome.Refused(container, project, reason, null);
+            default -> {
+                if (reason == null) {
+                    yield new BringBackOutcome.NotResumed(container, project, code);
+                }
+                if (code != reason.exitCode()) {
+                    // Loud, as the answer it maps onto refuses such a pair.
+                    throw new IllegalArgumentException(
+                            "an answer's code is its reason's exit code: "
+                                    + reason
+                                    + " answers "
+                                    + reason.exitCode()
+                                    + ", not "
+                                    + code);
+                }
+                yield new BringBackOutcome.Refused(container, project, reason, null);
+            }
         };
     }
 

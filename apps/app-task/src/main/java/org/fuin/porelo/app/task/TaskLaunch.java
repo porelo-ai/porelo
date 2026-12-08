@@ -2320,8 +2320,7 @@ public final class TaskLaunch {
                         launchState.request,
                         at.project(),
                         at.projectFile(),
-                        launchState.verifiedAt,
-                        launchState.request.task());
+                        launchState.verifiedAt);
         final StepOutcome<RepositorySettled> outcome =
                 new RepositorySettling(
                                 repositoryPorts(reporter), reserving(reporter), launchState.undo)
