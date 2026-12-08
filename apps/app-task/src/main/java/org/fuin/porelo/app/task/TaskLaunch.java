@@ -59,7 +59,6 @@ import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.PackagesNeed;
-import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
@@ -883,27 +882,13 @@ public final class TaskLaunch {
 
     /** Takes the container a task name gives for the task it is of, saying so as a notice. */
     private void adopt(Project project, StartNotices notices) {
-        // Only a name that reads as a container name can be another task's: a plain task name is
-        // taken as given, and a dry run asks podman nothing for it.
-        if (!org.fuin.porelo.runtime.ContainerName.isPorelo(launchState.request.task())) {
-            return;
-        }
-        final TaskIdentities.Result identity =
-                new TaskIdentities(context).lookup(launchState.request.task(), project.name());
-        final String task =
-                identity instanceof TaskIdentities.Found found
-                        ? found.identity().task()
-                        : launchState.request.task();
-        if (!task.equals(launchState.request.task())) {
-            say(
-                    notices,
-                    "task      '"
-                            + launchState.request.task()
-                            + "' is the container of task '"
-                            + task
-                            + "'; starting that");
-            launchState.request = launchState.request.withTask(task);
-        }
+        launchState.request =
+                ProjectReading.adopted(
+                        launchState.request, project, launchParts().taskLookup(), notices);
+    }
+
+    private LaunchParts launchParts() {
+        return LaunchParts.of(context, this::givenFilter);
     }
 
     /**
@@ -1806,40 +1791,6 @@ public final class TaskLaunch {
     static @Nullable String ofAnotherProject(
             org.fuin.porelo.runtime.ContainerSummary found, String project) {
         return TaskInventory.ofAnotherProject(found, project);
-    }
-
-    /**
-     * Says what a task in {@code default} may not be given, and narrows what it would be given by
-     * default.
-     *
-     * <p>{@code default}'s settings are Porelo's and cannot be changed (decided on 2026-10-01): no
-     * egress beyond what the agent needs, so no credential for another destination, no other
-     * upstream, and no blocked connection let through by a prompt. Whoever needs any of that makes
-     * a project repository and follows it.
-     *
-     * @return Why the start is refused, or {@code null} when it may go ahead.
-     */
-    private @org.jspecify.annotations.Nullable String defaultRefuses() {
-        final String way =
-                "; that is what a project repository is for: write its project.yml and follow it";
-        if (!launchState.request.credentials().isEmpty()) {
-            return "a task in '"
-                    + DefaultProject.NAME
-                    + "' holds no credential beyond its agent's own"
-                    + way;
-        }
-        if (launchState.request.upstream() != null) {
-            return "a task in '"
-                    + DefaultProject.NAME
-                    + "' sends its approved work to its repository's origin and"
-                    + " nowhere else"
-                    + way;
-        }
-        if ("prompt".equals(launchState.request.clearance())
-                || "allow".equals(launchState.request.clearance())) {
-            launchState.request = launchState.request.toBuilder().clearance("deny").build();
-        }
-        return null;
     }
 
     /**
@@ -3197,116 +3148,37 @@ public final class TaskLaunch {
     }
 
     /** Refuses a request whose options cannot go together, or a machine not set up for tasks. */
-    private java.util.Optional<StartResult> refusedRequest(final LaunchReporter reporter) {
-        final java.util.Optional<String> badShort =
-                org.fuin.porelo.core.project.ShortName.refusal(launchState.request.shortName());
-        if (badShort.isPresent()) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.WRONG_USE, false, "--short: " + badShort.orElseThrow()));
-        }
-        final String readingRefused = launchState.request.allRepositoriesRefusal();
-        if (readingRefused != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.WRONG_USE, false, readingRefused));
-        }
-        final String readOnlyRefused = launchState.request.readOnlyRefusal();
-        if (readOnlyRefused != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.WRONG_USE, false, readOnlyRefused));
-        }
-        final String resultRefused = launchState.request.resultRefusal();
-        if (resultRefused != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.WRONG_USE, false, resultRefused));
-        }
-        final String givenRefused = launchState.request.givenRefusal();
-        if (givenRefused != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.WRONG_USE, false, givenRefused));
-        }
-        if (launchState.request.screenGiven() && !launchState.request.given().isEmpty()) {
-            final java.util.Optional<GivenScreen.Stopped> stopped =
-                    GivenScreen.screen(givenFilter(), launchState.request.given());
-            if (stopped.isPresent()) {
-                return java.util.Optional.of(reporter.refuse(stopped.orElseThrow()));
-            }
-        }
-        final String sessionEndRefused = launchState.request.sessionEndRefusal();
-        if (sessionEndRefused != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.WRONG_USE, false, sessionEndRefused));
-        }
-        // Even remembering the project would leave state for a task this machine cannot create.
-        if (!launchState.request.dryRun()) {
-            final java.util.Optional<String> missingInit = TaskInit.missing(context);
-            if (missingInit.isPresent()) {
-                return java.util.Optional.of(
-                        reporter.refuse(StartRefusal.NOT_SET_UP, false, missingInit.get()));
-            }
-        }
-        return LaunchState.CARRY_ON;
+    private java.util.Optional<StartResult> refusedRequest(final LaunchReporter reporter)
+            throws java.io.IOException {
+        return ended(
+                new RequestCheck(launchParts())
+                        .run(new Requested(launchState.request), reporter.notices()));
     }
 
     /** Reads the project file, or the organization's when it judged one, and the task's name. */
     private java.util.Optional<StartResult> readProject(final LaunchReporter reporter)
             throws java.io.IOException {
-        final LaunchState.Underway at = launchState.underway;
-        Project project;
-        java.nio.file.Path projectFile = launchState.request.projectFile();
-        try {
-            project = ProjectReader.read(projectFile);
-            if (DefaultProject.is(project.name())) {
-                final String refused = defaultRefuses();
-                if (refused != null) {
-                    return java.util.Optional.of(
-                            reporter.refuse(StartRefusal.PROJECT_REFUSED, false, refused));
-                }
-                say(
-                        reporter.notices(),
-                        "project        "
-                                + DefaultProject.NAME
-                                + " - Porelo's settings: guarded, nothing reachable"
-                                + " beyond the agent's provider, blocked connections refused");
-            }
-
-            // If the organization has a project of that name, the file its start judged wins - and
-            // the one in the directory is not consulted at all, not preferred and not merged.
-            final ProjectSource.Found found = ProjectSource.resolve(context, project.name());
-            final boolean judged = found.outcome() == ProjectSource.Outcome.ORGANIZATION;
-            if (judged) {
-                projectFile = java.util.Objects.requireNonNull(found.file());
-                launchState.verifiedAt = found.commit();
-                project = ProjectReader.read(projectFile);
-                say(
-                        reporter.notices(),
-                        "source         "
-                                + launchState.verifiedAt
-                                + " (the organization's, judged)");
-            }
-
-        } catch (ProjectException ex) {
-            // A bad project file is the user's problem to fix, not a defect: report it as one line,
-            // not as a stack trace.
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.PROJECT_REFUSED, false, String.valueOf(ex.getMessage())));
+        final StepOutcome<ProjectRead> outcome =
+                new ProjectReading(launchParts())
+                        .run(new Requested(launchState.request), reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<ProjectRead> goOn) {
+            final ProjectRead read = goOn.value();
+            launchState.request = read.request();
+            launchState.verifiedAt = read.verifiedAt();
+            launchState.underway.project(read.project());
+            launchState.underway.projectFile(read.projectFile());
+            return LaunchState.CARRY_ON;
         }
-        at.project(project);
-        at.projectFile(projectFile);
+        return ended(outcome);
+    }
 
-        adopt(project, reporter.notices());
-        final java.util.Optional<String> badName =
-                new TaskIdentities(context)
-                        .newTaskRefusal(project.name(), launchState.request.task());
-        if (badName.isPresent()) {
-            // Before the plan, the dry run and anything written. podman refuses such a name only
-            // when the container is created, after the image is built and the policy, resolver and
-            // sidecar are on disk - and those stayed behind, named for a task that never was.
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.WRONG_USE, false, badName.get()));
-        }
-        return LaunchState.CARRY_ON;
+    /** Maps a step's outcome that does not go on onto the start's end. */
+    private static java.util.Optional<StartResult> ended(final StepOutcome<?> outcome) {
+        return switch (outcome) {
+            case StepOutcome.GoOn<?> goOn -> LaunchState.CARRY_ON;
+            case StepOutcome.Refused<?> refused -> java.util.Optional.of(refused.refusal());
+            case StepOutcome.Ended<?> ended -> java.util.Optional.of(ended.result());
+        };
     }
 
     /**
