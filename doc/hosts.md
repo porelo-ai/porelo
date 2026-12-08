@@ -354,7 +354,7 @@ while `taking` is on disk. A non-root admin reading a saved `taking` row receive
 A project the host carries and the person has not taken on this machine yet lists the host's room as its
 conversation when the host names a homeserver for it, not ready until it is set up. `SetUpMessages(project)` takes the project first, as its first start
 would, and then sets the room up, so a person opens the project's room before any task. A project file that does
-not read lists a conversation that is not ready, its detail naming `porelo project check`, never the error's words,
+not read lists a conversation that is not ready, its detail naming `porelo task start --project <name> --dry-run`, which says why and starts nothing, never the error's words,
 rather than none.
 
 ## Open pull requests over the daemon

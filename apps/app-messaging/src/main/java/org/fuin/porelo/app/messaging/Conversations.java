@@ -206,7 +206,8 @@ public final class Conversations {
             project = org.fuin.porelo.core.project.ProjectReader.read(java.nio.file.Path.of(file));
         } catch (RuntimeException ignored) {
             return unreadable(
-                    context, "the project's file does not read: 'porelo project check' says why");
+                    context,
+                    "the project's file does not read: 'porelo task start --project <name> --dry-run' says why");
         }
         try {
             return row(context, project);

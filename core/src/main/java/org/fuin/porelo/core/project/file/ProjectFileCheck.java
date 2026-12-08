@@ -454,7 +454,7 @@ public final class ProjectFileCheck {
 
     /**
      * Checks the {@code providers} section's shape. Whether this machine knows each provider is
-     * asked where the machine's providers are: at a start and by {@code project check}.
+     * asked where the machine's providers are: at a start.
      */
     private void providers(final Map<String, ProviderEntry> providers) {
         providers.forEach(

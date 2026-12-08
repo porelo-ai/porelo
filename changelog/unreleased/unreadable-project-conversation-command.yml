@@ -1,0 +1,2 @@
+title: The detail of a project conversation whose project file does not read names a command porelo has, 'porelo task start --project <name> --dry-run', instead of one it lacks
+type: fixed

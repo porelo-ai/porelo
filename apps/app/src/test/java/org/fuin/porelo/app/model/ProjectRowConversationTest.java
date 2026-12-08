@@ -138,6 +138,51 @@ class ProjectRowConversationTest {
     }
 
     @Test
+    void theDetailOfAFileThatDoesNotReadNamesACommandTheTreeHas() throws IOException {
+        final Path file = dir.resolve("project.yml");
+        Files.writeString(file, "project: [not a project\n");
+        final ProjectInventory.Summary broken =
+                ProjectInventory.Summary.builder()
+                        .name("demo")
+                        .securityClass(null)
+                        .file(file.toString())
+                        .mirror(null)
+                        .pending(0)
+                        .tasks(0)
+                        .running(0)
+                        .build();
+
+        final Map<String, Object> messages =
+                Conversations.ofProject(context(), broken, dir.resolve("no-host"));
+
+        assertThat(messages).isNotNull();
+        final java.util.regex.Matcher named =
+                java.util.regex.Pattern.compile("'porelo ([a-z]+(?: [a-z]+)*)([^']*)'")
+                        .matcher((String) messages.get("detail"));
+        assertThat(named.find()).as("the detail quotes a porelo command").isTrue();
+        final picocli.CommandLine root = org.fuin.porelo.app.PoreloCli.commandLine(context());
+        picocli.CommandLine found = root;
+        for (final String word : named.group(1).split(" ")) {
+            found = found.getSubcommands().get(word);
+            assertThat(found).as("the command tree has '%s'", named.group(1)).isNotNull();
+        }
+        final java.util.List<String> options =
+                java.util.regex.Pattern.compile("--[a-z-]+")
+                        .matcher(named.group(2))
+                        .results()
+                        .map(java.util.regex.MatchResult::group)
+                        .toList();
+        for (final String option : options) {
+            assertThat(found.getCommandSpec().findOption(option))
+                    .as("the command has the option %s", option)
+                    .isNotNull();
+        }
+        assertThat(options)
+                .as("the command it names only says why, it starts nothing")
+                .contains("--dry-run");
+    }
+
+    @Test
     void aRefusedValueInTheFileNeverReachesTheDetail() throws IOException {
         // A project file's refusal quotes the value it refused, here a password in an address.
         final Path file = dir.resolve("project.yml");
