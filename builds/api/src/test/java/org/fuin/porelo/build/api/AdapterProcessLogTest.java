@@ -27,7 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 class AdapterProcessLogTest {
 
     /** What the fake adapter writes to its standard error once it is ready. */
-    private static final String MEASURED = "board read: 12 requests, 9 not modified, 840 ms";
+    private static final String MEASURED = "read: 12 requests, 9 not modified, 840 ms";
 
     /** Longer than any line the caller keeps. */
     private static final int LONG = 5_000;
