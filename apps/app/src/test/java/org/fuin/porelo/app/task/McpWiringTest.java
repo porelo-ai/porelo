@@ -497,6 +497,97 @@ class McpWiringTest {
     }
 
     @Test
+    void anEndThatLookedBeforeAStopNeverRecordsTheStoppedProcessAsFailed() throws Exception {
+        // Without a trap the stand-in ends by the stop's signal, with exit 143, as a process can.
+        stand("touch \"$5\"; echo ready; sleep 30 & wait $!");
+        final PoreloContext context = context();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
+        McpWiring.start(context, endpoint);
+        final Path state = context.paths().tasks().containerState(TASK);
+        final long pid =
+                org.fuin.porelo.wire.HelperPid.verified(state.resolve(McpWiring.HELPER + ".pid"))
+                        .orElseThrow()
+                        .pid();
+        final Thread here = Thread.currentThread();
+        final List<Thread> stopping = new ArrayList<>();
+        // The end has looked at the record and found it its own; a stop runs before it writes.
+        McpWiring.betweenLookAndWrite =
+                () -> {
+                    if (Thread.currentThread() != here) {
+                        return;
+                    }
+                    final Thread stop =
+                            Thread.ofPlatform().start(() -> McpWiring.stop(context, TASK));
+                    stopping.add(stop);
+                    try {
+                        stop.join(java.time.Duration.ofSeconds(2));
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                };
+        try {
+            McpWiring.ended(state, endpoint.socket(), pid, 143);
+        } finally {
+            McpWiring.betweenLookAndWrite = () -> {};
+        }
+        for (final Thread stop : stopping) {
+            stop.join(java.time.Duration.ofSeconds(20));
+        }
+
+        assertThat(stopping)
+                .as("the stop ran while the end was between its look and its write")
+                .hasSize(1);
+        assertThat(McpWiring.statusLine(context, TASK))
+                .as("a task whose porelo-mcp was stopped says so, not that it failed")
+                .isEqualTo("stopped");
+    }
+
+    @Test
+    void aStatusReadWhileTheRecordIsWrittenSeesTheOldRecordOrTheNewNeverNone() throws Exception {
+        // A process's end writes its record from another thread while a stop or a status reads it;
+        // a reader that met a half-written record said the task never had a porelo-mcp.
+        final PoreloContext context = context();
+        final Path state = context.paths().tasks().containerState(TASK);
+        final Path socket = dir.resolve("mcp.sock");
+        McpWiring.write(state, socket, "stopped", 0);
+        final java.util.concurrent.atomic.AtomicBoolean writing =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        final Thread writer =
+                Thread.ofPlatform()
+                        .start(
+                                () -> {
+                                    while (writing.get()) {
+                                        McpWiring.write(state, socket, "stopped", 0);
+                                    }
+                                });
+        final List<String> seen = new ArrayList<>();
+        try {
+            for (int read = 0; read < 20_000; read++) {
+                final String line = McpWiring.statusLine(context, TASK);
+                if (!"stopped".equals(line)) {
+                    seen.add(String.valueOf(line));
+                }
+            }
+        } finally {
+            writing.set(false);
+            writer.join();
+        }
+
+        assertThat(seen).as("every read while the record is rewritten finds it whole").isEmpty();
+        try (var left = Files.list(state)) {
+            assertThat(left.map(path -> path.getFileName().toString()).toList())
+                    .as("no part of a write is left beside the record")
+                    .containsExactly(McpWiring.RECORD);
+        }
+    }
+
+    @Test
     void aStartThatFailsAfterItsEndpointEndsItsProcessAndClosesItsDaemonSocket() throws Exception {
         // What a launch's clean-up runs once its container exists, when the gateway, the hooks,
         // 'podman create' or 'podman start' failed after porelo-mcp said ready.

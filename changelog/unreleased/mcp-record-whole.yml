@@ -1,0 +1,2 @@
+title: A task's porelo-mcp record is written whole, through a file moved into place, so a status read while the process's end writes it no longer says the task never had one; and an end that looked at the record before a stop removed its pid file finishes its write before that removal, so a task whose porelo-mcp was stopped is no longer shown as failed with exit 143
+type: fixed

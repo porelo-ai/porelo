@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -436,21 +437,29 @@ public final class McpWiring {
         write(state, endpoint.socket(), "running", 0);
         final long pid = process.pid();
         process.onExit()
-                .thenAccept(
-                        ended -> {
-                            // Only while the record is still this process's: a stop or a later
-                            // start has said what became of it since.
-                            if (pid == recordedPid(state)) {
-                                final int code = ended.exitValue();
-                                write(
-                                        state,
-                                        endpoint.socket(),
-                                        code == 0 ? "stopped" : stateOf(code),
-                                        code);
-                            }
-                        });
+                .thenAccept(ended -> ended(state, endpoint.socket(), pid, ended.exitValue()));
         return command;
     }
+
+    /** Runs between an end's look at the record and its write; a test holds a stop there. */
+    static volatile Runnable betweenLookAndWrite = () -> {};
+
+    /**
+     * Records how a task's porelo-mcp ended, only while the record is still this process's: a stop
+     * or a later start has said what became of it since.
+     */
+    static void ended(Path state, Path socket, long pid, int code) {
+        // Under the lock a stop takes to remove the pid file, so a stop's record always comes last.
+        synchronized (OWNERSHIP) {
+            if (pid == recordedPid(state)) {
+                betweenLookAndWrite.run();
+                write(state, socket, code == 0 ? "stopped" : stateOf(code), code);
+            }
+        }
+    }
+
+    /** Held while the pid file decides whose record it is: an end's look and write, a removal. */
+    private static final Object OWNERSHIP = new Object();
 
     private static void awaitReady(
             Process process, Path state, Path socket, org.fuin.porelo.wire.LimitFactors limits) {
@@ -678,10 +687,12 @@ public final class McpWiring {
                         // Said by the stop that counts what survived.
                     }
                 });
-        try {
-            Files.deleteIfExists(pidFile);
-        } catch (IOException ex) {
-            // A pid file left names a process that is stopped; it is verified before any signal.
+        synchronized (OWNERSHIP) {
+            try {
+                Files.deleteIfExists(pidFile);
+            } catch (IOException ex) {
+                // A pid file left names a stopped process; it is verified before any signal.
+            }
         }
     }
 
@@ -755,7 +766,7 @@ public final class McpWiring {
         return "its MCP endpoint was not started: " + why + then;
     }
 
-    private static void write(Path state, Path socket, String said, int code) {
+    static void write(Path state, Path socket, String said, int code) {
         write(state, socket, said, code, null);
     }
 
@@ -768,10 +779,21 @@ public final class McpWiring {
         if (why != null) {
             record.put("why", why);
         }
+        Path part = null;
         try {
-            Files.writeString(state.resolve(RECORD), Json.write(record), StandardCharsets.UTF_8);
+            // Whole or not at all: a process's end writes it while a stop or a status reads it.
+            part = Files.createTempFile(state, RECORD, ".part");
+            Files.writeString(part, Json.write(record), StandardCharsets.UTF_8);
+            Files.move(part, state.resolve(RECORD), StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException ex) {
             // Status then says nothing of it, which is what it says of a task without one.
+            if (part != null) {
+                try {
+                    Files.deleteIfExists(part);
+                } catch (IOException left) {
+                    // A part left is never read as the record.
+                }
+            }
         }
     }
 }
