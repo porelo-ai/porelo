@@ -2,6 +2,7 @@ package org.fuin.porelo.build.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.IOException;
 import java.lang.reflect.Modifier;
@@ -13,10 +14,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
@@ -34,10 +38,13 @@ class InstalledServiceTest {
     /** A token as a caller lends it; a harmless marker. */
     private static final String TOKEN = "marker-token-value";
 
+    /** A line that says how many lines were dropped. */
+    private static final Pattern DROPPED = Pattern.compile(": \\[(\\d+) lines dropped\\]$");
+
     @TempDir Path directory;
 
     /** Held, so the platform's logger keeps the handler while the test runs. */
-    private final Logger log = Logger.getLogger(AdapterProcess.class.getName());
+    private final Logger log = Logger.getLogger(AdapterOutput.class.getName());
 
     private final List<LogRecord> records = new CopyOnWriteArrayList<>();
 
@@ -146,8 +153,22 @@ class InstalledServiceTest {
         }
 
         Map<String, Object> echo(final String token, final int pad) {
+            return echo(token, token, pad, 1, 1, true);
+        }
+
+        Map<String, Object> echo(
+                final @Nullable String token,
+                final String text,
+                final int pad,
+                final int times,
+                final int lines,
+                final boolean end) {
             final Map<String, Object> parameters = parameters(API, token);
+            parameters.put("text", text);
             parameters.put("pad", pad);
+            parameters.put("times", times);
+            parameters.put("lines", lines);
+            parameters.put("end", end);
             return call("org.fuin.porelo.Ledger1.Echo", parameters, token, false);
         }
 
@@ -356,6 +377,7 @@ class InstalledServiceTest {
                             () ->
                                     ledger.count(
                                             "Count", TOKEN, false, 0, 5, Duration.ofSeconds(10), 3))
+                    .as("five replies come where three are taken")
                     .isInstanceOf(BuildReaderException.class)
                     .satisfies(
                             ex ->
@@ -363,7 +385,7 @@ class InstalledServiceTest {
                                             .as("names the adapter, the method and the bound")
                                             .contains(AdapterDirectory.EXECUTABLE)
                                             .contains("org.fuin.porelo.Ledger1.Count")
-                                            .contains("3")
+                                            .contains("more than 3 replies")
                                             .doesNotContain(TOKEN));
             assertThat(ledger.count("Count", null, false, 0, 3, Duration.ofSeconds(10), 3))
                     .as("the rest of the refused stream is not read as the next answer")
@@ -388,6 +410,7 @@ class InstalledServiceTest {
                                             3,
                                             Duration.ofMillis(500),
                                             3))
+                    .as("the second reply of a write comes later than each reply may take")
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessage("unknown");
         }
@@ -403,6 +426,7 @@ class InstalledServiceTest {
                             () ->
                                     ledger.count(
                                             "Count", null, true, 0, 5, Duration.ofSeconds(10), 3))
+                    .as("five replies of a write come where three are taken")
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessage("unknown");
         }
@@ -417,6 +441,7 @@ class InstalledServiceTest {
                             () ->
                                     ledger.count(
                                             "Count", null, false, 0, 3, Duration.ofSeconds(10), 0))
+                    .as("no reply at all is taken")
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -427,6 +452,7 @@ class InstalledServiceTest {
         install("alpha", "token", "1");
         try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
             assertThatThrownBy(() -> ledger.nested("Leak", TOKEN))
+                    .as("the adapter answers an error holding the nested token")
                     .isInstanceOf(BuildReaderException.class)
                     .satisfies(
                             ex ->
@@ -443,6 +469,7 @@ class InstalledServiceTest {
         install("alpha", "", "1");
         try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
             assertThatThrownBy(() -> ledger.nested("Count", TOKEN))
+                    .as("the service names no credential kind token")
                     .isInstanceOfSatisfying(
                             AdapterRefused.class,
                             refused ->
@@ -469,10 +496,10 @@ class InstalledServiceTest {
     // Harm: a token that crosses the point where a long line is cut leaves its first characters
     // in the caller's log.
     @Test
-    void aLineCutWhereTheLentTokenBeginsLeavesNoPrefixOfIt() throws Exception {
+    void aTokenCrossingTheCutOfALongLineIsScrubbedBeforeTheLineIsCut() throws Exception {
         install("alpha", "token", "1");
         try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
-            ledger.echo(TOKEN, AdapterProcess.LINE_LIMIT - 5);
+            ledger.echo(TOKEN, AdapterOutput.LINE_LIMIT - 5);
             final String line = awaitLogged(each -> each.contains("x".repeat(100)));
 
             assertThat(line)
@@ -480,11 +507,152 @@ class InstalledServiceTest {
                     .hasSizeLessThanOrEqualTo(
                             AdapterDirectory.EXECUTABLE.length()
                                     + 2
-                                    + AdapterProcess.LINE_LIMIT
-                                    + AdapterProcess.CUT.length());
+                                    + AdapterOutput.LINE_LIMIT
+                                    + AdapterOutput.CUT.length());
             assertThat(logged())
                     .noneSatisfy(each -> assertThat(each).contains(TOKEN.substring(0, 5)));
         }
+    }
+
+    // Harm: a line read only in part ends inside a token; the tokens before it shrink to their
+    // stand-in, so the token's start moves within the bound and reaches the caller's log.
+    @Test
+    void aLineReadOnlyInPartInsideATokenLeavesNoPrefixOfIt() throws Exception {
+        final String token = "marker-long-value-" + "m".repeat(82);
+        final int window = AdapterOutput.LINE_LIMIT + AdapterOutput.READ_MARGIN;
+        // The pad puts the end of the read window in the middle of a token.
+        final int pad = (window - token.length() / 2) % token.length();
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            ledger.echo(token, token, pad, (window - pad) / token.length() + 2, 1, true);
+            final String line = awaitLogged(each -> each.contains(AdapterOutput.TOKEN));
+
+            assertThat(line).as("the line was read in part").endsWith(AdapterOutput.CUT);
+            assertThat(logged())
+                    .noneSatisfy(each -> assertThat(each).contains(token.substring(0, 5)));
+        }
+    }
+
+    // Harm: a token lent while the adapter is in the middle of writing a line reaches the log in
+    // clear, since it was not known when the line began.
+    @Test
+    void aTokenLentWhileALineIsBeingWrittenIsScrubbedFromIt() throws Exception {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            ledger.echo(null, "begun-", 0, 1, 1, false);
+            ledger.echo(TOKEN, TOKEN, 0, 1, 1, true);
+            final String line = awaitLogged(each -> each.contains("begun-"));
+
+            assertThat(line).endsWith(": begun-[token]");
+        }
+    }
+
+    // Harm: two lent tokens that overlap in a line leave the start of one in the log.
+    @Test
+    void overlappingTokensAreScrubbedAsOneSpan() throws Exception {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            ledger.tally("marker-left-shared");
+            ledger.tally("shared-right-marker");
+            ledger.echo(null, "said marker-left-shared-right-marker", 0, 1, 1, true);
+            final String line = awaitLogged(each -> each.contains("said "));
+
+            assertThat(line).endsWith(": said [token]");
+        }
+    }
+
+    // Harm: tokens lent over a long run are all kept, so the remembered set grows without bound;
+    // or the newest is the one forgotten and reaches the log in clear.
+    @Test
+    void theSeventeenthDistinctTokenPushesOutTheOldest() throws Exception {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            for (int n = 1; n <= AdapterProcess.MOST_LENT + 1; n++) {
+                ledger.tally("marker-a%02d".formatted(n));
+            }
+            ledger.echo(null, "first marker-a01 last marker-a17", 0, 1, 1, true);
+            final String line = awaitLogged(each -> each.contains("first "));
+
+            assertThat(line)
+                    .as("the oldest is forgotten, the newest scrubbed")
+                    .endsWith(": first marker-a01 last [token]");
+        }
+    }
+
+    // Harm: an adapter that writes without end floods the calling service's log.
+    @Test
+    void aBurstOfLinesIsLoggedUpToTheBoundAndTheRestCountedAsDropped() throws Exception {
+        final int burst = 4 * AdapterOutput.LINES_PER_MINUTE;
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            ledger.echo(null, "burst", 3, 1, burst, true);
+            final long until = System.nanoTime() + 20_000_000_000L;
+            while (burstLines() + droppedLines() < burst && System.nanoTime() < until) {
+                Thread.sleep(50);
+            }
+
+            assertThat(burstLines() + droppedLines())
+                    .as("every line is either logged or counted as dropped")
+                    .isEqualTo(burst);
+            assertThat(burstLines())
+                    .as("no more lines are logged than the bound")
+                    .isLessThanOrEqualTo(AdapterOutput.LINES_PER_MINUTE);
+        }
+    }
+
+    // Harm: a log sink that blocks stops the reader of the adapter's output; the adapter's pipe
+    // fills and the adapter stops answering.
+    @Test
+    void aBlockingLogSinkDoesNotStopTheAdapterFromAnswering() throws Exception {
+        final CountDownLatch release = new CountDownLatch(1);
+        final Handler blocking =
+                new Handler() {
+                    @Override
+                    public void publish(final LogRecord entry) {
+                        try {
+                            release.await();
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+
+                    @Override
+                    public void flush() {}
+
+                    @Override
+                    public void close() {}
+                };
+        install("alpha", "token", "1");
+        log.addHandler(blocking);
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertTimeoutPreemptively(
+                    Duration.ofSeconds(60),
+                    () -> {
+                        ledger.echo(
+                                null, "block", 600, 1, 4 * AdapterOutput.LINES_PER_MINUTE, true);
+                        assertThat(ledger.tally(null))
+                                .as("the adapter answers while its output is not logged")
+                                .containsEntry("lent", false);
+                    });
+        } finally {
+            log.removeHandler(blocking);
+            release.countDown();
+        }
+    }
+
+    private long burstLines() {
+        return logged().stream().filter(each -> each.endsWith(": xxxburst")).count();
+    }
+
+    private long droppedLines() {
+        long dropped = 0;
+        for (final String each : logged()) {
+            final Matcher matcher = DROPPED.matcher(each);
+            if (matcher.find()) {
+                dropped += Long.parseLong(matcher.group(1));
+            }
+        }
+        return dropped;
     }
 
     @Test

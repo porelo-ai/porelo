@@ -3,12 +3,13 @@ package org.fuin.porelo.build.api;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -47,19 +48,8 @@ final class AdapterProcess implements AutoCloseable {
         void check(VarlinkClient client);
     }
 
-    /** What ends a line of an adapter's output that was cut at {@link #LINE_LIMIT} characters. */
-    static final String CUT = " [cut]";
-
-    /** The most characters of one line of an adapter's output that reach the caller's log. */
-    static final int LINE_LIMIT = 1_000;
-
     /** The most tokens remembered as lent, the most recently lent kept. */
     static final int MOST_LENT = 16;
-
-    /** What stands in a logged line for a token lent to the adapter. */
-    static final String TOKEN = "[token]";
-
-    private static final System.Logger LOG = System.getLogger(AdapterProcess.class.getName());
 
     private final Path executable;
 
@@ -81,7 +71,7 @@ final class AdapterProcess implements AutoCloseable {
     private boolean dead;
 
     /** The distinct tokens lent to the adapter, the oldest first; guarded by itself. */
-    private final java.util.LinkedHashSet<String> lent = new java.util.LinkedHashSet<>();
+    private final LinkedHashSet<String> lent = new LinkedHashSet<>();
 
     /** The tokens of {@link #lent}, longest first, as the output's reader scrubs them. */
     private volatile List<String> scrubbed = List.of();
@@ -218,7 +208,7 @@ final class AdapterProcess implements AutoCloseable {
                 lent.remove(lent.iterator().next());
             }
             final List<String> longestFirst = new ArrayList<>(lent);
-            longestFirst.sort(java.util.Comparator.comparingInt(String::length).reversed());
+            longestFirst.sort(Comparator.comparingInt(String::length).reversed());
             scrubbed = List.copyOf(longestFirst);
         }
     }
@@ -350,7 +340,10 @@ final class AdapterProcess implements AutoCloseable {
                                 String line;
                                 while ((line = reader.readLine()) != null) {
                                     if (line.startsWith("ready ")) {
-                                        drain(reader);
+                                        AdapterOutput.start(
+                                                String.valueOf(executable.getFileName()),
+                                                reader,
+                                                () -> scrubbed);
                                         return null;
                                     }
                                     lines.append(lines.isEmpty() ? "" : "; ").append(line.strip());
@@ -367,98 +360,6 @@ final class AdapterProcess implements AutoCloseable {
                             + " exited without becoming ready"
                             + (said.isEmpty() ? "" : ", saying: " + said));
         }
-    }
-
-    /**
-     * Keeps reading what the adapter writes after it is ready, so a line more never meets a full
-     * pipe, and logs each line under the adapter's file name: its standard error is merged in, and
-     * it is where an adapter says what it measured. Every token lent to it so far is scrubbed.
-     */
-    private void drain(final BufferedReader reader) {
-        final String name = String.valueOf(executable.getFileName());
-        Thread.ofPlatform()
-                .daemon()
-                .name("porelo-build-reader-output")
-                .start(
-                        () -> {
-                            try (reader) {
-                                String line;
-                                while ((line = boundedLine(reader, () -> scrubbed)) != null) {
-                                    if (!line.isEmpty()) {
-                                        LOG.log(System.Logger.Level.INFO, name + ": " + line);
-                                    }
-                                }
-                            } catch (IOException ex) {
-                                // The adapter ended.
-                            }
-                        });
-    }
-
-    /**
-     * Reads one line, keeping at most {@link #LINE_LIMIT} characters of it, each lent token as
-     * {@link #TOKEN} and each control character as a space, so one line of the adapter stays one
-     * bounded line of the log that holds no token, nor the start of one.
-     *
-     * <p>A token is replaced before the line is cut: up to {@link #LINE_LIMIT} characters and the
-     * longest token's length are read, so a token that begins within the bound is read whole. Of a
-     * line read only in part, an end that begins a token is dropped too.
-     *
-     * @param reader The adapter's output.
-     * @param lent The tokens lent to it so far, longest first: asked once the line's first
-     *     character came, since a token lent for a call is remembered before the call is sent.
-     * @return The line, stripped and ending in {@link #CUT} when it was longer; {@code null} at the
-     *     end of the output.
-     * @throws IOException When the output cannot be read.
-     */
-    static @Nullable String boundedLine(final Reader reader, final Supplier<List<String>> lent)
-            throws IOException {
-        int read = reader.read();
-        if (read == -1) {
-            return null;
-        }
-        final List<String> tokens = lent.get();
-        final int longest = tokens.isEmpty() ? 0 : tokens.get(0).length();
-        final StringBuilder kept = new StringBuilder();
-        boolean cut = false;
-        for (; read != -1 && read != '\n'; read = reader.read()) {
-            if (kept.length() < LINE_LIMIT + longest) {
-                kept.append((char) read);
-            } else {
-                cut = true;
-            }
-        }
-        String line = kept.toString();
-        for (final String token : tokens) {
-            line = line.replace(token, TOKEN);
-        }
-        if (cut) {
-            line = line.substring(0, line.length() - begunToken(line, tokens));
-        }
-        final StringBuilder shown = new StringBuilder(line.length());
-        line.chars()
-                .forEach(each -> shown.append(Character.isISOControl(each) ? ' ' : (char) each));
-        line = shown.toString().strip();
-        if (line.length() > LINE_LIMIT) {
-            line = line.substring(0, LINE_LIMIT).strip();
-            cut = true;
-        }
-        return cut ? line + CUT : line;
-    }
-
-    /** Returns how many characters at a text's end begin one of the tokens, the most of them. */
-    private static int begunToken(final String text, final List<String> tokens) {
-        int most = 0;
-        for (final String token : tokens) {
-            for (int length = Math.min(token.length() - 1, text.length());
-                    length > most;
-                    length--) {
-                if (text.endsWith(token.substring(0, length))) {
-                    most = length;
-                    break;
-                }
-            }
-        }
-        return most;
     }
 
     /** Runs a step that is no varlink call within a limit: reading the ready line waits without. */

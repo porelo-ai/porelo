@@ -41,8 +41,9 @@ import org.jspecify.annotations.Nullable;
  * <p>The token: each call lends it in that call's parameters ({@link #parameters}) and names it
  * beside them; every message this class or its subclass builds from an adapter's answer has it
  * scrubbed. The last 16 distinct tokens lent are remembered while the adapter runs, only so that
- * each line the adapter writes reaches the caller's log as {@code [token]}. A call lending a token
- * to a service whose describe names no credential kind {@code token} is refused before it is sent.
+ * each of them in a line the adapter writes reaches the caller's log as {@code [token]}. A call
+ * lending a token to a service whose describe names no credential kind {@code token} is refused
+ * before it is sent.
  */
 public abstract class InstalledService implements AutoCloseable {
 
@@ -301,7 +302,8 @@ public abstract class InstalledService implements AutoCloseable {
      * @param parameters Its parameters, the lent token among them, at the top or nested, when there
      *     is one.
      * @param token The lent token, or {@code null}: checked against the describe, scrubbed from
-     *     every message, and kept out of what the adapter writes to the log.
+     *     every message, and kept out of what the adapter writes to the log. A token in {@code
+     *     parameters} that is not named here is neither checked nor scrubbed.
      * @param write Whether the call changes something outside.
      * @param eachReply How long each reply may take, counted again after each one; the first
      *     counted from sending the call.
@@ -315,6 +317,8 @@ public abstract class InstalledService implements AutoCloseable {
      * @throws BuildReaderException For a read, when a reply does not come in time, more replies
      *     come than {@code mostReplies}, the call fails, or the adapter answers out of its shape;
      *     the message names the adapter's executable, never the token.
+     * @throws RuntimeException {@link #outcomeUnknown()}'s exception for a write, when a reply does
+     *     not come in time, more replies come than {@code mostReplies}, or the connection breaks.
      */
     public final List<Map<String, Object>> callMore(
             final String method,

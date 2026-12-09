@@ -15,8 +15,9 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
  * <p>{@code Tally} answers whether it was lent a token; {@code Leak} fails with the lent token in
  * its text, given at the top level or inside {@code access}; {@code Count} answers with {@code
  * more}: {@code n} from 1 to {@code replies}, waiting {@code pause} milliseconds before each reply
- * after the first; {@code Echo} writes {@code pad} times {@code x} and the lent token as one line
- * to its standard error before it answers.
+ * after the first; {@code Echo} writes {@code lines} lines to its standard error before it answers,
+ * each {@code pad} times {@code x} and {@code times} times {@code text}, the last without its line
+ * end when {@code end} is false.
  */
 public final class FakeLedgerAdapter implements BuildReader {
 
@@ -45,7 +46,8 @@ public final class FakeLedgerAdapter implements BuildReader {
                     + "method Leak(api: string, token: ?string, access: ?(token: ?string)) -> ()\n"
                     + "method Count(api: string, token: ?string, pause: int, replies: int)"
                     + " -> (n: int)\n"
-                    + "method Echo(api: string, token: ?string, pad: int) -> ()\n"
+                    + "method Echo(api: string, token: ?string, text: string, pad: int, times: int,"
+                    + " lines: int, end: bool) -> ()\n"
                     + "error Broken(detail: string)\n";
 
     /** The service as an adapter's kit would register it. */
@@ -112,8 +114,19 @@ public final class FakeLedgerAdapter implements BuildReader {
                             LEDGER.varlinkInterface(),
                             "Echo",
                             (parameters, replies) -> {
-                                final int pad = ((Number) parameters.get("pad")).intValue();
-                                System.err.println("x".repeat(pad) + parameters.get("token"));
+                                final String line =
+                                        "x".repeat(((Number) parameters.get("pad")).intValue())
+                                                + String.valueOf(parameters.get("text"))
+                                                        .repeat(
+                                                                ((Number) parameters.get("times"))
+                                                                        .intValue());
+                                final int lines = ((Number) parameters.get("lines")).intValue();
+                                for (int n = 1; n <= lines; n++) {
+                                    System.err.print(line);
+                                    if (n < lines || Boolean.TRUE.equals(parameters.get("end"))) {
+                                        System.err.println();
+                                    }
+                                }
                                 System.err.flush();
                                 replies.last(Map.of());
                             });
