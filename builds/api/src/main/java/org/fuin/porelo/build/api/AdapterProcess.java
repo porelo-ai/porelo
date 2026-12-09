@@ -3,6 +3,7 @@ package org.fuin.porelo.build.api;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,6 +43,14 @@ final class AdapterProcess implements AutoCloseable {
          */
         void check(VarlinkClient client);
     }
+
+    /** What ends a line of an adapter's output that was cut at {@link #LINE_LIMIT} characters. */
+    static final String CUT = " [cut]";
+
+    /** The most characters of one line of an adapter's output that reach the caller's log. */
+    static final int LINE_LIMIT = 1_000;
+
+    private static final System.Logger LOG = System.getLogger(AdapterProcess.class.getName());
 
     private final Path executable;
 
@@ -255,22 +264,56 @@ final class AdapterProcess implements AutoCloseable {
 
     /**
      * Keeps reading what the adapter writes after it is ready, so a line more never meets a full
-     * pipe.
+     * pipe, and logs each line under the adapter's file name: its standard error is merged in, and
+     * it is where an adapter says what it measured.
      */
-    private static void drain(final BufferedReader reader) {
+    private void drain(final BufferedReader reader) {
+        final String name = String.valueOf(executable.getFileName());
         Thread.ofPlatform()
                 .daemon()
                 .name("porelo-build-reader-output")
                 .start(
                         () -> {
                             try (reader) {
-                                while (reader.readLine() != null) {
-                                    // Discarded: an adapter's answers come over the socket.
+                                String line;
+                                while ((line = boundedLine(reader)) != null) {
+                                    if (!line.isEmpty()) {
+                                        LOG.log(System.Logger.Level.INFO, name + ": " + line);
+                                    }
                                 }
                             } catch (IOException ex) {
                                 // The adapter ended.
                             }
                         });
+    }
+
+    /**
+     * Reads one line, keeping at most {@link #LINE_LIMIT} characters of it, each control character
+     * as a space, so one line of the adapter stays one bounded line of the log.
+     *
+     * @param reader The adapter's output.
+     * @return The line, stripped and ending in {@link #CUT} when it was longer; {@code null} at the
+     *     end of the output.
+     * @throws IOException When the output cannot be read.
+     */
+    static @Nullable String boundedLine(final Reader reader) throws IOException {
+        final StringBuilder kept = new StringBuilder();
+        boolean cut = false;
+        boolean any = false;
+        int read;
+        while ((read = reader.read()) != -1 && read != '\n') {
+            any = true;
+            if (kept.length() < LINE_LIMIT) {
+                kept.append(Character.isISOControl(read) ? ' ' : (char) read);
+            } else {
+                cut = true;
+            }
+        }
+        if (read == -1 && !any) {
+            return null;
+        }
+        final String line = kept.toString().strip();
+        return cut ? line + CUT : line;
     }
 
     /** Runs a step that is no varlink call within a limit: reading the ready line waits without. */

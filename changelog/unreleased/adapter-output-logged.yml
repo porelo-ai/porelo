@@ -1,0 +1,2 @@
+title: porelo-build-api logs each line an adapter writes after it is ready, its standard error included, at INFO under the adapter's file name and cut at 1000 characters, so an adapter's own measurements reach the calling service's log instead of being dropped
+type: changed
