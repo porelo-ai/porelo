@@ -17,7 +17,8 @@ on:
         paths-ignore: ['**/*.md', 'mkdocs.yml', 'doc/**', '.github/**', 'porelo.yml']
     workflow_dispatch:
         inputs:
-            # On main only: the native binaries on the runner and Publish, with no unit tests, no proof and no legs.
+            # On main only: the native binaries on the runner and Publish, with no unit tests, no proof, no legs and no
+            # package check.
             # Read as github.event.inputs.publish_only, the string 'true' or 'false', the same in every condition.
             publish_only:
                 description: Publish a snapshot from main without any tests
@@ -458,12 +459,12 @@ jobs:
             # days after its last read, so the cache never grows past a week of entries.
             - name: The day the package check's cache is kept for
               id: packages-day
-              if: vars.PORELO_PUBLISH != 'false'
+              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
               run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
             - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               id: packages-cache
-              if: vars.PORELO_PUBLISH != 'false'
+              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
               with:
                   path: ${{ runner.temp }}/package-check-cache
                   key: package-check-${{ runner.os }}-${{ steps.packages-day.outputs.day }}
@@ -472,7 +473,7 @@ jobs:
             # The check's images, by the digests its pom pins; podman then pulls none.
             - name: The package check's images
               id: check-images
-              if: vars.PORELO_PUBLISH != 'false'
+              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
               run: |
                   set -eu
                   pin() { sed -n "s|^ *<check\\.image\\.$1>\\(.*\\)</check\\.image\\.$1>\$|\\1|p" dist/package-check/pom.xml; }
@@ -490,14 +491,14 @@ jobs:
                   cat "$RUNNER_TEMP/references" >> "$GITHUB_OUTPUT"
 
             - uses: ./.github/actions/porelo-fetch/image
-              if: vars.PORELO_PUBLISH != 'false'
+              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
               with:
                   references: ${{ steps.check-images.outputs.references }}
                   # Installed only where the runner's image has none.
                   skopeo-version: 1.13.3+ds1-2ubuntu0.24.04.3
 
             - name: The package check's images loaded
-              if: vars.PORELO_PUBLISH != 'false'
+              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
               env:
                   REFERENCES: ${{ steps.check-images.outputs.references }}
               run: |
@@ -509,8 +510,9 @@ jobs:
 
             # Checks the two packages against each other and installs both in a clean Debian and a clean Fedora.
             # The check is a module of this tree, so the places it reads move with the modules that write them.
+            # A dispatch with publish_only skips it with every other test: the packages were checked before the push.
             - name: Check the packages
-              if: vars.PORELO_PUBLISH != 'false'
+              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
               env:
                   PORELO_PACKAGE_CHECK_CACHE: ${{ runner.temp }}/package-check-cache
               run: ./mvnw -B -q -U -s settings.xml -Ptools -pl dist/package-check compile exec:java@package-check
@@ -519,7 +521,7 @@ jobs:
             # starts from it and updates against the live mirror as before.
             - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               if: >-
-                  !cancelled() && vars.PORELO_PUBLISH != 'false'
+                  !cancelled() && vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
                   && steps.packages-cache.outputs.cache-hit != 'true'
               with:
                   path: ${{ runner.temp }}/package-check-cache
