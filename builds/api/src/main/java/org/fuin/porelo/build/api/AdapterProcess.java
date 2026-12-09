@@ -53,6 +53,12 @@ final class AdapterProcess implements AutoCloseable {
     /** The most characters of one line of an adapter's output that reach the caller's log. */
     static final int LINE_LIMIT = 1_000;
 
+    /** The most tokens remembered as lent, the most recently lent kept. */
+    static final int MOST_LENT = 16;
+
+    /** What stands in a logged line for a token lent to the adapter. */
+    static final String TOKEN = "[token]";
+
     private static final System.Logger LOG = System.getLogger(AdapterProcess.class.getName());
 
     private final Path executable;
@@ -73,6 +79,22 @@ final class AdapterProcess implements AutoCloseable {
 
     /** Set when an answer broke off or could not be read: the connection holds no next answer. */
     private boolean dead;
+
+    /** The distinct tokens lent to the adapter, the oldest first; guarded by itself. */
+    private final java.util.LinkedHashSet<String> lent = new java.util.LinkedHashSet<>();
+
+    /** The tokens of {@link #lent}, longest first, as the output's reader scrubs them. */
+    private volatile List<String> scrubbed = List.of();
+
+    /** Thrown when an answer in parts has more replies than its caller takes. */
+    static final class TooManyReplies extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        TooManyReplies(final String method, final int mostReplies) {
+            super(method + " answered with more than " + mostReplies + " replies");
+        }
+    }
 
     /** The adapter's process and the connection to it. */
     private record Running(Process process, VarlinkClient client) {}
@@ -116,6 +138,8 @@ final class AdapterProcess implements AutoCloseable {
      *
      * @param method The fully qualified method.
      * @param parameters Its parameters.
+     * @param token The token lent in them, or {@code null}: remembered, so that the adapter's
+     *     output reaches the log without it.
      * @return The answer.
      * @throws BuildReaderException When the adapter had to be started again and would not start:
      *     the question was never sent.
@@ -124,7 +148,11 @@ final class AdapterProcess implements AutoCloseable {
      *     without one when the connection failed or the answer could not be read, its process then
      *     ended.
      */
-    Map<String, Object> call(final String method, final Map<String, Object> parameters) {
+    Map<String, Object> call(
+            final String method,
+            final Map<String, Object> parameters,
+            final @Nullable String token) {
+        lend(token);
         return ask(method, client -> client.call(method, parameters, callLimit));
     }
 
@@ -133,21 +161,66 @@ final class AdapterProcess implements AutoCloseable {
      *
      * @param method The fully qualified method.
      * @param parameters Its parameters.
+     * @param token The token lent in them, or {@code null}, as {@link #call} takes it.
      * @param eachReply How long each reply may take, the first counted from sending the call.
+     * @param mostReplies The most replies taken.
      * @return Every reply's parameters in order, the last the one that said no more follow.
      * @throws BuildReaderException As {@link #call}.
+     * @throws TooManyReplies When a reply beyond {@code mostReplies} came; reading stopped there
+     *     and its process is ended, since the rest of the stream is unread on the connection.
      * @throws VarlinkTimeoutException When a reply did not come in time; its process is ended.
      * @throws VarlinkException As {@link #call}.
      */
     List<Map<String, Object>> callMore(
-            final String method, final Map<String, Object> parameters, final Duration eachReply) {
+            final String method,
+            final Map<String, Object> parameters,
+            final @Nullable String token,
+            final Duration eachReply,
+            final int mostReplies) {
+        lend(token);
         return ask(
                 method,
                 client -> {
                     final List<Map<String, Object>> replies = new ArrayList<>();
-                    client.callMore(method, parameters, replies::add, eachReply);
+                    final boolean[] beyond = {false};
+                    client.callMore(
+                            method,
+                            parameters,
+                            reply -> {
+                                if (replies.size() >= mostReplies) {
+                                    beyond[0] = true;
+                                    return false;
+                                }
+                                replies.add(reply);
+                                return true;
+                            },
+                            eachReply);
+                    if (beyond[0]) {
+                        throw new TooManyReplies(method, mostReplies);
+                    }
                     return replies;
                 });
+    }
+
+    /**
+     * Remembers a token lent to the adapter, keeping the {@link #MOST_LENT} most recently lent.
+     *
+     * @param token The token, or {@code null} for none.
+     */
+    private void lend(final @Nullable String token) {
+        if (token == null || token.isEmpty()) {
+            return;
+        }
+        synchronized (lent) {
+            lent.remove(token);
+            lent.add(token);
+            if (lent.size() > MOST_LENT) {
+                lent.remove(lent.iterator().next());
+            }
+            final List<String> longestFirst = new ArrayList<>(lent);
+            longestFirst.sort(java.util.Comparator.comparingInt(String::length).reversed());
+            scrubbed = List.copyOf(longestFirst);
+        }
     }
 
     /** Puts one question to the adapter, ending it when the connection holds no next answer. */
@@ -165,6 +238,10 @@ final class AdapterProcess implements AutoCloseable {
             return question.apply(asked.client());
         } catch (VarlinkTimeoutException ex) {
             // Killed, so the next question starts it again rather than reading this answer late.
+            broken(asked);
+            throw ex;
+        } catch (TooManyReplies ex) {
+            // The rest of the stream is unread: the next question starts the adapter again.
             broken(asked);
             throw ex;
         } catch (VarlinkException ex) {
@@ -295,7 +372,7 @@ final class AdapterProcess implements AutoCloseable {
     /**
      * Keeps reading what the adapter writes after it is ready, so a line more never meets a full
      * pipe, and logs each line under the adapter's file name: its standard error is merged in, and
-     * it is where an adapter says what it measured.
+     * it is where an adapter says what it measured. Every token lent to it so far is scrubbed.
      */
     private void drain(final BufferedReader reader) {
         final String name = String.valueOf(executable.getFileName());
@@ -306,7 +383,7 @@ final class AdapterProcess implements AutoCloseable {
                         () -> {
                             try (reader) {
                                 String line;
-                                while ((line = boundedLine(reader)) != null) {
+                                while ((line = boundedLine(reader, () -> scrubbed)) != null) {
                                     if (!line.isEmpty()) {
                                         LOG.log(System.Logger.Level.INFO, name + ": " + line);
                                     }
@@ -318,32 +395,70 @@ final class AdapterProcess implements AutoCloseable {
     }
 
     /**
-     * Reads one line, keeping at most {@link #LINE_LIMIT} characters of it, each control character
-     * as a space, so one line of the adapter stays one bounded line of the log.
+     * Reads one line, keeping at most {@link #LINE_LIMIT} characters of it, each lent token as
+     * {@link #TOKEN} and each control character as a space, so one line of the adapter stays one
+     * bounded line of the log that holds no token, nor the start of one.
+     *
+     * <p>A token is replaced before the line is cut: up to {@link #LINE_LIMIT} characters and the
+     * longest token's length are read, so a token that begins within the bound is read whole. Of a
+     * line read only in part, an end that begins a token is dropped too.
      *
      * @param reader The adapter's output.
+     * @param lent The tokens lent to it so far, longest first: asked once the line's first
+     *     character came, since a token lent for a call is remembered before the call is sent.
      * @return The line, stripped and ending in {@link #CUT} when it was longer; {@code null} at the
      *     end of the output.
      * @throws IOException When the output cannot be read.
      */
-    static @Nullable String boundedLine(final Reader reader) throws IOException {
+    static @Nullable String boundedLine(final Reader reader, final Supplier<List<String>> lent)
+            throws IOException {
+        int read = reader.read();
+        if (read == -1) {
+            return null;
+        }
+        final List<String> tokens = lent.get();
+        final int longest = tokens.isEmpty() ? 0 : tokens.get(0).length();
         final StringBuilder kept = new StringBuilder();
         boolean cut = false;
-        boolean any = false;
-        int read;
-        while ((read = reader.read()) != -1 && read != '\n') {
-            any = true;
-            if (kept.length() < LINE_LIMIT) {
-                kept.append(Character.isISOControl(read) ? ' ' : (char) read);
+        for (; read != -1 && read != '\n'; read = reader.read()) {
+            if (kept.length() < LINE_LIMIT + longest) {
+                kept.append((char) read);
             } else {
                 cut = true;
             }
         }
-        if (read == -1 && !any) {
-            return null;
+        String line = kept.toString();
+        for (final String token : tokens) {
+            line = line.replace(token, TOKEN);
         }
-        final String line = kept.toString().strip();
+        if (cut) {
+            line = line.substring(0, line.length() - begunToken(line, tokens));
+        }
+        final StringBuilder shown = new StringBuilder(line.length());
+        line.chars()
+                .forEach(each -> shown.append(Character.isISOControl(each) ? ' ' : (char) each));
+        line = shown.toString().strip();
+        if (line.length() > LINE_LIMIT) {
+            line = line.substring(0, LINE_LIMIT).strip();
+            cut = true;
+        }
         return cut ? line + CUT : line;
+    }
+
+    /** Returns how many characters at a text's end begin one of the tokens, the most of them. */
+    private static int begunToken(final String text, final List<String> tokens) {
+        int most = 0;
+        for (final String token : tokens) {
+            for (int length = Math.min(token.length() - 1, text.length());
+                    length > most;
+                    length--) {
+                if (text.endsWith(token.substring(0, length))) {
+                    most = length;
+                    break;
+                }
+            }
+        }
+        return most;
     }
 
     /** Runs a step that is no varlink call within a limit: reading the ready line waits without. */

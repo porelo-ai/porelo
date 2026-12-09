@@ -9,12 +9,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,7 +31,56 @@ class InstalledServiceTest {
 
     private static final String API = "https://forge.example/";
 
+    /** A token as a caller lends it; a harmless marker. */
+    private static final String TOKEN = "marker-token-value";
+
     @TempDir Path directory;
+
+    /** Held, so the platform's logger keeps the handler while the test runs. */
+    private final Logger log = Logger.getLogger(AdapterProcess.class.getName());
+
+    private final List<LogRecord> records = new CopyOnWriteArrayList<>();
+
+    private final Handler recorder =
+            new Handler() {
+                @Override
+                public void publish(final LogRecord entry) {
+                    records.add(entry);
+                }
+
+                @Override
+                public void flush() {}
+
+                @Override
+                public void close() {}
+            };
+
+    @BeforeEach
+    void record() {
+        log.addHandler(recorder);
+    }
+
+    @AfterEach
+    void stopRecording() {
+        log.removeHandler(recorder);
+    }
+
+    private List<String> logged() {
+        return records.stream().map(LogRecord::getMessage).toList();
+    }
+
+    private String awaitLogged(final Predicate<String> wanted) throws InterruptedException {
+        final long until = System.nanoTime() + 10_000_000_000L;
+        while (System.nanoTime() < until) {
+            for (final String each : logged()) {
+                if (wanted.test(each)) {
+                    return each;
+                }
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("no such line was logged in 10 seconds: " + logged());
+    }
 
     /** A subclass as another repository writes one: it names the service and asks. */
     private static final class Ledger extends InstalledService {
@@ -49,9 +106,49 @@ class InstalledServiceTest {
                 final @Nullable String token,
                 final long pause,
                 final Duration eachReply) {
+            return count(method, token, false, pause, 3, eachReply, 3);
+        }
+
+        List<Map<String, Object>> count(
+                final String method,
+                final @Nullable String token,
+                final boolean write,
+                final long pause,
+                final int replies,
+                final Duration eachReply,
+                final int mostReplies) {
             final Map<String, Object> parameters = parameters(API, token);
             parameters.put("pause", pause);
-            return callMore("org.fuin.porelo.Ledger1." + method, parameters, eachReply);
+            parameters.put("replies", replies);
+            return callMore(
+                    "org.fuin.porelo.Ledger1." + method,
+                    parameters,
+                    token,
+                    write,
+                    eachReply,
+                    mostReplies);
+        }
+
+        /** Lends the token inside {@code access}, as a contract may nest it, never at the top. */
+        List<Map<String, Object>> nested(final String method, final String token) {
+            final Map<String, Object> parameters = new LinkedHashMap<>();
+            parameters.put("api", API);
+            parameters.put("access", Map.of("token", token));
+            parameters.put("pause", 0);
+            parameters.put("replies", 3);
+            return callMore(
+                    "org.fuin.porelo.Ledger1." + method,
+                    parameters,
+                    token,
+                    false,
+                    Duration.ofSeconds(10),
+                    3);
+        }
+
+        Map<String, Object> echo(final String token, final int pad) {
+            final Map<String, Object> parameters = parameters(API, token);
+            parameters.put("pad", pad);
+            return call("org.fuin.porelo.Ledger1.Echo", parameters, token, false);
         }
 
         @Override
@@ -250,6 +347,146 @@ class InstalledServiceTest {
         }
     }
 
+    // Harm: an adapter that streams without end grows its caller's memory without bound.
+    @Test
+    void callMoreRefusesAReadBeyondItsBoundAndTheNextCallGetsItsWholeAnswer() throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThatThrownBy(
+                            () ->
+                                    ledger.count(
+                                            "Count", TOKEN, false, 0, 5, Duration.ofSeconds(10), 3))
+                    .isInstanceOf(BuildReaderException.class)
+                    .satisfies(
+                            ex ->
+                                    assertThat(String.valueOf(ex.getMessage()))
+                                            .as("names the adapter, the method and the bound")
+                                            .contains(AdapterDirectory.EXECUTABLE)
+                                            .contains("org.fuin.porelo.Ledger1.Count")
+                                            .contains("3")
+                                            .doesNotContain(TOKEN));
+            assertThat(ledger.count("Count", null, false, 0, 3, Duration.ofSeconds(10), 3))
+                    .as("the rest of the refused stream is not read as the next answer")
+                    .extracting(reply -> ((Number) reply.get("n")).intValue())
+                    .containsExactly(1, 2, 3);
+        }
+    }
+
+    // Harm: a write whose answer was lost after the adapter acted reads as an ordinary failure
+    // and is sent again.
+    @Test
+    void callMoreTakesAWriteWhoseReplyComesLateAsOutcomeUnknown() throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThatThrownBy(
+                            () ->
+                                    ledger.count(
+                                            "Count",
+                                            null,
+                                            true,
+                                            5_000,
+                                            3,
+                                            Duration.ofMillis(500),
+                                            3))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("unknown");
+        }
+    }
+
+    // Harm: a write whose stream was cut off at the bound reads as an ordinary failure and is sent
+    // again, though the adapter may have acted.
+    @Test
+    void callMoreTakesAWriteBeyondItsBoundAsOutcomeUnknown() throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThatThrownBy(
+                            () ->
+                                    ledger.count(
+                                            "Count", null, true, 0, 5, Duration.ofSeconds(10), 3))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("unknown");
+        }
+    }
+
+    // Harm: a caller that asks for no reply at all has every call refused after it was sent.
+    @Test
+    void callMoreRefusesABoundBelowOneBeforeAnythingIsSent() throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThatThrownBy(
+                            () ->
+                                    ledger.count(
+                                            "Count", null, false, 0, 3, Duration.ofSeconds(10), 0))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    // Harm: a token a contract nests below the top level reaches the caller's message in clear.
+    @Test
+    void callMoreKeepsANestedTokenOutOfTheMessageOfAnAnsweredError() throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThatThrownBy(() -> ledger.nested("Leak", TOKEN))
+                    .isInstanceOf(BuildReaderException.class)
+                    .satisfies(
+                            ex ->
+                                    assertThat(String.valueOf(ex.getMessage()))
+                                            .contains("said [token]")
+                                            .doesNotContain(TOKEN));
+        }
+    }
+
+    // Harm: a nested token is sent to an adapter whose service takes none.
+    @Test
+    void callMoreRefusesANestedTokenLentToAServiceThatNamesNoCredentialKindBeforeItIsSent()
+            throws IOException {
+        install("alpha", "", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThatThrownBy(() -> ledger.nested("Count", TOKEN))
+                    .isInstanceOfSatisfying(
+                            AdapterRefused.class,
+                            refused ->
+                                    assertThat(refused.reason())
+                                            .isEqualTo(
+                                                    AdapterRefused.Reason.CREDENTIAL_KIND_REFUSED));
+        }
+    }
+
+    // Harm: an adapter, or a library in it, prints the token it was lent, and the token lands in
+    // the calling service's log.
+    @Test
+    void aLineTheAdapterWritesWithTheLentTokenReachesTheLogWithTheTokenScrubbed() throws Exception {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            ledger.echo(TOKEN, 3);
+            final String line = awaitLogged(each -> each.contains("xxx"));
+
+            assertThat(line).contains("xxx[token]");
+            assertThat(logged()).noneSatisfy(each -> assertThat(each).contains(TOKEN));
+        }
+    }
+
+    // Harm: a token that crosses the point where a long line is cut leaves its first characters
+    // in the caller's log.
+    @Test
+    void aLineCutWhereTheLentTokenBeginsLeavesNoPrefixOfIt() throws Exception {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            ledger.echo(TOKEN, AdapterProcess.LINE_LIMIT - 5);
+            final String line = awaitLogged(each -> each.contains("x".repeat(100)));
+
+            assertThat(line)
+                    .as("a line keeps its bound")
+                    .hasSizeLessThanOrEqualTo(
+                            AdapterDirectory.EXECUTABLE.length()
+                                    + 2
+                                    + AdapterProcess.LINE_LIMIT
+                                    + AdapterProcess.CUT.length());
+            assertThat(logged())
+                    .noneSatisfy(each -> assertThat(each).contains(TOKEN.substring(0, 5)));
+        }
+    }
+
     @Test
     void offeringListsEveryAdapterOfTheServiceWithoutStartingAny() throws IOException {
         install("beta", "token", "1");
@@ -282,7 +519,13 @@ class InstalledServiceTest {
                         Modifier.isPublic(
                                 InstalledService.class
                                         .getDeclaredMethod(
-                                                "callMore", String.class, Map.class, Duration.class)
+                                                "callMore",
+                                                String.class,
+                                                Map.class,
+                                                String.class,
+                                                boolean.class,
+                                                Duration.class,
+                                                int.class)
                                         .getModifiers()))
                 .as("a caller outside this package streams through the started adapter")
                 .isTrue();

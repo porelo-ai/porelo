@@ -3,6 +3,7 @@ package org.fuin.porelo.build.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -86,6 +87,25 @@ class AdapterProcessLogTest {
                     .isLessThan(LONG / 2);
             assertThat(cut).as("a cut line says it was cut").endsWith(AdapterProcess.CUT);
         }
+    }
+
+    // Harm: long tokens before the bound shrink to their stand-in, so a token read only in part
+    // at the end of a long line moves within the bound and its start reaches the log.
+    @Test
+    void aTokenReadOnlyInPartLeavesNoPrefixEvenWhenTokensBeforeItShrink() throws IOException {
+        final String longToken = "long-marker-value-" + "y".repeat(22);
+        final String token = "marker-token-value";
+        final String line =
+                longToken.repeat(AdapterProcess.LINE_LIMIT / longToken.length())
+                        + "z".repeat(23)
+                        + token
+                        + "\n";
+
+        final String logged =
+                AdapterProcess.boundedLine(new StringReader(line), () -> List.of(longToken, token));
+
+        assertThat(logged).doesNotContain(longToken).doesNotContain(token.substring(0, 5));
+        assertThat(logged).as("the line was read in part").endsWith(AdapterProcess.CUT);
     }
 
     private List<String> awaitLines(final int count) throws InterruptedException {

@@ -13,8 +13,10 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
  * of its service from {@value #KINDS} (empty for none), its version from {@value #VERSION}.
  *
  * <p>{@code Tally} answers whether it was lent a token; {@code Leak} fails with the lent token in
- * its text; {@code Count} answers with {@code more}: {@code n} from 1 to 3, waiting {@code pause}
- * milliseconds before each reply after the first.
+ * its text, given at the top level or inside {@code access}; {@code Count} answers with {@code
+ * more}: {@code n} from 1 to {@code replies}, waiting {@code pause} milliseconds before each reply
+ * after the first; {@code Echo} writes {@code pad} times {@code x} and the lent token as one line
+ * to its standard error before it answers.
  */
 public final class FakeLedgerAdapter implements BuildReader {
 
@@ -40,8 +42,10 @@ public final class FakeLedgerAdapter implements BuildReader {
     private static final String IDL =
             "interface org.fuin.porelo.Ledger1\n"
                     + "method Tally(api: string, token: ?string) -> (lent: bool)\n"
-                    + "method Leak(api: string, token: ?string) -> ()\n"
-                    + "method Count(api: string, token: ?string, pause: int) -> (n: int)\n"
+                    + "method Leak(api: string, token: ?string, access: ?(token: ?string)) -> ()\n"
+                    + "method Count(api: string, token: ?string, pause: int, replies: int)"
+                    + " -> (n: int)\n"
+                    + "method Echo(api: string, token: ?string, pad: int) -> ()\n"
                     + "error Broken(detail: string)\n";
 
     /** The service as an adapter's kit would register it. */
@@ -72,29 +76,46 @@ public final class FakeLedgerAdapter implements BuildReader {
                             "Leak",
                             (parameters, replies) -> {
                                 BuildServer.serving(description, LEDGER, "leak");
+                                final Object token =
+                                        parameters.get("access") instanceof Map<?, ?> access
+                                                ? access.get("token")
+                                                : parameters.get("token");
                                 throw new VarlinkException(
-                                        LEDGER.method("Broken"),
-                                        Map.of("detail", "said " + parameters.get("token")));
+                                        LEDGER.method("Broken"), Map.of("detail", "said " + token));
                             });
                     server.method(
                             LEDGER.varlinkInterface(),
                             "Count",
                             (parameters, replies) -> {
                                 final long pause = ((Number) parameters.get("pause")).longValue();
+                                final int last = ((Number) parameters.get("replies")).intValue();
+                                if (last == 1) {
+                                    replies.last(Map.of("n", 1));
+                                    return;
+                                }
                                 replies.more(Map.of("n", 1));
-                                for (int n = 2; n <= 3; n++) {
+                                for (int n = 2; n <= last; n++) {
                                     try {
                                         Thread.sleep(pause);
                                     } catch (InterruptedException ex) {
                                         Thread.currentThread().interrupt();
                                         return;
                                     }
-                                    if (n < 3) {
+                                    if (n < last) {
                                         replies.more(Map.of("n", n));
                                     } else {
                                         replies.last(Map.of("n", n));
                                     }
                                 }
+                            });
+                    server.method(
+                            LEDGER.varlinkInterface(),
+                            "Echo",
+                            (parameters, replies) -> {
+                                final int pad = ((Number) parameters.get("pad")).intValue();
+                                System.err.println("x".repeat(pad) + parameters.get("token"));
+                                System.err.flush();
+                                replies.last(Map.of());
                             });
                 }
             };

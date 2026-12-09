@@ -38,10 +38,11 @@ import org.jspecify.annotations.Nullable;
  * contract version is the subclass's check, made on {@link #description()} in its constructor; a
  * subclass that refuses there calls {@link #close()} first.
  *
- * <p>The token: never held. Each call lends it in that call's parameters ({@link #parameters});
- * every message this class or its subclass builds from an adapter's answer has it scrubbed. A call
- * lending a token to a service whose describe names no credential kind {@code token} is refused
- * before it is sent.
+ * <p>The token: each call lends it in that call's parameters ({@link #parameters}) and names it
+ * beside them; every message this class or its subclass builds from an adapter's answer has it
+ * scrubbed. The last 16 distinct tokens lent are remembered while the adapter runs, only so that
+ * each line the adapter writes reaches the caller's log as {@code [token]}. A call lending a token
+ * to a service whose describe names no credential kind {@code token} is refused before it is sent.
  */
 public abstract class InstalledService implements AutoCloseable {
 
@@ -268,7 +269,7 @@ public abstract class InstalledService implements AutoCloseable {
             description().requireTakes(service, "token");
         }
         try {
-            return process.call(method, parameters);
+            return process.call(method, parameters, token);
         } catch (VarlinkTimeoutException ex) {
             if (write) {
                 throw outcomeUnknown();
@@ -287,34 +288,72 @@ public abstract class InstalledService implements AutoCloseable {
     }
 
     /**
-     * Asks once with {@code more}, for a read the adapter answers in parts, starting the adapter
-     * again first when its process has ended.
+     * Asks once with {@code more}, for an answer the adapter sends in parts, starting the adapter
+     * again first when its process has ended. A write is sent once, as {@link #call} sends it.
+     *
+     * <p>At most {@code mostReplies} replies are taken: at a reply beyond them reading stops and
+     * the adapter's process is ended, since the rest of the stream is left unread on the
+     * connection; the next call starts it again. For a write, that, a reply that does not come in
+     * time and a connection broken with the request out are {@link #outcomeUnknown()}, since the
+     * adapter may have acted; an error the adapter named is its refusal, as for a read.
      *
      * @param method The fully qualified method.
-     * @param parameters Its parameters; a {@code token} among them is the lent token.
+     * @param parameters Its parameters, the lent token among them, at the top or nested, when there
+     *     is one.
+     * @param token The lent token, or {@code null}: checked against the describe, scrubbed from
+     *     every message, and kept out of what the adapter writes to the log.
+     * @param write Whether the call changes something outside.
      * @param eachReply How long each reply may take, counted again after each one; the first
      *     counted from sending the call.
+     * @param mostReplies The most replies taken; at least 1.
      * @return Every reply's parameters in the order they came, the last the one that said no more
      *     follow.
+     * @throws IllegalArgumentException When {@code mostReplies} is below 1; nothing is sent.
      * @throws AdapterRefused {@code CREDENTIAL_KIND_REFUSED} when a token is lent to a service that
      *     takes no credential kind {@code token}; nothing is sent.
      * @throws FunctionNotSupported When the adapter answers its contract's {@code NotSupported}.
-     * @throws BuildReaderException When a reply does not come in time, the call fails, or the
-     *     adapter answers out of its shape; the message names the adapter's executable, never the
-     *     token.
+     * @throws BuildReaderException For a read, when a reply does not come in time, more replies
+     *     come than {@code mostReplies}, the call fails, or the adapter answers out of its shape;
+     *     the message names the adapter's executable, never the token.
      */
     public final List<Map<String, Object>> callMore(
-            final String method, final Map<String, Object> parameters, final Duration eachReply) {
-        final @Nullable String token = parameters.get("token") instanceof String lent ? lent : null;
+            final String method,
+            final Map<String, Object> parameters,
+            final @Nullable String token,
+            final boolean write,
+            final Duration eachReply,
+            final int mostReplies) {
+        if (mostReplies < 1) {
+            throw new IllegalArgumentException(
+                    "At least one reply must be taken, not " + mostReplies);
+        }
         if (token != null) {
             description().requireTakes(service, "token");
         }
         try {
-            return process.callMore(method, parameters, eachReply);
+            return process.callMore(method, parameters, token, eachReply, mostReplies);
+        } catch (AdapterProcess.TooManyReplies ex) {
+            if (write) {
+                throw outcomeUnknown();
+            }
+            throw new BuildReaderException(
+                    executable
+                            + " answered "
+                            + method
+                            + " with more than "
+                            + mostReplies
+                            + " replies",
+                    ex);
         } catch (VarlinkTimeoutException ex) {
+            if (write) {
+                throw outcomeUnknown();
+            }
             throw new BuildReaderException(
                     executable + " did not answer within " + AdapterProcess.seconds(eachReply), ex);
         } catch (VarlinkException ex) {
+            if (write && ex.getErrorName() == null) {
+                throw outcomeUnknown();
+            }
             throw refusal(ex, token);
         }
     }
