@@ -112,6 +112,17 @@ record Install(
     /** The channel the dependencies come from: every repository publishes its snapshots there. */
     static final String CHANNEL = "snapshots";
 
+    /**
+     * The package lists apt keeps of {@link #CHANNEL_DEB}'s channel, named after its URL: without
+     * them, kept lists cannot resolve {@code porelo-providers} and are no set to install from.
+     */
+    static final String CHANNEL_LISTS =
+            "*_"
+                    + CHANNEL_DEB.substring(CHANNEL_DEB.lastIndexOf('/') + 1)
+                    + "_dists_"
+                    + CHANNEL
+                    + "_*Packages*";
+
     /** The channel's public key, pinned here; its fingerprint is {@link ChannelLine}'s. */
     static final String CHANNEL_KEY = channelKey();
 
@@ -376,9 +387,10 @@ record Install(
     static final String CACHED = "CACHED:";
 
     /**
-     * Restores the cache before the update. With lists to fall back on, the update is bounded, so a
-     * mirror that hangs leaves time to install from them; without, it runs as before and a mirror
-     * that hangs is tried again elsewhere at the container's limit.
+     * Restores the cache before the update. With lists to fall back on, ones that hold porelo's
+     * channel, the update is bounded, so a mirror that hangs leaves time to install from them;
+     * without, it runs as before and a mirror that hangs is tried again elsewhere at the
+     * container's limit.
      */
     private static final String APT_CACHE_IN =
             """
@@ -388,7 +400,11 @@ record Install(
             bounded=""
             echo "STEP: restoring the cached package lists"
             if [ -d "$cache/lists" ] && [ -n "$(ls -A "$cache/lists" 2>/dev/null)" ]; then
-                cp -R "$cache/lists/." "$lists/" && bounded="timeout %d"
+                cp -R "$cache/lists/." "$lists/"
+                # Only a set that holds porelo's channel can stand in; any other leaves the update unbounded.
+                if [ -n "$(ls "$cache/lists/"%s 2>/dev/null)" ]; then
+                    bounded="timeout %d"
+                fi
             fi
             if [ -d "$cache/archives" ]; then
                 cp "$cache/archives/"*.deb "$archives/" 2>/dev/null || true
@@ -406,10 +422,11 @@ record Install(
             }
             reuse_lists() {
                 echo "CACHED: apt-get update failed; installing from the package lists of the last update that worked"
+                tail -n 6 /tmp/step.log | sed 's/^/CACHED:   /'
                 rm -rf "$lists/"* && cp -R "$cache/lists/." "$lists/"
             }
             """
-                    .formatted(CACHE, CACHED_UPDATE_LIMIT.toSeconds());
+                    .formatted(CACHE, CHANNEL_LISTS, CACHED_UPDATE_LIMIT.toSeconds());
 
     /** Keeps what this install fetched, and nothing older: only the newest set stays. */
     private static final String APT_CACHE_OUT =
@@ -444,8 +461,9 @@ record Install(
                 + APT_CACHE_IN
                 + """
                 echo "STEP: apt-get update"
+                # Kept only with porelo's channel, below: a set without it could not stand in.
                 if logged $bounded apt-get update -qq --error-on=any; then
-                    keep_lists
+                    :
                 elif [ -n "$bounded" ]; then
                     reuse_lists
                 else

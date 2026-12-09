@@ -29,11 +29,14 @@ class InstallCacheTest {
             #!/bin/sh
             case "$1" in
                 update)
-                    if [ -n "$FAIL_UPDATE" ]; then
+                    if [ -n "$FAIL_UPDATE" ] || { [ -n "$FAIL_CHANNEL" ] && [ -f "$SOURCES/porelo.list" ]; }; then
                         echo "E: Failed to fetch http://archive.test/ubuntu/dists/resolute/InRelease"
                         exit 100
                     fi
                     mkdir -p "$LISTS/partial" && echo fresh > "$LISTS/fresh_InRelease"
+                    if [ -f "$SOURCES/porelo.list" ]; then
+                        echo fresh > "$LISTS/$CHANNEL_LIST"
+                    fi
                     ;;
                 install)
                     echo dependency > "$ARCHIVES/dependency_1.0_amd64.deb"
@@ -45,13 +48,27 @@ class InstallCacheTest {
             exit 0
             """;
 
+    /** The name apt gives the package list of porelo's channel, as it keeps it. */
+    private static final String CHANNEL_LIST =
+            "fuinorg.jfrog.io_artifactory_porelo-dist-deb_dists_snapshots_main_binary-amd64_Packages";
+
+    /** Every update works. */
+    private static final String NONE = "NONE";
+
+    /** Every update fails, as when the distribution's mirror fails. */
+    private static final String EVERY_UPDATE = "FAIL_UPDATE";
+
+    /** Only the update that adds porelo's channel fails. */
+    private static final String CHANNEL_UPDATE = "FAIL_CHANNEL";
+
     /** Runs the Ubuntu script's apt part here, its paths moved under the test's directory. */
-    private Commands.Result aptPart(final boolean failUpdate) throws IOException {
+    private Commands.Result aptPart(final String failing) throws IOException {
         final Path bin = Files.createDirectories(dir.resolve("bin"));
         final Path apt = Files.writeString(bin.resolve("apt-get"), APT);
         apt.toFile().setExecutable(true);
         final Path lists = Files.createDirectories(dir.resolve("lists"));
         final Path archives = Files.createDirectories(dir.resolve("archives"));
+        final Path sources = Files.createDirectories(dir.resolve("sources"));
         Files.createDirectories(dir.resolve("conf"));
         final String script =
                 new Install(
@@ -67,17 +84,18 @@ class InstallCacheTest {
                         .replace("lists=/var/lib/apt/lists", "lists=" + lists)
                         .replace("archives=/var/cache/apt/archives", "archives=" + archives)
                         .replace("/etc/apt/apt.conf.d/", dir.resolve("conf") + "/")
-                        .replace("/etc/apt/sources.list.d/", dir.resolve("sources") + "/");
+                        .replace("/etc/apt/sources.list.d/", sources + "/")
+                        .replace("/etc/apt/keyrings/", dir.resolve("keyrings") + "/");
         final List<String> command =
                 new ArrayList<>(
                         List.of(
                                 "env",
                                 "PATH=" + bin + ":/usr/bin:/bin",
                                 "LISTS=" + lists,
-                                "ARCHIVES=" + archives));
-        if (failUpdate) {
-            command.add("FAIL_UPDATE=1");
-        }
+                                "ARCHIVES=" + archives,
+                                "SOURCES=" + sources,
+                                "CHANNEL_LIST=" + CHANNEL_LIST,
+                                failing + "=1"));
         command.addAll(List.of("sh", "-c", steps));
         return Commands.runMerged(command);
     }
@@ -88,25 +106,64 @@ class InstallCacheTest {
         }
     }
 
+    /** Keeps a set of lists as an earlier check left it. */
+    private void kept(final String... names) throws IOException {
+        final Path lists = Files.createDirectories(dir.resolve("cache").resolve("lists"));
+        for (final String name : names) {
+            Files.writeString(lists.resolve(name), "kept\n");
+        }
+    }
+
     @Test
     void aFailedUpdateInstallsFromTheListsOfTheLastUpdateThatWorked() throws IOException {
-        Files.createDirectories(dir.resolve("cache").resolve("lists"));
-        Files.writeString(
-                dir.resolve("cache").resolve("lists").resolve("kept_InRelease"), "kept\n");
+        kept("kept_InRelease", CHANNEL_LIST);
 
-        final Commands.Result result = aptPart(true);
+        final Commands.Result result = aptPart(EVERY_UPDATE);
 
         assertThat(result.output())
-                .as("the install goes on, and says from what")
+                .as("the install goes on, and says from what and why")
                 .contains("CACHED: apt-get update failed")
+                .contains("CACHED:   ")
+                .contains("E: Failed to fetch http://archive.test/ubuntu/dists/resolute/InRelease")
                 .contains("AGENT-OK")
                 .doesNotContain("FAILED: apt-get update");
         assertThat(names(dir.resolve("lists")))
                 .as("apt installs from the kept lists")
-                .containsExactly("kept_InRelease");
+                .containsExactlyInAnyOrder(CHANNEL_LIST, "kept_InRelease");
         assertThat(names(dir.resolve("cache").resolve("lists")))
                 .as("a failed update keeps nothing in their place")
-                .containsExactly("kept_InRelease");
+                .containsExactlyInAnyOrder(CHANNEL_LIST, "kept_InRelease");
+    }
+
+    @Test
+    void keptListsWithoutPorelosChannelNeverStandInForAFailedUpdate() throws IOException {
+        // As a cache kept before porelo's channel was added: porelo-providers is not in it.
+        kept("kept_InRelease");
+
+        final Commands.Result result = aptPart(EVERY_UPDATE);
+
+        assertThat(result.output())
+                .as("the update fails as the mirror's, so the next mirror is tried")
+                .contains("FAILED: apt-get update")
+                .doesNotContain("CACHED:");
+    }
+
+    @Test
+    void anUpdateWithoutPorelosChannelIsNeverKept() throws IOException {
+        kept("kept_InRelease", CHANNEL_LIST);
+
+        final Commands.Result result = aptPart(CHANNEL_UPDATE);
+
+        assertThat(result.output())
+                .as("the channel's update failed, and the whole kept set stands in")
+                .contains("CACHED: apt-get update failed")
+                .contains("AGENT-OK");
+        assertThat(names(dir.resolve("cache").resolve("lists")))
+                .as("the distribution's fresh lists alone never replace a set with the channel")
+                .containsExactlyInAnyOrder(CHANNEL_LIST, "kept_InRelease");
+        assertThat(names(dir.resolve("lists")))
+                .as("apt installs from the set that holds the channel")
+                .contains(CHANNEL_LIST);
     }
 
     @Test
@@ -115,12 +172,12 @@ class InstallCacheTest {
         Files.createDirectories(cache.resolve("archives"));
         Files.writeString(cache.resolve("archives").resolve("old_0.9_amd64.deb"), "old\n");
 
-        final Commands.Result result = aptPart(false);
+        final Commands.Result result = aptPart(NONE);
 
         assertThat(result.output()).contains("AGENT-OK").doesNotContain("FAILED:", "CACHED:");
         assertThat(names(cache.resolve("lists")))
-                .as("the lists of this update, without apt's own work files")
-                .containsExactly("fresh_InRelease");
+                .as("the lists of this update with porelo's channel, without apt's own work files")
+                .containsExactlyInAnyOrder(CHANNEL_LIST, "fresh_InRelease");
         assertThat(names(cache.resolve("archives")))
                 .as("only what this install could fetch now; an older version is dropped")
                 .containsExactly("dependency_1.0_amd64.deb");
@@ -128,7 +185,7 @@ class InstallCacheTest {
 
     @Test
     void withNoCacheAFailedUpdateFailsAsBefore() throws IOException {
-        final Commands.Result result = aptPart(true);
+        final Commands.Result result = aptPart(EVERY_UPDATE);
 
         assertThat(result.output())
                 .as("nothing to fall back on")
