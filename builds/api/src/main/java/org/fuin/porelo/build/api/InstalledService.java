@@ -287,6 +287,39 @@ public abstract class InstalledService implements AutoCloseable {
     }
 
     /**
+     * Asks once with {@code more}, for a read the adapter answers in parts, starting the adapter
+     * again first when its process has ended.
+     *
+     * @param method The fully qualified method.
+     * @param parameters Its parameters; a {@code token} among them is the lent token.
+     * @param eachReply How long each reply may take, counted again after each one; the first
+     *     counted from sending the call.
+     * @return Every reply's parameters in the order they came, the last the one that said no more
+     *     follow.
+     * @throws AdapterRefused {@code CREDENTIAL_KIND_REFUSED} when a token is lent to a service that
+     *     takes no credential kind {@code token}; nothing is sent.
+     * @throws FunctionNotSupported When the adapter answers its contract's {@code NotSupported}.
+     * @throws BuildReaderException When a reply does not come in time, the call fails, or the
+     *     adapter answers out of its shape; the message names the adapter's executable, never the
+     *     token.
+     */
+    public final List<Map<String, Object>> callMore(
+            final String method, final Map<String, Object> parameters, final Duration eachReply) {
+        final @Nullable String token = parameters.get("token") instanceof String lent ? lent : null;
+        if (token != null) {
+            description().requireTakes(service, "token");
+        }
+        try {
+            return process.callMore(method, parameters, eachReply);
+        } catch (VarlinkTimeoutException ex) {
+            throw new BuildReaderException(
+                    executable + " did not answer within " + AdapterProcess.seconds(eachReply), ex);
+        } catch (VarlinkException ex) {
+            throw refusal(ex, token);
+        }
+    }
+
+    /**
      * Returns what a write whose answer never came is thrown as.
      *
      * @return The exception.

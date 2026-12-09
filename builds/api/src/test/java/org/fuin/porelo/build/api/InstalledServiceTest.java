@@ -44,6 +44,16 @@ class InstalledServiceTest {
             return call("org.fuin.porelo.Ledger1.Leak", parameters(API, token), token, false);
         }
 
+        List<Map<String, Object>> count(
+                final String method,
+                final @Nullable String token,
+                final long pause,
+                final Duration eachReply) {
+            final Map<String, Object> parameters = parameters(API, token);
+            parameters.put("pause", pause);
+            return callMore("org.fuin.porelo.Ledger1." + method, parameters, eachReply);
+        }
+
         @Override
         protected RuntimeException outcomeUnknown() {
             return new IllegalStateException("unknown");
@@ -177,6 +187,69 @@ class InstalledServiceTest {
         }
     }
 
+    // Harm: a caller of a service that answers in parts reads only the first part, or waits past
+    // the end of the stream, and works on a partial answer.
+    @Test
+    void callMoreReturnsEveryReplyInOrderAndEndsAtTheLast() throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThat(ledger.count("Count", "marker", 0, Duration.ofSeconds(10)))
+                    .as("the three replies, in the order the adapter sent them")
+                    .extracting(reply -> ((Number) reply.get("n")).intValue())
+                    .containsExactly(1, 2, 3);
+            assertThat(ledger.tally(null))
+                    .as("the connection is ready for the next question after the stream")
+                    .containsEntry("lent", false);
+        }
+    }
+
+    // Harm: an adapter that stops answering in the middle of a stream holds its caller forever,
+    // or leaves the rest of the stream to be read as the next question's answer.
+    @Test
+    void callMoreRefusesAReplyLaterThanItsDeadlineAndTheNextQuestionStartsTheAdapterAgain()
+            throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThatThrownBy(() -> ledger.count("Count", null, 5_000, Duration.ofMillis(500)))
+                    .as("the second reply comes later than each reply may take")
+                    .isInstanceOf(BuildReaderException.class)
+                    .hasMessageContaining("did not answer within 0.5 seconds");
+            assertThat(ledger.count("Count", null, 0, Duration.ofSeconds(10)))
+                    .as("the next question gets its own whole answer")
+                    .hasSize(3);
+        }
+    }
+
+    @Test
+    void callMoreKeepsTheLentTokenOutOfTheMessageOfAnAnsweredError() throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThatThrownBy(() -> ledger.count("Leak", "marker", 0, Duration.ofSeconds(10)))
+                    .isInstanceOf(BuildReaderException.class)
+                    .satisfies(
+                            ex ->
+                                    assertThat(String.valueOf(ex.getMessage()))
+                                            .as("the adapter's text, with the token scrubbed")
+                                            .contains("said [token]")
+                                            .doesNotContain("marker"));
+        }
+    }
+
+    @Test
+    void callMoreRefusesATokenLentToAServiceThatNamesNoCredentialKindBeforeItIsSent()
+            throws IOException {
+        install("alpha", "", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThatThrownBy(() -> ledger.count("Count", "marker", 0, Duration.ofSeconds(10)))
+                    .isInstanceOfSatisfying(
+                            AdapterRefused.class,
+                            refused ->
+                                    assertThat(refused.reason())
+                                            .isEqualTo(
+                                                    AdapterRefused.Reason.CREDENTIAL_KIND_REFUSED));
+        }
+    }
+
     @Test
     void offeringListsEveryAdapterOfTheServiceWithoutStartingAny() throws IOException {
         install("beta", "token", "1");
@@ -205,6 +278,14 @@ class InstalledServiceTest {
     void theShapeOtherRepositoriesCompileAgainstIsPublic() throws NoSuchMethodException {
         assertThat(Modifier.isPublic(InstalledService.class.getModifiers())).isTrue();
         assertThat(Modifier.isAbstract(InstalledService.class.getModifiers())).isTrue();
+        assertThat(
+                        Modifier.isPublic(
+                                InstalledService.class
+                                        .getDeclaredMethod(
+                                                "callMore", String.class, Map.class, Duration.class)
+                                        .getModifiers()))
+                .as("a caller outside this package streams through the started adapter")
+                .isTrue();
         assertThat(Modifier.isPublic(AdapterText.class.getModifiers())).isTrue();
         assertThat(
                         Modifier.isPublic(

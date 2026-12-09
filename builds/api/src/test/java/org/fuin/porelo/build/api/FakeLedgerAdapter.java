@@ -13,7 +13,8 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
  * of its service from {@value #KINDS} (empty for none), its version from {@value #VERSION}.
  *
  * <p>{@code Tally} answers whether it was lent a token; {@code Leak} fails with the lent token in
- * its text.
+ * its text; {@code Count} answers with {@code more}: {@code n} from 1 to 3, waiting {@code pause}
+ * milliseconds before each reply after the first.
  */
 public final class FakeLedgerAdapter implements BuildReader {
 
@@ -40,6 +41,7 @@ public final class FakeLedgerAdapter implements BuildReader {
             "interface org.fuin.porelo.Ledger1\n"
                     + "method Tally(api: string, token: ?string) -> (lent: bool)\n"
                     + "method Leak(api: string, token: ?string) -> ()\n"
+                    + "method Count(api: string, token: ?string, pause: int) -> (n: int)\n"
                     + "error Broken(detail: string)\n";
 
     /** The service as an adapter's kit would register it. */
@@ -73,6 +75,26 @@ public final class FakeLedgerAdapter implements BuildReader {
                                 throw new VarlinkException(
                                         LEDGER.method("Broken"),
                                         Map.of("detail", "said " + parameters.get("token")));
+                            });
+                    server.method(
+                            LEDGER.varlinkInterface(),
+                            "Count",
+                            (parameters, replies) -> {
+                                final long pause = ((Number) parameters.get("pause")).longValue();
+                                replies.more(Map.of("n", 1));
+                                for (int n = 2; n <= 3; n++) {
+                                    try {
+                                        Thread.sleep(pause);
+                                    } catch (InterruptedException ex) {
+                                        Thread.currentThread().interrupt();
+                                        return;
+                                    }
+                                    if (n < 3) {
+                                        replies.more(Map.of("n", n));
+                                    } else {
+                                        replies.last(Map.of("n", n));
+                                    }
+                                }
                             });
                 }
             };

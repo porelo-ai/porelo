@@ -1,0 +1,2 @@
+title: porelo-build-api's `InstalledService.callMore` asks an installed adapter with varlink `more` and returns every reply in order, each bounded by its own deadline, with the lent token checked and kept out of every message as `call` does
+type: added

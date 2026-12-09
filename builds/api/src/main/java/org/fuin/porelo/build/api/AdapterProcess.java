@@ -8,12 +8,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.wire.ChosenEnvironment;
 import org.fuin.porelo.wire.LimitFactors;
@@ -122,6 +125,33 @@ final class AdapterProcess implements AutoCloseable {
      *     ended.
      */
     Map<String, Object> call(final String method, final Map<String, Object> parameters) {
+        return ask(method, client -> client.call(method, parameters, callLimit));
+    }
+
+    /**
+     * Asks one question with {@code more}, as {@link #call} asks, and collects its replies.
+     *
+     * @param method The fully qualified method.
+     * @param parameters Its parameters.
+     * @param eachReply How long each reply may take, the first counted from sending the call.
+     * @return Every reply's parameters in order, the last the one that said no more follow.
+     * @throws BuildReaderException As {@link #call}.
+     * @throws VarlinkTimeoutException When a reply did not come in time; its process is ended.
+     * @throws VarlinkException As {@link #call}.
+     */
+    List<Map<String, Object>> callMore(
+            final String method, final Map<String, Object> parameters, final Duration eachReply) {
+        return ask(
+                method,
+                client -> {
+                    final List<Map<String, Object>> replies = new ArrayList<>();
+                    client.callMore(method, parameters, replies::add, eachReply);
+                    return replies;
+                });
+    }
+
+    /** Puts one question to the adapter, ending it when the connection holds no next answer. */
+    private <T> T ask(final String method, final Function<VarlinkClient, T> question) {
         if (dead || !running.process().isAlive()) {
             // Killed for not answering in time, gone by itself, or left mid-answer: one that cannot
             // answer now must not leave every later question unanswered or read a stale answer.
@@ -132,7 +162,7 @@ final class AdapterProcess implements AutoCloseable {
         }
         final Running asked = running;
         try {
-            return asked.client().call(method, parameters, callLimit);
+            return question.apply(asked.client());
         } catch (VarlinkTimeoutException ex) {
             // Killed, so the next question starts it again rather than reading this answer late.
             broken(asked);
