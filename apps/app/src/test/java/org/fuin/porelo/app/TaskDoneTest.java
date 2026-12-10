@@ -271,7 +271,7 @@ class TaskDoneTest {
                 .writeTo(state);
         final AgentEnding ending =
                 new AgentEnding(
-                        runner,
+                        new org.fuin.porelo.runtime.Podman(runner),
                         java.time.Clock.systemUTC(),
                         (agent, lines) ->
                                 new org.fuin.porelo.agent.api.AgentEnd(true, "", "agent", null));

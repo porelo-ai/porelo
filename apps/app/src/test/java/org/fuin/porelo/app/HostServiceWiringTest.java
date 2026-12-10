@@ -57,7 +57,9 @@ class HostServiceWiringTest {
                                         },
                                 dir),
                         dir.resolve("bin"));
-        new TaskRunner(new FakeCommandRunner().answering(" create ", "0123456789abcdef"), paths)
+        final FakeCommandRunner created =
+                new FakeCommandRunner().answering(" create ", "0123456789abcdef");
+        new TaskRunner(created, paths, new org.fuin.porelo.runtime.Podman(created))
                 .start(
                         StartSpec.builder()
                                 .project(project)

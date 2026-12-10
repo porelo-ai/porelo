@@ -66,7 +66,11 @@ class TaskLimitsLineTest {
                                         },
                                 dir),
                         dir.resolve("bin"));
-        new TaskRunner(commands, paths, name -> null, () -> factors)
+        new TaskRunner(
+                        commands,
+                        paths,
+                        new org.fuin.porelo.runtime.Podman(commands).limitedBy(() -> factors),
+                        () -> factors)
                 .start(
                         StartSpec.builder()
                                 .project(project)

@@ -53,7 +53,7 @@ class TaskRepositoriesTest {
                   from: ubuntu:24.04
                 """),
                         "test");
-        new TaskRunner(commands, paths()) {
+        new TaskRunner(commands, paths(), new org.fuin.porelo.runtime.Podman(commands)) {
             @Override
             public void startScreenWriter(String container) {}
         }.start(

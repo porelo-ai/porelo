@@ -347,7 +347,8 @@ class CredentialWiringTest {
         try {
             final boolean started =
                     wiring.startRelay(
-                            new TaskRunner(runner, paths),
+                            new TaskRunner(
+                                    runner, paths, new org.fuin.porelo.runtime.Podman(runner)),
                             container,
                             state.resolve("vault.sock"),
                             true,

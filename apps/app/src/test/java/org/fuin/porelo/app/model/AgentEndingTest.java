@@ -37,7 +37,7 @@ class AgentEndingTest {
         final FakeCommandRunner runner = new FakeCommandRunner().answering("git status", "1 0");
         final AgentEnding ending =
                 new AgentEnding(
-                        runner,
+                        new org.fuin.porelo.runtime.Podman(runner),
                         Clock.fixed(NOW, ZoneOffset.UTC),
                         (agent, lines) ->
                                 lines.stream().anyMatch(line -> line.contains("agent_end"))
@@ -66,7 +66,8 @@ class AgentEndingTest {
         final AtomicInteger asked = new AtomicInteger();
         final AgentEnding ending =
                 new AgentEnding(
-                        new FakeCommandRunner().answering("git status", "0 0"),
+                        new org.fuin.porelo.runtime.Podman(
+                                new FakeCommandRunner().answering("git status", "0 0")),
                         Clock.fixed(NOW, ZoneOffset.UTC),
                         (agent, lines) -> {
                             asked.incrementAndGet();
@@ -97,7 +98,8 @@ class AgentEndingTest {
         Files.setLastModifiedTime(log, FileTime.from(NOW.minusSeconds(120)));
         final AgentEnding ending =
                 new AgentEnding(
-                        new FakeCommandRunner().answering("git status", "0 0"),
+                        new org.fuin.porelo.runtime.Podman(
+                                new FakeCommandRunner().answering("git status", "0 0")),
                         Clock.fixed(NOW, ZoneOffset.UTC),
                         (agent, lines) ->
                                 lines.contains(end)
@@ -114,7 +116,7 @@ class AgentEndingTest {
     void aTaskWithoutALogOrAnAgentThatSaysNothingHasNoEnd(@TempDir Path dir) throws IOException {
         final AgentEnding ending =
                 new AgentEnding(
-                        new FakeCommandRunner(),
+                        new org.fuin.porelo.runtime.Podman(new FakeCommandRunner()),
                         Clock.fixed(NOW, ZoneOffset.UTC),
                         (agent, lines) -> null);
         assertThat(ending.about("porelo-p-t", true, "example", dir)).isNull();
@@ -136,7 +138,7 @@ class AgentEndingTest {
         UnhandedWork.note(dir, UnhandedWork.census("2 1"));
         final AgentEnding ending =
                 new AgentEnding(
-                        new FakeCommandRunner(),
+                        new org.fuin.porelo.runtime.Podman(new FakeCommandRunner()),
                         Clock.fixed(NOW, ZoneOffset.UTC),
                         (agent, lines) ->
                                 new AgentEnd(
@@ -179,7 +181,8 @@ class AgentEndingTest {
                             LastMessage>
                     declared) {
         return new AgentEnding(
-                new FakeCommandRunner().answering("git status", "0 0"),
+                new org.fuin.porelo.runtime.Podman(
+                        new FakeCommandRunner().answering("git status", "0 0")),
                 Clock.fixed(NOW, ZoneOffset.UTC),
                 (agent, lines) ->
                         lines.stream().anyMatch(line -> line.contains("agent_end"))
@@ -326,20 +329,26 @@ class AgentEndingTest {
     void aRunningTasksWorkspaceIsAskedTheCensusAsTheAgentThroughPodman(@TempDir Path dir)
             throws IOException {
 
-        // Whether it is asked by the name or by the recorded id is not pinned here: that changes.
         final Path log = Files.writeString(dir.resolve("task.log"), "{\"type\":\"agent_end\"}\n");
         Files.setLastModifiedTime(log, FileTime.from(NOW.minusSeconds(120)));
         final FakeCommandRunner runner = new FakeCommandRunner().answering("git status", "0 0");
 
         new AgentEnding(
-                        runner,
+                        new org.fuin.porelo.runtime.Podman(runner)
+                                .recognizing(name -> "a1b2c3d4e5f6"),
                         Clock.fixed(NOW, ZoneOffset.UTC),
                         (agent, lines) -> new AgentEnd(true, "", AgentEnd.AGENT, null))
                 .about("porelo-p-t", true, "example", dir);
 
-        final java.util.List<String> arguments = runner.only("git status").arguments();
-        assertThat(arguments).hasSize(8);
-        assertThat(arguments.subList(0, 4)).containsExactly("podman", "exec", "--user", "agent");
-        assertThat(arguments.subList(5, 8)).containsExactly("sh", "-c", UnhandedWork.CENSUS);
+        assertThat(runner.only("git status").arguments())
+                .containsExactly(
+                        "podman",
+                        "exec",
+                        "--user",
+                        "agent",
+                        "a1b2c3d4e5f6",
+                        "sh",
+                        "-c",
+                        UnhandedWork.CENSUS);
     }
 }

@@ -70,7 +70,14 @@ class TaskCertificatesTest {
                   from: ubuntu:24.04
                 """),
                         "test");
-        new TaskRunner(commands, paths()) {
+        // As the context hands it out: acting on the id each task's record holds.
+        final org.fuin.porelo.runtime.Podman recognizing =
+                new org.fuin.porelo.runtime.Podman(commands)
+                        .recognizing(
+                                name ->
+                                        org.fuin.porelo.wire.Sidecar.recordedId(
+                                                paths().tasks().containerState(name)));
+        new TaskRunner(commands, paths(), recognizing) {
             @Override
             public void startScreenWriter(String container) {}
         }.start(

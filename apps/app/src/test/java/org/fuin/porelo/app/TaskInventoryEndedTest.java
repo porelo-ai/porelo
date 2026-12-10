@@ -67,7 +67,7 @@ class TaskInventoryEndedTest {
         final String error = finished ? "" : "Provider refused the run";
         final AgentEnding ending =
                 new AgentEnding(
-                        runner,
+                        new org.fuin.porelo.runtime.Podman(runner),
                         Clock.fixed(NOW, ZoneOffset.UTC),
                         (agent, lines) -> new AgentEnd(finished, error, AgentEnd.AGENT, null));
         final TaskInventory inventory = new TaskInventory(context, null, ending);

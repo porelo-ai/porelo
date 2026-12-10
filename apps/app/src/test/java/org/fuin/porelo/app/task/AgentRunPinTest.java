@@ -51,7 +51,7 @@ class AgentRunPinTest {
     private final class PastItsLimit extends TaskRunner {
 
         PastItsLimit(final PoreloContext context) {
-            super(runner, context.paths());
+            super(runner, context.paths(), new org.fuin.porelo.runtime.Podman(runner));
         }
 
         @Override

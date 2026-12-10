@@ -1314,6 +1314,6 @@ public record PoreloContext(
      * @return Runner.
      */
     public TaskRunner tasks() {
-        return new TaskRunner(runner, paths(), environment, this::limits);
+        return new TaskRunner(runner, paths(), podman(), this::limits);
     }
 }

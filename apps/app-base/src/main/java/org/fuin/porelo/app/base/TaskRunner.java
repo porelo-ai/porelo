@@ -83,33 +83,32 @@ public class TaskRunner {
     }
 
     /**
-     * Constructor.
+     * Constructor with the default factors, for a test.
      *
      * @param runner Runs external programs.
      * @param paths Where files go.
+     * @param podman The container runtime it acts through.
      */
-    public TaskRunner(CommandRunner runner, PoreloPaths paths) {
-        this(runner, paths, name -> null, () -> org.fuin.porelo.wire.LimitFactors.DEFAULT);
+    public TaskRunner(CommandRunner runner, PoreloPaths paths, Podman podman) {
+        this(runner, paths, podman, () -> org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     /**
-     * Constructor with the environment the operator's terminal is read from.
+     * Constructor with the context's container runtime: every act on a task goes to the container
+     * id Porelo recorded where that runtime recognizes tasks, as every other act through the
+     * context does. It builds no runtime of its own.
      *
      * @param runner Runs commands.
      * @param paths Where files go.
-     * @param environment Reads an environment variable.
+     * @param podman The container runtime it acts through.
      * @param limits The account's factors, asked for when a task needs them.
      */
     public TaskRunner(
             CommandRunner runner,
             PoreloPaths paths,
-            java.util.function.UnaryOperator<String> environment,
+            Podman podman,
             java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits) {
-        // The agent's starts go into the AppArmor task profile where it holds.
-        this.podman =
-                new Podman(runner, "podman", paths.egress().networkConfiguration(), environment)
-                        .confining(org.fuin.porelo.wire.AppArmorProfile.real().taskProfile())
-                        .limitedBy(limits);
+        this.podman = podman;
         this.paths = paths;
         this.commands = runner;
         this.factors = limits;
@@ -369,11 +368,7 @@ public class TaskRunner {
      * @param container The task.
      */
     public void trustCertificates(String container) {
-        TaskCertificates.install(
-                commands,
-                podman.recognizing(name -> Sidecar.recordedId(paths.tasks().containerState(name))),
-                paths,
-                container);
+        TaskCertificates.install(commands, podman, paths, container);
     }
 
     /**
@@ -722,10 +717,15 @@ public class TaskRunner {
      * Returns the host process id of a running container's init process.
      *
      * @param container Container name.
-     * @return Process id, or empty if it is not running.
+     * @return Process id, or empty if it is not running, which a task Porelo holds no container id
+     *     for is not.
      */
     public java.util.Optional<Long> containerPid(String container) {
-        return podman.pidOf(container);
+        try {
+            return podman.pidOf(container);
+        } catch (org.fuin.porelo.runtime.NotATaskException ex) {
+            return java.util.Optional.empty();
+        }
     }
 
     /**

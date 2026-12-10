@@ -106,7 +106,8 @@ class RecognizedTasksTest {
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
                         .recognizingTasks();
-        new TaskRunner(runner, context.paths()).recordCreated("porelo-p-new", "a1b2c3d4e5f6");
+        new TaskRunner(runner, context.paths(), new org.fuin.porelo.runtime.Podman(runner))
+                .recordCreated("porelo-p-new", "a1b2c3d4e5f6");
         final Path runtime = context.paths().tasks().containerState("porelo-p-new");
         java.nio.file.Files.delete(runtime.resolve(Sidecar.RECORDED_ID));
         java.nio.file.Files.delete(runtime);
@@ -144,7 +145,8 @@ class RecognizedTasksTest {
         java.nio.file.Files.createDirectories(durable.getParent());
         // Where the durable record's directory goes, a file: as a full filesystem, its write fails.
         java.nio.file.Files.writeString(durable, "");
-        final TaskRunner tasks = new TaskRunner(runner, paths);
+        final TaskRunner tasks =
+                new TaskRunner(runner, paths, new org.fuin.porelo.runtime.Podman(runner));
         final java.util.concurrent.atomic.AtomicReference<String> told =
                 new java.util.concurrent.atomic.AtomicReference<>();
         tasks.onCreated(told::set);
@@ -170,7 +172,10 @@ class RecognizedTasksTest {
                                 },
                         dir);
         final TaskRunner tasks =
-                new TaskRunner(new FakeCommandRunner(), new PoreloPaths(xdg, dir.resolve("bin")));
+                new TaskRunner(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        new org.fuin.porelo.runtime.Podman(new FakeCommandRunner()));
         final java.util.concurrent.atomic.AtomicReference<String> told =
                 new java.util.concurrent.atomic.AtomicReference<>();
         tasks.onCreated(told::set);

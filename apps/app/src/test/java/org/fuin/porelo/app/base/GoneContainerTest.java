@@ -54,7 +54,9 @@ class GoneContainerTest {
             final PoreloContext context, final FakeCommandRunner runner) throws IOException {
         // As a start leaves it: the name's claim, and the id in its runtime folder and record.
         try (var claim = new TaskReservations(context).reserve("p", "c", CONTAINER, "first")) {
-            final TaskRunner started = new TaskRunner(runner, context.paths());
+            final TaskRunner started =
+                    new TaskRunner(
+                            runner, context.paths(), new org.fuin.porelo.runtime.Podman(runner));
             started.reserving(claim);
             started.recordCreated(CONTAINER, ID);
         }

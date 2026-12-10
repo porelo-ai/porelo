@@ -81,7 +81,7 @@ class EndedAnswerMethodsTest {
         Files.setLastModifiedTime(log, FileTime.from(NOW.minusSeconds(120)));
         final AgentEnding ending =
                 new AgentEnding(
-                        runner,
+                        new org.fuin.porelo.runtime.Podman(runner),
                         Clock.fixed(NOW, ZoneOffset.UTC),
                         (agent, lines) -> new AgentEnd(true, "", AgentEnd.AGENT, null),
                         agent ->

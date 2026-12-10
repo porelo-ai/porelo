@@ -137,7 +137,7 @@ class RunSettlingTest {
                 (container, minutes) -> ended.add(container),
                 () -> boot,
                 new AgentEnding(
-                        runner,
+                        new org.fuin.porelo.runtime.Podman(runner),
                         Clock.systemUTC(),
                         (agent, lines) ->
                                 lines.contains("finished")
@@ -273,7 +273,7 @@ class RunSettlingTest {
                         (container, minutes) -> true,
                         () -> boot,
                         new AgentEnding(
-                                runner,
+                                new org.fuin.porelo.runtime.Podman(runner),
                                 Clock.systemUTC(),
                                 (agent, lines) -> {
                                     try {

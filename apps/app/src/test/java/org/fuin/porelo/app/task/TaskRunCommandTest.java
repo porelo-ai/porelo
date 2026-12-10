@@ -4211,7 +4211,9 @@ public class TaskRunCommandTest {
                         RunLimit.Waiter::alive,
                         MachineBoot::current,
                         new AgentEnding(
-                                runner, java.time.Clock.systemUTC(), (agent, lines) -> null));
+                                new org.fuin.porelo.runtime.Podman(runner),
+                                java.time.Clock.systemUTC(),
+                                (agent, lines) -> null));
 
         runner.answering(" top ", NO_AGENT_RUNS + "/usr/local/bin/preview -p do the work\n");
         assertThat(settling.settle(container, true)).as("its agent goes on").isFalse();

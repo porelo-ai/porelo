@@ -75,7 +75,10 @@ class TaskRunLimitTest {
                 .as("its container is stopped, which ends the agent inside it")
                 .anyMatch(command -> command.describe().startsWith("podman stop "));
         final AgentEnding.Ended ended =
-                new AgentEnding(runner, Clock.systemUTC(), (agent, lines) -> null)
+                new AgentEnding(
+                                new org.fuin.porelo.runtime.Podman(runner),
+                                Clock.systemUTC(),
+                                (agent, lines) -> null)
                         .about(TASK, false, "an-agent", state);
         assertThat(ended).as("List's agentEnded, before any agent is asked").isNotNull();
         assertThat(ended.asMap())
@@ -176,7 +179,7 @@ class TaskRunLimitTest {
 
         final AgentEnding.Ended ended =
                 new AgentEnding(
-                                runner,
+                                new org.fuin.porelo.runtime.Podman(runner),
                                 Clock.systemUTC(),
                                 (agent, lines) ->
                                         lines.isEmpty()
@@ -201,7 +204,7 @@ class TaskRunLimitTest {
 
         final AgentEnding.Ended ended =
                 new AgentEnding(
-                                runner,
+                                new org.fuin.porelo.runtime.Podman(runner),
                                 Clock.systemUTC(),
                                 (agent, lines) ->
                                         lines.isEmpty()

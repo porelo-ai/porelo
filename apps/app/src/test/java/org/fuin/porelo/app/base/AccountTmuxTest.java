@@ -41,7 +41,11 @@ class AccountTmuxTest {
 
     @Test
     void withoutTheFileNothingIsCopied(@TempDir final Path dir) {
-        final TaskRunner runner = new TaskRunner(new FakeCommandRunner(), paths(dir));
+        final TaskRunner runner =
+                new TaskRunner(
+                        new FakeCommandRunner(),
+                        paths(dir),
+                        new org.fuin.porelo.runtime.Podman(new FakeCommandRunner()));
 
         assertThat(runner.accountTmuxSteps("porelo-p-t")).isEmpty();
     }
@@ -51,7 +55,11 @@ class AccountTmuxTest {
         final PoreloPaths paths = paths(dir);
         Files.createDirectories(paths.tasks().accountTmux().getParent());
         Files.writeString(paths.tasks().accountTmux(), "bind -n F5 display-message mine\n");
-        final TaskRunner runner = new TaskRunner(new FakeCommandRunner(), paths);
+        final TaskRunner runner =
+                new TaskRunner(
+                        new FakeCommandRunner(),
+                        paths,
+                        new org.fuin.porelo.runtime.Podman(new FakeCommandRunner()));
 
         final List<List<String>> steps = runner.accountTmuxSteps("porelo-p-t");
 

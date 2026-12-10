@@ -92,7 +92,10 @@ class RunLimitWatchTest {
                     return stops;
                 },
                 () -> "12345678-1234-1234-1234-123456789abc",
-                new AgentEnding(runner, java.time.Clock.systemUTC(), (agent, lines) -> null));
+                new AgentEnding(
+                        new org.fuin.porelo.runtime.Podman(runner),
+                        java.time.Clock.systemUTC(),
+                        (agent, lines) -> null));
     }
 
     @Test
@@ -263,7 +266,9 @@ class RunLimitWatchTest {
                         null,
                         () -> "12345678-1234-1234-1234-123456789abc",
                         new AgentEnding(
-                                stopping, java.time.Clock.systemUTC(), (agent, lines) -> null));
+                                new org.fuin.porelo.runtime.Podman(stopping),
+                                java.time.Clock.systemUTC(),
+                                (agent, lines) -> null));
 
         assertThat(watch.passOnce()).as("its stop did not go through").isEmpty();
 

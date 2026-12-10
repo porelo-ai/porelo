@@ -16,7 +16,6 @@ import java.util.function.Function;
 import org.fuin.porelo.agent.api.AgentEnd;
 import org.fuin.porelo.agent.api.Waiting;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.varlink.VarlinkException;
@@ -149,29 +148,29 @@ public final class AgentEnding {
     /**
      * Creates it.
      *
-     * @param runner Runs podman, for the workspace's census.
+     * @param podman The container runtime the workspace's census is asked through.
      * @param clock The time.
      * @param reader Asks an agent about its lines.
      */
-    public AgentEnding(CommandRunner runner, Clock clock, Reader reader) {
-        this(runner, clock, reader, agent -> null);
+    public AgentEnding(Podman podman, Clock clock, Reader reader) {
+        this(podman, clock, reader, agent -> null);
     }
 
     /**
      * Creates it with where each agent declares its last message.
      *
-     * @param runner Runs podman, for the workspace's census.
+     * @param podman The container runtime the workspace's census is asked through.
      * @param clock The time.
      * @param reader Asks an agent about its lines.
      * @param declared The record an agent declares as its last message, by its name, or {@code
      *     null} when it declares none.
      */
     public AgentEnding(
-            CommandRunner runner,
+            Podman podman,
             Clock clock,
             Reader reader,
             Function<String, Waiting.@Nullable LastMessage> declared) {
-        this.podman = new Podman(runner);
+        this.podman = podman;
         this.clock = clock;
         this.reader = reader;
         this.declared = declared;
@@ -185,7 +184,7 @@ public final class AgentEnding {
      */
     public static AgentEnding of(PoreloContext context) {
         return new AgentEnding(
-                context.runner(),
+                context.podman(),
                 Clock.systemUTC(),
                 (agent, fromEnd) -> {
                     try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {

@@ -122,7 +122,7 @@ class TaskActivityTest {
         Files.writeString(mailbox.inboxCur().resolve("read.json"), "{}");
         final AgentEnding ending =
                 new AgentEnding(
-                        runner,
+                        new org.fuin.porelo.runtime.Podman(runner),
                         java.time.Clock.fixed(wrote.plusSeconds(120), java.time.ZoneOffset.UTC),
                         (agent, lines) ->
                                 new org.fuin.porelo.agent.api.AgentEnd(true, "", "agent", null));

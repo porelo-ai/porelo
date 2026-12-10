@@ -50,14 +50,15 @@ class RuntimeSettingsReachTest {
     }
 
     @Test
-    void theTaskRunnersRuntimeStopsWithTheFactorsGrace() {
+    void theTaskRunnersRuntimeStopsTheRecordedIdWithTheFactorsGrace() throws IOException {
+        final PoreloContext context =
+                context().recognizingTasks().withLimits(LimitFactors.parse("machines=2"));
+        Sidecar.recordId(context.paths().tasks().containerState("porelo-p-real"), "a1b2c3d4e5f6");
 
-        // Whether it acts on the name or on the recorded id is not pinned here: that changes.
-        context().withLimits(LimitFactors.parse("machines=2")).tasks().remove("porelo-p-real");
+        context.tasks().remove("porelo-p-real");
 
         assertThat(runner.only(" stop ").arguments())
-                .containsSubsequence("podman", "stop", "--time", "10")
-                .hasSize(5);
+                .containsExactly("podman", "stop", "--time", "10", "a1b2c3d4e5f6");
     }
 
     private PoreloContext context() {

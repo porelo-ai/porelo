@@ -164,7 +164,10 @@ class AgentRunTest {
 
         final StartResult result =
                 run.runAgent(
-                        new org.fuin.porelo.app.base.TaskRunner(runner, context(dir).paths()),
+                        new org.fuin.porelo.app.base.TaskRunner(
+                                runner,
+                                context(dir).paths(),
+                                new org.fuin.porelo.runtime.Podman(runner)),
                         null,
                         CONTAINER,
                         Map.of(),
