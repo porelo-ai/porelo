@@ -674,7 +674,7 @@ public class Podman {
             }
             final String[] fields = entry.split("\\s+");
             for (int i = 1; i < fields.length; i++) {
-                if (ContainerSpec.HOST_FROM_CONTAINER.equals(fields[i])) {
+                if (ContainerDescription.HOST_FROM_CONTAINER.equals(fields[i])) {
                     return Optional.of(fields[0]);
                 }
             }
@@ -977,9 +977,9 @@ public class Podman {
      * @param specification What to create.
      * @return Container id.
      */
-    public String create(ContainerSpec specification) {
+    public String create(ContainerDescription specification) {
         final List<String> arguments = new ArrayList<>(List.of("create"));
-        arguments.addAll(specification.toArguments());
+        arguments.addAll(PodmanArguments.create(specification));
         // The arguments name the variables; the values travel in this process's environment, where
         // they are not world-readable. The two halves come from the same object so neither can be
         // sent without the other.
@@ -1403,7 +1403,7 @@ public class Podman {
     public CommandResult ask(
             String container, Map<String, String> environment, List<String> command) {
         final List<String> arguments = exec(AGENT_USER);
-        arguments.addAll(ContainerSpec.passedThrough(environment.keySet()));
+        arguments.addAll(PodmanArguments.passedThrough(environment.keySet()));
         arguments.add(target(container));
         arguments.addAll(command);
         return runner.run(podman(arguments.toArray(new String[0])).withEnvironment(environment));
@@ -1700,7 +1700,7 @@ public class Podman {
             String container, Map<String, String> environment, List<String> command) {
         final List<String> arguments = new ArrayList<>(List.of(executable));
         arguments.addAll(exec(AGENT_USER));
-        arguments.addAll(ContainerSpec.passedThrough(environment.keySet()));
+        arguments.addAll(PodmanArguments.passedThrough(environment.keySet()));
         arguments.addAll(NO_START_FILES);
         arguments.add(target(container));
         arguments.addAll(entering(command));

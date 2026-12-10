@@ -409,7 +409,8 @@ class PodmanTest {
     void createsAContainerWithTheSecurityFlagsThatAreNotNegotiable() {
 
         podman.create(
-                new ContainerSpec("porelo-uc-shell-1", "porelo/uc").command("sleep", "infinity"));
+                new ContainerDescription("porelo-uc-shell-1", "porelo/uc")
+                        .command("sleep", "infinity"));
 
         final String line = runner.only("create").describe();
         assertThat(line)
@@ -425,7 +426,7 @@ class PodmanTest {
     void passesAnnotationsThroughSoTheHooksCanSeeThem() {
 
         podman.create(
-                new ContainerSpec("porelo-uc-shell-1", "porelo/uc")
+                new ContainerDescription("porelo-uc-shell-1", "porelo/uc")
                         .annotation("org.fuin.porelo.sidecar", "/run/user/1000/porelo/x.json"));
 
         assertThat(runner.only("create").describe())
@@ -435,7 +436,8 @@ class PodmanTest {
     @Test
     void pointsTheContainerAtPorelosOwnResolver() {
 
-        podman.create(new ContainerSpec("porelo-uc-shell-1", "porelo/uc").resolver("127.0.0.1"));
+        podman.create(
+                new ContainerDescription("porelo-uc-shell-1", "porelo/uc").resolver("127.0.0.1"));
 
         assertThat(runner.only("create").describe()).contains("--dns 127.0.0.1");
     }
@@ -447,7 +449,7 @@ class PodmanTest {
         // and left to copy the value out of its own environment. Measured with real podman: the
         // value arrives byte for byte, spaces and padding included.
         podman.create(
-                new ContainerSpec("porelo-uc-shell-1", "porelo/uc")
+                new ContainerDescription("porelo-uc-shell-1", "porelo/uc")
                         .environment("PROVIDER_A_API_KEY", "porelo_pt_phantom"));
 
         assertThat(runner.only("create").describe())
@@ -480,8 +482,8 @@ class PodmanTest {
         // Naming without carrying is the dangerous half: podman passes nothing at all for a name it
         // cannot resolve, so the container would come up missing a variable rather than failing,
         // and an agent missing its endpoint quietly uses its own.
-        final ContainerSpec specification =
-                new ContainerSpec("porelo-uc-shell-1", "porelo/uc")
+        final ContainerDescription specification =
+                new ContainerDescription("porelo-uc-shell-1", "porelo/uc")
                         .environment("ONE", "first")
                         .environment("TWO", "second");
 
@@ -495,7 +497,7 @@ class PodmanTest {
     void relabelsVolumesForSelinux() {
 
         podman.create(
-                new ContainerSpec("porelo-uc-shell-1", "porelo/uc")
+                new ContainerDescription("porelo-uc-shell-1", "porelo/uc")
                         .volume(Path.of("/home/tester/src"), "/workspace"));
 
         // Without ':Z' the mount is unreadable on an enforcing host.

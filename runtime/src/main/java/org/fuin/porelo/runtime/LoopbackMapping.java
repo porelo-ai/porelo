@@ -9,10 +9,10 @@ import org.fuin.porelo.wire.Directories;
 /**
  * What makes the host's loopback reachable from a task container, and only from one.
  *
- * <p>pasta gives a rootless container an address for the host - {@link ContainerSpec#HOST_LOOPBACK}
- * - but forwards it to the host's routable address, so a listener on {@code 127.0.0.1} is refused.
- * That is why the git gate used to bind every interface, which put it on the operator's LAN with
- * nothing but a per-task token in front of it.
+ * <p>pasta gives a rootless container an address for the host - {@link
+ * ContainerDescription#HOST_LOOPBACK} - but forwards it to the host's routable address, so a
+ * listener on {@code 127.0.0.1} is refused. That is why the git gate used to bind every interface,
+ * which put it on the operator's LAN with nothing but a per-task token in front of it.
  *
  * <p>{@code --map-host-loopback} sends that address to the host's loopback instead, and there are
  * three ways to ask for it. Two are wrong:
@@ -61,7 +61,7 @@ public final class LoopbackMapping {
                 [network]
                 pasta_options = ["--map-host-loopback", "%s"]
                 """
-                .formatted(ContainerSpec.HOST_LOOPBACK);
+                .formatted(ContainerDescription.HOST_LOOPBACK);
     }
 
     /**

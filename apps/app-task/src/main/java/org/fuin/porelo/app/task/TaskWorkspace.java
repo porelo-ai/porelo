@@ -32,7 +32,8 @@ public class TaskWorkspace {
      * Address a rootless container reaches the host on, as podman maps {@link
      * #containerVisibleHost()} in the container's {@code /etc/hosts}.
      */
-    private static final String GATE_ADDRESS = org.fuin.porelo.runtime.ContainerSpec.HOST_LOOPBACK;
+    private static final String GATE_ADDRESS =
+            org.fuin.porelo.runtime.ContainerDescription.HOST_LOOPBACK;
 
     /** The gate: every class has one, and an online task's passes its push on at once. */
     private final GitGate gate;

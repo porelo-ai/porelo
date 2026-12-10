@@ -6,29 +6,30 @@ import java.util.List;
 import org.fuin.porelo.core.project.Limits;
 import org.junit.jupiter.api.Test;
 
-/** Tests for {@link ContainerSpec}, covering the flags that are not negotiable. */
-class ContainerSpecTest {
+/** Tests for {@link PodmanArguments}, covering the flags that are not negotiable. */
+class PodmanArgumentsTest {
 
     @Test
     void mountsAFileReadOnlyAndRelabelsItForThisContainerAlone() {
         final var file = java.nio.file.Path.of("/state/task/authority.pem");
         final var specification =
-                new ContainerSpec("box", "ubuntu:24.04")
+                new ContainerDescription("box", "ubuntu:24.04")
                         .volumeReadOnly(file, "/porelo/host-ca.pem");
 
-        assertThat(specification.toArguments())
+        assertThat(PodmanArguments.create(specification))
                 .as("a task must neither change its authority nor take another task's label")
                 .containsSequence("--volume", file + ":/porelo/host-ca.pem:ro,Z");
     }
 
     private List<String> arguments() {
-        return new ContainerSpec("box", "ubuntu:24.04").command("sleep", "infinity").toArguments();
+        return PodmanArguments.create(
+                new ContainerDescription("box", "ubuntu:24.04").command("sleep", "infinity"));
     }
 
     @Test
     void boundsCpuAndWorkerPoolsByDefault() {
-        final ContainerSpec specification = new ContainerSpec("box", "ubuntu:24.04");
-        assertThat(specification.toArguments())
+        final ContainerDescription specification = new ContainerDescription("box", "ubuntu:24.04");
+        assertThat(PodmanArguments.create(specification))
                 .as("a large host must not grow a task's worker pools past its memory and pids")
                 .containsSequence("--cpus", "4")
                 .containsSequence("--env-merge", "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}");
@@ -36,15 +37,15 @@ class ContainerSpecTest {
 
     @Test
     void leavesCpuAndWorkerPoolsAloneWhenTheProjectOptsOut() {
-        final ContainerSpec specification =
-                new ContainerSpec("box", "ubuntu:24.04")
+        final ContainerDescription specification =
+                new ContainerDescription("box", "ubuntu:24.04")
                         .limits(
                                 new Limits(
                                         Limits.DEFAULT_MEMORY,
                                         null,
                                         Limits.DEFAULT_PIDS,
                                         Limits.DEFAULT_HAND_IN));
-        assertThat(specification.toArguments())
+        assertThat(PodmanArguments.create(specification))
                 .as("opting out must remove both the quota and the worker hint")
                 .doesNotContain("--cpus", "--env-merge", "OMP_NUM_THREADS");
         assertThat(specification.environment())
@@ -55,10 +56,10 @@ class ContainerSpecTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"2.5, 2", "0.5, 1"})
     void roundsWorkerPoolsDownButAlwaysLeavesOneThread(String cpus, String threads) {
-        final ContainerSpec specification =
-                new ContainerSpec("box", "ubuntu:24.04")
+        final ContainerDescription specification =
+                new ContainerDescription("box", "ubuntu:24.04")
                         .limits(new Limits("8g", cpus, 2048, Limits.DEFAULT_HAND_IN));
-        assertThat(specification.toArguments())
+        assertThat(PodmanArguments.create(specification))
                 .as("fractional quotas must not round worker pools up or leave zero workers")
                 .containsSequence("--cpus", cpus)
                 .containsSequence(
@@ -76,7 +77,8 @@ class ContainerSpecTest {
     @Test
     void keepsTheProjectsThreadSettingRegardlessOfSetterOrder() {
         for (boolean environmentFirst : List.of(true, false)) {
-            final ContainerSpec specification = new ContainerSpec("box", "ubuntu:24.04");
+            final ContainerDescription specification =
+                    new ContainerDescription("box", "ubuntu:24.04");
             if (environmentFirst) {
                 specification.environment("OMP_NUM_THREADS", "7");
             }
@@ -84,7 +86,7 @@ class ContainerSpecTest {
             if (!environmentFirst) {
                 specification.environment("OMP_NUM_THREADS", "7");
             }
-            assertThat(specification.toArguments())
+            assertThat(PodmanArguments.create(specification))
                     .as("the project's explicit hint wins")
                     .containsSequence("--env", "OMP_NUM_THREADS")
                     .doesNotContain("--env-merge");
@@ -132,12 +134,12 @@ class ContainerSpecTest {
         // An argument list is world-readable - /proc/<pid>/cmdline is mode 444 and neither
         // supported distribution mounts /proc with hidepid, measured - and an environment is not.
         // Podman copies the value from its own environment when it is given only the name.
-        final ContainerSpec specification =
-                new ContainerSpec("box", "ubuntu:24.04")
+        final ContainerDescription specification =
+                new ContainerDescription("box", "ubuntu:24.04")
                         .environment("PORELO_TOKEN", "porelo_pt_a_secret_value");
 
-        assertThat(specification.toArguments()).containsSequence("--env", "PORELO_TOKEN");
-        assertThat(specification.toArguments())
+        assertThat(PodmanArguments.create(specification)).containsSequence("--env", "PORELO_TOKEN");
+        assertThat(PodmanArguments.create(specification))
                 .noneMatch(argument -> argument.contains("porelo_pt_a_secret_value"));
         assertThat(specification.environment())
                 .containsEntry("PORELO_TOKEN", "porelo_pt_a_secret_value");
@@ -149,10 +151,10 @@ class ContainerSpecTest {
         // The rule rather than one instance of it: no --env argument may carry a value, whatever is
         // added here later.
         final List<String> arguments =
-                new ContainerSpec("box", "ubuntu:24.04")
-                        .environment("ONE", "first")
-                        .environment("TWO", "second")
-                        .toArguments();
+                PodmanArguments.create(
+                        new ContainerDescription("box", "ubuntu:24.04")
+                                .environment("ONE", "first")
+                                .environment("TWO", "second"));
 
         for (int i = 0; i < arguments.size() - 1; i++) {
             if ("--env".equals(arguments.get(i))) {
@@ -182,9 +184,9 @@ class ContainerSpecTest {
 
         // The negative case: an empty value would be passed to podman as a limit of nothing.
         final List<String> arguments =
-                new ContainerSpec("box", "ubuntu:24.04")
-                        .limits(new Limits(null, null, 4096, Limits.DEFAULT_HAND_IN))
-                        .toArguments();
+                PodmanArguments.create(
+                        new ContainerDescription("box", "ubuntu:24.04")
+                                .limits(new Limits(null, null, 4096, Limits.DEFAULT_HAND_IN)));
 
         assertThat(arguments).doesNotContain("--memory");
         assertThat(arguments).containsSequence("--pids-limit", "4096");
@@ -193,9 +195,11 @@ class ContainerSpecTest {
     @Test
     void carriesTheProjectsOwnLimits() {
         assertThat(
-                        new ContainerSpec("box", "ubuntu:24.04")
-                                .limits(new Limits("2g", "1.5", 512, Limits.DEFAULT_HAND_IN))
-                                .toArguments())
+                        PodmanArguments.create(
+                                new ContainerDescription("box", "ubuntu:24.04")
+                                        .limits(
+                                                new Limits(
+                                                        "2g", "1.5", 512, Limits.DEFAULT_HAND_IN))))
                 .containsSequence("--memory", "2g")
                 .containsSequence("--cpus", "1.5")
                 .containsSequence("--pids-limit", "512");
@@ -206,7 +210,10 @@ class ContainerSpecTest {
 
         // The host's search line was copied into the task: it learned internal domain names, and a
         // refused name was asked once per domain.
-        assertThat(new ContainerSpec("box", "ubuntu:24.04").resolver("10.88.0.53").toArguments())
+        assertThat(
+                        PodmanArguments.create(
+                                new ContainerDescription("box", "ubuntu:24.04")
+                                        .resolver("10.88.0.53")))
                 .containsSequence("--dns", "10.88.0.53")
                 .contains("--dns-search=.");
         assertThat(arguments())

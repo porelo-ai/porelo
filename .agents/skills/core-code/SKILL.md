@@ -12,7 +12,7 @@ description: porelo (core) code rules: Java style, nullness. Use when changing J
 - **A comment in `pom.xml` is one line too.**
 - **A secret reaches a container as `--env NAME`**, the value copied from Porelo's own environment; podman drops a name
   it cannot resolve instead of failing, so the names and the values come from one object
-  (`ContainerSpec.toArguments()` and `environment()`), tested at both places.
+  (`PodmanArguments.create` and `ContainerDescription.environment()`), tested at both places.
 - **A line holds no character of a token**: a start names its variable, and `PhantomToken.toString` and
   `TaskToken.toString` say what it is for. A prefix is part of a secret.
 - **A record that holds a secret overrides `toString` to name what it is for**, never what it holds: `CommandResult`

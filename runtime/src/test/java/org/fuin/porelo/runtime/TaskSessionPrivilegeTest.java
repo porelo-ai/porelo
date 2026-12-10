@@ -85,7 +85,8 @@ class TaskSessionPrivilegeTest {
 
             final List<String> create = new ArrayList<>(List.of("podman", "run", "--detach"));
             create.addAll(
-                    new ContainerSpec(container, tag).command("sleep", "infinity").toArguments());
+                    PodmanArguments.create(
+                            new ContainerDescription(container, tag).command("sleep", "infinity")));
             final Ran created = run(create, 2);
             assertThat(created.exit()).as("the container: %s", created.out()).isZero();
 

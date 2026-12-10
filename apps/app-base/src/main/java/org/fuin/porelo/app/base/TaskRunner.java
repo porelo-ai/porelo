@@ -9,8 +9,8 @@ import java.util.List;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.runtime.ContainerSpec;
 import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.shield.NftRuleset;
 import org.fuin.porelo.wire.Directories;
@@ -260,8 +260,8 @@ public class TaskRunner {
         progress.imageDone();
         progress.containerStarted();
 
-        final ContainerSpec specification =
-                new ContainerSpec(container, image)
+        final ContainerDescription specification =
+                new ContainerDescription(container, image)
                         .command("sleep", "infinity")
                         // The project's alone, whichever of its repositories the task works on.
                         .limits(project.limits())
