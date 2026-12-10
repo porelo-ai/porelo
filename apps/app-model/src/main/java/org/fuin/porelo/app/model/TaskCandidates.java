@@ -25,7 +25,7 @@ public final class TaskCandidates {
      * @return Names.
      */
     public static List<String> running(PoreloContext context) {
-        return context.podman().poreloTasks().stream()
+        return context.containers().poreloTasks().stream()
                 .filter(ContainerSummary::running)
                 .map(ContainerSummary::name)
                 .sorted()
@@ -39,7 +39,7 @@ public final class TaskCandidates {
      * @return Names.
      */
     public static List<String> stopped(PoreloContext context) {
-        return context.podman().poreloTasks().stream()
+        return context.containers().poreloTasks().stream()
                 .filter(task -> !task.running())
                 .map(ContainerSummary::name)
                 .sorted()
@@ -53,7 +53,7 @@ public final class TaskCandidates {
      * @return Names.
      */
     public static List<String> all(PoreloContext context) {
-        return context.podman().poreloTasks().stream()
+        return context.containers().poreloTasks().stream()
                 .map(ContainerSummary::name)
                 .sorted()
                 .toList();

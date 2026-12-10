@@ -1593,7 +1593,7 @@ public final class AgentLogin {
         final org.fuin.porelo.runtime.Podman podman = context.podman();
         try {
             for (final java.util.Map.Entry<String, String> login :
-                    podman.loginContainers(AGENT_LABEL).entrySet()) {
+                    podman.containers().loginContainers(AGENT_LABEL).entrySet()) {
                 final String owner = login.getValue();
                 final boolean leftover =
                         owner.isEmpty()

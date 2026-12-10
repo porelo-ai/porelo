@@ -401,7 +401,8 @@ final class CheckoutApproval {
             return "";
         }
         final List<String> held = new java.util.ArrayList<>();
-        for (final org.fuin.porelo.runtime.ContainerSummary task : context.podman().poreloTasks()) {
+        for (final org.fuin.porelo.runtime.ContainerSummary task :
+                context.containers().poreloTasks()) {
             if (!DefaultProject.NAME.equals(task.project())
                     || !entry.name().equals(task.repository())) {
                 continue;

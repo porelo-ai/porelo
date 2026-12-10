@@ -173,14 +173,14 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             return 69;
         }
         final boolean running =
-                context.podman().poreloTasks().stream()
+                context.containers().poreloTasks().stream()
                         .filter(task -> task.name().equals(container))
                         .anyMatch(ContainerSummary::running);
         if (!running) {
             // Named as the two different things it can be. "Not running" sends somebody to starting
             // it again; "no such task" sends them to 'task list'.
             final boolean known =
-                    context.podman().poreloTasks().stream()
+                    context.containers().poreloTasks().stream()
                             .anyMatch(task -> task.name().equals(container));
             if (!known) {
                 err.println("porelo: no task called " + container + " - " + Shown.tasks(context));

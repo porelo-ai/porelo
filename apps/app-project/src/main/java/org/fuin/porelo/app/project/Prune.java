@@ -200,7 +200,7 @@ public final class Prune {
         }
         // And a running container the task list does not show, by its project label: no record
         // verifies it, and a project clear would stop it, so its project is never orphaned.
-        for (final ContainerSummary row : context.podman().taskCandidates()) {
+        for (final ContainerSummary row : context.containers().taskCandidates()) {
             final String label = row.project();
             if (row.running() && label != null && !label.isBlank()) {
                 running.add(label);
@@ -222,7 +222,7 @@ public final class Prune {
             }
         }
 
-        final Set<String> containers = new LinkedHashSet<>(context.podman().poreloContainers());
+        final Set<String> containers = new LinkedHashSet<>(context.containers().poreloContainers());
         containers.addAll(new TaskReservations(context).protectedNames());
         for (final String container : goneTasks(containers)) {
             final Item item = task(container, apply, includingWork);
@@ -797,7 +797,7 @@ public final class Prune {
                                     // by now, and they are not a gone task's.
                                     final Set<String> exist =
                                             new LinkedHashSet<>(
-                                                    context.podman().poreloContainers());
+                                                    context.containers().poreloContainers());
                                     try {
                                         exist.addAll(
                                                 new TaskReservations(context).protectedNames());

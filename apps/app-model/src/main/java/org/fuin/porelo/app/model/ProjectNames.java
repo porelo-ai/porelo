@@ -69,7 +69,7 @@ public final class ProjectNames {
         final TaskIdentities identities = new TaskIdentities(context);
         final java.util.Set<String> live = new java.util.HashSet<>();
         for (final org.fuin.porelo.runtime.ContainerSummary task :
-                context.podman().taskCandidates()) {
+                context.containers().taskCandidates()) {
             live.add(task.name());
             if (identities.read(task) instanceof TaskIdentities.Found found) {
                 labels.put(task.name(), found.identity().project());

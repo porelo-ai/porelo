@@ -247,7 +247,7 @@ public final class RunLimitWatch implements AutoCloseable {
 
     private List<ContainerSummary> tasks() {
         try {
-            return context.podman().taskCandidates();
+            return context.containers().taskCandidates();
         } catch (RuntimeException ex) {
             log.accept("could not list the tasks for their runs: " + ex.getMessage());
             return List.of();

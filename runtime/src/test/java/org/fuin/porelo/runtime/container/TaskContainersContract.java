@@ -1,0 +1,121 @@
+package org.fuin.porelo.runtime.container;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.runtime.ContainerSummary;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/**
+ * What every {@link TaskContainers} answers for the same machine: written against the interface
+ * alone, so each implementation runs it over its own way of holding containers.
+ */
+public abstract class TaskContainersContract {
+
+    /**
+     * One container on the machine.
+     *
+     * @param name Its name.
+     * @param id Its live id.
+     * @param running Whether it runs; a stopped one has exited.
+     * @param project Its project label, or {@code null}.
+     * @param recorded Whether Porelo recorded this id for the name when it made it.
+     */
+    public record Row(
+            String name, String id, boolean running, @Nullable String project, boolean recorded) {}
+
+    /**
+     * Returns the task containers of a machine holding these containers, recognizing tasks by the
+     * ids recorded for them.
+     *
+     * @param rows The containers, in the runtime's order.
+     * @param logins The login containers, each with the value of the label asked for.
+     * @return The task containers.
+     */
+    protected abstract TaskContainers given(List<Row> rows, Map<String, String> logins);
+
+    /** The label the login listing is asked for. */
+    protected static final String LOGIN_LABEL = "porelo.agent";
+
+    private static final Row REAL = new Row("porelo-p-real", "a1b2c3", true, "p", true);
+
+    private static final Row STOPPED = new Row("porelo-p-stopped", "d4e5f6", false, "p", true);
+
+    private static final Row NAMED_LIKE_ONE = new Row("porelo-p-fake", "ffff00", true, "p", false);
+
+    private static final Row FOREIGN = new Row("postgres", "0a0b0c", true, null, false);
+
+    private TaskContainers machine() {
+        return given(
+                List.of(REAL, STOPPED, NAMED_LIKE_ONE, FOREIGN),
+                Map.of("porelo-login-1700000000000", "stub"));
+    }
+
+    @Test
+    void listsATaskOnlyWhenItsLiveIdIsTheOnePoreloRecorded() {
+        assertThat(machine().poreloTasks())
+                .extracting(ContainerSummary::name)
+                .containsExactly("porelo-p-real", "porelo-p-stopped");
+    }
+
+    @Test
+    void listsEveryContainerShapedLikeATaskAsACandidate() {
+        assertThat(machine().taskCandidates())
+                .extracting(ContainerSummary::name)
+                .containsExactly("porelo-p-real", "porelo-p-stopped", "porelo-p-fake");
+    }
+
+    @Test
+    void readsTheProjectTheIdAndWhetherItRunsOffTheContainer() {
+        assertThat(machine().poreloTasks())
+                .first()
+                .satisfies(
+                        task -> {
+                            assertThat(task.project()).isEqualTo("p");
+                            assertThat(task.id()).isEqualTo("a1b2c3");
+                            assertThat(task.running()).isTrue();
+                        });
+        assertThat(machine().poreloTasks()).last().matches(task -> !task.running());
+    }
+
+    @Test
+    void namesEveryContainerPoreloMadeAndNoOther() {
+        assertThat(machine().poreloContainers())
+                .contains("porelo-p-real", "porelo-p-stopped", "porelo-p-fake")
+                .doesNotContain("postgres");
+    }
+
+    @Test
+    void givesTheRecordedIdOfATaskAndNoneForATaskNameWithoutARecord() {
+        assertThat(machine().idOf("porelo-p-real")).contains("a1b2c3");
+        assertThat(machine().idOf("porelo-p-fake")).isEmpty();
+        assertThat(machine().idOf("porelo-p-gone")).isEmpty();
+    }
+
+    @Test
+    void confirmsAStoppedContainerAndAMissingOneAndLeavesARunningOneOpen() {
+        final TaskContainers machine = machine();
+
+        assertThat(machine.stateOf("a1b2c3")).isEqualTo(ContainerState.UNCONFIRMED);
+        assertThat(machine.stateOf("d4e5f6")).isEqualTo(ContainerState.TERMINAL);
+        assertThat(machine.stateOf("999999")).isEqualTo(ContainerState.ABSENT);
+    }
+
+    @Test
+    void listsEveryIdentityWithItsStateInTheRuntimesOrder() {
+        assertThat(machine().containerStates())
+                .containsExactly(
+                        new IdentityState("a1b2c3", ContainerState.UNCONFIRMED),
+                        new IdentityState("d4e5f6", ContainerState.TERMINAL),
+                        new IdentityState("ffff00", ContainerState.UNCONFIRMED),
+                        new IdentityState("0a0b0c", ContainerState.UNCONFIRMED));
+    }
+
+    @Test
+    void listsTheLoginContainersWithTheLabelAskedFor() {
+        assertThat(machine().loginContainers(LOGIN_LABEL))
+                .containsExactly(Map.entry("porelo-login-1700000000000", "stub"));
+    }
+}

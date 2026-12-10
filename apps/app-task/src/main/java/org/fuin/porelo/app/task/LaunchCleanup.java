@@ -371,8 +371,8 @@ final class LaunchCleanup {
                                 context.limits().machines(GateWiring.HELPER_GRACE),
                                 context.limits());
         context.podman().remove(made);
-        if (context.podman().stateOf(made)
-                != org.fuin.porelo.runtime.Podman.ContainerState.ABSENT) {
+        if (context.containers().stateOf(made)
+                != org.fuin.porelo.runtime.container.ContainerState.ABSENT) {
             notices.notice(
                     Notice.warning(
                             StartLines.PREFIX
@@ -422,8 +422,8 @@ final class LaunchCleanup {
         if (ownStart
                 && recorded == null
                 && onDisk != null
-                && context.podman().stateOf(onDisk)
-                        != org.fuin.porelo.runtime.Podman.ContainerState.ABSENT) {
+                && context.containers().stateOf(onDisk)
+                        != org.fuin.porelo.runtime.container.ContainerState.ABSENT) {
             // Another start's task holds the name: nothing of it is this start's to stop or
             // forget, its helpers and its state least of all. What this start made before its
             // create is still its own, a broker first: ended by the handles it holds, since the
@@ -438,8 +438,8 @@ final class LaunchCleanup {
         }
         final boolean exists =
                 recorded != null
-                        && context.podman().stateOf(recorded)
-                                != org.fuin.porelo.runtime.Podman.ContainerState.ABSENT;
+                        && context.containers().stateOf(recorded)
+                                != org.fuin.porelo.runtime.container.ContainerState.ABSENT;
         boolean unmade = false;
         // A task that read its whole project wrote nothing anybody can take back, so its end asks
         // nothing about work. It is kept as any task is, for its Result: removed at its end, a

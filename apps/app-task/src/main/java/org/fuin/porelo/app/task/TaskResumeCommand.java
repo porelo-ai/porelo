@@ -142,7 +142,7 @@ public class TaskResumeCommand implements Callable<Integer>, PoreloFactory.Conte
                 org.fuin.porelo.wire.TaskProfile.readFrom(
                         context.paths().tasks().containerState(container));
         final String project =
-                context.podman().poreloTasks().stream()
+                context.containers().poreloTasks().stream()
                         .filter(each -> each.name().equals(container))
                         .map(org.fuin.porelo.runtime.ContainerSummary::project)
                         .filter(java.util.Objects::nonNull)

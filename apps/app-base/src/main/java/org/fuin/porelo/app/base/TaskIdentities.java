@@ -141,7 +141,7 @@ public final class TaskIdentities {
 
     /** Resolves an exact actual name first, then a logical name in the optional project. */
     public Result lookup(String given, @Nullable String project) {
-        return lookup(given, project, context.podman().taskCandidates());
+        return lookup(given, project, context.containers().taskCandidates());
     }
 
     /** Resolves against one caller-owned runtime snapshot. */

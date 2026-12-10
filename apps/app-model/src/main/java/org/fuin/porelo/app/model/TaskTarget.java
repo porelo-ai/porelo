@@ -177,7 +177,7 @@ public final class TaskTarget {
         }
         final TaskIdentities identities = new TaskIdentities(context);
         final List<CheckoutTask> started = new java.util.ArrayList<>();
-        for (final ContainerSummary task : context.podman().poreloTasks()) {
+        for (final ContainerSummary task : context.containers().poreloTasks()) {
             if (identities.read(task) instanceof TaskIdentities.Found verified
                     && inProject.equals(verified.identity().project())
                     && ofRepository.equals(task.repository())) {

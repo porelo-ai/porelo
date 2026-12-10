@@ -153,7 +153,7 @@ public class TaskLogsCommand implements Callable<Integer>, PoreloFactory.Context
         // Existing OR having logs, not existing alone: a container somebody removed by hand can
         // leave its state directory behind, and those logs are worth reading precisely then.
         final boolean known =
-                context.podman().poreloTasks().stream()
+                context.containers().poreloTasks().stream()
                         .anyMatch(task -> task.name().equals(container));
         if (!known
                 && new TaskInventory(context)

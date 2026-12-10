@@ -135,7 +135,7 @@ public final class TaskNames {
         final java.util.Set<String> identified = new java.util.HashSet<>();
         final TaskIdentities identities = new TaskIdentities(context);
         for (final org.fuin.porelo.runtime.ContainerSummary summary :
-                context.podman().taskCandidates()) {
+                context.containers().taskCandidates()) {
             taken.add(summary.name());
             containers.add(summary.name());
             if (identities.read(summary) instanceof TaskIdentities.Found found

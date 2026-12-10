@@ -7,7 +7,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskLifecycle;
-import org.fuin.porelo.runtime.Podman.ContainerState;
+import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.wire.Directories;
 
 /**
@@ -176,7 +176,7 @@ public final class TaskPanic {
      */
     public List<String> candidates() {
         final Map<String, String> identities = identities();
-        return context.podman().containerStates().stream()
+        return context.containers().containerStates().stream()
                 .filter(row -> row.state() == ContainerState.UNCONFIRMED)
                 .filter(row -> identities.containsKey(row.id()))
                 .map(
@@ -201,7 +201,7 @@ public final class TaskPanic {
             unrecorded.add("the work records could not be read: " + ex.getMessage());
         }
         final Map<String, ContainerState> found = new LinkedHashMap<>();
-        for (final var row : context.podman().containerStates()) {
+        for (final var row : context.containers().containerStates()) {
             final String name = identities.get(row.id());
             if (name == null) continue;
             if (row.state() == ContainerState.UNCONFIRMED

@@ -23,7 +23,7 @@ import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.testsupport.SocketPaths;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.runtime.Podman.ContainerState;
+import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.wire.TaskProfile;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

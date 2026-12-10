@@ -34,7 +34,6 @@ import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.ContainerSummary;
-import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 
@@ -384,7 +383,7 @@ public final class ProjectDeletion {
     private List<ContainerSummary> unlisted(String project, List<TaskInventory.Task> inventory) {
         final Set<String> listed =
                 inventory.stream().map(TaskInventory.Task::name).collect(Collectors.toSet());
-        return context.podman().taskCandidates().stream()
+        return context.containers().taskCandidates().stream()
                 .filter(row -> project.equals(row.project()))
                 .filter(row -> !listed.contains(row.name()))
                 .toList();
@@ -606,7 +605,9 @@ public final class ProjectDeletion {
         for (final ContainerSummary row : unlisted) {
             final String id = Objects.requireNonNull(row.id());
             final String refused = context.podman().remove(id);
-            if (refused != null || context.podman().stateOf(id) != Podman.ContainerState.ABSENT) {
+            if (refused != null
+                    || context.containers().stateOf(id)
+                            != org.fuin.porelo.runtime.container.ContainerState.ABSENT) {
                 final String left = takeRecords(removed);
                 final String before;
                 if (removed.isEmpty()) {

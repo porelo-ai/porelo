@@ -118,7 +118,7 @@ public final class TaskRefresh {
      * @return What happened.
      */
     public Result refresh(final String container) {
-        final java.util.List<ContainerSummary> candidates = context.podman().taskCandidates();
+        final java.util.List<ContainerSummary> candidates = context.containers().taskCandidates();
         final TaskIdentities.Result resolved =
                 new TaskIdentities(context).lookup(container, null, candidates);
         if (resolved instanceof TaskIdentities.Refused refused) {

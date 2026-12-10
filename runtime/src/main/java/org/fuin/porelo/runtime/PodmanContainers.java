@@ -1,0 +1,268 @@
+package org.fuin.porelo.runtime;
+
+import java.util.List;
+import java.util.Optional;
+import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.runtime.container.ContainerState;
+import org.fuin.porelo.runtime.container.IdentityState;
+import org.fuin.porelo.runtime.container.TaskContainers;
+import org.fuin.porelo.wire.Sidecar;
+
+/** The task containers as podman lists them, built from the same settings as its {@link Podman}. */
+final class PodmanContainers implements TaskContainers {
+
+    private final PodmanSettings settings;
+
+    /**
+     * Constructor with the settings of the runtime it lists for.
+     *
+     * @param settings The runtime's settings.
+     */
+    PodmanContainers(final PodmanSettings settings) {
+        this.settings = settings;
+    }
+
+    /**
+     * Returns the id of a container, if it exists.
+     *
+     * @param container Container name.
+     * @return Container id, or empty.
+     */
+    @Override
+    public Optional<String> idOf(String container) {
+        final String target;
+        try {
+            target = settings.target(container);
+        } catch (final NotATaskException ex) {
+            // A task Porelo has no record of does not exist as one: thrown, it replaced the refusal
+            // of a start that made nothing and asked here while cleaning up.
+            return Optional.empty();
+        }
+        final CommandResult result =
+                settings.runner()
+                        .run(
+                                settings.podman(
+                                        "container", "inspect", "--format", "{{.Id}}", target));
+        return result.successful() && !result.trimmedOutput().isEmpty()
+                ? Optional.of(result.trimmedOutput())
+                : Optional.empty();
+    }
+
+    /**
+     * Inspects the captured container id directly, independently of its current name.
+     *
+     * @param id The recorded container id.
+     * @return Absence or a terminal state only when positively confirmed.
+     */
+    @Override
+    public ContainerState stateOf(String id) {
+        final CommandResult result;
+        try {
+            result =
+                    settings.runner()
+                            .run(
+                                    settings.podman(
+                                            "container",
+                                            "inspect",
+                                            "--format",
+                                            "{{.State.Status}}",
+                                            id));
+        } catch (org.fuin.porelo.core.process.CommandException ex) {
+            return ContainerState.UNCONFIRMED;
+        }
+        if (!result.successful()) {
+            return result.standardError().contains("no such container")
+                    ? ContainerState.ABSENT
+                    : ContainerState.UNCONFIRMED;
+        }
+        return classifyState(result.trimmedOutput());
+    }
+
+    /**
+     * Lists all identities in runtime order, failing if the inventory cannot be read.
+     *
+     * @return Full ids and states from one query.
+     */
+    @Override
+    public List<IdentityState> containerStates() {
+        // State is the state word; Status is a display phrase such as "Up 4 minutes".
+        return settings.listing(
+                        settings.podman(
+                                "ps", "--all", "--no-trunc", "--format", "{{.ID}}\t{{.State}}"))
+                .standardOutput()
+                .lines()
+                .filter(line -> !line.isBlank())
+                .map(
+                        line -> {
+                            final String[] fields = line.split("\t", -1);
+                            if (fields.length != 2 || fields[0].isBlank()) {
+                                throw new IllegalStateException(
+                                        "invalid container identity inventory");
+                            }
+                            return new IdentityState(fields[0], classifyState(fields[1]));
+                        })
+                .toList();
+    }
+
+    private static ContainerState classifyState(String state) {
+        return switch (state) {
+            case "exited", "stopped", "created" -> ContainerState.TERMINAL;
+            default -> ContainerState.UNCONFIRMED;
+        };
+    }
+
+    /**
+     * Lists the names of all containers Porelo created.
+     *
+     * @return Container names, running or not.
+     */
+    @Override
+    public List<String> poreloContainers() {
+        return settings.listing(settings.podman("ps", "--all", "--format", "{{.Names}}"))
+                .standardOutput()
+                .lines()
+                .map(String::strip)
+                .filter(name -> !name.isEmpty())
+                .filter(ContainerName::isPorelo)
+                .toList();
+    }
+
+    /**
+     * Lists the login containers on this machine, running or not, each with the value of one label.
+     *
+     * @param label The label naming whose login it is.
+     * @return Each login container's name with that label's value, "" where it carries none.
+     */
+    @Override
+    public java.util.Map<String, String> loginContainers(final String label) {
+        // A tab, and the label asked for by name: 'index' answers "" for a container without it.
+        final java.util.Map<String, String> logins = new java.util.LinkedHashMap<>();
+        settings.listing(
+                        settings.podman(
+                                "ps",
+                                "--all",
+                                "--format",
+                                "{{.Names}}\t{{index .Labels \"" + label + "\"}}"))
+                .standardOutput()
+                .lines()
+                .map(line -> line.split("\t", 2))
+                .filter(parts -> ContainerName.isLogin(parts[0].strip()))
+                .forEach(
+                        parts ->
+                                logins.put(
+                                        parts[0].strip(),
+                                        parts.length > 1 ? parts[1].strip() : ""));
+        return logins;
+    }
+
+    /**
+     * Lists Porelo's containers with the state the runtime reports for each.
+     *
+     * @return Summaries, running or not, in the runtime's own order.
+     */
+    @Override
+    public List<ContainerSummary> poreloTasks() {
+        return taskCandidates().stream().filter(settings::recognized).toList();
+    }
+
+    /** Unverified task-shaped containers, including ones whose recorded id no longer matches. */
+    @Override
+    public List<ContainerSummary> taskCandidates() {
+        // A tab rather than a space: the state is a phrase ("Up 4 minutes"), so anything the state
+        // itself can contain cannot be the separator. Each label asked for by name. '{{.Labels}}'
+        // renders Go's own map formatting - 'map[a:b c:d]', space separated, colon separated - not
+        // the 'k=v,k=v' this first assumed. Measured against podman 5.7.0 after every task listed
+        // no project: the parser and the test agreed with each other and with nothing else. 'index'
+        // answers the one value, and empty when the container carries no such label, so there is no
+        // format to get wrong.
+        return settings.listing(
+                        settings.podman(
+                                "ps",
+                                "--all",
+                                "--no-trunc",
+                                "--format",
+                                "{{.Names}}\t{{.Status}}\t{{.StartedAt}}\t{{.ExitedAt}}"
+                                        + "\t{{index .Labels \""
+                                        + Sidecar.PROJECT_LABEL
+                                        + "\"}}"
+                                        + "\t{{index .Labels \""
+                                        + Sidecar.CLASS_LABEL
+                                        + "\"}}"
+                                        + "\t{{index .Labels \""
+                                        + Sidecar.REPOSITORY_LABEL
+                                        + "\"}}"
+                                        + "\t{{index .Labels \""
+                                        + Sidecar.COMMIT_LABEL
+                                        + "\"}}\t{{.ID}}\t{{index .Labels \""
+                                        + Sidecar.TASK_LABEL
+                                        + "\"}}"))
+                .standardOutput()
+                .lines()
+                .map(String::stripLeading)
+                .filter(line -> !line.isEmpty())
+                .map(line -> line.split("\t", -1))
+                .filter(parts -> ContainerName.isTask(parts[0]))
+                .map(
+                        parts ->
+                                new ContainerSummary(
+                                        parts[0],
+                                        parts.length > 1 ? parts[1] : "",
+                                        since(parts),
+                                        label(parts, 4),
+                                        label(parts, 5),
+                                        label(parts, 6),
+                                        label(parts, 7),
+                                        label(parts, 9),
+                                        label(parts, 8)))
+                .toList();
+    }
+
+    /**
+     * Returns one label from a {@code ps} line, or {@code null} when it carries none.
+     *
+     * <p>The field is the label's value, because the format asked for it by name rather than for
+     * the whole map. Empty means the container has no such label - a container created before
+     * Porelo wrote them, which the sidecar still answers for.
+     *
+     * @param parts The ps line, split.
+     * @param field Which field the label was asked for in.
+     * @return The value, or {@code null}.
+     */
+    @org.jspecify.annotations.Nullable
+    private static String label(String[] parts, int field) {
+        if (parts.length <= field) {
+            return null;
+        }
+        final String value = parts[field].strip();
+        return value.isEmpty() ? null : value;
+    }
+
+    /**
+     * Returns when the container's current state began, as an instant.
+     *
+     * <p>The state that matters is the current one: a running container has been up since it
+     * started, a stopped one has been down since it exited. Both come from {@code ps} rather than
+     * from an inspect per task, which would be one call per row of a list an interface redraws.
+     *
+     * <p><strong>Both fields can be nonsense.</strong> A container that was created and never
+     * started answers {@code -62135596800} - Go's zero time, the year 1 - and podman renders it as
+     * "Exited (0) 292 years ago". Measured on a machine with one such container left over from a
+     * failed start. Anything at or below zero is treated as "the runtime did not say".
+     *
+     * @param parts The ps line, split.
+     * @return ISO-8601 instant, or empty.
+     */
+    private static String since(String[] parts) {
+        final boolean up = parts.length > 1 && parts[1].startsWith("Up");
+        final int field = up ? 2 : 3;
+        if (parts.length <= field) {
+            return "";
+        }
+        try {
+            final long seconds = Long.parseLong(parts[field].strip());
+            return seconds <= 0 ? "" : java.time.Instant.ofEpochSecond(seconds).toString();
+        } catch (NumberFormatException ex) {
+            return "";
+        }
+    }
+}

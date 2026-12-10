@@ -1244,6 +1244,16 @@ public record PoreloContext(
     }
 
     /**
+     * Returns the task containers on this machine, as the runtime {@link #podman()} gives lists
+     * them: recognized by the ids Porelo recorded where this context recognizes tasks.
+     *
+     * @return The task containers.
+     */
+    public org.fuin.porelo.runtime.container.TaskContainers containers() {
+        return podman().containers();
+    }
+
+    /**
      * Returns the task runner.
      *
      * @return Runner.

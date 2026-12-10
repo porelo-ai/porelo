@@ -399,7 +399,7 @@ final class ReviewParts {
 
     private static Optional<ContainerSummary> summary(
             final PoreloContext context, final String container) {
-        return context.podman().taskCandidates().stream()
+        return context.containers().taskCandidates().stream()
                 .filter(each -> container.equals(each.name()))
                 .findFirst();
     }

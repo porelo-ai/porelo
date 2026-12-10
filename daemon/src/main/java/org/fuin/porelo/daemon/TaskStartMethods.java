@@ -226,7 +226,7 @@ final class TaskStartMethods {
 
         final String task = text(parameters, "task");
         if (!ContainerName.isTask(task)
-                || context.podman().poreloTasks().stream()
+                || context.containers().poreloTasks().stream()
                         .noneMatch(each -> each.name().equals(task))) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }

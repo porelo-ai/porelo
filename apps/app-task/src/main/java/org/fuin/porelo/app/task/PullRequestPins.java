@@ -383,7 +383,7 @@ public final class PullRequestPins implements PullRequestPinning {
     public static Gates gatesOn(final PoreloContext context) {
         return task -> {
             final ContainerSummary summary =
-                    context.podman().taskCandidates().stream()
+                    context.containers().taskCandidates().stream()
                             .filter(each -> task.equals(each.id()))
                             .findFirst()
                             .orElseThrow(

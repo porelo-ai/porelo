@@ -108,7 +108,7 @@ final class TaskResumer {
         TaskHelpers recorded = TaskHelpers.readFrom(state);
         Path logs = Files.isDirectory(state) ? state : null;
 
-        if (context.podman().idOf(container).isEmpty()) {
+        if (context.containers().idOf(container).isEmpty()) {
             return new Resumed(Outcome.NO_CONTAINER, 0, 0, null, null, List.of());
         }
 
@@ -118,7 +118,7 @@ final class TaskResumer {
         // left two 'shield watch' processes re-parented to init, which 'task stop' then reported as
         // "4 of 4 stopped" while they went on running. Symmetrical with stopping a task that has
         // already gone: doing it twice is not an error, it is simply already done.
-        if (context.podman().poreloTasks().stream()
+        if (context.containers().poreloTasks().stream()
                 .anyMatch(task -> task.name().equals(container) && task.running())) {
             return new Resumed(
                     Outcome.ALREADY_RUNNING, 0, recorded.helpers().size(), null, logs, List.of());

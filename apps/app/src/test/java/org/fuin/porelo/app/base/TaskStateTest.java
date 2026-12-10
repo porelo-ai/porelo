@@ -372,7 +372,7 @@ class TaskStateTest {
                 .as("a new task porelo_login-123 has no login container's shape")
                 .isEmpty();
         assertThat(context.paths().tasks().containerState(name)).doesNotExist();
-        assertThat(context.podman().loginContainers("agent")).doesNotContainKey(name);
+        assertThat(context.containers().loginContainers("agent")).doesNotContainKey(name);
         assertThat(new TaskInventory(context).tasks())
                 .singleElement()
                 .satisfies(

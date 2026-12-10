@@ -683,7 +683,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             return null;
         }
         final String container = TaskTarget.spelled(context, task);
-        return context.podman().poreloTasks().stream()
+        return context.containers().poreloTasks().stream()
                 .filter(summary -> summary.name().equals(container))
                 .findFirst()
                 .orElse(null);
@@ -2660,7 +2660,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 new TaskIdentities(context).lookup(task, project.name());
         if (found instanceof TaskIdentities.Found identity) {
             final String container = identity.identity().container();
-            return context.podman().poreloTasks().stream()
+            return context.containers().poreloTasks().stream()
                     .anyMatch(summary -> summary.name().equals(container));
         }
         final String container;
@@ -2670,7 +2670,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             // No new task can have it, so none exists under it.
             return false;
         }
-        return context.podman().poreloTasks().stream()
+        return context.containers().poreloTasks().stream()
                 .anyMatch(summary -> summary.name().equals(container));
     }
 

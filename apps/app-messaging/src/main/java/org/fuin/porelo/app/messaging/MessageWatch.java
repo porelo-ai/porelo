@@ -1017,7 +1017,7 @@ public final class MessageWatch implements AutoCloseable {
         final java.util.Set<String> up = new java.util.HashSet<>();
         if (!members.isEmpty()) {
             try {
-                context.podman().poreloTasks().stream()
+                context.containers().poreloTasks().stream()
                         .filter(org.fuin.porelo.runtime.ContainerSummary::running)
                         .forEach(task -> up.add(task.name()));
             } catch (final RuntimeException ex) {
@@ -1037,7 +1037,7 @@ public final class MessageWatch implements AutoCloseable {
     /** Whether the runtime says a task's container runs; when it cannot say, it is taken to. */
     private boolean runs(final String container) {
         try {
-            return context.podman().poreloTasks().stream()
+            return context.containers().poreloTasks().stream()
                     .anyMatch(task -> task.name().equals(container) && task.running());
         } catch (final RuntimeException ex) {
             return true;
@@ -1297,9 +1297,10 @@ public final class MessageWatch implements AutoCloseable {
         // long as the daemon, which would take it for a read in progress for good.
         final List<ProjectInventory.Summary> projects = new ProjectInventory(context).projects();
         final ProjectNames.Read labels = ProjectNames.read(context);
-        final List<org.fuin.porelo.runtime.ContainerSummary> tasks = context.podman().poreloTasks();
+        final List<org.fuin.porelo.runtime.ContainerSummary> tasks =
+                context.containers().poreloTasks();
         final List<org.fuin.porelo.runtime.ContainerSummary> listed =
-                context.podman().taskCandidates();
+                context.containers().taskCandidates();
         READ.set(projects);
         LABELS.set(labels);
         TASKS.set(tasks);
@@ -1522,7 +1523,7 @@ public final class MessageWatch implements AutoCloseable {
                 peers.stream().map(org.fuin.porelo.core.project.Mail.Peer::name).toList();
         final List<org.fuin.porelo.runtime.ContainerSummary> listed = TASKS.get();
         for (final org.fuin.porelo.runtime.ContainerSummary task :
-                listed != null ? listed : context.podman().poreloTasks()) {
+                listed != null ? listed : context.containers().poreloTasks()) {
             final String name = task.name();
             final TaskIdentities.Result selected = new TaskIdentities(context).read(task);
             if (name.equals(container)

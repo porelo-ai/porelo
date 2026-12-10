@@ -1076,7 +1076,7 @@ final class TaskLifecycleMethods {
         // more than happened.
         answer.put(
                 "holding",
-                context.podman().poreloTasks().stream()
+                context.containers().poreloTasks().stream()
                         .filter(org.fuin.porelo.runtime.ContainerSummary::running)
                         .count());
         replies.last(answer);
@@ -1152,7 +1152,7 @@ final class TaskLifecycleMethods {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
         final boolean up =
-                context.podman().poreloTasks().stream()
+                context.containers().poreloTasks().stream()
                         .anyMatch(each -> each.name().equals(task) && each.running());
         final org.fuin.porelo.app.model.UnhandedWork.Held held =
                 up

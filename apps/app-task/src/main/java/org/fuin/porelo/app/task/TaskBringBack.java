@@ -177,7 +177,7 @@ final class TaskBringBack {
         request = ports.adopt(project, reporter.notices());
         final String container = ports.startContainer(project);
         final Optional<org.fuin.porelo.runtime.ContainerSummary> summary =
-                context.podman().poreloTasks().stream()
+                context.containers().poreloTasks().stream()
                         .filter(found -> found.name().equals(container))
                         .findFirst();
         if (summary.isEmpty()) {

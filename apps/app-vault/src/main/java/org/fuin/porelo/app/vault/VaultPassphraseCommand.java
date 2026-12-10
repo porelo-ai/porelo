@@ -177,7 +177,7 @@ public class VaultPassphraseCommand implements Callable<Integer>, PoreloFactory.
             // cannot reach. An operator changing a passphrase because one leaked has to know that
             // stopping those tasks is the part that ends it.
             final long running =
-                    context.podman().poreloTasks().stream()
+                    context.containers().poreloTasks().stream()
                             .filter(ContainerSummary::running)
                             .count();
             if (running > 0) {

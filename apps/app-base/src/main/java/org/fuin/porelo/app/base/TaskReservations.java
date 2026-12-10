@@ -251,7 +251,7 @@ public final class TaskReservations {
                                 || old.stage() != Stage.RESERVED
                                 || !old.id().isEmpty()
                                 || recorded(old) != null
-                                || context.podman().poreloContainers().contains(container)) {
+                                || context.containers().poreloContainers().contains(container)) {
                             return Boolean.FALSE;
                         }
                         write(
@@ -361,7 +361,7 @@ public final class TaskReservations {
             if (!old.owner(project, task) || old.live()) throw taken(project, task, container, old);
             if (old.stage() == Stage.RETIRED) {
                 rejectLinks(old);
-                if (context.podman().poreloContainers().contains(container)
+                if (context.containers().poreloContainers().contains(container)
                         || context.recordedId(container) != null
                         || Files.exists(
                                 context.paths().tasks().containerState(container),
@@ -437,7 +437,7 @@ public final class TaskReservations {
             if (owner != null && !other.equals(container) && owner.owner(project, task))
                 throw taken(project, task, container, owner);
         }
-        final List<ContainerSummary> candidates = context.podman().taskCandidates();
+        final List<ContainerSummary> candidates = context.containers().taskCandidates();
         TaskIdentity verified = null;
         boolean listed = false;
         for (ContainerSummary candidate : candidates) {
@@ -457,7 +457,7 @@ public final class TaskReservations {
                 throw new ContainerNameTaken(container, project, task, project, task);
             }
         }
-        if (context.podman().poreloContainers().contains(container) && verified == null) {
+        if (context.containers().poreloContainers().contains(container) && verified == null) {
             throw taken(project, task, container, null);
         }
         final boolean occupiedState;
@@ -557,10 +557,10 @@ public final class TaskReservations {
         rejectLinks(claim);
         final String name = claim.container();
         final String recorded = recorded(claim);
-        final boolean occupied = context.podman().poreloContainers().contains(name);
+        final boolean occupied = context.containers().poreloContainers().contains(name);
         if (occupied || !claim.id().isEmpty() || recorded != null) {
             final var row =
-                    context.podman().taskCandidates().stream()
+                    context.containers().taskCandidates().stream()
                             .filter(item -> item.name().equals(name))
                             .findFirst();
             if (row.isEmpty()
@@ -607,7 +607,7 @@ public final class TaskReservations {
                                     || claim.id().isEmpty()
                                     || claim.live()
                                     || recordsOrRefuses(claim)
-                                    || context.podman().taskCandidates().stream()
+                                    || context.containers().taskCandidates().stream()
                                             .anyMatch(row -> row.name().equals(container)))
                                 return "";
                             return gone(claim.id()) ? claim.id() : "";
@@ -657,8 +657,10 @@ public final class TaskReservations {
      * {@link #forgetGone} asks, so one answer alone frees nothing.
      */
     private boolean gone(final String id) {
-        return context.podman().stateOf(id) == org.fuin.porelo.runtime.Podman.ContainerState.ABSENT
-                && context.podman().taskCandidates().stream().noneMatch(row -> id.equals(row.id()));
+        return context.containers().stateOf(id)
+                        == org.fuin.porelo.runtime.container.ContainerState.ABSENT
+                && context.containers().taskCandidates().stream()
+                        .noneMatch(row -> id.equals(row.id()));
     }
 
     /**
@@ -791,11 +793,11 @@ public final class TaskReservations {
         rejectLinks(owner);
         if (recorded(owner) != null) return null;
         if (!owner.id().isEmpty()
-                && context.podman().stateOf(owner.id())
-                        != org.fuin.porelo.runtime.Podman.ContainerState.ABSENT) {
+                && context.containers().stateOf(owner.id())
+                        != org.fuin.porelo.runtime.container.ContainerState.ABSENT) {
             throw taken(owner.project(), owner.task(), container, owner);
         }
-        if (context.podman().poreloContainers().contains(container)) {
+        if (context.containers().poreloContainers().contains(container)) {
             throw taken(owner.project(), owner.task(), container, owner);
         }
         return new Owner(owner.project(), owner.task());
@@ -812,7 +814,7 @@ public final class TaskReservations {
 
     /** Starts whose host state or secrets cannot be cleared, even before a container exists. */
     public Set<String> unfinishedNames() throws IOException {
-        final Set<String> containers = new LinkedHashSet<>(context.podman().poreloContainers());
+        final Set<String> containers = new LinkedHashSet<>(context.containers().poreloContainers());
         final Set<String> unfinished = new LinkedHashSet<>();
         for (String container : protectedNames()) {
             final Claim owner = required(container);
@@ -840,7 +842,7 @@ public final class TaskReservations {
      * @throws IOException When the claims cannot be read.
      */
     public Map<String, String> goneStarts(String project) throws IOException {
-        final Set<String> containers = new LinkedHashSet<>(context.podman().poreloContainers());
+        final Set<String> containers = new LinkedHashSet<>(context.containers().poreloContainers());
         final Map<String, String> gone = new LinkedHashMap<>();
         for (String container : protectedNames()) {
             final Claim owner = known(container);
@@ -860,7 +862,7 @@ public final class TaskReservations {
 
     /** As {@link #projectBusy(String)}, leaving out the named claims, which the caller retires. */
     public @Nullable String projectBusy(String project, Set<String> except) throws IOException {
-        final Set<String> containers = new LinkedHashSet<>(context.podman().poreloContainers());
+        final Set<String> containers = new LinkedHashSet<>(context.containers().poreloContainers());
         for (String container : protectedNames()) {
             if (except.contains(container)) continue;
             final Claim owner = required(container);
@@ -979,9 +981,9 @@ public final class TaskReservations {
                 () -> {
                     final Claim claim = known(container);
                     if (claim != null && claim.id().equals(id)) return false;
-                    if (context.podman().stateOf(id)
-                                    != org.fuin.porelo.runtime.Podman.ContainerState.ABSENT
-                            || context.podman().taskCandidates().stream()
+                    if (context.containers().stateOf(id)
+                                    != org.fuin.porelo.runtime.container.ContainerState.ABSENT
+                            || context.containers().taskCandidates().stream()
                                     .anyMatch(row -> id.equals(row.id()))) return false;
                     boolean forgotten = false;
                     for (Path directory :

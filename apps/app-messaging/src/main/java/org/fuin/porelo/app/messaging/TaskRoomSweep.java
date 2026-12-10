@@ -167,7 +167,7 @@ public final class TaskRoomSweep implements AutoCloseable {
      */
     Set<String> running() {
         final Set<String> names = new java.util.HashSet<>();
-        for (final ContainerSummary summary : context.podman().taskCandidates()) {
+        for (final ContainerSummary summary : context.containers().taskCandidates()) {
             if (summary.running()) {
                 names.add(summary.name());
             }

@@ -35,7 +35,7 @@ public final class TaskHistory {
     public static @Nullable TaskIdentity find(PoreloContext context, String project, String task) {
         final TaskIdentity identity = find(context.paths(), project, task);
         if (identity == null) return null;
-        for (var row : context.podman().taskCandidates()) {
+        for (var row : context.containers().taskCandidates()) {
             if (row.name().equals(identity.container())) {
                 final var current = new TaskIdentities(context).read(row);
                 if (!(current instanceof TaskIdentities.Found found)

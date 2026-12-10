@@ -5496,7 +5496,7 @@ public final class TaskLaunch {
     private java.util.Set<String> existingTasks(String container) {
         final java.util.Set<String> existing = new java.util.HashSet<>();
         existing.add(container);
-        context.podman().poreloTasks().forEach(task -> existing.add(task.name()));
+        context.containers().poreloTasks().forEach(task -> existing.add(task.name()));
         return existing;
     }
 

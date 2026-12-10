@@ -30,7 +30,7 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.ContainerSummary;
-import org.fuin.porelo.runtime.Podman.ContainerState;
+import org.fuin.porelo.runtime.container.ContainerState;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -177,7 +177,7 @@ final class TaskStopper {
         if (ContainerName.isTask(container) && !force && !rescue) {
             final String recorded = context.recordedId(container);
             final boolean running =
-                    context.podman().stateOf(recorded == null ? container : recorded)
+                    context.containers().stateOf(recorded == null ? container : recorded)
                             == ContainerState.UNCONFIRMED;
             if (running) {
                 // What it holds is asked FIRST, and the order is the whole point. Rescuing needs
@@ -407,11 +407,11 @@ final class TaskStopper {
         final String id = recorded == null ? container : recorded;
         final java.util.Optional<ContainerSummary> summary =
                 purge
-                        ? context.podman().poreloTasks().stream()
+                        ? context.containers().poreloTasks().stream()
                                 .filter(task -> task.name().equals(container))
                                 .findFirst()
                         : java.util.Optional.empty();
-        final ContainerState initial = before == null ? context.podman().stateOf(id) : before;
+        final ContainerState initial = before == null ? context.containers().stateOf(id) : before;
         final boolean known =
                 recorded != null || initial != ContainerState.ABSENT || Files.isDirectory(state);
         final boolean running = initial == ContainerState.UNCONFIRMED;
@@ -548,7 +548,9 @@ final class TaskStopper {
                 .map(alive -> alive.pid() + " " + alive.info().command().orElse("?"))
                 .forEach(surviving::add);
         final Removal removal =
-                purge ? awaitRemoval(id, refused) : new Removal(context.podman().stateOf(id), null);
+                purge
+                        ? awaitRemoval(id, refused)
+                        : new Removal(context.containers().stateOf(id), null);
         final ContainerState observed = removal.state();
         final boolean gone = observed == ContainerState.ABSENT;
         if (!gone && (purge || observed != ContainerState.TERMINAL)) {
@@ -790,7 +792,7 @@ final class TaskStopper {
         final @Nullable String mirrorHas;
         try {
             final java.util.Optional<org.fuin.porelo.runtime.ContainerSummary> task =
-                    context.podman().poreloTasks().stream()
+                    context.containers().poreloTasks().stream()
                             .filter(each -> each.name().equals(container))
                             .findFirst();
             if (task.isEmpty() || task.get().project() == null) {
@@ -860,7 +862,7 @@ final class TaskStopper {
         @Nullable String reason = refused;
         boolean retried = false;
         while (true) {
-            final ContainerState state = context.podman().stateOf(id);
+            final ContainerState state = context.containers().stateOf(id);
             if (state == ContainerState.ABSENT) {
                 return new Removal(state, null);
             }

@@ -12,7 +12,7 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.runtime.Podman.ContainerState;
+import org.fuin.porelo.runtime.container.ContainerState;
 import org.jspecify.annotations.Nullable;
 
 /**

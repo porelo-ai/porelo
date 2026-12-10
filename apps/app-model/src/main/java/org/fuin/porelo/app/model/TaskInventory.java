@@ -1287,7 +1287,7 @@ public final class TaskInventory {
     public List<String> unrecognized(final List<Task> listed) {
         final java.util.Set<String> names =
                 listed.stream().map(Task::name).collect(java.util.stream.Collectors.toSet());
-        return context.podman().poreloContainers().stream()
+        return context.containers().poreloContainers().stream()
                 .map(name -> name.split("\t", 2)[0])
                 .filter(org.fuin.porelo.runtime.ContainerName::isTask)
                 .filter(name -> !names.contains(name))
@@ -1632,7 +1632,7 @@ public final class TaskInventory {
         // task: this list is read on every change, and a git call per task would make it cost what
         // a listing must not.
         final Map<WaitingMirror, java.util.Set<String>> waiting = new java.util.HashMap<>();
-        final List<ContainerSummary> summaries = context.podman().poreloTasks();
+        final List<ContainerSummary> summaries = context.containers().poreloTasks();
         if (agentWaiting != null) {
             // The screens first, several at once; describing each task then reads what was read.
             agentWaiting.readScreens(

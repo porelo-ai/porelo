@@ -165,9 +165,9 @@ class TaskAttachCommandTest {
                     .contains(
                             reader ? "it only read, and is stopped" : "session   ended",
                             reader ? "kept      " + container : "stopped   " + container);
-            assertThat(context.podman().stateOf("a1b2c3d4e5f6"))
+            assertThat(context.containers().stateOf("a1b2c3d4e5f6"))
                     .as("the container is stopped")
-                    .isEqualTo(org.fuin.porelo.runtime.Podman.ContainerState.TERMINAL);
+                    .isEqualTo(org.fuin.porelo.runtime.container.ContainerState.TERMINAL);
             assertThat(state).as("its state is kept").isDirectory();
         } else {
             assertThat(out.toString())

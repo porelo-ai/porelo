@@ -107,7 +107,7 @@ public final class TaskBranch {
         final java.util.List<org.fuin.porelo.runtime.ContainerSummary> rows;
         try {
             found = new TaskIdentities(context).lookup(task, project.name());
-            rows = context.podman().poreloTasks();
+            rows = context.containers().poreloTasks();
         } catch (RuntimeException ex) {
             throw new Unreadable(
                     "the task's container could not be looked up: "
@@ -241,7 +241,8 @@ public final class TaskBranch {
             final String repository,
             final String branch,
             final String container) {
-        for (final org.fuin.porelo.runtime.ContainerSummary task : context.podman().poreloTasks()) {
+        for (final org.fuin.porelo.runtime.ContainerSummary task :
+                context.containers().poreloTasks()) {
             if (task.name().equals(container)
                     || !project.equals(task.project())
                     || !sameRepository(project, repository, task.repository())) {

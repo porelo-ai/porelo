@@ -226,7 +226,7 @@ public final class CallerKeyClaims {
     }
 
     private @Nullable ContainerSummary present(final String task) {
-        return context.podman().poreloTasks().stream()
+        return context.containers().poreloTasks().stream()
                 .filter(summary -> summary.name().equals(task))
                 .findFirst()
                 .orElse(null);

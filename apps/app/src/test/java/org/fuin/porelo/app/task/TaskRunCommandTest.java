@@ -14274,8 +14274,8 @@ public class TaskRunCommandTest {
                 .isZero();
 
         assertThat(runner.lines()).anyMatch(line -> line.startsWith("podman stop "));
-        assertThat(context.podman().stateOf(context.recordedId(containerName())))
-                .isEqualTo(org.fuin.porelo.runtime.Podman.ContainerState.TERMINAL);
+        assertThat(context.containers().stateOf(context.recordedId(containerName())))
+                .isEqualTo(org.fuin.porelo.runtime.container.ContainerState.TERMINAL);
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman rm "));
         assertThat(out.toString()).contains("session   ended", "stopped   " + containerName());
         assertThat(context.paths().tasks().containerState(containerName())).isDirectory();
@@ -14364,8 +14364,8 @@ public class TaskRunCommandTest {
                 .isZero();
 
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman stop "));
-        assertThat(context.podman().stateOf(context.recordedId(containerName())))
-                .isEqualTo(org.fuin.porelo.runtime.Podman.ContainerState.UNCONFIRMED);
+        assertThat(context.containers().stateOf(context.recordedId(containerName())))
+                .isEqualTo(org.fuin.porelo.runtime.container.ContainerState.UNCONFIRMED);
     }
 
     @ParameterizedTest

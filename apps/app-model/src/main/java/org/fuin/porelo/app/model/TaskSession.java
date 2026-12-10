@@ -297,8 +297,8 @@ public final class TaskSession {
                 return null;
             }
             if (context.recognizesTasks() && id == null
-                    || context.podman().stateOf(id == null ? container : id)
-                            != org.fuin.porelo.runtime.Podman.ContainerState.UNCONFIRMED) {
+                    || context.containers().stateOf(id == null ? container : id)
+                            != org.fuin.porelo.runtime.container.ContainerState.UNCONFIRMED) {
                 return null;
             }
             try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {

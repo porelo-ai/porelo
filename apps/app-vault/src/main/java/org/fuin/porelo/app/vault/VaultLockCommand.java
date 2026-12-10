@@ -79,7 +79,9 @@ public class VaultLockCommand implements Callable<Integer>, PoreloFactory.Contex
 
     private static void running(PoreloContext context, PrintWriter out) {
         final long running =
-                context.podman().poreloTasks().stream().filter(ContainerSummary::running).count();
+                context.containers().poreloTasks().stream()
+                        .filter(ContainerSummary::running)
+                        .count();
         if (running > 0) {
             out.println(
                     "running   "

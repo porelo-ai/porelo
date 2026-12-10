@@ -190,7 +190,8 @@ final class WorkspaceSetup {
                 final org.fuin.porelo.gate.GitGate.Waiting earlier = gate.waitingWork(task);
                 if (earlier != null) {
                     earlierWork = earlier;
-                    final java.util.List<String> containers = context.podman().poreloContainers();
+                    final java.util.List<String> containers =
+                            context.containers().poreloContainers();
                     for (int n = 2; n < 100 && freeName == null; n++) {
                         final String candidate = task + "-" + n;
                         // Taken under either name: one made before, or one a new task gets.
