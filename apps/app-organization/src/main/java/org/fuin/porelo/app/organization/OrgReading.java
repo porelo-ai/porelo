@@ -22,6 +22,15 @@ public abstract class OrgReading implements Callable<Integer>, PoreloFactory.Con
     @Spec private CommandSpec spec;
 
     /**
+     * Returns the command picocli runs, whose writers a subclass may wrap before it answers.
+     *
+     * @return The command.
+     */
+    final CommandSpec spec() {
+        return spec;
+    }
+
+    /**
      * Says what is about to take long, where a program reading the answer does not read it.
      *
      * @param phase What it is doing.

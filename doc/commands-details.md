@@ -1816,7 +1816,11 @@ A kept answer gives the cause of the last display refresh that failed after
 its check. A stale `project show` answers its repositories `cannot-say` with a `why`.
 A cached project answer uses no old signing key to judge newly fetched project content: use `project show PROJECT
 --refresh` for its repository details. Refresh failures are recorded in `$XDG_STATE_HOME/porelo/organization/refresh.log`;
-`porelo org --refresh` asks again in the foreground.
+`porelo org --refresh` asks again in the foreground. Each line of that log begins with the time it was written in
+UTC, `entry=` and the name of the credential entry the fetch was lent (`none` when nothing was lent), `forge-entry=`
+and the forge token's entry when the forge was asked who holds which key, and `cause=` with Porelo's own word for the
+outcome: a cause above such as `key-refused` or `no-network`, `timeout` when the refresh ran past its limit, `failed`,
+or `unknown` when none is known; then Porelo's own message. No line holds a credential's value or the forge's words.
 
 Other reads that cannot reach the store answer the last state trusted, with
 `"stale": true` and exit 0, or `cannot-say` (69) when it has none. No security check rests on a stale state. `--json` answers one

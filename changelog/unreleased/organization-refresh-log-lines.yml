@@ -1,0 +1,2 @@
+title: Every line of the organization refresh log begins with its time in UTC, the name of the credential entry the refresh was lent and the cause of its outcome, so a failed background refresh is traced from the log alone
+type: changed

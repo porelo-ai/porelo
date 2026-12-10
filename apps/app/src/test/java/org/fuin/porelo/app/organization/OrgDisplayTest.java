@@ -59,6 +59,15 @@ class OrgDisplayTest {
     private final StringWriter out = new StringWriter();
     private final StringWriter err = new StringWriter();
 
+    /** The credential entry the stand-in store names as lent for its fetch. */
+    private static final String FETCH_ENTRY = "forge-example";
+
+    /** A line of the refresh log: its time in UTC, the entries lent, the cause, the message. */
+    private static final java.util.regex.Pattern LOG_LINE =
+            java.util.regex.Pattern.compile(
+                    "(?<at>\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z) entry=(?<entry>[a-z][a-z0-9-]*)"
+                            + "(?: forge-entry=[a-z][a-z0-9-]*)? cause=(?<cause>[a-z][a-z-]*) .*");
+
     @BeforeEach
     void organization() throws Exception {
         machine = new RegistryCheckout(dir);
@@ -120,7 +129,7 @@ class OrgDisplayTest {
                 throw new AssertionError(ex);
             }
         }
-        return new OrgAccess.Opened(store, machine.forge);
+        return new OrgAccess.Opened(store, machine.forge, () -> FETCH_ENTRY);
     }
 
     private IdentityOrganization.Opened identity(PoreloContext ignored, String address) {
@@ -985,5 +994,138 @@ class OrgDisplayTest {
                 "-S",
                 "-m",
                 "file members");
+    }
+
+    // A failed background refresh whose log says neither when, with which key nor why leaves the
+    // person guessing which credential the forge refused.
+    @Test
+    void aRefreshRefusedForItsKeyLogsTheTimeTheEntryAndTheCause() throws Exception {
+        final String after = keptAfter();
+        unreachable = true;
+        unreachableSays =
+                "remote: token ghx_secret_value is not valid\n"
+                        + "git@forge.example.org: Permission denied (publickey).\n"
+                        + "fatal: Could not read from remote repository.\n";
+        final Instant before = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        assertThat(refreshView(after)).as("the refresh fails").isNotZero();
+        final Instant ended = Instant.now();
+        final List<java.util.regex.Matcher> lines = logLines();
+        assertThat(lines).as("one line for the refusal: %s", err).hasSize(1);
+        final java.util.regex.Matcher line = lines.getFirst();
+        assertThat(Instant.parse(line.group("at")))
+                .as("the time it was written, in UTC")
+                .isBetween(before, ended);
+        assertThat(line.group("entry")).as("the entry the fetch was lent").isEqualTo(FETCH_ENTRY);
+        assertThat(line.group("cause")).as("why it failed").isEqualTo("key-refused");
+        assertThat(err.toString())
+                .as("neither the forge's words nor a token")
+                .doesNotContain("ghx_secret_value")
+                .doesNotContain("token")
+                .doesNotContain("Permission denied");
+    }
+
+    // A log that names one cause for every failure cannot tell a refused key from a lost network.
+    @Test
+    void aRefreshThatFailsForAnotherReasonLogsItsOwnCause() throws Exception {
+        final String after = keptAfter();
+        unreachable = true;
+        unreachableSays =
+                "ssh: Could not resolve hostname forge.example.org: Temporary failure in name"
+                        + " resolution\nfatal: Could not read from remote repository.\n";
+        assertThat(refreshView(after)).as("the refresh fails").isNotZero();
+        assertThat(logLines()).as("every line in the form: %s", err).isNotEmpty();
+        assertThat(logLines().getFirst().group("cause"))
+                .as("the network, not the key")
+                .isEqualTo("no-network");
+        unreachable = false;
+        // A second refresh of the same check within the retry pause would join the first.
+        Files.delete(machine.paths.xdg().state().resolve("organization/refresh.json"));
+        blockedFetch =
+                command -> {
+                    throw new IllegalStateException("fixture fault");
+                };
+        assertThat(refreshView(after)).as("the refresh fails").isNotZero();
+        assertThat(logLines()).as("every line in the form: %s", err).isNotEmpty();
+        assertThat(logLines())
+                .as("a fault with no named cause says failed")
+                .allSatisfy(each -> assertThat(each.group("cause")).isEqualTo("failed"));
+    }
+
+    // A refresh that ran out of time must say so, not the cause its cancelled fetch reported.
+    @Test
+    void aRefreshThatTimesOutLogsTimeout() throws Exception {
+        final String after = keptAfter();
+        refreshLimit = java.time.Duration.ofMillis(250);
+        final var release = new java.util.concurrent.CountDownLatch(1);
+        blockedFetch =
+                command -> {
+                    try {
+                        release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return new CommandResult(command, 1, "", "fixture canceled");
+                };
+        try {
+            assertThat(refreshView(after)).as("the deadline refuses the refresh").isEqualTo(69);
+        } finally {
+            release.countDown();
+        }
+        assertThat(logLines()).as("every line in the form: %s", err).isNotEmpty();
+        assertThat(logLines())
+                .as("the limit passed")
+                .allSatisfy(
+                        each -> {
+                            assertThat(each.group("cause")).isEqualTo("timeout");
+                            assertThat(each.group("entry")).isEqualTo(FETCH_ENTRY);
+                        });
+    }
+
+    // A superseded refresh writes nothing that a reader could take for an unexplained failure.
+    @Test
+    void aSupersededRefreshLeavesNoLineOutOfForm() throws Exception {
+        keep();
+        assertThat(
+                        run(
+                                "org",
+                                "refresh-view",
+                                "--repository",
+                                "https://forge.example.org/other/organization.git",
+                                "--after",
+                                ""))
+                .as("an obsolete request is ignored")
+                .isZero();
+        logLines();
+    }
+
+    /** Returns the kept check's time, which a background refresh is started with. */
+    private String keptAfter() throws Exception {
+        keep();
+        final Map<?, ?> record =
+                (Map<?, ?>)
+                        Json.parse(
+                                Files.readString(
+                                        machine.paths
+                                                .xdg()
+                                                .state()
+                                                .resolve("organization/trust-record.json")));
+        return record.get("checked_at") == null ? "" : String.valueOf(record.get("checked_at"));
+    }
+
+    /** Runs the refresh as a display starts it: in text, its standard error going to its log. */
+    private int refreshView(final String after) {
+        return run(
+                "org", "refresh-view", "--repository", TestOrganization.ADDRESS, "--after", after);
+    }
+
+    /** Returns the lines the refresh's log holds, failing on any line out of the form. */
+    private List<java.util.regex.Matcher> logLines() {
+        final List<java.util.regex.Matcher> lines = new java.util.ArrayList<>();
+        for (final String each : err.toString().lines().toList()) {
+            final java.util.regex.Matcher line = LOG_LINE.matcher(each);
+            assertThat(line.matches()).as("a line in the log's form: '%s'", each).isTrue();
+            lines.add(line);
+        }
+        return lines;
     }
 }

@@ -121,6 +121,70 @@ class OrganizationAccessTest {
         }
     }
 
+    /**
+     * Harm guarded: a refresh log that cannot say which credential a failed fetch was lent, so the
+     * person guesses which key the forge refused. The entry's name is said, never its value.
+     */
+    @org.junit.jupiter.api.Test
+    void a_lease_names_the_entry_it_lends_and_none_when_it_lends_nothing() throws Exception {
+        final Path binary = dir.resolve("porelo");
+        Files.writeString(binary, "#!/bin/sh\necho marker\n");
+        System.setProperty(PoreloBinary.NAMED, binary.toString());
+        try {
+            final PoreloContext context =
+                    new PoreloContext(
+                            new org.fuin.porelo.core.process.ProcessCommandRunner(),
+                            new PoreloPaths(
+                                    org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                    dir.resolve("bin")),
+                            arguments -> 0,
+                            name -> "FORGE_TOKEN".equals(name) ? "tok-variable" : null);
+            final Path file = context.paths().xdg().config().resolve("credentials.yml");
+            Files.createDirectories(file.getParent());
+            Files.writeString(
+                    file,
+                    TestCredentials.yaml(
+                            "https://forge.example.org/acme/", "token", "env", "FORGE_TOKEN"));
+            final String declared = CredentialRegistry.read(file).all().getFirst().id();
+            final OrganizationAccess.Lending lending = OrganizationAccess.lent(context, null);
+
+            assertThat(lending.entry())
+                    .as("nothing lent yet")
+                    .isEqualTo(OrganizationAccess.NO_ENTRY);
+            try (var lease = lending.lend("https://forge.example.org/acme/o.git")) {
+                assertThat(lending.entry()).as("the entry lent").isEqualTo(declared);
+            }
+            try (var lease = lending.lend("https://other.example.org/acme/o.git")) {
+                assertThat(lending.entry())
+                        .as("an address nothing is declared for lends none")
+                        .isEqualTo(OrganizationAccess.NO_ENTRY);
+            }
+        } finally {
+            System.clearProperty(PoreloBinary.NAMED);
+        }
+    }
+
+    // The identity directory's token is named by its entry too, and its name never prints it.
+    @org.junit.jupiter.api.Test
+    void the_forge_token_is_found_with_its_entrys_name_which_alone_is_printed() throws Exception {
+        final Path file = dir.resolve("credentials.yml");
+        Files.writeString(
+                file,
+                TestCredentials.yaml(
+                        "https://forge.example.org/acme/", "token", "vault", "forge-key"));
+        final OrganizationAccess.ForgeToken found =
+                OrganizationAccess.forgeTokenNamed(
+                        each -> new VaultEntry("tok-declared", "token"),
+                        url -> declaredFor(CredentialRegistry.read(file), url),
+                        name -> null,
+                        ForgeAddress.of("https://forge.example.org/acme/o.git"));
+
+        assertThat(found).as("the token is found").isNotNull();
+        assertThat(found.entry()).as("its entry").isEqualTo("forge-key");
+        assertThat(found.token()).isEqualTo("tok-declared");
+        assertThat(found.toString()).as("printed by name").doesNotContain("tok-declared");
+    }
+
     @org.junit.jupiter.api.Test
     void a_token_declared_in_a_variable_is_read_from_the_persons_environment() throws Exception {
         final Path file = dir.resolve("credentials.yml");

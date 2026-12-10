@@ -37,13 +37,16 @@ public final class OrganizationAccess {
         throw new UnsupportedOperationException("Utility class");
     }
 
+    /** What names no credential entry: nothing was lent. */
+    public static final String NO_ENTRY = "none";
+
     /**
      * Lends what this person holds for an address, and the agent their environment names.
      *
      * @param context The machine.
-     * @return What a fetch or a push is lent.
+     * @return What a fetch or a push is lent, naming the entry it lent last.
      */
-    public static FetchAccess lent(final PoreloContext context) {
+    public static Lending lent(final PoreloContext context) {
         return lent(context, context.environment().apply(AGENT));
     }
 
@@ -52,12 +55,44 @@ public final class OrganizationAccess {
      *
      * @param context The machine.
      * @param socket The agent's socket, or {@code null} or empty for none.
-     * @return What a fetch or a push is lent.
+     * @return What a fetch or a push is lent, naming the entry it lent last.
      */
-    public static FetchAccess lent(final PoreloContext context, final @Nullable String socket) {
-        return address -> {
+    public static Lending lent(final PoreloContext context, final @Nullable String socket) {
+        return new Lending(context, socket);
+    }
+
+    /**
+     * What a fetch or a push is lent, and beside it the name of the credential entry it lent last:
+     * the name alone, never the value, so a log can say which key or token was tried.
+     */
+    public static final class Lending implements FetchAccess {
+
+        private final PoreloContext context;
+
+        private final @Nullable String socket;
+
+        private volatile String entry = NO_ENTRY;
+
+        private Lending(final PoreloContext context, final @Nullable String socket) {
+            this.context = context;
+            this.socket = socket;
+        }
+
+        /**
+         * Returns the name of the credential entry the last lease lent.
+         *
+         * @return The entry's name, or {@link #NO_ENTRY} when nothing was lent yet.
+         */
+        public String entry() {
+            return entry;
+        }
+
+        @Override
+        public Lease lend(final String address) {
             final FollowCredential credential =
                     FollowCredential.open(context, address, "organization");
+            final String named = credential.entry();
+            entry = named == null ? NO_ENTRY : named;
             return new FetchAccess.Lease() {
                 @Override
                 public Map<String, String> environment() {
@@ -88,7 +123,7 @@ public final class OrganizationAccess {
                     credential.close();
                 }
             };
-        };
+        }
     }
 
     private static final java.util.regex.Pattern SCP_FORM =
@@ -152,8 +187,37 @@ public final class OrganizationAccess {
      */
     public static @Nullable String forgeToken(
             final PoreloContext context, final ForgeAddress address) {
+        final ForgeToken found = forgeTokenNamed(context, address);
+        return found == null ? null : found.token();
+    }
+
+    /**
+     * The token the forge is asked with, and the name of the credential entry that holds it.
+     *
+     * @param entry The credential's id, which names its entry.
+     * @param token The token.
+     */
+    public record ForgeToken(String entry, String token) {
+
+        /** Names the entry, never the token. */
+        @Override
+        public String toString() {
+            return "ForgeToken[entry=" + entry + "]";
+        }
+    }
+
+    /**
+     * Finds the token {@link #forgeToken(PoreloContext, ForgeAddress)} finds, with the name of the
+     * entry that holds it.
+     *
+     * @param context The machine.
+     * @param address The organization's address.
+     * @return The token and its entry's name, or {@code null} for none, unset, unreadable or blank.
+     */
+    public static @Nullable ForgeToken forgeTokenNamed(
+            final PoreloContext context, final ForgeAddress address) {
         final NeedCredentials needs = new NeedCredentials(context);
-        return forgeToken(
+        return forgeTokenNamed(
                 found -> {
                     try {
                         return needs.secretOf(found);
@@ -183,7 +247,28 @@ public final class OrganizationAccess {
             final java.util.function.Function<String, @Nullable Credential> declared,
             final UnaryOperator<String> environment,
             final ForgeAddress address) {
-        return tokenOf(declared.apply(https(address)), secrets, environment, address);
+        final ForgeToken found = forgeTokenNamed(secrets, declared, environment, address);
+        return found == null ? null : found.token();
+    }
+
+    /**
+     * The token of {@link #forgeToken(java.util.function.Function, java.util.function.Function,
+     * UnaryOperator, ForgeAddress)}, with the name of the entry that holds it.
+     *
+     * @param secrets A vault credential's secret, checked against its record, or {@code null}.
+     * @param declared The credential that answers git's need at an address, or {@code null}.
+     * @param environment The person's environment.
+     * @param address The organization's address.
+     * @return The token and its entry's name, or {@code null}.
+     */
+    public static @Nullable ForgeToken forgeTokenNamed(
+            final java.util.function.Function<Credential, @Nullable VaultEntry> secrets,
+            final java.util.function.Function<String, @Nullable Credential> declared,
+            final UnaryOperator<String> environment,
+            final ForgeAddress address) {
+        final Credential found = declared.apply(https(address));
+        final String token = tokenOf(found, secrets, environment, address);
+        return found == null || token == null ? null : new ForgeToken(found.id(), token);
     }
 
     /**

@@ -83,6 +83,9 @@ public final class FollowCredential implements AutoCloseable {
     /** Each secret lent, in each form git may say it back. */
     private final java.util.Set<String> secrets;
 
+    /** The id of the credential lent, or {@code null} when nothing was lent. */
+    private final @Nullable String entry;
+
     private FollowCredential(
             final Map<String, String> environment,
             final @Nullable SshAgentServer agent,
@@ -107,12 +110,37 @@ public final class FollowCredential implements AutoCloseable {
             final boolean vaultShut,
             final boolean lending,
             final java.util.Set<String> secrets) {
+        this(environment, agent, socket, vaultShut, lending, secrets, null);
+    }
+
+    private FollowCredential(
+            final Map<String, String> environment,
+            final @Nullable SshAgentServer agent,
+            final @Nullable Path socket,
+            final boolean vaultShut,
+            final boolean lending,
+            final java.util.Set<String> secrets,
+            final @Nullable String entry) {
         this.environment = environment;
         this.agent = agent;
         this.socket = socket;
         this.vaultShut = vaultShut;
         this.lending = lending;
         this.secrets = java.util.Set.copyOf(secrets);
+        this.entry = entry;
+    }
+
+    /**
+     * Returns this lease, naming the credential it lends when it lends anything.
+     *
+     * @param credential The credential lent.
+     * @return The lease.
+     */
+    private FollowCredential naming(final Credential credential) {
+        return lending
+                ? new FollowCredential(
+                        environment, agent, socket, vaultShut, true, secrets, credential.id())
+                : this;
     }
 
     /**
@@ -268,7 +296,8 @@ public final class FollowCredential implements AutoCloseable {
                 credential.socket,
                 credential.vaultShut,
                 credential.lending,
-                credential.secrets);
+                credential.secrets,
+                credential.entry);
     }
 
     private static FollowCredential credentialFor(
@@ -281,13 +310,14 @@ public final class FollowCredential implements AutoCloseable {
             return new FollowCredential(Map.of(), null, null, false);
         }
         if (offered != null) {
-            return lend(context, offered, url, label);
+            return lend(context, offered, url, label).naming(offered);
         }
         // Nothing lent still needs the destination's policy: an ssh origin reached with the
         // developer's own agent key is checked against this machine's known hosts, strictly, or ssh
         // refuses a host this machine vouched for.
         return switch (chosen(context, url)) {
-            case Token.Found found -> lend(context, found.credential(), url, label);
+            case Token.Found found ->
+                    lend(context, found.credential(), url, label).naming(found.credential());
             // A shut vault without a record for this address says nothing about the address: a
             // public destination goes on without a token, as before the move was retried here.
             case Token.Shut shut -> nothingLent(false);
@@ -718,6 +748,16 @@ public final class FollowCredential implements AutoCloseable {
      */
     public java.util.Set<String> secretsLent() {
         return secrets;
+    }
+
+    /**
+     * Returns the id of the credential this lease lends, which names its entry and never holds its
+     * value.
+     *
+     * @return The id, or {@code null} when nothing was lent.
+     */
+    public @Nullable String entry() {
+        return entry;
     }
 
     /**

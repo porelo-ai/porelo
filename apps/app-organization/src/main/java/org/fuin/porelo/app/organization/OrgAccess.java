@@ -57,12 +57,43 @@ public final class OrgAccess {
     }
 
     /**
-     * A store opened, and who it asks.
+     * A store opened, who it asks, and the names of the credential entries they were lent.
      *
      * @param store The store.
      * @param identities Who says whose keys are whose.
+     * @param entries The entries' names, never their values.
      */
-    record Opened(KeptStore store, IdentitySource identities) {}
+    record Opened(KeptStore store, IdentitySource identities, Entries entries) {
+
+        Opened(final KeptStore store, final IdentitySource identities) {
+            this(store, identities, Entries.NONE);
+        }
+    }
+
+    /** Names the credential entries a store and its identity directory were lent last. */
+    interface Entries {
+
+        /** Names nothing lent. */
+        Entries NONE = () -> OrganizationAccess.NO_ENTRY;
+
+        /**
+         * Returns the name of the entry the store's fetch was lent.
+         *
+         * @return The name, or {@link OrganizationAccess#NO_ENTRY}.
+         */
+        String fetch();
+
+        /**
+         * Returns the name of the entry holding the forge token the identity directory was opened
+         * with.
+         *
+         * @return The name, {@link OrganizationAccess#NO_ENTRY} for no token, or empty when the
+         *     directory was not asked.
+         */
+        default Optional<String> forge() {
+            return Optional.empty();
+        }
+    }
 
     /**
      * Says why a forge was not reached where ssh gave its reason: a person cannot get from "cannot
@@ -321,19 +352,36 @@ public final class OrgAccess {
             throw new Refused(
                     Refused.USAGE, "the organization's address in the settings is none", null);
         }
+        final OrganizationAccess.Lending lending = OrganizationAccess.lent(context);
+        final java.util.concurrent.atomic.AtomicReference<Optional<String>> forge =
+                new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
         return new Opened(
                 OrganizationKeeping.found()
-                        .open(
-                                context.runner(),
-                                repository,
-                                OrganizationAccess.lent(context),
-                                state(context)),
+                        .open(context.runner(), repository, lending, state(context)),
                 lazy(
-                        () ->
-                                ForgeServices.directory(
-                                        context,
-                                        origin,
-                                        OrganizationAccess.forgeToken(context, origin))));
+                        () -> {
+                            final OrganizationAccess.ForgeToken token =
+                                    OrganizationAccess.forgeTokenNamed(context, origin);
+                            forge.set(
+                                    Optional.of(
+                                            token == null
+                                                    ? OrganizationAccess.NO_ENTRY
+                                                    : token.entry()));
+                            return ForgeServices.directory(
+                                    context, origin, token == null ? null : token.token());
+                        }),
+                new Entries() {
+                    @Override
+                    public String fetch() {
+                        return lending.entry();
+                    }
+
+                    @Override
+                    public Optional<String> forge() {
+                        return java.util.Objects.requireNonNull(
+                                forge.get(), "the forge entry starts empty, never null");
+                    }
+                });
     }
 
     /**

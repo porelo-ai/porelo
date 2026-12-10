@@ -40,6 +40,21 @@ public class OrgRefreshCommand extends OrgReading {
 
     Duration limit = LIMIT;
 
+    /** The cause a log line says when nothing else is known of the refresh's outcome. */
+    static final String UNKNOWN = "unknown";
+
+    /** Where the time at the start of each log line is read; replaced by a test. */
+    java.time.Clock clock = java.time.Clock.systemUTC();
+
+    /** The entries the store opened for this refresh was lent; none until it is opened. */
+    private volatile OrgAccess.Entries entries = OrgAccess.Entries.NONE;
+
+    /** The cause of the outcome the worker recorded, or {@code null} while it recorded none. */
+    private volatile @Nullable String recorded;
+
+    /** The cause this command decided over the worker: its limit passed, or it was stopped. */
+    private volatile @Nullable String decided;
+
     /**
      * Returns the least time before a display refresh is tried again.
      *
@@ -78,6 +93,37 @@ public class OrgRefreshCommand extends OrgReading {
     @Option(names = "--after", required = true)
     private String after = "";
 
+    /**
+     * Runs the refresh with every line of its standard error, which its log holds, prefixed by the
+     * time, the entries lent and the cause of its outcome.
+     */
+    @Override
+    public Integer call() throws IOException {
+        final picocli.CommandLine line = spec().commandLine();
+        line.setErr(
+                new java.io.PrintWriter(
+                        new RefreshLogLines(line.getErr(), this::fields, clock), true));
+        return super.call();
+    }
+
+    /**
+     * Returns the fields a log line says after its time: the fetch's entry, the forge token's when
+     * the identity directory was asked, and the cause. Names only, never a value or the forge's
+     * words.
+     */
+    private String fields() {
+        final OrgAccess.Entries named = entries;
+        final String decidedCause = decided;
+        final String recordedCause = recorded;
+        return "entry="
+                + named.fetch()
+                + named.forge().map(forge -> " forge-entry=" + forge).orElse("")
+                + " cause="
+                + (decidedCause != null
+                        ? decidedCause
+                        : recordedCause != null ? recordedCause : UNKNOWN);
+    }
+
     @Override
     Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException {
         final var worker =
@@ -109,11 +155,17 @@ public class OrgRefreshCommand extends OrgReading {
                     refreshLimit(machine.limits(), limit).toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
+            decided = "interrupted";
             throw failed();
         } catch (TimeoutException ex) {
+            decided = OrganizationUnreachable.Cause.TIMEOUT.word();
             throw failed();
         } catch (ExecutionException ex) {
-            if (ex.getCause() instanceof Refused refused) throw refused;
+            if (ex.getCause() instanceof Refused refused) {
+                if (recorded == null) recorded = refused.reason();
+                throw refused;
+            }
+            if (recorded == null) recorded = "failed";
             throw failed();
         }
     }
@@ -151,6 +203,7 @@ public class OrgRefreshCommand extends OrgReading {
                             if (!repository.equals(OrgAccess.repository(machine).orElse(null)))
                                 return outcome("superseded");
                             final OrgAccess.Opened opened = opener.open(machine, repository);
+                            entries = opened.entries();
                             final Optional<KeptStore.Checked> last = opened.store().lastChecked();
                             if (last.isPresent()
                                     && last.orElseThrow().checkedAt() != null
@@ -173,6 +226,7 @@ public class OrgRefreshCommand extends OrgReading {
                                 if (refreshed.isEmpty()) return outcome("superseded");
                                 final OrganizationQuestions read = refreshed.orElseThrow();
                                 final String result = read.whole() ? "refreshed" : "incomplete";
+                                if (!read.whole()) recorded = result;
                                 receipt(
                                         receipt,
                                         result,
@@ -181,11 +235,13 @@ public class OrgRefreshCommand extends OrgReading {
                                 return outcome(result);
                             } catch (OrganizationUnreachable ex) {
                                 // Git's own lines only: what the forge said is left out of them.
+                                recorded = ex.cause().word();
                                 receipt(receipt, "failed", OrgAccess.StaleWhy.of(ex));
                                 throw failed();
                             } catch (IOException | RuntimeException ex) {
                                 // Remote diagnostics can quote credentials; the helper keeps only a
                                 // safe outcome.
+                                recorded = "failed";
                                 receipt(receipt, "failed", OrgAccess.StaleWhy.failed());
                                 throw failed();
                             }
