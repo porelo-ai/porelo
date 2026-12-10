@@ -142,7 +142,7 @@ public abstract class TaskSessionsContract {
 
         for (final Terminal terminal :
                 List.of(
-                        sessions.attach(TASK, "/bin/bash", "stub", "p/t", List.of()),
+                        sessions.attach(TASK, "/bin/bash", "an-agent", "p/t", List.of()),
                         sessions.attach(TASK, List.of("/bin/bash"), List.of()))) {
             final List<List<String>> ran = new ArrayList<>();
             assertThat(

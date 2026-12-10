@@ -1,0 +1,225 @@
+package org.fuin.porelo.runtime.recording;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.runtime.PinnedBinary;
+import org.fuin.porelo.runtime.container.ContainerRuntime;
+import org.fuin.porelo.runtime.container.RuntimeFacts;
+import org.fuin.porelo.runtime.container.TaskCommands;
+import org.fuin.porelo.runtime.container.TaskContainers;
+import org.fuin.porelo.runtime.container.TaskFiles;
+import org.fuin.porelo.runtime.container.TaskImages;
+import org.fuin.porelo.runtime.container.TaskSessions;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A container runtime in memory, for tests of Porelo's areas: it starts, lists and stops tasks
+ * without a process, records what it was asked, and knows no runtime's flags. Its roles share one
+ * {@link State}, so a task one role made is the task the others see.
+ */
+public final class RecordingRuntime implements ContainerRuntime {
+
+    /** What the runtime holds, shared by its roles; a test sets it up and reads it back. */
+    public static final class State {
+
+        /** The tasks by container name, in the order they were made. */
+        public final Map<String, Task> tasks = new LinkedHashMap<>();
+
+        /** The images by name. */
+        public final Map<String, Image> images = new LinkedHashMap<>();
+
+        /** What was asked, one line per call: the role's method and its container or image. */
+        public final List<String> asked = new ArrayList<>();
+
+        /** The login containers by name, held apart from the tasks as Porelo keeps them apart. */
+        public final Map<String, Task> logins = new LinkedHashMap<>();
+
+        /** How many containers and images it made, which gives each one an id of its own. */
+        public int made;
+
+        /** The version it reports. */
+        public String version = "0.0.0-recording";
+
+        /** The promises it says it keeps for a task; none unless a test names them. */
+        public final List<String> guarantees = new ArrayList<>();
+
+        /** Why it says it cannot keep Porelo's promises, or {@code null} when it is supported. */
+        public @Nullable String unsupported;
+
+        /** Records a call. */
+        void ask(final String line) {
+            asked.add(line);
+        }
+    }
+
+    /** One task container. */
+    public static final class Task {
+
+        /** Its name. */
+        public final String name;
+
+        /** The id the runtime gave it. */
+        public final String id;
+
+        /** Whether it runs. */
+        public boolean running;
+
+        /** Its labels. */
+        public final Map<String, String> labels = new LinkedHashMap<>();
+
+        /** The image it was made from, or {@code null}. */
+        public @Nullable String image;
+
+        /** Its files by path, as text. */
+        public final Map<String, String> files = new LinkedHashMap<>();
+
+        /** The lines its session shows; empty without a session. */
+        public final List<String> screen = new ArrayList<>();
+
+        /** Whether its session lives. */
+        public boolean session;
+
+        /** Whether Porelo recorded this id for the name when it made it. */
+        public boolean recorded = true;
+
+        /** The id of the image it was made from, or {@code null}. */
+        public @Nullable String imageId;
+
+        /** Whether its session cannot be asked about, so its state is unknown. */
+        public boolean unanswered;
+
+        /** Whether its session's shell said it returned. */
+        public boolean returned;
+
+        /** What its session received, in order: each typed line, and {@code Enter} per press. */
+        public final List<String> received = new ArrayList<>();
+
+        /** How a command answers, by its first word; any other answers nothing with 0. */
+        public final Map<String, Reply> answers = new LinkedHashMap<>();
+
+        /** The commands that reached it, in order. */
+        public final List<Run> runs = new ArrayList<>();
+
+        /** What the check of a pinned program answers, by its name; one not here is unchecked. */
+        public final Map<String, PinnedBinary.Answer> pinned = new LinkedHashMap<>();
+
+        /** The paths that are links; a path below one leads through it. */
+        public final Set<String> links = new LinkedHashSet<>();
+
+        /** The paths that are there but no regular file, such as its directories. */
+        public final Set<String> directories = new LinkedHashSet<>();
+
+        /** The mode of each file a write left, by path. */
+        public final Map<String, String> modes = new LinkedHashMap<>();
+
+        /** The user that wrote each file a write left, by path. */
+        public final Map<String, String> owners = new LinkedHashMap<>();
+
+        /**
+         * Creates it.
+         *
+         * @param name Its name.
+         * @param id Its id.
+         */
+        public Task(final String name, final String id) {
+            this.name = name;
+            this.id = id;
+        }
+    }
+
+    /**
+     * How a command answers in a task.
+     *
+     * @param exit Its exit code.
+     * @param output What it prints on standard output.
+     */
+    public record Reply(int exit, String output) {}
+
+    /**
+     * One command as it reached a task.
+     *
+     * @param user The user it ran as.
+     * @param command The program and its arguments.
+     * @param environment The variables it was given for itself.
+     * @param input What it was given on standard input, or {@code null} for nothing.
+     * @param detached Whether it was started and left to run.
+     */
+    public record Run(
+            String user,
+            List<String> command,
+            Map<String, String> environment,
+            @Nullable String input,
+            boolean detached) {}
+
+    /** One image. */
+    public static final class Image {
+
+        /** Its name. */
+        public final String name;
+
+        /** Its id. */
+        public final String id;
+
+        /** Its labels. */
+        public final Map<String, String> labels = new LinkedHashMap<>();
+
+        /** When it was built, ISO-8601, or {@code null}. */
+        public @Nullable String built;
+
+        /**
+         * Creates it.
+         *
+         * @param name Its name.
+         * @param id Its id.
+         */
+        public Image(final String name, final String id) {
+            this.name = name;
+            this.id = id;
+        }
+    }
+
+    private final State state = new State();
+
+    /**
+     * Returns what it holds.
+     *
+     * @return The state.
+     */
+    public State state() {
+        return state;
+    }
+
+    @Override
+    public TaskContainers containers() {
+        return new RecordingContainers(state);
+    }
+
+    @Override
+    public TaskCommands commands() {
+        return new RecordingCommands(state);
+    }
+
+    @Override
+    public TaskFiles files() {
+        return new RecordingFiles(state);
+    }
+
+    @Override
+    public TaskSessions sessions() {
+        return new RecordingSessions(state);
+    }
+
+    @Override
+    public TaskImages images() {
+        return new RecordingImages(state);
+    }
+
+    @Override
+    public RuntimeFacts facts() {
+        return new RecordingFacts(state);
+    }
+}

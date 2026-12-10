@@ -59,7 +59,7 @@ public abstract class TaskImagesContract {
                     List.of(new ImageSettings.Sourced("maven", "project.yml")),
                     List.of(),
                     List.of("git"),
-                    "stub",
+                    "an-agent",
                     "1.2.3",
                     "online",
                     "project.yml");

@@ -36,7 +36,11 @@ class PodmanContainersTest extends TaskContainersContract {
         }
         final StringBuilder loginLines = new StringBuilder();
         logins.forEach(
-                (name, value) -> loginLines.append(name).append('\t').append(value).append('\n'));
+                (name, value) -> {
+                    loginLines.append(name).append('\t').append(value).append('\n');
+                    // podman ps --all lists a login container among the identities too.
+                    states.append("login-").append(Math.abs(name.hashCode())).append("\texited\n");
+                });
         names.append(String.join("\n", logins.keySet())).append('\n');
 
         // Matched by the first entry the command line contains, so the longer formats go first.

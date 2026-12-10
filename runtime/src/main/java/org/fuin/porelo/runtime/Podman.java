@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * same rootless as rooted. The cost is parsing output, which is why every query asks for an
  * explicit format instead of scraping the default table.
  */
-public class Podman implements PodmanProcesses {
+public class Podman implements PodmanProcesses, org.fuin.porelo.runtime.container.ContainerRuntime {
 
     private final CommandRunner runner;
 
@@ -146,6 +146,7 @@ public class Podman implements PodmanProcesses {
      *
      * @return The task containers.
      */
+    @Override
     public org.fuin.porelo.runtime.container.TaskContainers containers() {
         return new PodmanContainers(settings);
     }
@@ -155,6 +156,7 @@ public class Podman implements PodmanProcesses {
      *
      * @return The commands.
      */
+    @Override
     public org.fuin.porelo.runtime.container.TaskCommands commands() {
         return new PodmanCommands(settings);
     }
@@ -164,6 +166,7 @@ public class Podman implements PodmanProcesses {
      *
      * @return The files.
      */
+    @Override
     public org.fuin.porelo.runtime.container.TaskFiles files() {
         return new PodmanFiles(settings);
     }
@@ -173,6 +176,7 @@ public class Podman implements PodmanProcesses {
      *
      * @return The sessions.
      */
+    @Override
     public org.fuin.porelo.runtime.container.TaskSessions sessions() {
         return new PodmanSessions(settings);
     }
@@ -182,6 +186,7 @@ public class Podman implements PodmanProcesses {
      *
      * @return The images.
      */
+    @Override
     public org.fuin.porelo.runtime.container.TaskImages images() {
         return new PodmanImages(settings);
     }
@@ -191,6 +196,7 @@ public class Podman implements PodmanProcesses {
      *
      * @return The facts.
      */
+    @Override
     public org.fuin.porelo.runtime.container.RuntimeFacts facts() {
         return new PodmanFacts(settings);
     }

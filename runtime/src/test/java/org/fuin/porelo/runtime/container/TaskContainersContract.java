@@ -1,11 +1,13 @@
 package org.fuin.porelo.runtime.container;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerSummary;
+import org.fuin.porelo.runtime.NotATaskException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -51,7 +53,7 @@ public abstract class TaskContainersContract {
     private TaskContainers machine() {
         return given(
                 List.of(REAL, STOPPED, NAMED_LIKE_ONE, FOREIGN),
-                Map.of("porelo-login-1700000000000", "stub"));
+                Map.of("porelo-login-1700000000000", "an-agent"));
     }
 
     @Test
@@ -105,9 +107,11 @@ public abstract class TaskContainersContract {
     }
 
     @Test
-    void listsEveryIdentityWithItsStateInTheRuntimesOrder() {
+    void listsEveryIdentityWithItsStateInTheRuntimesOrderTheLoginContainersToo() {
         assertThat(machine().containerStates())
-                .containsExactly(
+                .as("every container, as podman ps --all lists them, the login container too")
+                .hasSize(5)
+                .containsSubsequence(
                         new IdentityState("a1b2c3", ContainerState.UNCONFIRMED),
                         new IdentityState("d4e5f6", ContainerState.TERMINAL),
                         new IdentityState("ffff00", ContainerState.UNCONFIRMED),
@@ -117,7 +121,7 @@ public abstract class TaskContainersContract {
     @Test
     void listsTheLoginContainersWithTheLabelAskedFor() {
         assertThat(machine().loginContainers(LOGIN_LABEL))
-                .containsExactly(Map.entry("porelo-login-1700000000000", "stub"));
+                .containsExactly(Map.entry("porelo-login-1700000000000", "an-agent"));
     }
 
     @Test
@@ -138,6 +142,20 @@ public abstract class TaskContainersContract {
     @Test
     void stopsARunningTask() {
         assertThat(machine().stop("porelo-p-real")).isTrue();
+    }
+
+    @Test
+    void aTaskNameNoContainerHasIsNotATaskToStartStopOrRemove() {
+        final TaskContainers machine = machine();
+
+        assertThatThrownBy(() -> machine.start("porelo-p-gone"))
+                .isInstanceOf(NotATaskException.class);
+        assertThatThrownBy(() -> machine.stop("porelo-p-gone"))
+                .isInstanceOf(NotATaskException.class);
+        assertThatThrownBy(() -> machine.remove("porelo-p-gone"))
+                .isInstanceOf(NotATaskException.class);
+        assertThatThrownBy(() -> machine.forceRemove("porelo-p-gone"))
+                .isInstanceOf(NotATaskException.class);
     }
 
     @Test

@@ -97,7 +97,11 @@ class PodmanSessionsTest extends TaskSessionsContract {
                         sessions.open(TASK, null, List.of("PORELO_MARKER=one")),
                         sessions.attach(TASK, List.of("/bin/bash"), List.of("PORELO_MARKER=one")),
                         sessions.attach(
-                                TASK, "/bin/bash", "stub", "p/t", List.of("PORELO_MARKER=one")))) {
+                                TASK,
+                                "/bin/bash",
+                                "an-agent",
+                                "p/t",
+                                List.of("PORELO_MARKER=one")))) {
             final List<String> attach = arguments(terminal);
             assertThat(attach.subList(0, attach.indexOf(ID)))
                     .as(String.join(" ", attach))
@@ -115,7 +119,7 @@ class PodmanSessionsTest extends TaskSessionsContract {
                 arguments(
                         runtime(name -> null)
                                 .sessions()
-                                .attach(TASK, "/bin/bash", "stub", "p/t", List.of()));
+                                .attach(TASK, "/bin/bash", "an-agent", "p/t", List.of()));
 
         assertThat(attach)
                 .containsSubsequence("exec", "--user", "root", "--interactive", "--tty")
@@ -125,7 +129,7 @@ class PodmanSessionsTest extends TaskSessionsContract {
                         "-c",
                         PodmanSessions.SESSION_START,
                         "porelo-session",
-                        PodmanSessions.attachScript("/bin/bash", "stub", "p/t"));
+                        PodmanSessions.attachScript("/bin/bash", "an-agent", "p/t"));
     }
 
     @Test
