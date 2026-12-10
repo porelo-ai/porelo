@@ -86,7 +86,7 @@ public class BuildStatusCommand implements Callable<Integer>, PoreloFactory.Cont
     private boolean json;
 
     @Spec private CommandSpec spec;
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
     private final Factory factory;
 
     /** Creates the command with the installed build reader. */

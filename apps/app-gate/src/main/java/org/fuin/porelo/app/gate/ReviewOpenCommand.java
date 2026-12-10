@@ -76,7 +76,7 @@ public class ReviewOpenCommand implements Callable<Integer>, PoreloFactory.Conte
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     private @Nullable ReviewOpen open;
 

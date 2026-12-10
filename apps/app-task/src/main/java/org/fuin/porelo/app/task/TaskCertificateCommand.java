@@ -39,7 +39,7 @@ public class TaskCertificateCommand implements Callable<Integer>, PoreloFactory.
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
     private @Nullable HostPerson host;
 
     /** Package-local fixtures supply an installed helper with their own host paths. */

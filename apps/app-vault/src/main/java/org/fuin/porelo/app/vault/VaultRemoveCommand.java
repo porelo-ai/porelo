@@ -47,7 +47,7 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

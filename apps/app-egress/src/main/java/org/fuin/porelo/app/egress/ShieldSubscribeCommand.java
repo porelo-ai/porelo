@@ -28,7 +28,7 @@ import picocli.CommandLine.Spec;
 public class ShieldSubscribeCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     /** The machine, whose account's factors the connection to the watcher follows. */
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(final PoreloContext context) {

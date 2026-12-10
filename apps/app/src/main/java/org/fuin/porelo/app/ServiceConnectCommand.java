@@ -81,7 +81,7 @@ public class ServiceConnectCommand
     private Transports transports;
 
     private org.fuin.porelo.app.base.PoreloContext context =
-            org.fuin.porelo.app.base.PoreloContext.real();
+            org.fuin.porelo.app.base.PoreloContext.UNSET;
 
     private final RootOwnedFile.Attributes attributes;
 

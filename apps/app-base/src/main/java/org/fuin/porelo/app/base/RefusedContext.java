@@ -5,8 +5,8 @@ import org.fuin.porelo.core.config.RealAccount;
 import org.fuin.porelo.core.config.XdgPaths;
 
 /**
- * What {@link PoreloContext#real()} is in a test's JVM: built as every command's default is, before
- * a factory replaces it, and refusing as soon as anything in it is used.
+ * Builds {@link PoreloContext#UNSET}: every command's context until it is given one, and the real
+ * context in a test's JVM, refusing as soon as anything in it is used.
  */
 final class RefusedContext {
 
@@ -81,6 +81,11 @@ final class RefusedContext {
                     public boolean forget() {
                         throw refusal("its host vault");
                     }
+                },
+                // Its limits and settings too: a default read here would be the account's own
+                // in silence, where everything else refuses.
+                () -> {
+                    throw refusal("its account settings");
                 });
     }
 

@@ -54,7 +54,7 @@ public class TaskResumeCommand implements Callable<Integer>, PoreloFactory.Conte
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

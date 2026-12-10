@@ -40,7 +40,7 @@ public class TaskCommand
 
     @picocli.CommandLine.Spec private picocli.CommandLine.Model.CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

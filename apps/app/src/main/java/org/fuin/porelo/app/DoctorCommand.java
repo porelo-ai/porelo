@@ -34,7 +34,7 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @picocli.CommandLine.Option(
             names = "--json",

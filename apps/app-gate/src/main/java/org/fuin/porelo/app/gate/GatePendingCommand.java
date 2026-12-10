@@ -72,7 +72,7 @@ public class GatePendingCommand implements Callable<Integer>, PoreloFactory.Cont
     /** The fetch for each waiting push listed, said once under the table. */
     private final java.util.List<String> fetches = new java.util.ArrayList<>();
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

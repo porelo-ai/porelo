@@ -122,7 +122,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

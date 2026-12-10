@@ -25,7 +25,7 @@ import picocli.CommandLine;
  * A command a test builds and runs without a context fails before it reaches the person's vault.
  *
  * <p>Picocli's factory is not asked for an instance a test passes in, so such a command keeps its
- * field's {@link PoreloContext#real()}: {@code vault put} built so reached the real vault file.
+ * field's {@link PoreloContext#UNSET}: {@code vault put} built so once reached the real vault file.
  */
 class RealAccountRefusedTest {
 

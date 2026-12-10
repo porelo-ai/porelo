@@ -53,7 +53,7 @@ public class ApproveCommand implements Callable<Integer>, PoreloFactory.ContextA
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

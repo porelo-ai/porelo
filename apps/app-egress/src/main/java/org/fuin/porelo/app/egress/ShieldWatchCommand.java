@@ -57,7 +57,7 @@ import picocli.CommandLine.Spec;
 public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     /** The machine, whose event log each decision goes to. */
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(final PoreloContext context) {

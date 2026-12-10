@@ -61,7 +61,7 @@ public class GateRejectCommand implements Callable<Integer>, PoreloFactory.Conte
                             + " happened.")
     private boolean force;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(final PoreloContext context) {

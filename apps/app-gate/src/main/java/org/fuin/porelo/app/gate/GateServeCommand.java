@@ -374,7 +374,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
         }
     }
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

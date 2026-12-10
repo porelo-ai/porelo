@@ -21,7 +21,7 @@ import picocli.CommandLine;
         exitCodeOnInvalidInput = 64,
         description = "Follow the host's organization now and wait for one pass.")
 public final class HostFollowCommand implements Callable<Integer>, PoreloFactory.ContextAware {
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
     @CommandLine.Spec private CommandLine.Model.CommandSpec spec;
     UnaryOperator<Path> taken = SystemProgram::at;
     Function<String, Path> found = SystemProgram::find;

@@ -31,7 +31,7 @@ import picocli.CommandLine.Spec;
         description = "Runs an ssh-agent that signs with a key from the vault.")
 public class VaultAgentCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

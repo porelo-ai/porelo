@@ -86,7 +86,7 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     /** Where the host's forge settings are; another path only in a test. */
     Path forgeConf = FORGE_CONF;

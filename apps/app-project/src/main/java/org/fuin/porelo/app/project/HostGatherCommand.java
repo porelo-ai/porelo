@@ -30,7 +30,7 @@ abstract class HostGatherCommand implements Callable<Integer>, PoreloFactory.Con
     List<String> repositories = List.of();
 
     @CommandLine.Spec CommandLine.Model.CommandSpec spec;
-    PoreloContext context = PoreloContext.real();
+    PoreloContext context = PoreloContext.UNSET;
     Path forgeConf = HostForgeSettings.FILE;
     RootOwnedFile.Attributes attributes = HostCentral.ATTRIBUTES;
     java.util.function.Function<PoreloContext, CredentialDeclarations> declarations =

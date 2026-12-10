@@ -79,7 +79,7 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
     /** Whether a person is at a terminal; a test says so, since it has none. */
     java.util.function.BooleanSupplier terminal = Offer::atTerminal;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

@@ -62,7 +62,7 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     /** Runs a login: the agent's own, as {@link AgentLogin#login} does. */
     @FunctionalInterface

@@ -3,7 +3,6 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -21,9 +20,9 @@ import org.junit.jupiter.api.Test;
  * given, so every test that gave a gate command a machine of its own wrote mirrors into the
  * developer's account - a project 'uc' the operator cleared, and found again after the next build.
  *
- * <p>Read from every main class of Porelo: a command's default, set where it is made and replaced
- * by the factory with the machine it was given (a class the factory gives a context), and the two
- * entry points, which are the real account by definition, may ask for it; nothing else may.
+ * <p>Read from every main class of Porelo: only the two entry points, which are the real account by
+ * definition, build the real context and hand it on; a command starts with {@link
+ * PoreloContext#UNSET} and waits for the one it is given, so nothing else may ask.
  */
 class RealAccountTest {
 
@@ -34,45 +33,33 @@ class RealAccountTest {
                     "org.fuin.porelo.daemon.PoreloDaemon.main");
 
     @Test
-    void nothingButACommandsDefaultAndTheTwoMainsAsksForTheRealAccount() {
+    void nothingButTheTwoMainsAsksForTheRealAccount() {
         assertThat(refused(asking(porelo())))
                 .as("asked for the real account where a machine was given")
                 .isEmpty();
     }
 
     @Test
-    void theReadFindsTheCommandsDefaultsAndBothMains() {
+    void theReadFindsBothMains() {
         final List<String> found = asking(porelo()).stream().map(RealAccountTest::where).toList();
         assertThat(found)
                 .as("the places that ask for the real account")
                 .contains("org.fuin.porelo.app.PoreloCli.main")
-                .contains("org.fuin.porelo.daemon.PoreloDaemon.main")
-                .contains("org.fuin.porelo.app.project.HostGatherCommand.<init>");
+                .contains("org.fuin.porelo.daemon.PoreloDaemon.main");
     }
 
     @Test
-    void aPlantedHelperThatAsksIsFound() {
-        final List<JavaMethodCall> planted =
-                asking(new ClassFileImporter().importClasses(Helper.class, Command.class));
-        assertThat(refused(planted))
-                .as("a helper that asks, beside a command's default that may")
-                .containsExactlyInAnyOrder(
-                        Helper.class.getName() + ".mirror", Helper.class.getName() + ".paths");
-    }
-
-    @Test
-    void aPlantedCommandThatAsksForThePathsOrTwiceInItsConstructorIsFound() {
+    void aPlantedHelperOrCommandDefaultThatAsksIsFound() {
         final List<JavaMethodCall> planted =
                 asking(
                         new ClassFileImporter()
-                                .importClasses(
-                                        Command.class, PathsCommand.class, TwiceCommand.class));
+                                .importClasses(Helper.class, Command.class, Unset.class));
         assertThat(refused(planted))
-                .as("a constructor may ask for the real context once and for nothing else")
+                .as("a helper that asks, and a command whose default is the real context")
                 .containsExactlyInAnyOrder(
-                        PathsCommand.class.getName() + ".<init>",
-                        TwiceCommand.class.getName() + ".<init>",
-                        TwiceCommand.class.getName() + ".<init>");
+                        Helper.class.getName() + ".mirror",
+                        Helper.class.getName() + ".paths",
+                        Command.class.getName() + ".<init>");
     }
 
     private static JavaClasses porelo() {
@@ -96,27 +83,14 @@ class RealAccountTest {
 
     /** Where the calls that none of the rule's places allows are. */
     private static List<String> refused(final List<JavaMethodCall> calls) {
-        return calls.stream()
-                .filter(call -> !allowed(call, calls))
-                .map(RealAccountTest::where)
-                .toList();
+        return calls.stream().filter(call -> !allowed(call)).map(RealAccountTest::where).toList();
     }
 
-    /**
-     * A command's default is its field initializer, which the bytecode puts into its constructor
-     * beside any statement, so a constructor of a class the factory gives a context may ask for the
-     * real context once and for nothing else.
-     */
-    private static boolean allowed(final JavaMethodCall call, final List<JavaMethodCall> all) {
-        final JavaCodeUnit origin = call.getOrigin();
-        final var owner = origin.getOwner();
+    /** The context and the paths build themselves; the two mains build the real ones. */
+    private static boolean allowed(final JavaMethodCall call) {
+        final var owner = call.getOrigin().getOwner();
         return owner.isEquivalentTo(PoreloContext.class)
                 || owner.isEquivalentTo(PoreloPaths.class)
-                || origin.isConstructor()
-                        && owner.isAssignableTo(PoreloFactory.ContextAware.class)
-                        && call.getTargetOwner().isEquivalentTo(PoreloContext.class)
-                        && all.stream().filter(other -> other.getOrigin().equals(origin)).count()
-                                == 1
                 || MAINS.contains(where(call));
     }
 
@@ -135,7 +109,7 @@ class RealAccountTest {
         }
     }
 
-    /** A command whose default is the real account, as a command's may be. */
+    /** A command whose default is the real context, as none may. */
     static final class Command implements PoreloFactory.ContextAware {
         private PoreloContext context = PoreloContext.real();
 
@@ -149,31 +123,17 @@ class RealAccountTest {
         }
     }
 
-    /** A command that asks for the paths of the real account in its constructor, as none may. */
-    static final class PathsCommand implements PoreloFactory.ContextAware {
-        private PoreloContext context;
-
-        PathsCommand() {
-            PoreloPaths.current();
-        }
+    /** A command that waits for its context, as every one does. */
+    static final class Unset implements PoreloFactory.ContextAware {
+        private PoreloContext context = PoreloContext.UNSET;
 
         @Override
         public void setContext(final PoreloContext context) {
             this.context = context;
         }
-    }
 
-    /** A command that asks for the real context twice in its constructor, as none may. */
-    static final class TwiceCommand implements PoreloFactory.ContextAware {
-        private PoreloContext context = PoreloContext.real();
-
-        TwiceCommand() {
-            context = PoreloContext.real();
-        }
-
-        @Override
-        public void setContext(final PoreloContext context) {
-            this.context = context;
+        PoreloContext context() {
+            return context;
         }
     }
 }

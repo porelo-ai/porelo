@@ -174,7 +174,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             description = "Stop after this long. Zero means run until killed.")
     private int seconds;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     java.util.function.Supplier<java.net.http.HttpClient> tokenHttp =
             () ->

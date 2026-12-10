@@ -24,7 +24,7 @@ import picocli.CommandLine.Spec;
         description = "Lists the curated egress sets a project can name in project.yml.")
 public class ShieldSetsCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(PoreloContext context) {

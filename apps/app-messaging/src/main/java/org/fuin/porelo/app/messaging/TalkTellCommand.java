@@ -30,7 +30,7 @@ public class TalkTellCommand implements Callable<Integer>, PoreloFactory.Context
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     @Override
     public void setContext(final PoreloContext context) {

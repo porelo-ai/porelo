@@ -537,7 +537,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         };
     }
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     /** The phantom-token environment, kept so the agent run gets the same one the container has. */
     private java.util.Map<String, String> environmentCache = java.util.Map.of();

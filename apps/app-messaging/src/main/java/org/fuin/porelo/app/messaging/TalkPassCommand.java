@@ -41,7 +41,7 @@ public class TalkPassCommand implements Callable<Integer>, PoreloFactory.Context
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     private final java.util.function.Function<PoreloContext, ReviewReplies> replies;
 

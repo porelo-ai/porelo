@@ -45,7 +45,7 @@ public class KeepCommand implements Callable<Integer>, PoreloFactory.ContextAwar
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     private final Keeping keeping = Keeping.of();
 

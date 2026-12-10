@@ -82,7 +82,7 @@ public class HostStopSecretsCommand implements Callable<Integer>, PoreloFactory.
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     /** Whether an interactive terminal is present; another check only in a test. */
     BooleanSupplier terminal = Offer::atTerminal;

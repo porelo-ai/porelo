@@ -19,8 +19,8 @@ import org.jspecify.annotations.Nullable;
  * @param exec Runs a command on this process's terminal and waits for it.
  * @param environment Reads an environment variable, including the terminal and local SSH agent.
  * @param recognizesTasks Whether a container is a task only by the id Porelo recorded when it made
- *     it. Always so for {@link #real()}, which is how every command and the daemon build their
- *     context; a test that builds one itself says whether it wants it.
+ *     it. Always so for {@link #real()}, which is how the command line and the daemon build the
+ *     context they hand every command; a test that builds one itself says whether it wants it.
  * @param prompt Who is asked for the vault passphrase when the vault is shut: the terminal for
  *     {@link #real()}, nobody for a context a test builds unless it says otherwise.
  * @param input This process's standard input, for a command that reads bytes or text a program
@@ -515,7 +515,7 @@ public record PoreloContext(
 
     private static PoreloContext real(final VaultSession session) {
         if (org.fuin.porelo.core.config.RealAccount.refused()) {
-            return RefusedContext.context(REAL_RECOGNIZES_TASKS);
+            return UNSET;
         }
         final PoreloPaths paths = PoreloPaths.current();
         return new PoreloContext(
@@ -566,6 +566,14 @@ public record PoreloContext(
      * named like it.
      */
     private static final boolean REAL_RECOGNIZES_TASKS = true;
+
+    /**
+     * The context a command holds until it is given one, and what {@link #real()} is in a test's
+     * JVM: it refuses as soon as anything in it is used, so a command made without its context
+     * fails loudly instead of reaching the real machine. Only the command line and the daemon build
+     * the real context, and hand it on to every command they make.
+     */
+    public static final PoreloContext UNSET = RefusedContext.context(REAL_RECOGNIZES_TASKS);
 
     /**
      * Returns where files go.

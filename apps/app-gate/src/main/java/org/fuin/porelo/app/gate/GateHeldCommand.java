@@ -43,7 +43,7 @@ public class GateHeldCommand implements Callable<Integer>, PoreloFactory.Context
 
     @Spec private CommandSpec spec;
 
-    private PoreloContext context = PoreloContext.real();
+    private PoreloContext context = PoreloContext.UNSET;
 
     private @Nullable ReviewHolds holds;
 
