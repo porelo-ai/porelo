@@ -44,7 +44,8 @@ class TaskActivityTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /** A task the runtime reports, with a state directory and a sidecar. */

@@ -321,7 +321,8 @@ class RestartPassesTest {
                                         + "1".repeat(12)
                                         + "\n");
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, root.resolve("bin")), args -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, root.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path saved = context.paths().tasks().taskRecord(NIGHT);
         Files.createDirectories(saved);
         Files.writeString(

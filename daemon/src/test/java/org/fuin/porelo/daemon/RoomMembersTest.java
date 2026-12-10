@@ -298,7 +298,8 @@ class RoomMembersTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path transports = Files.createDirectories(dir.resolve("data/porelo/adapters"));
         final Path room = org.fuin.porelo.testing.Adapters.file(transports, "room");
         final Path executable = Files.writeString(room, TransportFixture.standIn(room));

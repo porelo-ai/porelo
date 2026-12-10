@@ -49,6 +49,7 @@ public class LeftDeployKeysTest {
                                 new FakeCommandRunner(),
                                 new PoreloPaths(xdg, dir.resolve("bin")),
                                 args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .asking(prompt -> PASSPHRASE.clone());
         context.vault().write(Map.of(), PASSPHRASE);
         context.openerAsking(false, new PrintWriter(new StringWriter()));

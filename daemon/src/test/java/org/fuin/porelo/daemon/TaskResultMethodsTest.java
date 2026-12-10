@@ -36,7 +36,8 @@ class TaskResultMethodsTest {
                         dir);
         final var runner = new FakeCommandRunner();
         final var context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path state = context.paths().tasks().taskRecord(TASK);
         org.fuin.porelo.wire.Sidecar.recordId(state, "a".repeat(64));
         new org.fuin.porelo.wire.Sidecar(

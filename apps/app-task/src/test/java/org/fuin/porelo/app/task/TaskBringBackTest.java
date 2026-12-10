@@ -86,11 +86,12 @@ class TaskBringBackTest {
                         dir.resolve("run"),
                         dir);
         return new PoreloContext(
-                runner,
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> {
-                    throw new AssertionError("a task brought back must never attach");
-                });
+                        runner,
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> {
+                            throw new AssertionError("a task brought back must never attach");
+                        })
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private static LaunchParts parts() {

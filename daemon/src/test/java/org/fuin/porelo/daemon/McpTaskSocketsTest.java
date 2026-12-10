@@ -114,7 +114,8 @@ class McpTaskSocketsTest {
         Files.createDirectories(dir.resolve("data/porelo/projects"));
         Files.writeString(dir.resolve("data/porelo/projects/uc"), project + "\n");
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         sockets = new McpTaskSockets(context);
         identity(context, LEAD, "uc", null);
         // As the lead's start records it: its own work, with every right its endpoint can carry.

@@ -358,6 +358,7 @@ class BuildsWiringTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
         runner.answering(
                 "ps", "porelo-demo-fix\tUp 4 minutes\t1788500000\t0\tdemo\tguarded\tdemo\t\t\n");
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 }

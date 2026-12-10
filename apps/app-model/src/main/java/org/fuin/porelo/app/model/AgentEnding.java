@@ -16,7 +16,7 @@ import java.util.function.Function;
 import org.fuin.porelo.agent.api.AgentEnd;
 import org.fuin.porelo.agent.api.Waiting;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.runtime.Podman;
+import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
@@ -152,7 +152,7 @@ public final class AgentEnding {
      * @param clock The time.
      * @param reader Asks an agent about its lines.
      */
-    public AgentEnding(Podman podman, Clock clock, Reader reader) {
+    public AgentEnding(ContainerRuntime podman, Clock clock, Reader reader) {
         this(podman, clock, reader, agent -> null);
     }
 
@@ -166,7 +166,7 @@ public final class AgentEnding {
      *     null} when it declares none.
      */
     public AgentEnding(
-            Podman podman,
+            ContainerRuntime podman,
             Clock clock,
             Reader reader,
             Function<String, Waiting.@Nullable LastMessage> declared) {
@@ -184,7 +184,7 @@ public final class AgentEnding {
      */
     public static AgentEnding of(PoreloContext context) {
         return new AgentEnding(
-                context.podman(),
+                context.runtime(),
                 Clock.systemUTC(),
                 (agent, fromEnd) -> {
                     try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {

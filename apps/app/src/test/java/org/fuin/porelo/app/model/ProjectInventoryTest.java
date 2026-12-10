@@ -43,7 +43,8 @@ class ProjectInventoryTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private ProjectInventory inventory(PoreloContext context) {

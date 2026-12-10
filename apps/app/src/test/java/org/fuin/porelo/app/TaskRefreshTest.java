@@ -92,7 +92,8 @@ class TaskRefreshTest {
                                         "")
                                 : real.run(command);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().taskRecord(task), "a".repeat(64));
         final Path checkout = Files.createDirectories(dir.resolve("app"));

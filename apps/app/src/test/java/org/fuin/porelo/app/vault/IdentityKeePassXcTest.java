@@ -299,10 +299,13 @@ class IdentityKeePassXcTest {
 
     private PoreloContext listing(final int exit, final String names) {
         return new PoreloContext(
-                command -> new org.fuin.porelo.core.process.CommandResult(command, exit, names, ""),
-                registry.paths,
-                args -> 0,
-                name -> null);
+                        command ->
+                                new org.fuin.porelo.core.process.CommandResult(
+                                        command, exit, names, ""),
+                        registry.paths,
+                        args -> 0,
+                        name -> null)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     @org.junit.jupiter.api.Test

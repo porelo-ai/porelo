@@ -42,7 +42,9 @@ class ProjectDefaultRemoveTest {
                                     default -> null;
                                 },
                         dir);
-        context = new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+        context =
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         new DefaultProject(context).add("https://forge.example/acme/shop.git", "shop", "");
     }
 

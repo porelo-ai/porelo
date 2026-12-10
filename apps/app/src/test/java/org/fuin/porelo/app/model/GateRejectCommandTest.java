@@ -55,7 +55,8 @@ class GateRejectCommandTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path origin = dir.resolve("origin.git");
         git(dir, "init", "-q", "--bare", "-b", "main", origin.toString());
         final Path checkout = dir.resolve("app");

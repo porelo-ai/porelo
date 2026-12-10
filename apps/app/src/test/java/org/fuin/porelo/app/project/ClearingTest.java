@@ -53,7 +53,8 @@ class ClearingTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /** A project with a mirror, a build directory and a registry entry. */
@@ -1044,22 +1045,24 @@ class ClearingTest {
         context(dir);
         final PoreloContext context =
                 new PoreloContext(
-                        NoTasks.over(new org.fuin.porelo.core.process.ProcessCommandRunner()),
-                        new PoreloPaths(
-                                XdgPaths.of(
-                                        name ->
-                                                switch (name) {
-                                                    case "XDG_DATA_HOME" ->
-                                                            dir.resolve("data").toString();
-                                                    case "XDG_STATE_HOME" ->
-                                                            dir.resolve("state").toString();
-                                                    case "XDG_RUNTIME_DIR" ->
-                                                            dir.resolve("run").toString();
-                                                    default -> null;
-                                                },
-                                        dir),
-                                dir.resolve("bin")),
-                        arguments -> 0);
+                                NoTasks.over(
+                                        new org.fuin.porelo.core.process.ProcessCommandRunner()),
+                                new PoreloPaths(
+                                        XdgPaths.of(
+                                                name ->
+                                                        switch (name) {
+                                                            case "XDG_DATA_HOME" ->
+                                                                    dir.resolve("data").toString();
+                                                            case "XDG_STATE_HOME" ->
+                                                                    dir.resolve("state").toString();
+                                                            case "XDG_RUNTIME_DIR" ->
+                                                                    dir.resolve("run").toString();
+                                                            default -> null;
+                                                        },
+                                                dir),
+                                        dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         project("one");
         project("two");
         final Path mirror = dir.resolve("data/porelo/mirrors/two.git");

@@ -88,7 +88,8 @@ class VaultClearingTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         used = context;
         return context;
     }
@@ -277,9 +278,10 @@ class VaultClearingTest {
 
         final PoreloContext initializing =
                 new PoreloContext(
-                        new org.fuin.porelo.core.process.ProcessCommandRunner(),
-                        context.paths(),
-                        arguments -> 0);
+                                new org.fuin.porelo.core.process.ProcessCommandRunner(),
+                                context.paths(),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         assertThat(execute(initializing, "vault", "init", "--passphrase-command", "printf fresh"))
                 .as("said: %s%s", out, err)
                 .isZero();

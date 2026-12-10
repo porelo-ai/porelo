@@ -105,17 +105,19 @@ class TaskCertifyCommandTest {
 
     private PoreloContext context() {
         return new PoreloContext(
-                runner,
-                new PoreloPaths(
-                        XdgPaths.of(
-                                name ->
-                                        switch (name) {
-                                            case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
-                                            default -> null;
-                                        },
-                                dir.resolve("home")),
-                        dir.resolve("bin")),
-                args -> 0);
+                        runner,
+                        new PoreloPaths(
+                                XdgPaths.of(
+                                        name ->
+                                                switch (name) {
+                                                    case "XDG_RUNTIME_DIR" ->
+                                                            dir.resolve("run").toString();
+                                                    default -> null;
+                                                },
+                                        dir.resolve("home")),
+                                dir.resolve("bin")),
+                        args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private CommandLine cli(StringWriter err) {

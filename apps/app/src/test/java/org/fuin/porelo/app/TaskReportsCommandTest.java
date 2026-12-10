@@ -51,7 +51,10 @@ class TaskReportsCommandTest {
                                 },
                         dir);
         return new PoreloContext(
-                new FakeCommandRunner(), new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+                        new FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /** What one run of the command line wrote, and its exit code. */

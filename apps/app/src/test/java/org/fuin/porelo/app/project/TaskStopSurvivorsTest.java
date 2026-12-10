@@ -63,6 +63,7 @@ class TaskStopSurvivorsTest {
         runner.answering("ps", CONTAINER + "\tUp 4 minutes\t\t\tuc\tguarded\t\t\ta1b2c3d4e5f6\n");
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
         Sidecar.recordId(context.paths().tasks().containerState(CONTAINER), "a1b2c3d4e5f6");
         LegacyTaskFixture.record(context, CONTAINER, "uc", "a1b2c3d4e5f6");

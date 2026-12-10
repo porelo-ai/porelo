@@ -53,7 +53,7 @@ class RecordedIdReachesEveryActTest {
 
         // The agent says its turn ended, so the ending asks the workspace's census.
         new AgentEnding(
-                        context.podman(),
+                        context.withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN).runtime(),
                         Clock.systemUTC(),
                         (agent, lines) ->
                                 new org.fuin.porelo.agent.api.AgentEnd(
@@ -88,6 +88,7 @@ class RecordedIdReachesEveryActTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
         Sidecar.recordId(context.paths().tasks().containerState(TASK), RECORDED);
         return context;

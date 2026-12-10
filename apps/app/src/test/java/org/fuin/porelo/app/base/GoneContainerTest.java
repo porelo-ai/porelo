@@ -38,6 +38,7 @@ class GoneContainerTest {
                                 },
                         dir);
         return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                 .recognizingTasks();
     }
 

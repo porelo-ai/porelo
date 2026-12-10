@@ -41,7 +41,8 @@ class TaskDoneMethodsTest {
                                 TASK
                                         + "\tExited (0) 1 minute ago\t1788500000\t1788509999\tuc\tguarded\n");
         final var context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         try {
             final Path state = context.paths().tasks().taskRecord(TASK);
             org.fuin.porelo.wire.Sidecar.recordId(state, "a".repeat(64));

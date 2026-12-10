@@ -52,9 +52,10 @@ class VerifySignatureMethodTest {
                         home);
         context =
                 new PoreloContext(
-                        new ProcessCommandRunner(),
-                        new PoreloPaths(xdg, home.resolve("bin")),
-                        args -> 0);
+                                new ProcessCommandRunner(),
+                                new PoreloPaths(xdg, home.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         keygen("person");
         keygen("stranger");
         keygen("task");

@@ -53,7 +53,8 @@ class EndedAnswerMethodsTest {
                         .answering("ps", TASK + "\tUp 4 minutes\t1788500000\t0\n")
                         .answering("git status", "0 0");
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path state = Files.createDirectories(context.paths().tasks().containerState(TASK));
         new Sidecar(
                         Sidecar.VERSION,

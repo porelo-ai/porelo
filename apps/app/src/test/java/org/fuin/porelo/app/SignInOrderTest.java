@@ -65,16 +65,17 @@ class SignInOrderTest {
             binary.toFile().setExecutable(true);
         }
         return new PoreloContext(
-                new FakeCommandRunner(),
-                new PoreloPaths(
-                        new XdgPaths(
-                                xdg.config(),
-                                xdg.data(),
-                                xdg.state(),
-                                SocketPaths.shortest(xdg.runtime()),
-                                xdg.home()),
-                        dir.resolve("bin")),
-                command -> 0);
+                        new FakeCommandRunner(),
+                        new PoreloPaths(
+                                new XdgPaths(
+                                        xdg.config(),
+                                        xdg.data(),
+                                        xdg.state(),
+                                        SocketPaths.shortest(xdg.runtime()),
+                                        xdg.home()),
+                                dir.resolve("bin")),
+                        command -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /** An agent that signs itself in, found signed in on this machine, whose provider is alpha. */

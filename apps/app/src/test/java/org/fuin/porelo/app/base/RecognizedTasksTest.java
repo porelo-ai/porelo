@@ -39,6 +39,7 @@ class RecognizedTasksTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
         Sidecar.recordId(context.paths().tasks().containerState("porelo-p-real"), "a1b2c3d4e5f6");
         runner.answering(
@@ -74,6 +75,7 @@ class RecognizedTasksTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
         final TaskControl control = new TaskControl(context);
 
@@ -105,6 +107,7 @@ class RecognizedTasksTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
         new TaskRunner(runner, context.paths(), new org.fuin.porelo.runtime.Podman(runner))
                 .recordCreated("porelo-p-new", "a1b2c3d4e5f6");
@@ -205,6 +208,7 @@ class RecognizedTasksTest {
                                 new FakeCommandRunner(),
                                 new PoreloPaths(xdg, dir.resolve("bin")),
                                 arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
         final Path runtime = context.paths().tasks().containerState("porelo-p-kept");
         Sidecar.recordId(runtime, "a1b2c3d4e5f6");
@@ -232,6 +236,7 @@ class RecognizedTasksTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
 
         org.assertj.core.api.Assertions.assertThatCode(

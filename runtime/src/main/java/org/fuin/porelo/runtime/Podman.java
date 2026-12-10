@@ -20,7 +20,9 @@ import org.jspecify.annotations.Nullable;
  * same rootless as rooted. The cost is parsing output, which is why every query asks for an
  * explicit format instead of scraping the default table.
  */
-public class Podman implements PodmanProcesses, org.fuin.porelo.runtime.container.ContainerRuntime {
+public class Podman
+        implements org.fuin.porelo.runtime.container.TaskProcesses,
+                org.fuin.porelo.runtime.container.ContainerRuntime {
 
     private final CommandRunner runner;
 
@@ -199,6 +201,72 @@ public class Podman implements PodmanProcesses, org.fuin.porelo.runtime.containe
     @Override
     public org.fuin.porelo.runtime.container.RuntimeFacts facts() {
         return new PodmanFacts(settings);
+    }
+
+    /**
+     * Returns a task's processes as this runtime tells them.
+     *
+     * @return The processes.
+     */
+    @Override
+    public org.fuin.porelo.runtime.container.TaskProcesses processes() {
+        return this;
+    }
+
+    /**
+     * Returns what this runtime needs of this machine and tells about it.
+     *
+     * @return The host.
+     */
+    @Override
+    public org.fuin.porelo.runtime.container.RuntimeHost host() {
+        final Podman podman = this;
+        return new org.fuin.porelo.runtime.container.RuntimeHost() {
+            @Override
+            public void startNamespace() {
+                podman.startNamespace();
+            }
+
+            @Override
+            public Optional<StalePause> stalePause() {
+                return podman.stalePause();
+            }
+
+            @Override
+            public Optional<String> hostAddress(final String image) {
+                return podman.hostAddressFromContainer(image);
+            }
+
+            @Override
+            public Optional<String> rootlessNetwork() {
+                return podman.rootlessNetworkCmd();
+            }
+
+            @Override
+            public List<String> commandLine(final List<String> arguments) {
+                return podman.arguments(arguments);
+            }
+        };
+    }
+
+    /**
+     * Builds the runtime a program hands its context: podman, with the settings every role shares.
+     *
+     * @param settings What every role acts with.
+     * @return The runtime.
+     */
+    public static org.fuin.porelo.runtime.container.ContainerRuntime of(
+            final org.fuin.porelo.runtime.container.RuntimeSettings settings) {
+        final Podman podman =
+                new Podman(
+                                settings.runner(),
+                                "podman",
+                                settings.networkConfiguration(),
+                                settings.environment())
+                        .confining(settings.taskProfile())
+                        .limitedBy(settings.limits());
+        final var recorded = settings.recorded();
+        return recorded == null ? podman : podman.recognizing(recorded);
     }
 
     /**
@@ -531,6 +599,7 @@ public class Podman implements PodmanProcesses, org.fuin.porelo.runtime.containe
      * @param container Container name or id.
      * @return How many paths were added, or zero when podman cannot say.
      */
+    @Override
     public long addedPaths(String container) {
         final CommandResult result = runner.run(podman("diff", target(container)));
         if (!result.successful()) {

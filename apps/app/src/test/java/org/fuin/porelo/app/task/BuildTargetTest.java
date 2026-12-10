@@ -54,6 +54,7 @@ class BuildTargetTest {
                                 new FakeCommandRunner(),
                                 new PoreloPaths(xdg, directory.resolve("bin")),
                                 args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .asking(prompt -> "test passphrase".toCharArray());
         store(token, "wrong-entry");
     }

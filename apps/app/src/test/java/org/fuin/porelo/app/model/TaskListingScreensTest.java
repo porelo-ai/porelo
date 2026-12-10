@@ -72,7 +72,8 @@ class TaskListingScreensTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final org.fuin.porelo.agent.api.AgentDefinition declared =
                 org.fuin.porelo.agent.api.AgentDefinitionReader.read(
                         new java.io.StringReader(

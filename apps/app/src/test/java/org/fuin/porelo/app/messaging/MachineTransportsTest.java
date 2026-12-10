@@ -97,7 +97,8 @@ class MachineTransportsTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         try {
             LegacyTaskFixture.record(context, "porelo-p-review", "p", "a".repeat(64));
         } catch (IOException ex) {

@@ -1052,7 +1052,7 @@ public final class AgentLogin {
             final PrintWriter out,
             final String image,
             final Path copies) {
-        final org.fuin.porelo.runtime.Podman podman = context.podman();
+        final org.fuin.porelo.runtime.container.ContainerRuntime podman = context.runtime();
         final String container = org.fuin.porelo.runtime.ContainerName.login();
         final Path named = containerFile(context, agent.name());
         final Path collected = copies.resolve("collected");
@@ -1161,9 +1161,9 @@ public final class AgentLogin {
             final int ran;
             boolean abandoned = false;
             if (detached == null) {
-                ran = context.exec().applyAsInt(podman.arguments(arguments));
+                ran = context.exec().applyAsInt(podman.host().commandLine(arguments));
             } else {
-                final int up = context.exec().applyAsInt(podman.arguments(arguments));
+                final int up = context.exec().applyAsInt(podman.host().commandLine(arguments));
                 if (up != 0) {
                     return failed(
                             Outcome.FAILED,
@@ -1208,7 +1208,7 @@ public final class AgentLogin {
             // given back first: a full-screen login page detached from leaves its own screen on,
             // and the line that says it was cancelled was lost in it.
             if (cancelled) {
-                podman.remove(container);
+                podman.containers().remove(container);
                 out.print(TERMINAL_RESET);
                 out.flush();
                 return failed(
@@ -1388,11 +1388,11 @@ public final class AgentLogin {
      * @return The cleanup.
      */
     static Runnable teardown(
-            final org.fuin.porelo.runtime.Podman podman,
+            final org.fuin.porelo.runtime.container.ContainerRuntime podman,
             final String container,
             final Path copies) {
         return () -> {
-            podman.remove(container);
+            podman.containers().remove(container);
             deleteTree(copies);
         };
     }
@@ -1540,7 +1540,7 @@ public final class AgentLogin {
      */
     private static boolean waited(
             final PoreloContext context,
-            final org.fuin.porelo.runtime.Podman podman,
+            final org.fuin.porelo.runtime.container.ContainerRuntime podman,
             final String container,
             final java.time.Duration limit) {
         final Thread waiting =
@@ -1549,8 +1549,11 @@ public final class AgentLogin {
                                 () ->
                                         context.exec()
                                                 .applyAsInt(
-                                                        podman.arguments(
-                                                                List.of("wait", container))));
+                                                        podman.host()
+                                                                .commandLine(
+                                                                        List.of(
+                                                                                "wait",
+                                                                                container))));
         try {
             if (waiting.join(limit)) {
                 return true;
@@ -1560,7 +1563,7 @@ public final class AgentLogin {
         }
         // A login nobody attached to, or nobody finished, waits on its terminal for ever, holding
         // the agent's lock and a container on the host's network.
-        podman.stop(container);
+        podman.containers().stop(container);
         try {
             if (!waiting.join(context.limits().machines(java.time.Duration.ofSeconds(15)))) {
                 waiting.interrupt();
@@ -1589,7 +1592,7 @@ public final class AgentLogin {
      */
     private static void sweepLeftoverLogins(
             final PoreloContext context, final String agent, final PrintWriter out) {
-        final org.fuin.porelo.runtime.Podman podman = context.podman();
+        final org.fuin.porelo.runtime.container.ContainerRuntime podman = context.runtime();
         try {
             for (final java.util.Map.Entry<String, String> login :
                     podman.containers().loginContainers(AGENT_LABEL).entrySet()) {
@@ -1600,7 +1603,7 @@ public final class AgentLogin {
                                 || owner.equals(agent)
                                 || FileLocks.free(lockFile(context, owner));
                 if (leftover) {
-                    podman.remove(login.getKey());
+                    podman.containers().remove(login.getKey());
                     out.println(
                             "removed   " + login.getKey() + ", left behind by an earlier login");
                 }
@@ -1703,7 +1706,7 @@ public final class AgentLogin {
      */
     private static void watchFor(
             PoreloContext context,
-            org.fuin.porelo.runtime.Podman podman,
+            org.fuin.porelo.runtime.container.ContainerRuntime podman,
             Signing agent,
             String container,
             String configDirectory,
@@ -1751,7 +1754,7 @@ public final class AgentLogin {
                                     || read.containsKey(Credential.CLIENT_SECRET_CANDIDATES)) {
                                 // Its client is picked once, after the run, by asking the
                                 // service; stored here it would be stored before that.
-                                podman.stop(container);
+                                podman.containers().stop(container);
                                 return;
                             }
                             // Stored here, so that nothing after this moment can lose it; a
@@ -1762,7 +1765,7 @@ public final class AgentLogin {
                             // said the person could leave it however they liked: two voices for
                             // one moment (2026-10-01). Nothing in the container is needed any
                             // more.
-                            podman.stop(container);
+                            podman.containers().stop(container);
                         });
                 return;
             } catch (final RuntimeException ex) {
@@ -1782,12 +1785,12 @@ public final class AgentLogin {
      * ends the {@code podman run} or {@code podman wait} it was held for.
      */
     private static void lastLook(
-            final org.fuin.porelo.runtime.Podman podman,
+            final org.fuin.porelo.runtime.container.ContainerRuntime podman,
             final String container,
             final int exit,
             final java.util.concurrent.atomic.AtomicReference<Integer> exited) {
         exited.set(exit);
-        podman.stop(container);
+        podman.containers().stop(container);
     }
 
     /**
@@ -1796,7 +1799,7 @@ public final class AgentLogin {
      * @return The exit code, or {@code null} while the login runs.
      */
     private static @Nullable Integer exitOf(
-            final org.fuin.porelo.runtime.Podman podman,
+            final org.fuin.porelo.runtime.container.ContainerRuntime podman,
             final String container,
             final java.nio.file.Path marker) {
         try {

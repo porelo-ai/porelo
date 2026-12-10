@@ -128,7 +128,9 @@ class ProposalMethodsTest {
                                     default -> null;
                                 },
                         dir);
-        context = new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+        context =
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         checkout = Files.createDirectories(dir.resolve("work/shop")).toRealPath();
         for (final String name : List.of("maven", "npm")) {
             final Path plugin =

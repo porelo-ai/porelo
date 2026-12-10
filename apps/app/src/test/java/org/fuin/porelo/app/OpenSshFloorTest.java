@@ -138,9 +138,10 @@ class OpenSshFloorTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
-                        arguments -> 0));
+                                runner,
+                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
         return doctor.probes().stream()
                 .filter(probe -> OpenSshFloor.NAME.equals(probe.name()))
                 .findFirst()

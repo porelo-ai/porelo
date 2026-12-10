@@ -37,7 +37,8 @@ class TaskStatusIdentityTest {
                                 },
                         dir);
         final var context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         new TaskProfile(
                         TaskProfile.VERSION,
                         "example",
@@ -94,7 +95,8 @@ class TaskStatusIdentityTest {
                                 },
                         dir);
         final var context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell-1"));
         final TaskResult result = new TaskResult(context.paths());
         result.prepare("porelo-uc-shell-1", "idea.json");

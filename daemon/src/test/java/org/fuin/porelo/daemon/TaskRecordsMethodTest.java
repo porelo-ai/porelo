@@ -38,9 +38,10 @@ class TaskRecordsMethodTest {
                         dir);
         final var context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        args -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final String task = "porelo-uc-work";
         new TaskRunRecords(context)
                 .started(task, "uc", "work", Map.of(), "worker-one", null, "agent");
@@ -98,9 +99,10 @@ class TaskRecordsMethodTest {
                         dir);
         final var context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        args -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final String task = "porelo-uc-older";
         final TaskRunRecords records = new TaskRunRecords(context);
         records.started(task, "uc", "older", Map.of(), "worker-one", null, "agent");
@@ -172,9 +174,10 @@ class TaskRecordsMethodTest {
                         dir);
         final var context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        args -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Map<String, Object> agentEnded =
                 Map.of("at", "2026-11-10T11:58:00Z", "finished", true, "error", "");
         final Map<String, Object> ended =

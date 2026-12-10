@@ -30,9 +30,10 @@ class MessageWatchVaultTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        new TransportTestRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new TransportTestRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final boolean[] open = {false};
         final MessageWatch watch = new MessageWatch(context, Duration.ofMinutes(1), () -> open[0]);
         final AtomicInteger passes = new AtomicInteger();
@@ -56,9 +57,10 @@ class MessageWatchVaultTest {
         final XdgPaths xdg = XdgPaths.of(name -> null, dir);
         final PoreloContext context =
                 new PoreloContext(
-                        new TransportTestRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new TransportTestRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final boolean[] open = {true};
         final MessageWatch watch = new MessageWatch(context, Duration.ofMinutes(1), () -> open[0]);
 
@@ -86,9 +88,10 @@ class MessageWatchVaultTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        new TransportTestRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new TransportTestRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         java.nio.file.Files.createDirectories(context.vault().path().getParent());
         context.vault().write(java.util.Map.of(), "fixture passphrase".toCharArray());
         final Path outbox =
@@ -135,9 +138,10 @@ class MessageWatchVaultTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        new TransportTestRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new TransportTestRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         java.nio.file.Files.createDirectories(context.vault().path().getParent());
         context.vault().write(java.util.Map.of(), "fixture passphrase".toCharArray());
         final Path inbound =

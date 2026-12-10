@@ -254,6 +254,7 @@ class HostVaultOwnerTest {
                                 new FakeCommandRunner(),
                                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                                 args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .withHostVault(absent);
         assertThatThrownBy(
                         () ->
@@ -436,6 +437,7 @@ class HostVaultOwnerTest {
                                 new FakeCommandRunner(),
                                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                                 args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .withHostVault(owner);
         final byte[] share = new byte[32];
         java.util.Arrays.fill(share, (byte) 81);

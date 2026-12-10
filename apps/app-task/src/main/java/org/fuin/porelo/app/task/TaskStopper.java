@@ -500,7 +500,7 @@ final class TaskStopper {
         }
 
         // Counted before the container goes, because afterwards there is nothing left to ask.
-        final long discarded = purge ? context.podman().addedPaths(container) : 0;
+        final long discarded = purge ? context.processes().addedPaths(container) : 0;
 
         @Nullable String refused = null;
         if (purge) {

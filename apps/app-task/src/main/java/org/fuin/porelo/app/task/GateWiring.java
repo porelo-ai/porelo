@@ -711,7 +711,7 @@ final class GateWiring {
     String gateBind(@org.jspecify.annotations.Nullable String gateAddress, PrintWriter err) {
 
         final String mapped = org.fuin.porelo.runtime.ContainerDescription.HOST_LOOPBACK;
-        final java.util.Optional<String> rootless = context.podman().rootlessNetworkCmd();
+        final java.util.Optional<String> rootless = context.host().rootlessNetwork();
         final boolean pasta =
                 rootless.filter(org.fuin.porelo.runtime.LoopbackMapping.PASTA::equals).isPresent();
         if (pasta && mapped.equals(gateAddress)) {
@@ -752,8 +752,7 @@ final class GateWiring {
      * @return Address a container reaches this host at.
      */
     String gateAddress(org.fuin.porelo.core.project.Project project, PrintWriter err) {
-        final java.util.Optional<String> asked =
-                context.podman().hostAddressFromContainer(project.baseImage());
+        final java.util.Optional<String> asked = context.host().hostAddress(project.baseImage());
         if (asked.isPresent()) {
             return asked.get();
         }

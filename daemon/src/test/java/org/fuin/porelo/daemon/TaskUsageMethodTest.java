@@ -34,9 +34,10 @@ class TaskUsageMethodTest {
                         dir);
         final var context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        args -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final String task = "porelo-uc-work";
         final Path file = context.paths().tasks().usageRecord(task);
         Files.createDirectories(file.getParent());

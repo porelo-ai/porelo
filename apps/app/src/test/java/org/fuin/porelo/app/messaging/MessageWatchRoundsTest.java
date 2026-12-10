@@ -32,6 +32,7 @@ class MessageWatchRoundsTest {
                                 new TransportTestRunner(),
                                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                                 arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .withLimits(LimitFactors.parse("polling=0.1"));
         final AtomicInteger looks = new AtomicInteger();
         final MessageWatch watch =
@@ -63,6 +64,7 @@ class MessageWatchRoundsTest {
                         new TransportTestRunner(),
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                         arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                 .withLimits(LimitFactors.parse("polling=0.1"));
     }
 

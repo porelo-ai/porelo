@@ -9,10 +9,12 @@ import java.util.Set;
 import org.fuin.porelo.runtime.PinnedBinary;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.RuntimeFacts;
+import org.fuin.porelo.runtime.container.RuntimeHost;
 import org.fuin.porelo.runtime.container.TaskCommands;
 import org.fuin.porelo.runtime.container.TaskContainers;
 import org.fuin.porelo.runtime.container.TaskFiles;
 import org.fuin.porelo.runtime.container.TaskImages;
+import org.fuin.porelo.runtime.container.TaskProcesses;
 import org.fuin.porelo.runtime.container.TaskSessions;
 import org.jspecify.annotations.Nullable;
 
@@ -49,6 +51,14 @@ public final class RecordingRuntime implements ContainerRuntime {
 
         /** Why it says it cannot keep Porelo's promises, or {@code null} when it is supported. */
         public @Nullable String unsupported;
+
+        /** The address a container reaches this host at, or {@code null} when it cannot be told. */
+        public @Nullable String hostAddress = "169.254.1.2";
+
+        /**
+         * How a rootless container reaches the network, or {@code null} when it cannot be asked.
+         */
+        public @Nullable String rootlessNetwork = "pasta";
 
         /** Records a call. */
         void ask(final String line) {
@@ -88,6 +98,15 @@ public final class RecordingRuntime implements ContainerRuntime {
 
         /** The id of the image it was made from, or {@code null}. */
         public @Nullable String imageId;
+
+        /** The host's process id of its init process while it runs. */
+        public long pid = 4242;
+
+        /** Its processes while it runs, each by the words of its command line. */
+        public final List<List<String>> processes = new ArrayList<>();
+
+        /** How many paths it has that its image does not. */
+        public long added;
 
         /** Whether its session cannot be asked about, so its state is unknown. */
         public boolean unanswered;
@@ -221,5 +240,15 @@ public final class RecordingRuntime implements ContainerRuntime {
     @Override
     public RuntimeFacts facts() {
         return new RecordingFacts(state);
+    }
+
+    @Override
+    public TaskProcesses processes() {
+        return new RecordingProcesses(state);
+    }
+
+    @Override
+    public RuntimeHost host() {
+        return new RecordingHost(state);
     }
 }

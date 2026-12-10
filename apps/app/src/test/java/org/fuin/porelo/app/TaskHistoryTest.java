@@ -21,16 +21,17 @@ class TaskHistoryTest {
 
     private PoreloContext context() {
         return new PoreloContext(
-                new FakeCommandRunner(),
-                new PoreloPaths(
-                        new XdgPaths(
-                                dir.resolve("config"),
-                                dir.resolve("data"),
-                                dir.resolve("state"),
-                                dir.resolve("run"),
-                                dir),
-                        dir.resolve("bin")),
-                arguments -> 0);
+                        new FakeCommandRunner(),
+                        new PoreloPaths(
+                                new XdgPaths(
+                                        dir.resolve("config"),
+                                        dir.resolve("data"),
+                                        dir.resolve("state"),
+                                        dir.resolve("run"),
+                                        dir),
+                                dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     @Test

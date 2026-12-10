@@ -88,24 +88,25 @@ class GateHostApprovalTest {
         // A unit test must never ask the real host's helper for a person's forge token.
         lendingContext =
                 new PoreloContext(
-                        command -> {
-                            assertThat(command.arguments())
-                                    .as("sudo runs the context's helper alone")
-                                    .containsExactly(
-                                            HostForgeLending.SUDO.toString(),
-                                            "-n",
-                                            helper,
-                                            "forge",
-                                            "lend-token");
-                            assertThat(command.input()).isEmpty();
-                            assertThat(command.binaryInput()).isNull();
-                            assertThat(command.inheritsEnvironment()).isFalse();
-                            assertThat(command.environment())
-                                    .isEqualTo(HostForgeLending.HOST_ENVIRONMENT);
-                            return new CommandResult(command, 0, LENT_TOKEN + "\n", "");
-                        },
-                        lendingPaths,
-                        args -> 0);
+                                command -> {
+                                    assertThat(command.arguments())
+                                            .as("sudo runs the context's helper alone")
+                                            .containsExactly(
+                                                    HostForgeLending.SUDO.toString(),
+                                                    "-n",
+                                                    helper,
+                                                    "forge",
+                                                    "lend-token");
+                                    assertThat(command.input()).isEmpty();
+                                    assertThat(command.binaryInput()).isNull();
+                                    assertThat(command.inheritsEnvironment()).isFalse();
+                                    assertThat(command.environment())
+                                            .isEqualTo(HostForgeLending.HOST_ENVIRONMENT);
+                                    return new CommandResult(command, 0, LENT_TOKEN + "\n", "");
+                                },
+                                lendingPaths,
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         // Approval also anchors an event; the helper's strict runner must never receive it.
         context =
                 new PoreloContext(
@@ -139,6 +140,7 @@ class GateHostApprovalTest {
                                 },
                                 lendingContext.paths(),
                                 args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .withHostVault(owner);
         final byte[] share = new byte[32];
         context.vault()

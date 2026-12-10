@@ -11,7 +11,7 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.runtime.Podman;
+import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.Terminal;
 import org.fuin.porelo.shield.NftRuleset;
 import org.fuin.porelo.wire.Directories;
@@ -55,7 +55,7 @@ public class TaskRunner {
      */
     public static final String HOST_ADDRESS_FILE = "host-address";
 
-    private final Podman podman;
+    private final ContainerRuntime podman;
 
     /** The agent's sessions, from the same runtime, so a container's terminal is asked once. */
     private final org.fuin.porelo.runtime.container.TaskSessions sessions;
@@ -93,7 +93,7 @@ public class TaskRunner {
      * @param paths Where files go.
      * @param podman The container runtime it acts through.
      */
-    public TaskRunner(CommandRunner runner, PoreloPaths paths, Podman podman) {
+    public TaskRunner(CommandRunner runner, PoreloPaths paths, ContainerRuntime podman) {
         this(runner, paths, podman, () -> org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
@@ -110,7 +110,7 @@ public class TaskRunner {
     public TaskRunner(
             CommandRunner runner,
             PoreloPaths paths,
-            Podman podman,
+            ContainerRuntime podman,
             java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits) {
         this.podman = podman;
         this.sessions = podman.sessions();
@@ -353,13 +353,13 @@ public class TaskRunner {
         // The id podman gives back is what makes it Porelo's task, never its name: recorded before
         // it first starts, so every act on it after this, and its hooks, go to this container and
         // no other of the same name.
-        recordCreated(container, podman.create(specification));
+        recordCreated(container, podman.containers().create(specification));
         out.println("container " + container);
 
         // If the nft hook fails, this is where it stops: the container never reaches running.
         new TaskDone(paths).clear(container);
         result.clear(container);
-        podman.start(container);
+        podman.containers().start(container);
         if (authority != null) {
             trustCertificates(container);
         }
@@ -706,7 +706,7 @@ public class TaskRunner {
      */
     public java.util.Optional<Long> containerPid(String container) {
         try {
-            return podman.pidOf(container);
+            return podman.processes().pidOf(container);
         } catch (org.fuin.porelo.runtime.NotATaskException ex) {
             return java.util.Optional.empty();
         }
@@ -771,7 +771,7 @@ public class TaskRunner {
      * @param container Container name.
      */
     public void remove(String container) {
-        podman.remove(container);
+        podman.containers().remove(container);
     }
 
     /**

@@ -47,6 +47,14 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- test: podman over a test's own runner, for a test's context. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-runtime</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <profiles>

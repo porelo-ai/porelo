@@ -50,16 +50,17 @@ class StartCredentialEffectsTest {
         final Path sockets = SocketPaths.shortest(dir.resolve("r"));
         final PoreloContext context =
                 new PoreloContext(
-                        machine,
-                        new PoreloPaths(
-                                new XdgPaths(
-                                        dir.resolve("c"),
-                                        dir.resolve("d"),
-                                        dir.resolve("s"),
-                                        sockets,
-                                        dir),
-                                dir.resolve("bin")),
-                        args -> 0);
+                                machine,
+                                new PoreloPaths(
+                                        new XdgPaths(
+                                                dir.resolve("c"),
+                                                dir.resolve("d"),
+                                                dir.resolve("s"),
+                                                sockets,
+                                                dir),
+                                        dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path agents =
                 Files.createDirectories(context.paths().xdg().data().resolve("adapters"));
         final Path definition = agents.resolve(AGENT + ".yaml");

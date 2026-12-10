@@ -36,22 +36,25 @@ class TaskRoomSweepTest {
 
     private PoreloContext context() {
         return new PoreloContext(
-                runner,
-                new PoreloPaths(
-                        org.fuin.porelo.core.config.XdgPaths.of(
-                                name ->
-                                        switch (name) {
-                                            case "XDG_CONFIG_HOME" ->
-                                                    dir.resolve("config").toString();
-                                            case "XDG_DATA_HOME" -> dir.resolve("data").toString();
-                                            case "XDG_STATE_HOME" ->
-                                                    dir.resolve("state").toString();
-                                            case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
-                                            default -> null;
-                                        },
-                                dir),
-                        dir.resolve("bin")),
-                args -> 0);
+                        runner,
+                        new PoreloPaths(
+                                org.fuin.porelo.core.config.XdgPaths.of(
+                                        name ->
+                                                switch (name) {
+                                                    case "XDG_CONFIG_HOME" ->
+                                                            dir.resolve("config").toString();
+                                                    case "XDG_DATA_HOME" ->
+                                                            dir.resolve("data").toString();
+                                                    case "XDG_STATE_HOME" ->
+                                                            dir.resolve("state").toString();
+                                                    case "XDG_RUNTIME_DIR" ->
+                                                            dir.resolve("run").toString();
+                                                    default -> null;
+                                                },
+                                        dir),
+                                dir.resolve("bin")),
+                        args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     @Test

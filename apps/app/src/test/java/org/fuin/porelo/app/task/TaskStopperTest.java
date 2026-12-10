@@ -73,6 +73,7 @@ class TaskStopperTest {
         final PoreloContext context =
                 new PoreloContext(
                                 gitIsReal, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
         final TaskReservations.Lease claim =
                 reserved

@@ -392,12 +392,13 @@ class GateRejectThreadsTest {
         final FakeCommandRunner others = new FakeCommandRunner();
         final ProcessCommandRunner real = new ProcessCommandRunner();
         return new PoreloContext(
-                command ->
-                        "git".equals(command.describe().split(" ", 2)[0])
-                                ? real.run(command)
-                                : others.run(command),
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> 0);
+                        command ->
+                                "git".equals(command.describe().split(" ", 2)[0])
+                                        ? real.run(command)
+                                        : others.run(command),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private static void record(final PoreloContext context, final String container)

@@ -5,6 +5,7 @@ import java.util.List;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.runtime.HookInstaller;
+import org.fuin.porelo.runtime.container.RuntimeFactory;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,6 +35,9 @@ import org.jspecify.annotations.Nullable;
  * @param accountSettings The account's settings, read when first asked.
  * @param vaultSession What this process knows about opening its vaults: made with the context,
  *     handed on by every copy of it, shared with no context built apart.
+ * @param runtimes Builds the container runtime this context hands out: the program's composition
+ *     for {@link #real(OpenedVault, RuntimeFactory)}, {@link RuntimeFactory#NONE} for a context a
+ *     test builds unless it hands one, so such a context refuses its first container act.
  */
 public record PoreloContext(
         CommandRunner runner,
@@ -46,7 +50,36 @@ public record PoreloContext(
         java.util.function.Supplier<String> machineName,
         HostVaultAccess hostVault,
         java.util.function.Supplier<AccountConfig> accountSettings,
-        VaultSession vaultSession) {
+        VaultSession vaultSession,
+        RuntimeFactory runtimes) {
+
+    /** Creates a context that was handed no container runtime. */
+    public PoreloContext(
+            CommandRunner runner,
+            PoreloPaths paths,
+            java.util.function.ToIntFunction<List<String>> exec,
+            java.util.function.UnaryOperator<String> environment,
+            boolean recognizesTasks,
+            VaultPrompt prompt,
+            StandardInput input,
+            java.util.function.Supplier<String> machineName,
+            HostVaultAccess hostVault,
+            java.util.function.Supplier<AccountConfig> accountSettings,
+            VaultSession vaultSession) {
+        this(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                vaultSession,
+                RuntimeFactory.NONE);
+    }
 
     /** Creates a context with a session of its own, which runs nothing at an opening. */
     public PoreloContext(
@@ -233,7 +266,31 @@ public record PoreloContext(
                 naming,
                 owner,
                 settings,
-                vaultSession);
+                vaultSession,
+                runtimes);
+    }
+
+    /**
+     * Returns this context handing out the runtime the given factory builds: for the programs'
+     * composition, and for a test that reaches a container.
+     *
+     * @param factory Builds the runtime.
+     * @return The context.
+     */
+    public PoreloContext withRuntimes(final RuntimeFactory factory) {
+        return new PoreloContext(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                vaultSession,
+                factory);
     }
 
     /** The daemon's connection waiting as the account's factors say; any other owner as it is. */
@@ -495,25 +552,27 @@ public record PoreloContext(
     }
 
     /**
-     * Returns the context used by the shipped binary.
+     * Returns the context of the real machine with no container runtime: what a test's JVM gets
+     * refused as.
      *
      * @return Context talking to the real machine, whose session runs nothing at an opening.
      */
     public static PoreloContext real() {
-        return real(new VaultSession());
+        return real(new VaultSession(), RuntimeFactory.NONE);
     }
 
     /**
      * Returns the context a program that opens vaults builds: the command line and the daemon.
      *
      * @param hook What runs when this context or a copy of it first opens a vault.
+     * @param runtimes The program's composition, which builds the container runtime.
      * @return Context talking to the real machine.
      */
-    public static PoreloContext real(final OpenedVault hook) {
-        return real(VaultSession.opening(hook));
+    public static PoreloContext real(final OpenedVault hook, final RuntimeFactory runtimes) {
+        return real(VaultSession.opening(hook), runtimes);
     }
 
-    private static PoreloContext real(final VaultSession session) {
+    private static PoreloContext real(final VaultSession session, final RuntimeFactory runtimes) {
         if (org.fuin.porelo.core.config.RealAccount.refused()) {
             return UNSET;
         }
@@ -529,7 +588,8 @@ public record PoreloContext(
                         MachineName::thisAccount,
                         new HostVaultConnection(paths.daemonSocket(), paths.vault().vaultFile()),
                         () -> AccountConfig.DEFAULT,
-                        session)
+                        session,
+                        runtimes)
                 .readingAccount();
     }
 
@@ -873,88 +933,95 @@ public record PoreloContext(
     }
 
     /**
-     * Returns a handle on the container runtime.
+     * Returns the container runtime this context was handed, built with its settings: its runner,
+     * the network configuration, its environment, the AppArmor task profile its agents' starts go
+     * into, the account's factors and, where it recognizes tasks, the ids Porelo recorded, so a
+     * container named like a task is not one.
      *
-     * @return Podman.
+     * @return The runtime.
+     * @throws IllegalStateException When this context was handed none.
      */
-    public org.fuin.porelo.runtime.Podman podman() {
-        // Only the tasks Porelo recorded, each by the id it recorded: a container named like a task
-        // is not one.
-        // The agent's starts go into the AppArmor task profile where it holds.
-        final org.fuin.porelo.runtime.Podman podman =
-                new org.fuin.porelo.runtime.Podman(
-                                runner,
-                                "podman",
-                                paths().egress().networkConfiguration(),
-                                environment)
-                        .confining(org.fuin.porelo.wire.AppArmorProfile.real().taskProfile())
-                        .limitedBy(this::limits);
-        return recognizesTasks ? podman.recognizing(this::recordedId) : podman;
+    public org.fuin.porelo.runtime.container.ContainerRuntime runtime() {
+        return runtimes.runtime(
+                new org.fuin.porelo.runtime.container.RuntimeSettings(
+                        runner,
+                        paths().egress().networkConfiguration(),
+                        environment,
+                        org.fuin.porelo.wire.AppArmorProfile.real().taskProfile(),
+                        this::limits,
+                        recognizesTasks ? this::recordedId : null));
     }
 
     /**
-     * Returns the task containers on this machine, as the runtime {@link #podman()} gives lists
-     * them: recognized by the ids Porelo recorded where this context recognizes tasks.
+     * Returns the task containers on this machine, from {@link #runtime()}.
      *
      * @return The task containers.
      */
     public org.fuin.porelo.runtime.container.TaskContainers containers() {
-        return podman().containers();
+        return runtime().containers();
     }
 
     /**
-     * Returns the commands run in a task's container, from the runtime {@link #podman()} gives.
+     * Returns the commands run in a task's container, from {@link #runtime()}.
      *
      * @return The commands.
      */
     public org.fuin.porelo.runtime.container.TaskCommands commands() {
-        return podman().commands();
+        return runtime().commands();
     }
 
     /**
-     * Returns the files of a task's container, from the runtime {@link #podman()} gives.
+     * Returns the files of a task's container, from {@link #runtime()}.
      *
      * @return The files.
      */
     public org.fuin.porelo.runtime.container.TaskFiles files() {
-        return podman().files();
+        return runtime().files();
     }
 
     /**
-     * Returns the agent's sessions in the tasks, from the runtime {@link #podman()} gives.
+     * Returns the agent's sessions in the tasks, from {@link #runtime()}.
      *
      * @return The sessions.
      */
     public org.fuin.porelo.runtime.container.TaskSessions sessions() {
-        return podman().sessions();
+        return runtime().sessions();
     }
 
     /**
-     * Returns the tasks' images, from the runtime {@link #podman()} gives.
+     * Returns the tasks' images, from {@link #runtime()}.
      *
      * @return The images.
      */
     public org.fuin.porelo.runtime.container.TaskImages images() {
-        return podman().images();
+        return runtime().images();
     }
 
     /**
-     * Returns what the container runtime is and gives, from the runtime {@link #podman()} gives.
+     * Returns what the container runtime is and gives, from {@link #runtime()}.
      *
      * @return The facts.
      */
     public org.fuin.porelo.runtime.container.RuntimeFacts facts() {
-        return podman().facts();
+        return runtime().facts();
     }
 
     /**
-     * Returns podman's own process ids of the tasks, for a caller that must enter a task's
-     * namespace.
+     * Returns the tasks' processes as the host sees them, from {@link #runtime()}.
      *
-     * @return The process ids.
+     * @return The processes.
      */
-    public org.fuin.porelo.runtime.PodmanProcesses processes() {
-        return podman();
+    public org.fuin.porelo.runtime.container.TaskProcesses processes() {
+        return runtime().processes();
+    }
+
+    /**
+     * Returns what the runtime needs of this machine and tells about it, from {@link #runtime()}.
+     *
+     * @return The host.
+     */
+    public org.fuin.porelo.runtime.container.RuntimeHost host() {
+        return runtime().host();
     }
 
     /**
@@ -963,6 +1030,6 @@ public record PoreloContext(
      * @return Runner.
      */
     public TaskRunner tasks() {
-        return new TaskRunner(runner, paths(), podman(), this::limits);
+        return new TaskRunner(runner, paths(), runtime(), this::limits);
     }
 }

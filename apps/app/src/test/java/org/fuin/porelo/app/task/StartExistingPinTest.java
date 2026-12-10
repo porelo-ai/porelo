@@ -973,11 +973,13 @@ class StartExistingPinTest {
                         paths.home());
         final PoreloContext context =
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> {
-                            throw new AssertionError("a start brought back must never attach");
-                        });
+                                runner,
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> {
+                                    throw new AssertionError(
+                                            "a start brought back must never attach");
+                                })
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path providers =
                 Files.createDirectories(context.paths().xdg().data().resolve("providers"));
         Files.writeString(

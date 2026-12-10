@@ -41,10 +41,13 @@ class TaskBaseTest {
                         dir);
         final var other = new org.fuin.porelo.testing.FakeCommandRunner();
         return new PoreloContext(
-                command ->
-                        command.program().equals("git") ? runner.run(command) : other.run(command),
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                args -> 0);
+                        command ->
+                                command.program().equals("git")
+                                        ? runner.run(command)
+                                        : other.run(command),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private Project project(String extra) {

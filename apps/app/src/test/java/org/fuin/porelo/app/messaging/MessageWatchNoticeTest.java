@@ -29,9 +29,10 @@ class MessageWatchNoticeTest {
                                 },
                         dir);
         return new PoreloContext(
-                new TransportTestRunner(),
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> 0);
+                        new TransportTestRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /**

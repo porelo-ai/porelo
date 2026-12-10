@@ -3,20 +3,20 @@ package org.fuin.porelo.app.task;
 import org.fuin.porelo.app.base.PoreloContext;
 
 /**
- * A task class that reaches the container runtime through its context, never naming it, as no new
- * class may; read only by {@code PodmanDependentsTest}.
+ * A task class that builds the container runtime itself, as none but the composition may; read only
+ * by {@code PodmanDependentsTest}.
  */
 public final class PlantedPodmanUser {
 
     private PlantedPodmanUser() {}
 
     /**
-     * Asks the context for its runtime.
+     * Builds a runtime over the context's runner.
      *
      * @param context The context.
      * @return The runtime, typed as nothing in particular.
      */
     public static Object reaches(final PoreloContext context) {
-        return context.podman();
+        return new org.fuin.porelo.runtime.Podman(context.runner());
     }
 }

@@ -233,7 +233,8 @@ class TaskTargetTest {
                                 ? new CommandResult(command, 0, listed, "")
                                 : real.run(command);
         context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         checkout = Files.createDirectories(dir.resolve("utils4j"));
         real.runOrFail(Command.of("git", "-C", checkout.toString(), "init", "-q"));
         new DefaultProject(context)

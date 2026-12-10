@@ -56,16 +56,17 @@ class KeyStockTest {
     void machine() throws Exception {
         context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(
-                                XdgPaths.of(
-                                        name ->
-                                                "XDG_RUNTIME_DIR".equals(name)
-                                                        ? dir.resolve("run").toString()
-                                                        : null,
-                                        dir.resolve("home")),
-                                dir.resolve("bin")),
-                        args -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(
+                                        XdgPaths.of(
+                                                name ->
+                                                        "XDG_RUNTIME_DIR".equals(name)
+                                                                ? dir.resolve("run").toString()
+                                                                : null,
+                                                dir.resolve("home")),
+                                        dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         context.vault().write(Map.of(), "passphrase".toCharArray());
         unlock();
         certifier = keygen("certifier");

@@ -47,4 +47,18 @@ public interface ContainerRuntime {
      * @return The facts.
      */
     RuntimeFacts facts();
+
+    /**
+     * Returns the role that tells a task's processes, as the host sees them.
+     *
+     * @return The processes.
+     */
+    TaskProcesses processes();
+
+    /**
+     * Returns what the runtime needs of this machine and tells about it.
+     *
+     * @return The host.
+     */
+    RuntimeHost host();
 }

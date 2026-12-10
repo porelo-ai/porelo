@@ -40,7 +40,8 @@ class TaskBuildsHelperTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         PlacedFixture.record(context, "uc");
         final Path clone = context.paths().projects().organizationClone("uc");
         Files.createDirectories(clone);

@@ -64,7 +64,8 @@ class BackupRestoreTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /** The gate this machine's context would use - never the real one. */
@@ -204,7 +205,8 @@ class BackupRestoreTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(racing, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0);
+                new PoreloContext(racing, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
 
         final BackupRestore.Result result =
                 BackupRestore.restore(context, "demo", bundle, false, true);

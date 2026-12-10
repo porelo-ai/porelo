@@ -250,7 +250,8 @@ public class PoreloCli implements Callable<Integer> {
         final Started started;
         try {
             // The first opening of a vault in this process moves what an older Porelo kept in it.
-            started = started(args, PoreloContext.real(OldForgeEntries.hook()));
+            started =
+                    started(args, PoreloContext.real(OldForgeEntries.hook(), Composition.RUNTIMES));
         } catch (final IllegalArgumentException ex) {
             System.err.println("porelo: " + ex.getMessage());
             System.exit(64);

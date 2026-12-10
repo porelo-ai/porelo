@@ -45,11 +45,12 @@ class LaunchCleanupTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> {
-                            throw new AssertionError("a clean-up must never attach");
-                        });
+                                runner,
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> {
+                                    throw new AssertionError("a clean-up must never attach");
+                                })
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         return new LaunchCleanup(context, port);
     }
 

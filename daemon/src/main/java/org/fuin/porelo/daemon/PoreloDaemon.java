@@ -385,7 +385,7 @@ public final class PoreloDaemon {
      */
     static void firstPodmanCall(final PoreloContext context, final java.io.PrintStream log) {
         try {
-            context.podman().startNamespace();
+            context.host().startNamespace();
         } catch (RuntimeException ex) {
             log.println("porelod: podman's first call failed: " + ex.getMessage());
             log.flush();
@@ -905,7 +905,9 @@ public final class PoreloDaemon {
         // credential is answered.
         final PoreloContext context =
                 checkedContext(
-                        PoreloContext.real(org.fuin.porelo.app.model.OldForgeEntries.hook()));
+                        PoreloContext.real(
+                                org.fuin.porelo.app.model.OldForgeEntries.hook(),
+                                org.fuin.porelo.app.Composition.RUNTIMES));
         try (Watches watches = watches(context, every, messages)) {
             serve(watches, every, messages);
         } catch (RuntimeException ex) {

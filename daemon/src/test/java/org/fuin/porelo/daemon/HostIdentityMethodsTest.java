@@ -63,7 +63,8 @@ class HostIdentityMethodsTest {
                                 },
                         dir);
         final PoreloContext made =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path organization = made.paths().xdg().config().resolve("organization.yml");
         Files.createDirectories(organization.getParent());
         Files.writeString(

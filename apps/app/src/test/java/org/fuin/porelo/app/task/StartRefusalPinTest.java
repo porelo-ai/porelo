@@ -790,14 +790,15 @@ class StartRefusalPinTest {
         final IllegalStateException failure = new IllegalStateException("marker");
         final PoreloContext context =
                 new PoreloContext(
-                        command -> {
-                            if (command.describe().startsWith("podman version")) {
-                                throw failure;
-                            }
-                            return runner.run(command);
-                        },
-                        original.paths(),
-                        original.exec());
+                                command -> {
+                                    if (command.describe().startsWith("podman version")) {
+                                        throw failure;
+                                    }
+                                    return runner.run(command);
+                                },
+                                original.paths(),
+                                original.exec())
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final TaskLaunch launch =
                 launch(context, request(projectFile(dir, MINIMAL)).dryRun(false).build());
 
@@ -964,14 +965,15 @@ class StartRefusalPinTest {
                         org.fuin.porelo.app.testsupport.SocketPaths.shortest(paths.runtime()),
                         paths.home());
         return new PoreloContext(
-                command -> {
-                    beforeCommand.accept(command);
-                    return runner.run(command);
-                },
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> {
-                    throw new AssertionError("a refused launch must never attach");
-                });
+                        command -> {
+                            beforeCommand.accept(command);
+                            return runner.run(command);
+                        },
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> {
+                            throw new AssertionError("a refused launch must never attach");
+                        })
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private static Path defaultWithSettings(

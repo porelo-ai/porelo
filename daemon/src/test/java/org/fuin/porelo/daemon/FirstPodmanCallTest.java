@@ -24,10 +24,11 @@ class FirstPodmanCallTest {
 
         PoreloDaemon.firstPodmanCall(
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
-                        arguments -> 0,
-                        name -> null),
+                                runner,
+                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                arguments -> 0,
+                                name -> null)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN),
                 new PrintStream(said, true, StandardCharsets.UTF_8));
 
         assertThat(runner.lines()).containsExactly("podman ps --quiet");

@@ -90,9 +90,10 @@ class HostVaultConnectionTest {
     void theDaemonHasFiveSecondsTimesTheServicesFactorToAnswer(@TempDir Path dir) {
         final PoreloContext context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
-                        args -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
 
         assertThat(((HostVaultConnection) context.hostVault()).timeout())
                 .as("at the factor 1.0")
@@ -174,16 +175,17 @@ class HostVaultConnectionTest {
                                 running ? "porelod /usr/bin/porelod\n" : "bash /bin/bash\n");
         final var context =
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(
-                                XdgPaths.of(
-                                        name ->
-                                                name.equals("XDG_RUNTIME_DIR")
-                                                        ? dir.resolve("run").toString()
-                                                        : null,
-                                        dir),
-                                dir.resolve("bin")),
-                        args -> 0);
+                                runner,
+                                new PoreloPaths(
+                                        XdgPaths.of(
+                                                name ->
+                                                        name.equals("XDG_RUNTIME_DIR")
+                                                                ? dir.resolve("run").toString()
+                                                                : null,
+                                                dir),
+                                        dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         context.vault().write(java.util.Map.of(), new byte[32]);
         if (action.equals("lock")) {
             final var out = new StringWriter();
@@ -340,6 +342,7 @@ class HostVaultConnectionTest {
                                 new FakeCommandRunner(),
                                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                                 args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .withHostVault(silent);
         final StringWriter output = new StringWriter();
         assertThat(VaultLockCommand.lock(context, new PrintWriter(output)))

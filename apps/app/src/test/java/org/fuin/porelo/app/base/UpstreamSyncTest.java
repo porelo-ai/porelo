@@ -32,7 +32,8 @@ class UpstreamSyncTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private Path project(Path dir) throws Exception {
@@ -125,7 +126,8 @@ class UpstreamSyncTest {
                 }.answering("remote.origin.url", "https://example.org/demo.git")
                         .answering("rev-list", "3");
         final PoreloContext context =
-                new PoreloContext(removing, context(dir).paths(), command -> 0);
+                new PoreloContext(removing, context(dir).paths(), command -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
 
         UpstreamSync.sync(context, "demo");
 

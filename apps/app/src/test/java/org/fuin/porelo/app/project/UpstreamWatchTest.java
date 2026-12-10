@@ -176,7 +176,8 @@ class UpstreamWatchTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private static UpstreamRecords records(Path dir) {

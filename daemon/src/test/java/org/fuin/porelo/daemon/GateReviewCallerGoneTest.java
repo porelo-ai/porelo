@@ -179,7 +179,8 @@ class GateReviewCallerGoneTest {
         final ProcessCommandRunner real = new ProcessCommandRunner(Duration.ofMinutes(1));
         final PoreloPaths paths = new PoreloPaths(xdg, dir.resolve("bin"));
         final PoreloContext context =
-                new PoreloContext(command -> answer(command, real, pid), paths, arguments -> 0);
+                new PoreloContext(command -> answer(command, real, pid), paths, arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         // The gate reads only a mirror this machine holds.
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.app.model.GateSupport.byName(context, "uc");

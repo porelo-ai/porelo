@@ -40,9 +40,10 @@ class DoctorCommandTest {
     private PoreloContext context(Path dir, Path hooks, Path packagedHooks, Path packagedAgents) {
         final XdgPaths xdg = XdgPaths.of(name -> null, dir);
         return new PoreloContext(
-                new TransportTestRunner(),
-                new PoreloPaths(xdg, hooks, packagedHooks, packagedAgents),
-                arguments -> 0);
+                        new TransportTestRunner(),
+                        new PoreloPaths(xdg, hooks, packagedHooks, packagedAgents),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private String doctor(PoreloContext context) {
@@ -241,9 +242,10 @@ class DoctorCommandTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
-                        arguments -> 0));
+                                runner,
+                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
         final java.util.function.Function<
                         java.io.IOException, java.util.function.Supplier<List<String>>>
                 refusing =
@@ -326,9 +328,10 @@ class DoctorCommandTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        new TransportTestRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0));
+                                new TransportTestRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
 
         assertThat(doctor.probes())
                 .filteredOn(probe -> "transports".equals(probe.name()))
@@ -359,9 +362,10 @@ class DoctorCommandTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        new TransportTestRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0));
+                                new TransportTestRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
 
         assertThat(doctor.probes())
                 .filteredOn(probe -> "message filter".equals(probe.name()))
@@ -402,9 +406,10 @@ class DoctorCommandTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        new TransportTestRunner().failing("describe", 3, "no"),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0));
+                                new TransportTestRunner().failing("describe", 3, "no"),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
 
         assertThat(doctor.probes())
                 .filteredOn(probe -> "transports".equals(probe.name()))
@@ -443,15 +448,22 @@ class DoctorCommandTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        new TransportTestRunner()
-                                .answering(
-                                        "local/adapter " + TransportTestRunner.HANDED + " describe",
-                                        "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}")
-                                .answering(
-                                        "old/adapter " + TransportTestRunner.HANDED + " describe",
-                                        "{\"scheme\":\"old\",\"poll\":true}"),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0));
+                                new TransportTestRunner()
+                                        .answering(
+                                                "local/adapter "
+                                                        + TransportTestRunner.HANDED
+                                                        + " describe",
+                                                "{"
+                                                        + TransportFixture.SERVICES
+                                                        + "\"scheme\":\"local\"}")
+                                        .answering(
+                                                "old/adapter "
+                                                        + TransportTestRunner.HANDED
+                                                        + " describe",
+                                                "{\"scheme\":\"old\",\"poll\":true}"),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
 
         assertThat(doctor.probes())
                 .filteredOn(probe -> "transports".equals(probe.name()))
@@ -494,14 +506,17 @@ class DoctorCommandTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        new TransportTestRunner()
-                                .answering(
-                                        "old/adapter " + TransportTestRunner.HANDED + " describe",
-                                        "{\"adapter\":\"\u001b]0;x\u0007"
-                                                + "y".repeat(4000)
-                                                + "\",\"scheme\":\"old\"}"),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0));
+                                new TransportTestRunner()
+                                        .answering(
+                                                "old/adapter "
+                                                        + TransportTestRunner.HANDED
+                                                        + " describe",
+                                                "{\"adapter\":\"\u001b]0;x\u0007"
+                                                        + "y".repeat(4000)
+                                                        + "\",\"scheme\":\"old\"}"),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
 
         assertThat(doctor.probes())
                 .filteredOn(probe -> "transports".equals(probe.name()))
@@ -543,29 +558,38 @@ class DoctorCommandTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        new TransportTestRunner()
-                                .answering(
-                                        "local/adapter " + TransportTestRunner.HANDED + " describe",
-                                        "{"
-                                                + TransportFixture.SERVICES
-                                                + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
-                                .answering(
-                                        "room/adapter " + TransportTestRunner.HANDED + " describe",
-                                        "{"
-                                                + TransportFixture.SERVICES
-                                                + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
-                                                + "\"secrets\":\"input\"}")
-                                .answering(
-                                        "plain/adapter " + TransportTestRunner.HANDED + " describe",
-                                        "{" + TransportFixture.SERVICES + "\"scheme\":\"plain\"}")
-                                .failing(
-                                        "broken/adapter "
-                                                + TransportTestRunner.HANDED
-                                                + " describe",
-                                        3,
-                                        "no"),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0));
+                                new TransportTestRunner()
+                                        .answering(
+                                                "local/adapter "
+                                                        + TransportTestRunner.HANDED
+                                                        + " describe",
+                                                "{"
+                                                        + TransportFixture.SERVICES
+                                                        + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
+                                        .answering(
+                                                "room/adapter "
+                                                        + TransportTestRunner.HANDED
+                                                        + " describe",
+                                                "{"
+                                                        + TransportFixture.SERVICES
+                                                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
+                                                        + "\"secrets\":\"input\"}")
+                                        .answering(
+                                                "plain/adapter "
+                                                        + TransportTestRunner.HANDED
+                                                        + " describe",
+                                                "{"
+                                                        + TransportFixture.SERVICES
+                                                        + "\"scheme\":\"plain\"}")
+                                        .failing(
+                                                "broken/adapter "
+                                                        + TransportTestRunner.HANDED
+                                                        + " describe",
+                                                3,
+                                                "no"),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
 
         assertThat(doctor.probes())
                 .filteredOn(probe -> "transports".equals(probe.name()))
@@ -608,20 +632,25 @@ class DoctorCommandTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        new TransportTestRunner()
-                                .answering(
-                                        "local/adapter " + TransportTestRunner.HANDED + " describe",
-                                        "{"
-                                                + TransportFixture.SERVICES
-                                                + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
-                                .answering(
-                                        "room/adapter " + TransportTestRunner.HANDED + " describe",
-                                        "{"
-                                                + TransportFixture.SERVICES
-                                                + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
-                                                + "\"secrets\":\"input\"}"),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0));
+                                new TransportTestRunner()
+                                        .answering(
+                                                "local/adapter "
+                                                        + TransportTestRunner.HANDED
+                                                        + " describe",
+                                                "{"
+                                                        + TransportFixture.SERVICES
+                                                        + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
+                                        .answering(
+                                                "room/adapter "
+                                                        + TransportTestRunner.HANDED
+                                                        + " describe",
+                                                "{"
+                                                        + TransportFixture.SERVICES
+                                                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
+                                                        + "\"secrets\":\"input\"}"),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
 
         assertThat(doctor.probes())
                 .filteredOn(probe -> "transports".equals(probe.name()))
@@ -661,6 +690,7 @@ class DoctorCommandTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .withAccount(
                                 AccountConfig.read(
                                         new java.io.StringReader("limits:\n  machines: 3\n"),
@@ -701,8 +731,8 @@ class DoctorCommandTest {
         final XdgPaths xdg = XdgPaths.of(name -> null, dir);
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
-                new PoreloContext(
-                        runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0));
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
 
         assertThat(doctor.probes())
                 .filteredOn(probe -> "rootless network".equals(probe.name()))

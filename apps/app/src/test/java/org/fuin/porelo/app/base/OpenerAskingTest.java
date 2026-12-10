@@ -125,7 +125,8 @@ class OpenerAskingTest {
                         .readingAccount();
 
         // A command that needs no limit never fails on a bad file; only the first limit used does.
-        assertThat(context.podman()).isNotNull();
+        assertThat(context.withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN).runtime())
+                .isNotNull();
         org.assertj.core.api.Assertions.assertThatThrownBy(context::limits)
                 .isInstanceOf(IllegalArgumentException.class);
     }

@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Keeps a new dependent of the container runtime out of every class outside {@code
  * org.fuin.porelo.runtime}: a class depends on {@code Podman} when it names it or one of its nested
- * types, or when it calls, or refers to, a method or constructor that hands one back, as {@code
- * PoreloContext.podman()} does. Classes nested in one count for the top-level class they sit in.
+ * types, or when it calls, or refers to, a method or constructor that hands one back. Classes
+ * nested in one count for the top-level class they sit in.
  *
  * <p>Every top-level class that depends on it today is a frozen exception, named by its class; a
  * class named here that no longer depends on it fails, and the list is bounded at today's size, so
@@ -31,23 +31,13 @@ class PodmanDependentsTest {
     private static final String PODMAN = RUNTIME + ".Podman";
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 9;
+    private static final int FROZEN_BOUND = 1;
 
-    /** The top-level classes that depend on the runtime today: they only go. */
-    private static final Set<String> FROZEN =
-            Set.of(
-                    "org.fuin.porelo.app.MachineReadiness",
-                    "org.fuin.porelo.app.base.PoreloContext",
-                    "org.fuin.porelo.app.base.TaskRunner",
-                    "org.fuin.porelo.app.model.AgentEnding",
-                    "org.fuin.porelo.app.task.GateWiring",
-                    "org.fuin.porelo.app.task.TaskStopper",
-                    "org.fuin.porelo.app.vault.AgentLogin",
-                    "org.fuin.porelo.daemon.AgentMethods",
-                    "org.fuin.porelo.daemon.PoreloDaemon");
+    /** The one class outside the runtime that builds it: the programs' composition. */
+    private static final Set<String> FROZEN = Set.of("org.fuin.porelo.app.Composition");
 
     /** A known dependent, which the rule must find. */
-    private static final String KNOWN_HIT = "org.fuin.porelo.app.base.PoreloContext";
+    private static final String KNOWN_HIT = "org.fuin.porelo.app.Composition";
 
     @Test
     void noClassOutsideTheRuntimeDependsOnPodmanBeyondTheFrozenOnes() {
@@ -94,7 +84,7 @@ class PodmanDependentsTest {
     }
 
     @Test
-    void aPlantedTaskClassThatCallsTheContextsRuntimeFails() {
+    void aPlantedTaskClassThatBuildsTheRuntimeFails() {
         final String file = PlantedPodmanUser.class.getName().replace('.', '/') + ".class";
         final JavaClasses planted =
                 new ClassFileImporter()

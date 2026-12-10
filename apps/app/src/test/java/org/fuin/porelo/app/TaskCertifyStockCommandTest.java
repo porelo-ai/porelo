@@ -57,17 +57,18 @@ class TaskCertifyStockCommandTest {
                 .isZero();
         context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(
-                                XdgPaths.of(
-                                        name ->
-                                                "XDG_RUNTIME_DIR".equals(name)
-                                                        ? dir.resolve("run").toString()
-                                                        : null,
-                                        dir.resolve("home")),
-                                dir.resolve("bin")),
-                        args -> 0,
-                        name -> "SSH_AUTH_SOCK".equals(name) ? socket.toString() : null);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(
+                                        XdgPaths.of(
+                                                name ->
+                                                        "XDG_RUNTIME_DIR".equals(name)
+                                                                ? dir.resolve("run").toString()
+                                                                : null,
+                                                dir.resolve("home")),
+                                        dir.resolve("bin")),
+                                args -> 0,
+                                name -> "SSH_AUTH_SOCK".equals(name) ? socket.toString() : null)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         PlacedFixture.place(
                 context,
                 "demo",

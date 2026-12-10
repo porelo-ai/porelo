@@ -51,19 +51,20 @@ class WorkspaceSetupTest {
                         dir);
         final var other = new org.fuin.porelo.testing.FakeCommandRunner();
         return new PoreloContext(
-                command ->
-                        command.arguments().stream().anyMatch(each -> each.contains(UNMET))
-                                ? new org.fuin.porelo.core.process.CommandResult(
-                                        command,
-                                        128,
-                                        "",
-                                        "Host key verification failed.\nfatal: Could not read"
-                                                + " from remote repository.")
-                                : List.of("git", "tar", "sh").contains(command.program())
-                                        ? runner.run(command.withEnvironment(GIT))
-                                        : other.run(command),
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                args -> 0);
+                        command ->
+                                command.arguments().stream().anyMatch(each -> each.contains(UNMET))
+                                        ? new org.fuin.porelo.core.process.CommandResult(
+                                                command,
+                                                128,
+                                                "",
+                                                "Host key verification failed.\nfatal: Could not read"
+                                                        + " from remote repository.")
+                                        : List.of("git", "tar", "sh").contains(command.program())
+                                                ? runner.run(command.withEnvironment(GIT))
+                                                : other.run(command),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private String git(Path in, String... args) {
@@ -236,15 +237,16 @@ class WorkspaceSetupTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        commands,
-                        new PoreloPaths(
-                                xdg,
-                                dir.resolve("bin"),
-                                dir.resolve("hooks"),
-                                dir.resolve("agents"),
-                                host.resolve("porelo-host"),
-                                host),
-                        args -> 0);
+                                commands,
+                                new PoreloPaths(
+                                        xdg,
+                                        dir.resolve("bin"),
+                                        dir.resolve("hooks"),
+                                        dir.resolve("agents"),
+                                        host.resolve("porelo-host"),
+                                        host),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         Files.createDirectories(host.resolve("organization/projects"));
         Files.writeString(
                 host.resolve("organization/projects/shop.json"),

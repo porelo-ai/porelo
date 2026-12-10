@@ -35,9 +35,10 @@ class TalkReadCommandTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox("porelo-p-t"));
         mailbox.create();
         Files.writeString(

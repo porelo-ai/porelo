@@ -81,7 +81,9 @@ class MessageWatchLoopsTest {
                                     default -> null;
                                 },
                         dir);
-        context = new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+        context =
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path adapter =
                 org.fuin.porelo.testing.Adapters.file(
                         context.paths().xdg().data().resolve("adapters"), "room");

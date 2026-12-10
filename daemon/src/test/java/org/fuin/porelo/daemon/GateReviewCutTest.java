@@ -590,7 +590,8 @@ class GateReviewCutTest {
                                 },
                         dir);
         final PoreloPaths paths = new PoreloPaths(xdg, dir.resolve("bin"));
-        return new PoreloContext(routed(paths), paths, arguments -> 0);
+        return new PoreloContext(routed(paths), paths, arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /** The fake runner, except for the gate's own Git, which reaches its real mirror. */

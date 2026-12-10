@@ -779,10 +779,11 @@ public class TaskRunCommandTest {
                         SocketPaths.shortest(xdg.runtime()),
                         xdg.home());
         return new PoreloContext(
-                context.runner(),
-                new PoreloPaths(shortSockets, dir.resolve("bin")),
-                context.exec(),
-                context.environment());
+                        context.runner(),
+                        new PoreloPaths(shortSockets, dir.resolve("bin")),
+                        context.exec(),
+                        context.environment())
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private PoreloContext refusingProviderContext(Path dir, boolean stored) throws IOException {
@@ -1475,38 +1476,42 @@ public class TaskRunCommandTest {
         final var git = new org.fuin.porelo.core.process.ProcessCommandRunner();
         made = paths;
         return new PoreloContext(
-                command ->
-                        command.program().equals("git")
-                                        && command.arguments().stream()
-                                                .anyMatch(
-                                                        argument ->
-                                                                argument.startsWith(
-                                                                        paths.xdg()
-                                                                                        .data()
-                                                                                        .resolve(
-                                                                                                "mirrors")
-                                                                                + "/"))
-                                ? git.run(
-                                        command.withEnvironment(
-                                                java.util.Map.of(
-                                                        "GIT_CONFIG_GLOBAL",
-                                                        "/dev/null",
-                                                        "GIT_CONFIG_NOSYSTEM",
-                                                        "1")))
-                                : beforeEach(command),
-                paths,
-                arguments -> {
-                    execCalls.add(arguments);
-                    if (execDies) {
-                        // Stands in for the session dying under the command. A signal cannot be
-                        // sent in a unit test, but it lands on the same branch: the line recording
-                        // a clean exit is never reached, so the teardown runs with the value it was
-                        // armed with.
-                        throw new IllegalStateException("the session died");
-                    }
-                    return execExit;
-                },
-                environment);
+                        command ->
+                                command.program().equals("git")
+                                                && command.arguments().stream()
+                                                        .anyMatch(
+                                                                argument ->
+                                                                        argument.startsWith(
+                                                                                paths.xdg()
+                                                                                                .data()
+                                                                                                .resolve(
+                                                                                                        "mirrors")
+                                                                                        + "/"))
+                                        ? git.run(
+                                                command.withEnvironment(
+                                                        java.util.Map.of(
+                                                                "GIT_CONFIG_GLOBAL",
+                                                                "/dev/null",
+                                                                "GIT_CONFIG_NOSYSTEM",
+                                                                "1")))
+                                        : beforeEach(command),
+                        paths,
+                        arguments -> {
+                            execCalls.add(arguments);
+                            if (execDies) {
+                                // Stands in for the session dying under the command. A signal
+                                // cannot be
+                                // sent in a unit test, but it lands on the same branch: the line
+                                // recording
+                                // a clean exit is never reached, so the teardown runs with the
+                                // value it was
+                                // armed with.
+                                throw new IllegalStateException("the session died");
+                            }
+                            return execExit;
+                        },
+                        environment)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /** The hook binaries without the descriptors: what 'apt install' leaves behind. */
@@ -12334,6 +12339,7 @@ public class TaskRunCommandTest {
         // a developer's machine and asserts something else where there is no terminal.
         assertThat(
                         new PoreloContext(runner, NoAccount.context().paths(), arguments -> 0)
+                                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                                 .environment()
                                 .apply("TERM"))
                 .isNull();
@@ -13726,6 +13732,7 @@ public class TaskRunCommandTest {
                                     return 0;
                                 },
                                 prepared.environment())
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
         runner.answering("container inspect", "0123456789abcdef");
         final int exit =

@@ -64,7 +64,8 @@ class TaskLifecycleCommandsTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /**
@@ -1418,12 +1419,13 @@ class TaskLifecycleCommandsTest {
         // The gate runs Git through the context; only the container runtime is fake here.
         final PoreloContext context =
                 new PoreloContext(
-                        command ->
-                                command.program().equals("git")
-                                        ? git.run(command)
-                                        : machine.runner().run(command),
-                        machine.paths(),
-                        machine.exec());
+                                command ->
+                                        command.program().equals("git")
+                                                ? git.run(command)
+                                                : machine.runner().run(command),
+                                machine.paths(),
+                                machine.exec())
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final java.util.function.Consumer<String[]> inCheckout =
                 arguments -> {
                     final java.util.List<String> all =

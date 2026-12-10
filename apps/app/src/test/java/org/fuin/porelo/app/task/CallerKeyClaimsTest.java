@@ -418,10 +418,11 @@ class CallerKeyClaimsTest {
                         org.fuin.porelo.app.testsupport.SocketPaths.shortest(paths.runtime()),
                         paths.home());
         return new PoreloContext(
-                runner,
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> {
-                    throw new AssertionError("a start refused must never attach");
-                });
+                        runner,
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> {
+                            throw new AssertionError("a start refused must never attach");
+                        })
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 }

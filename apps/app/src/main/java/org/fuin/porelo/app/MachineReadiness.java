@@ -709,7 +709,7 @@ public final class MachineReadiness {
      */
     private Probe rootlessNetwork() {
         final String name = "rootless network";
-        final java.util.Optional<String> backend = context.podman().rootlessNetworkCmd();
+        final java.util.Optional<String> backend = context.host().rootlessNetwork();
         if (backend.isEmpty()) {
             return Probe.unknown(
                     name,
@@ -1029,7 +1029,7 @@ public final class MachineReadiness {
     private Probe podmanVersion() {
         final String name = "podman";
         final java.util.Optional<org.fuin.porelo.runtime.StalePause> stale =
-                context.podman().stalePause();
+                context.host().stalePause();
         if (stale.isPresent()) {
             return Probe.missing(name, stale.get().problem(), stale.get().action());
         }

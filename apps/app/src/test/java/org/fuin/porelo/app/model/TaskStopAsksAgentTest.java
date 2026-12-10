@@ -73,13 +73,14 @@ class TaskStopAsksAgentTest {
                         dir);
         context =
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(
-                                xdg,
-                                dir.resolve("bin"),
-                                dir.resolve("no-hooks"),
-                                dir.resolve("no-agents")),
-                        arguments -> 0);
+                                runner,
+                                new PoreloPaths(
+                                        xdg,
+                                        dir.resolve("bin"),
+                                        dir.resolve("no-hooks"),
+                                        dir.resolve("no-agents")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         saw = dir.resolve("saw");
         final Path agents = Files.createDirectories(xdg.data().resolve("adapters"));
         final Path definition = agents.resolve("asker.yaml");

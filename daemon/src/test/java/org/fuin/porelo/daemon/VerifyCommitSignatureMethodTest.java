@@ -51,9 +51,10 @@ class VerifyCommitSignatureMethodTest {
                         home);
         final PoreloContext context =
                 new PoreloContext(
-                        new ProcessCommandRunner(),
-                        new PoreloPaths(xdg, home.resolve("bin")),
-                        args -> 0);
+                                new ProcessCommandRunner(),
+                                new PoreloPaths(xdg, home.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"));
         Thread.ofVirtual().start(server);
         client = new VarlinkClient(server.socketPath());

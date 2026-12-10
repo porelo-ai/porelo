@@ -77,7 +77,7 @@ class RealAccountRefusedTest {
                         real::opener,
                         real::hooks,
                         real::tasks,
-                        real::podman,
+                        real::runtime,
                         real::agents,
                         real::providers,
                         real::credentialRegistry,

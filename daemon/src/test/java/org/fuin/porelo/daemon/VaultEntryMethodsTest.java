@@ -51,9 +51,10 @@ class VaultEntryMethodsTest {
                         dir);
         final PoreloContext made =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         return asking ? made.asking(prompt -> PASSPHRASE.clone()) : made;
     }
 

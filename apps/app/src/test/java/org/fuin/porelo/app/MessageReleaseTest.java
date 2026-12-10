@@ -136,9 +136,10 @@ class MessageReleaseTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        new org.fuin.porelo.testing.FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new org.fuin.porelo.testing.FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.core.project.ProjectReader.read(
                         new java.io.StringReader(

@@ -55,9 +55,10 @@ class PoreloDaemonTest {
                                 },
                         dir);
         return new PoreloContext(
-                routed(new PoreloPaths(xdg, dir.resolve("bin"))),
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> 0);
+                        routed(new PoreloPaths(xdg, dir.resolve("bin"))),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /**
@@ -3709,21 +3710,23 @@ class PoreloDaemonTest {
         final PoreloContext base = context(dir);
         final PoreloContext context =
                 new PoreloContext(
-                        command -> {
-                            final var result = runner.run(command);
-                            if (!command.describe().contains("{{.State.Status}}")) return result;
-                            final String id = command.arguments().getLast();
-                            final boolean stopped =
-                                    runner.lines().stream()
-                                            .anyMatch(
-                                                    line ->
-                                                            line.startsWith("podman stop ")
-                                                                    && line.endsWith(id));
-                            return new org.fuin.porelo.core.process.CommandResult(
-                                    command, 0, stopped ? "exited" : "running", "");
-                        },
-                        base.paths(),
-                        base.exec());
+                                command -> {
+                                    final var result = runner.run(command);
+                                    if (!command.describe().contains("{{.State.Status}}"))
+                                        return result;
+                                    final String id = command.arguments().getLast();
+                                    final boolean stopped =
+                                            runner.lines().stream()
+                                                    .anyMatch(
+                                                            line ->
+                                                                    line.startsWith("podman stop ")
+                                                                            && line.endsWith(id));
+                                    return new org.fuin.porelo.core.process.CommandResult(
+                                            command, 0, stopped ? "exited" : "running", "");
+                                },
+                                base.paths(),
+                                base.exec())
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         recorded(context, "porelo-uc-shell-1", "uc", "shell-1", "111111111111");
         recorded(context, "porelo-uc-other-2", "uc", "other-2", "222222222222");
         servingContext(
@@ -3819,9 +3822,11 @@ class PoreloDaemonTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(xdg, dir.resolve("bin"), dir.resolve("hooks"), packaged),
-                        arguments -> 0);
+                                runner,
+                                new PoreloPaths(
+                                        xdg, dir.resolve("bin"), dir.resolve("hooks"), packaged),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
 
         servingContext(
                 context,
@@ -5183,46 +5188,51 @@ class PoreloDaemonTest {
                 new java.util.concurrent.atomic.AtomicBoolean();
         final PoreloContext reading =
                 new PoreloContext(
-                        command -> {
-                            if (race
-                                    && command.arguments().contains("--numstat")
-                                    && pushed.compareAndSet(false, true)) {
-                                try {
-                                    Files.writeString(work.resolve("unseen.txt"), "unseen\n");
-                                } catch (java.io.IOException ex) {
-                                    throw new java.io.UncheckedIOException(ex);
-                                }
-                                in.accept(work, new String[] {"add", "."});
-                                in.accept(
-                                        work,
-                                        new String[] {
-                                            "commit", "-q", "-m", "pushed during review"
-                                        });
-                                in.accept(
-                                        work,
-                                        new String[] {
-                                            "push",
-                                            "-q",
-                                            gate.mirror().toString(),
-                                            "HEAD:refs/porelo/incoming/t"
-                                        });
-                                final String moved =
-                                        git.runOrFail(
-                                                        org.fuin.porelo.core.process.Command.of(
-                                                                "git",
-                                                                "-C",
-                                                                work.toString(),
-                                                                "rev-parse",
-                                                                "HEAD"))
-                                                .trimmedOutput();
-                                in.accept(
-                                        gate.mirror(),
-                                        new String[] {"update-ref", "refs/heads/main", moved});
-                            }
-                            return context.runner().run(command);
-                        },
-                        context.paths(),
-                        args -> 0);
+                                command -> {
+                                    if (race
+                                            && command.arguments().contains("--numstat")
+                                            && pushed.compareAndSet(false, true)) {
+                                        try {
+                                            Files.writeString(
+                                                    work.resolve("unseen.txt"), "unseen\n");
+                                        } catch (java.io.IOException ex) {
+                                            throw new java.io.UncheckedIOException(ex);
+                                        }
+                                        in.accept(work, new String[] {"add", "."});
+                                        in.accept(
+                                                work,
+                                                new String[] {
+                                                    "commit", "-q", "-m", "pushed during review"
+                                                });
+                                        in.accept(
+                                                work,
+                                                new String[] {
+                                                    "push",
+                                                    "-q",
+                                                    gate.mirror().toString(),
+                                                    "HEAD:refs/porelo/incoming/t"
+                                                });
+                                        final String moved =
+                                                git.runOrFail(
+                                                                org.fuin.porelo.core.process.Command
+                                                                        .of(
+                                                                                "git",
+                                                                                "-C",
+                                                                                work.toString(),
+                                                                                "rev-parse",
+                                                                                "HEAD"))
+                                                        .trimmedOutput();
+                                        in.accept(
+                                                gate.mirror(),
+                                                new String[] {
+                                                    "update-ref", "refs/heads/main", moved
+                                                });
+                                    }
+                                    return context.runner().run(command);
+                                },
+                                context.paths(),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         servingContext(
                 reading,
                 dir,
@@ -5694,7 +5704,12 @@ class PoreloDaemonTest {
         final PoreloContext hooked = hooked(dir);
         final PoreloContext context =
                 new PoreloContext(
-                        routed(hooked.paths()), hooked.paths(), arguments -> 0, name -> null, true);
+                                routed(hooked.paths()),
+                                hooked.paths(),
+                                arguments -> 0,
+                                name -> null,
+                                true)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final org.fuin.porelo.core.process.ProcessCommandRunner git =
                 new org.fuin.porelo.core.process.ProcessCommandRunner();
         final java.util.function.BiConsumer<Path, String[]> in =
@@ -5810,22 +5825,26 @@ class PoreloDaemonTest {
         final PoreloContext hooked = hooked(dir);
         final PoreloContext context =
                 new PoreloContext(
-                        // The mirror is real: reading main and asking it for its default branch
-                        // and project file go to git, everything else to the recording runner.
-                        command ->
-                                (command.program().equals("sh")
-                                                        && command.arguments()
-                                                                .contains("porelo-read-main"))
-                                                || (command.program().equals("git")
-                                                        && command.arguments()
-                                                                .contains(
-                                                                        dir.resolve(
-                                                                                        "data/porelo/mirrors/uc.git")
-                                                                                .toString()))
-                                        ? git.run(command)
-                                        : routed(hooked.paths()).run(command),
-                        hooked.paths(),
-                        arguments -> 0);
+                                // The mirror is real: reading main and asking it for its default
+                                // branch
+                                // and project file go to git, everything else to the recording
+                                // runner.
+                                command ->
+                                        (command.program().equals("sh")
+                                                                && command.arguments()
+                                                                        .contains(
+                                                                                "porelo-read-main"))
+                                                        || (command.program().equals("git")
+                                                                && command.arguments()
+                                                                        .contains(
+                                                                                dir.resolve(
+                                                                                                "data/porelo/mirrors/uc.git")
+                                                                                        .toString()))
+                                                ? git.run(command)
+                                                : routed(hooked.paths()).run(command),
+                                hooked.paths(),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         projectFile(dir);
         final Path upstream = Files.createDirectories(dir.resolve("upstream"));
         final Map<String, String> environment =
@@ -6173,7 +6192,12 @@ class PoreloDaemonTest {
         final PoreloContext hooked = hooked(dir);
         final PoreloContext context =
                 new PoreloContext(
-                        routed(hooked.paths()), hooked.paths(), arguments -> 0, name -> null, true);
+                                routed(hooked.paths()),
+                                hooked.paths(),
+                                arguments -> 0,
+                                name -> null,
+                                true)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path checkout = Files.createDirectories(dir.resolve("app"));
         final org.fuin.porelo.core.process.ProcessCommandRunner git =
                 new org.fuin.porelo.core.process.ProcessCommandRunner();

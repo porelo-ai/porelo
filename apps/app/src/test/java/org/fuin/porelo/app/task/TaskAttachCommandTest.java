@@ -56,12 +56,13 @@ class TaskAttachCommandTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        command -> {
-                            attached.addAll(command);
-                            return execExit;
-                        });
+                                runner,
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                command -> {
+                                    attached.addAll(command);
+                                    return execExit;
+                                })
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         LegacyTaskFixture.record(context, "porelo-uc-shell-1", "uc", "a1b2c3d4e5f6");
         LegacyTaskFixture.record(
                 context, "porelo-offlineproj-shell-1", "offlineproj", "a1b2c3d4e5f6");

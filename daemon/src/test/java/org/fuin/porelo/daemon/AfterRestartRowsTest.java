@@ -179,6 +179,7 @@ class AfterRestartRowsTest {
                                         + "\tExited (137)\t\t\tp\tguarded\tr\t\t"
                                         + "2".repeat(12)
                                         + "\n");
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 }

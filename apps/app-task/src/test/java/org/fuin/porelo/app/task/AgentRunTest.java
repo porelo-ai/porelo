@@ -50,11 +50,12 @@ class AgentRunTest {
                         dir.resolve("run"),
                         dir);
         return new PoreloContext(
-                runner,
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> {
-                    throw new AssertionError("a run must never attach");
-                });
+                        runner,
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> {
+                            throw new AssertionError("a run must never attach");
+                        })
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private static LaunchRequest.Builder request(final Path dir) {

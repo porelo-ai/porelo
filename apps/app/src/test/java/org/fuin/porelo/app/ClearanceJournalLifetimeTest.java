@@ -33,7 +33,8 @@ class ClearanceJournalLifetimeTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         TaskIdentityFixture.record(
                 context.paths(), "porelo-uc-shell", "uc", "shell", "a".repeat(64));
         return context;

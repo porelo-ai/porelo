@@ -95,7 +95,7 @@
             <version>${porelo.version}</version>
             <scope>test</scope>
         </dependency>
-        <!-- test: the container runtime in memory, for tests of the areas. -->
+        <!-- test: the container runtime in memory, and podman over a test's own runner. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-runtime</artifactId>

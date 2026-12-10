@@ -93,8 +93,8 @@ class PruneTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(
-                commands, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        return new PoreloContext(commands, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -662,6 +662,7 @@ class PruneTest {
                                                 dir),
                                         dir.resolve("bin")),
                                 arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .asking(prompt -> passphrase.clone());
         Files.createDirectories(context.vault().path().getParent());
         TaskIdentityFixture.record(context.paths(), "porelo-p-gone", "p", "gone", "a".repeat(64));

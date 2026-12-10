@@ -168,9 +168,12 @@ class TaskStateTest {
     private PoreloContext identities(String listed) {
         final PoreloContext base = context();
         return new PoreloContext(
-                command -> new org.fuin.porelo.core.process.CommandResult(command, 0, listed, ""),
-                base.paths(),
-                arguments -> 0);
+                        command ->
+                                new org.fuin.porelo.core.process.CommandResult(
+                                        command, 0, listed, ""),
+                        base.paths(),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private void identityRecord(PoreloContext context, String container, String project)
@@ -402,7 +405,10 @@ class TaskStateTest {
                                 },
                         dir);
         return new PoreloContext(
-                new FakeCommandRunner(), new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                        new FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private Path runningTask(PoreloContext context) throws IOException {

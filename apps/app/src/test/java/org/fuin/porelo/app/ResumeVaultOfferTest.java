@@ -78,6 +78,7 @@ class ResumeVaultOfferTest {
                         dir);
         context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .asking(prompt);
         java.nio.file.Files.createDirectories(context.vault().path().getParent());
         context.vault()

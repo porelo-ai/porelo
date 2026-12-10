@@ -45,7 +45,8 @@ class RunningClearanceTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /** A task that exists, with a profile and a sidecar, as a started one has. */

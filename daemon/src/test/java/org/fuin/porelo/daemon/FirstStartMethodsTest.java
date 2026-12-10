@@ -144,7 +144,9 @@ class FirstStartMethodsTest {
                                     default -> null;
                                 },
                         dir);
-        context = new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+        context =
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         checkout = Files.createDirectories(dir.resolve("work/shop")).toRealPath();
         runner.answering("--show-toplevel", checkout.toString());
         runner.answering("get-url origin", "https://forge.example/acme/shop.git");

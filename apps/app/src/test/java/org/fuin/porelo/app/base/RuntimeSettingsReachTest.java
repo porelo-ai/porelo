@@ -29,7 +29,9 @@ class RuntimeSettingsReachTest {
                 context().recognizingTasks().withLimits(LimitFactors.parse("machines=2"));
         Sidecar.recordId(context.paths().tasks().containerState("porelo-p-real"), "a1b2c3d4e5f6");
 
-        context.podman().stop("porelo-p-real");
+        context.withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                .containers()
+                .stop("porelo-p-real");
 
         assertThat(runner.only(" stop ").arguments())
                 .containsExactly("podman", "stop", "--time", "10", "a1b2c3d4e5f6");
@@ -41,7 +43,9 @@ class RuntimeSettingsReachTest {
         final PoreloContext context = context().recognizingTasks();
         Sidecar.recordId(context.paths().tasks().containerState("porelo-p-real"), "a1b2c3d4e5f6");
 
-        context.podman().start("porelo-p-real");
+        context.withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                .containers()
+                .start("porelo-p-real");
 
         assertThat(runner.only(" start ").environment())
                 .containsEntry(
@@ -71,6 +75,7 @@ class RuntimeSettingsReachTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 }

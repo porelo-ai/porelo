@@ -66,9 +66,10 @@ class RejectThreadsTest {
                                 },
                         dir);
         return new PoreloContext(
-                new org.fuin.porelo.testing.FakeCommandRunner(),
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> 0);
+                        new org.fuin.porelo.testing.FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     @org.junit.jupiter.api.BeforeEach

@@ -44,22 +44,25 @@ class StartProgressReviewTest {
 
     private PoreloContext context(CommandRunner runner) {
         return new PoreloContext(
-                runner,
-                new PoreloPaths(
-                        XdgPaths.of(
-                                name ->
-                                        switch (name) {
-                                            case "XDG_CONFIG_HOME" ->
-                                                    dir.resolve("config").toString();
-                                            case "XDG_DATA_HOME" -> dir.resolve("data").toString();
-                                            case "XDG_STATE_HOME" ->
-                                                    dir.resolve("state").toString();
-                                            case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
-                                            default -> null;
-                                        },
-                                dir),
-                        dir.resolve("bin")),
-                arguments -> 0);
+                        runner,
+                        new PoreloPaths(
+                                XdgPaths.of(
+                                        name ->
+                                                switch (name) {
+                                                    case "XDG_CONFIG_HOME" ->
+                                                            dir.resolve("config").toString();
+                                                    case "XDG_DATA_HOME" ->
+                                                            dir.resolve("data").toString();
+                                                    case "XDG_STATE_HOME" ->
+                                                            dir.resolve("state").toString();
+                                                    case "XDG_RUNTIME_DIR" ->
+                                                            dir.resolve("run").toString();
+                                                    default -> null;
+                                                },
+                                        dir),
+                                dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private Path projectFile(boolean conversation) throws Exception {

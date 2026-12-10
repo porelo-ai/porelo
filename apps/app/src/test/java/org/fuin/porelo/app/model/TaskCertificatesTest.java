@@ -254,7 +254,9 @@ class TaskCertificatesTest {
     void aRestartRestoresTheMountedAuthorityReadableByTheAgent() throws IOException {
         authority();
         start();
-        final PoreloContext context = new PoreloContext(commands, paths(), arguments -> 0);
+        final PoreloContext context =
+                new PoreloContext(commands, paths(), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path state = paths().tasks().containerState(TASK);
         final Path copy = state.resolve("task-ca-certificates.pem");
         final String pem = Files.readString(copy);
@@ -282,7 +284,9 @@ class TaskCertificatesTest {
                         .answering(
                                 "ps",
                                 TASK + "\tExited (0)\t\t\tp\tguarded\tp\t\t0123456789abcdef\n");
-        final PoreloContext context = new PoreloContext(resume, paths(), arguments -> 0);
+        final PoreloContext context =
+                new PoreloContext(resume, paths(), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
 
         new TaskControl(context).resume(TASK);
 

@@ -88,6 +88,7 @@ class AgentWaitingTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .withAccount(account);
         return new AgentWaiting(
                 context,
@@ -144,7 +145,10 @@ class AgentWaitingTest {
         final AgentWaiting waiting =
                 new AgentWaiting(
                         new PoreloContext(
-                                slow, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0),
+                                        slow,
+                                        new PoreloPaths(xdg, dir.resolve("bin")),
+                                        arguments -> 0)
+                                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN),
                         clock,
                         () -> Map.of("asker", Optional.of(DECLARED)));
         final List<AgentWaiting.Wanted> tasks =
@@ -340,6 +344,7 @@ class AgentWaitingTest {
                         dir);
         return new AgentWaiting(
                 new PoreloContext(captures, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .withAccount(account),
                 clock,
                 () -> Map.of("asker", Optional.of(RESTING)));

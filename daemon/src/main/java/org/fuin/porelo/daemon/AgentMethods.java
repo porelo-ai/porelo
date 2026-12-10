@@ -217,8 +217,8 @@ final class AgentMethods {
                             "attach",
                             started.container().isEmpty()
                                     ? List.of()
-                                    : context.podman()
-                                            .arguments(
+                                    : context.host()
+                                            .commandLine(
                                                     // A closed terminal ends the
                                                     // watching, not the sign-in.
                                                     List.of(

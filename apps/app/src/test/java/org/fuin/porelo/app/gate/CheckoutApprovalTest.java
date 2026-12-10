@@ -70,6 +70,7 @@ class CheckoutApprovalTest {
                         dir);
         context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .reading(new StandardInput(java.io.InputStream.nullInputStream(), true));
         origin = dir.resolve("origin.git");
         git(dir, "init", "-q", "--bare", "-b", "main", origin.toString());
@@ -276,7 +277,9 @@ class CheckoutApprovalTest {
                     }
                     return runner.run(command);
                 };
-        final PoreloContext withTask = new PoreloContext(podman, context.paths(), arguments -> 0);
+        final PoreloContext withTask =
+                new PoreloContext(podman, context.paths(), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         out.getBuffer().setLength(0);
         err.getBuffer().setLength(0);
 
@@ -430,6 +433,7 @@ class CheckoutApprovalTest {
                                 },
                                 context.paths(),
                                 arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .reading(
                                 new StandardInput(
                                         new java.io.ByteArrayInputStream(

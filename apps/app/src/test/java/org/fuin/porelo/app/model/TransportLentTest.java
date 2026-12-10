@@ -139,9 +139,10 @@ class TransportLentTest {
                                 },
                         dir);
         return new PoreloContext(
-                TransportTestRunner.processes(runner, dir.resolve("namespace-tools")),
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> 0);
+                        TransportTestRunner.processes(runner, dir.resolve("namespace-tools")),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /** A vault that holds these entries, opened by a passphrase asked for. */

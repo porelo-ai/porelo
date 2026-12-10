@@ -54,7 +54,8 @@ class AgentLoginTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     /**
@@ -168,7 +169,9 @@ class AgentLoginTest {
         }
 
         AgentLogin.Result signIn(final Path dir) {
-            final PoreloContext context = new PoreloContext(this, context(dir).paths(), this::exec);
+            final PoreloContext context =
+                    new PoreloContext(this, context(dir).paths(), this::exec)
+                            .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
             context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
             return AgentLogin.run(
                     context,
@@ -584,36 +587,37 @@ class AgentLoginTest {
         final PoreloContext base = context(dir);
         final PoreloContext context =
                 new PoreloContext(
-                        runner,
-                        base.paths(),
-                        command -> {
-                            if (!command.contains("run")) {
-                                // The login image's build, before the login runs.
-                                return 0;
-                            }
-                            try {
-                                // Longer than one look of the watch.
-                                Thread.sleep(java.time.Duration.ofMillis(4500));
-                            } catch (final InterruptedException ex) {
-                                Thread.currentThread().interrupt();
-                            }
-                            final String id = slot.getAndSet(null);
-                            if (id != null) {
-                                made.get()
-                                        .vault()
-                                        .revoke(
-                                                org.fuin.porelo.vault.VaultFile.Opener.passphrase(
-                                                        PASSPHRASE.clone()),
-                                                id);
-                            }
-                            return 0;
-                        },
-                        base.environment(),
-                        base.recognizesTasks(),
-                        base.prompt(),
-                        base.input(),
-                        base.machineName(),
-                        base.hostVault());
+                                runner,
+                                base.paths(),
+                                command -> {
+                                    if (!command.contains("run")) {
+                                        // The login image's build, before the login runs.
+                                        return 0;
+                                    }
+                                    try {
+                                        // Longer than one look of the watch.
+                                        Thread.sleep(java.time.Duration.ofMillis(4500));
+                                    } catch (final InterruptedException ex) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                    final String id = slot.getAndSet(null);
+                                    if (id != null) {
+                                        made.get()
+                                                .vault()
+                                                .revoke(
+                                                        org.fuin.porelo.vault.VaultFile.Opener
+                                                                .passphrase(PASSPHRASE.clone()),
+                                                        id);
+                                    }
+                                    return 0;
+                                },
+                                base.environment(),
+                                base.recognizesTasks(),
+                                base.prompt(),
+                                base.input(),
+                                base.machineName(),
+                                base.hostVault())
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         made.set(context);
         context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
         slot.set(
@@ -753,18 +757,19 @@ class AgentLoginTest {
                 new java.util.concurrent.CountDownLatch(1);
         final PoreloContext context =
                 new PoreloContext(
-                        runner,
-                        context(dir).paths(),
-                        command -> {
-                            if (command.contains("wait")) {
-                                try {
-                                    never.await();
-                                } catch (InterruptedException ex) {
-                                    Thread.currentThread().interrupt();
-                                }
-                            }
-                            return 0;
-                        });
+                                runner,
+                                context(dir).paths(),
+                                command -> {
+                                    if (command.contains("wait")) {
+                                        try {
+                                            never.await();
+                                        } catch (InterruptedException ex) {
+                                            Thread.currentThread().interrupt();
+                                        }
+                                    }
+                                    return 0;
+                                })
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final java.util.concurrent.atomic.AtomicReference<String> started =
                 new java.util.concurrent.atomic.AtomicReference<>("");
         try {
@@ -809,14 +814,15 @@ class AgentLoginTest {
                 new java.util.concurrent.atomic.AtomicReference<>(List.of());
         final PoreloContext context =
                 new PoreloContext(
-                        runner,
-                        context(dir).paths(),
-                        command -> {
-                            if (command.contains("run")) {
-                                ran.set(command);
-                            }
-                            return 0;
-                        });
+                                runner,
+                                context(dir).paths(),
+                                command -> {
+                                    if (command.contains("run")) {
+                                        ran.set(command);
+                                    }
+                                    return 0;
+                                })
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
 
         final AgentLogin.Result result =
@@ -859,7 +865,9 @@ class AgentLoginTest {
         // after it was printed into that screen and lost. The finished login reset the terminal,
         // the cancelled one did not.
         runner.answering("{{.State.Pid}}", "4242\n");
-        final PoreloContext context = new PoreloContext(runner, context(dir).paths(), command -> 0);
+        final PoreloContext context =
+                new PoreloContext(runner, context(dir).paths(), command -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
 
         final AgentLogin.Result result =
@@ -914,20 +922,22 @@ class AgentLoginTest {
                 };
         final PoreloContext context =
                 new PoreloContext(
-                        watched,
-                        context(dir).paths(),
-                        command -> {
-                            if (command.contains("run")) {
-                                try {
-                                    // Detached from while the watch copies.
-                                    copying.await(10, java.util.concurrent.TimeUnit.SECONDS);
-                                } catch (final InterruptedException ex) {
-                                    Thread.currentThread().interrupt();
-                                }
-                                returned.set(true);
-                            }
-                            return 0;
-                        });
+                                watched,
+                                context(dir).paths(),
+                                command -> {
+                                    if (command.contains("run")) {
+                                        try {
+                                            // Detached from while the watch copies.
+                                            copying.await(
+                                                    10, java.util.concurrent.TimeUnit.SECONDS);
+                                        } catch (final InterruptedException ex) {
+                                            Thread.currentThread().interrupt();
+                                        }
+                                        returned.set(true);
+                                    }
+                                    return 0;
+                                })
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
 
         final AgentLogin.Result result =
@@ -1243,6 +1253,7 @@ class AgentLoginTest {
                                     throw new AssertionError("no build or container may start");
                                 },
                                 name -> "SSH_CONNECTION".equals(name) ? ssh : null)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .asking(
                                 prompt -> {
                                     throw new AssertionError("the vault must not be asked");
@@ -1280,10 +1291,11 @@ class AgentLoginTest {
             boolean dryRun, boolean force, @TempDir Path dir) {
         final PoreloContext remote =
                 new PoreloContext(
-                        runner,
-                        context(dir).paths(),
-                        command -> 0,
-                        name -> "SSH_CONNECTION".equals(name) ? "connected" : null);
+                                runner,
+                                context(dir).paths(),
+                                command -> 0,
+                                name -> "SSH_CONNECTION".equals(name) ? "connected" : null)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
 
         final AgentLogin.Result result =
                 AgentLogin.login(
@@ -1316,10 +1328,11 @@ class AgentLoginTest {
             String flow, boolean ssh, @TempDir Path dir) {
         final PoreloContext allowed =
                 new PoreloContext(
-                        runner,
-                        context(dir).paths(),
-                        command -> 0,
-                        name -> ssh && "SSH_CONNECTION".equals(name) ? "connected" : null);
+                                runner,
+                                context(dir).paths(),
+                                command -> 0,
+                                name -> ssh && "SSH_CONNECTION".equals(name) ? "connected" : null)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         allowed.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
         final List<List<String>> launched = new ArrayList<>();
         final AgentLogin.Result ran =
@@ -1363,10 +1376,11 @@ class AgentLoginTest {
         // no way out.
         final PoreloContext here =
                 new PoreloContext(
-                        runner,
-                        context(dir).paths(),
-                        command -> 0,
-                        name -> ssh && "SSH_CONNECTION".equals(name) ? "connected" : null);
+                                runner,
+                                context(dir).paths(),
+                                command -> 0,
+                                name -> ssh && "SSH_CONNECTION".equals(name) ? "connected" : null)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
 
         assertThat(AgentLogin.signsInHere(here, definition(dir, flow))).isEqualTo(offered);
     }

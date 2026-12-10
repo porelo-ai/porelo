@@ -61,9 +61,10 @@ class MachineReadinessTest {
                         dir);
         final var context =
                 new PoreloContext(
-                        new org.fuin.porelo.testing.FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new org.fuin.porelo.testing.FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final var file =
                 java.nio.file.Files.createDirectories(dir.resolve("hand")).resolve("project.yml");
         java.nio.file.Files.writeString(file, "image:\n  from: \"ubuntu:24.04\"\n");

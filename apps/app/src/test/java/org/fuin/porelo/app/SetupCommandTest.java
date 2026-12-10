@@ -43,7 +43,8 @@ class SetupCommandTest {
                 binary.toFile().setExecutable(true);
             }
         }
-        return new PoreloContext(runner, paths, arguments -> 0);
+        return new PoreloContext(runner, paths, arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private int execute(PoreloContext context, String... args) {

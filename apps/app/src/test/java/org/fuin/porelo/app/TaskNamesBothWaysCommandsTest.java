@@ -235,7 +235,10 @@ class TaskNamesBothWaysCommandsTest {
                                         + "\n");
         final PoreloContext context =
                 new PoreloContext(
-                        runner, new PoreloPaths(xdg, machine.resolve("bin")), arguments -> 0);
+                                runner,
+                                new PoreloPaths(xdg, machine.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         TaskIdentityFixture.record(context.paths(), CONTAINER, PROJECT, OWN, ID);
         // What its start recorded about it, which a caption or a clearance is written into.
         final Path state =

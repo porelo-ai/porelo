@@ -61,7 +61,8 @@ class KeepCommandTest {
                                     default -> null;
                                 },
                         root);
-        return new PoreloContext(runner, new PoreloPaths(xdg, root.resolve("bin")), arguments -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, root.resolve("bin")), arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private int execute(String... args) {

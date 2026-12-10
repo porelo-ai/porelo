@@ -360,7 +360,8 @@ class NoAgentTaskTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         Files.writeString(dir.resolve("project.yml"), PROJECT);
         final Path project = context.paths().projects().defaultProjectFile("p");
         Files.createDirectories(project.getParent());

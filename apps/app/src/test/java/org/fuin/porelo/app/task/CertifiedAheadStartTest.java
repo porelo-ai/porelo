@@ -468,11 +468,12 @@ class CertifiedAheadStartTest {
                         paths.home());
         context =
                 new PoreloContext(
-                        new FakeCommandRunner().answering("podman version", "5.8.1"),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> {
-                            throw new AssertionError("a start refused must never attach");
-                        });
+                                new FakeCommandRunner().answering("podman version", "5.8.1"),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> {
+                                    throw new AssertionError("a start refused must never attach");
+                                })
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         Files.createDirectories(context.vault().path().getParent());
         context.vault().write(Map.of(), "passphrase".toCharArray());
         context.requireOpener(() -> Optional.of("passphrase".toCharArray()));

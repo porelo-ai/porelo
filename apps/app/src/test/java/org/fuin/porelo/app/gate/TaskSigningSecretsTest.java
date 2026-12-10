@@ -28,6 +28,7 @@ class TaskSigningSecretsTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
         final PoreloContext context =
                 new PoreloContext(runner, context().paths(), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .asking(shown -> "fixture-passphrase".toCharArray());
         final CertifiedTaskKeys keys = new CertifiedTaskKeys(dir.resolve("certificates"));
         final var original = keys.task("p", "task");
@@ -76,6 +77,7 @@ class TaskSigningSecretsTest {
         // project, so none of them could sign.
         final PoreloContext context =
                 new PoreloContext(new FakeCommandRunner(), context().paths(), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .asking(shown -> "fixture-passphrase".toCharArray());
         TaskIdentityFixture.unverifiable(context, "porelo-p-old", "p", "old", "a".repeat(64));
         final CertifiedTaskKeys keys = new CertifiedTaskKeys(dir.resolve("certificates"));
@@ -116,6 +118,7 @@ class TaskSigningSecretsTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
         final PoreloContext context =
                 new PoreloContext(runner, context().paths(), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .asking(shown -> "fixture-passphrase".toCharArray());
         final CertifiedTaskKeys keys = new CertifiedTaskKeys(dir.resolve("certificates"));
         final var original = keys.task("web", "app-x");
@@ -362,6 +365,9 @@ class TaskSigningSecretsTest {
                                 },
                         dir);
         return new PoreloContext(
-                new FakeCommandRunner(), new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                        new FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 }

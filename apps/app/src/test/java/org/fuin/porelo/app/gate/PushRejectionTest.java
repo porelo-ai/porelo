@@ -101,13 +101,14 @@ class PushRejectionTest {
                         dir);
         context =
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0,
-                        variable -> null,
-                        false,
-                        VaultPrompt.NOBODY,
-                        new StandardInput(java.io.InputStream.nullInputStream(), true));
+                                runner,
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0,
+                                variable -> null,
+                                false,
+                                VaultPrompt.NOBODY,
+                                new StandardInput(java.io.InputStream.nullInputStream(), true))
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         upstream = dir.resolve("upstream.git");
         work = dir.resolve("work");
         git(dir, "init", "-q", "--bare", "-b", "main", upstream.toString());

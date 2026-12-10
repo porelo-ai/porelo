@@ -655,7 +655,8 @@ class PullRequestPinsTest {
                                         + id
                                         + "\t\n");
         final PoreloContext machine =
-                new PoreloContext(podman, new PoreloPaths(xdg, home.resolve("bin")), args -> 0);
+                new PoreloContext(podman, new PoreloPaths(xdg, home.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         new DefaultProject(machine).add(REPOSITORY, "app", "", "");
         Files.createDirectories(
                 GateSupport.mirror(machine, DefaultProject.NAME, "app").resolve("objects"));

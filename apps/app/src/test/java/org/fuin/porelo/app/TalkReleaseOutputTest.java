@@ -35,9 +35,10 @@ class TalkReleaseOutputTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox("porelo-p-t"));
         mailbox.create();
         final String name = "\u001b[2Jm-1.json";
@@ -71,9 +72,10 @@ class TalkReleaseOutputTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         RunPlace.recordParts(
                 Files.createDirectories(context.paths().tasks().containerState("porelo-p-t")),
                 org.fuin.porelo.gate.review.TaskParts.anothersWork(

@@ -1001,11 +1001,12 @@ class StartRunPinTest {
                         paths.home());
         final PoreloContext context =
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> {
-                            throw new AssertionError("a pinned start must never attach");
-                        });
+                                runner,
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> {
+                                    throw new AssertionError("a pinned start must never attach");
+                                })
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         installHooks(context);
         return context;
     }

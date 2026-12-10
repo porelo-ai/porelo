@@ -58,10 +58,11 @@ class StalePauseProbeTest {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
-                        arguments -> 0,
-                        name -> "XDG_RUNTIME_DIR".equals(name) ? dir.toString() : null));
+                                runner,
+                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                arguments -> 0,
+                                name -> "XDG_RUNTIME_DIR".equals(name) ? dir.toString() : null)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
         return doctor.probes().stream()
                 .filter(found -> "podman".equals(found.name()))
                 .findFirst()

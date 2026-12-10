@@ -27,13 +27,14 @@ class DoctorJsonTest {
     private String doctor(final Path dir, final String... arguments) {
         final PoreloContext context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(
-                                XdgPaths.of(name -> null, dir),
-                                dir.resolve("bin"),
-                                dir.resolve("libexec-hooks"),
-                                dir.resolve("agents")),
-                        command -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(
+                                        XdgPaths.of(name -> null, dir),
+                                        dir.resolve("bin"),
+                                        dir.resolve("libexec-hooks"),
+                                        dir.resolve("agents")),
+                                command -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final StringWriter out = new StringWriter();
         final CommandLine cmd = PoreloCli.commandLine(context);
         cmd.setOut(new PrintWriter(out));

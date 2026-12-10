@@ -536,6 +536,7 @@ class MessagingMethodsTest {
         final char[] passphrase = "fixture passphrase".toCharArray();
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .asking(prompt -> passphrase.clone());
         Files.createDirectories(context.vault().path().getParent());
         context.vault().write(Map.of(), passphrase);

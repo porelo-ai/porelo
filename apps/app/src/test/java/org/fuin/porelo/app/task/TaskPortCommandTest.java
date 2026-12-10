@@ -70,7 +70,10 @@ class TaskPortCommandTest {
                                 },
                         machine);
         return new PoreloContext(
-                new FakeCommandRunner(), new PoreloPaths(xdg, machine.resolve("bin")), args -> 0);
+                        new FakeCommandRunner(),
+                        new PoreloPaths(xdg, machine.resolve("bin")),
+                        args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private Ran run(final PoreloContext on, final String... arguments) {

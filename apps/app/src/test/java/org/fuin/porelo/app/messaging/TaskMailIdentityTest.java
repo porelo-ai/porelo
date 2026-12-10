@@ -42,7 +42,8 @@ class TaskMailIdentityTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     private void record(PoreloContext context, String container, String project, String task)

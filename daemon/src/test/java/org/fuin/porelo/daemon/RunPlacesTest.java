@@ -70,16 +70,17 @@ class RunPlacesTest {
     void machine() throws IOException {
         context =
                 new PoreloContext(
-                        runner,
-                        new PoreloPaths(
-                                new XdgPaths(
-                                        dir.resolve("config"),
-                                        dir.resolve("data"),
-                                        dir.resolve("state"),
-                                        dir.resolve("run"),
-                                        dir),
-                                dir.resolve("bin")),
-                        args -> 0);
+                                runner,
+                                new PoreloPaths(
+                                        new XdgPaths(
+                                                dir.resolve("config"),
+                                                dir.resolve("data"),
+                                                dir.resolve("state"),
+                                                dir.resolve("run"),
+                                                dir),
+                                        dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         // Where this machine keeps a project of its own, so a call naming "demo" finds it.
         projectFile = context.paths().projects().defaultProjectFile("demo");
         Files.createDirectories(projectFile.getParent());

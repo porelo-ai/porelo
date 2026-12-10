@@ -53,7 +53,8 @@ class TaskReportMethodsTest {
                                 },
                         dir);
         final var context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         recorded(context, TASK, "a".repeat(64));
         recorded(context, OTHER, "b".repeat(64));
         running(Map.of(TASK, "a".repeat(64), OTHER, "b".repeat(64)));

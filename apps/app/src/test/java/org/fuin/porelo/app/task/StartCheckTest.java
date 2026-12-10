@@ -41,7 +41,10 @@ class StartCheckTest {
                                 },
                         dir);
         return new PoreloContext(
-                new FakeCommandRunner(), new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+                        new FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
     @Test
@@ -1100,7 +1103,8 @@ class StartCheckTest {
                 new FakeCommandRunner()
                         .failing("uc/shop-api.git", 128, "Host key verification failed.");
         final PoreloContext context =
-                new PoreloContext(runner, context(dir).paths(), arguments -> 0);
+                new PoreloContext(runner, context(dir).paths(), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         Files.createDirectories(dir.resolve("project"));
         final Path project = dir.resolve("project/project.yml");
         Files.writeString(
@@ -1247,7 +1251,9 @@ class StartCheckTest {
                                 128,
                                 "git@forge.example.org: Permission denied (publickey).");
         final PoreloContext plain = context(dir);
-        final PoreloContext context = new PoreloContext(runner, plain.paths(), arguments -> 0);
+        final PoreloContext context =
+                new PoreloContext(runner, plain.paths(), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path project = upstreams(dir);
         final Path known = FollowCredential.knownHostsFile(context);
         Files.createDirectories(known.getParent());
