@@ -1891,7 +1891,7 @@ public class Podman implements PodmanProcesses {
     /** Something there, but no regular file. */
     public static final int READ_NOT_A_FILE = 5;
 
-    private static final java.time.Duration READ_TIMEOUT = java.time.Duration.ofSeconds(60);
+    static final java.time.Duration READ_TIMEOUT = java.time.Duration.ofSeconds(60);
 
     /**
      * The script {@link #readFile} runs: the path and the count are its arguments, never its text.

@@ -321,4 +321,25 @@ class AgentEndingTest {
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
         assertThat(asked).as("stopped at the first line").hasValue(1);
     }
+
+    @Test
+    void aRunningTasksWorkspaceIsAskedTheCensusAsTheAgentThroughPodman(@TempDir Path dir)
+            throws IOException {
+
+        // Whether it is asked by the name or by the recorded id is not pinned here: that changes.
+        final Path log = Files.writeString(dir.resolve("task.log"), "{\"type\":\"agent_end\"}\n");
+        Files.setLastModifiedTime(log, FileTime.from(NOW.minusSeconds(120)));
+        final FakeCommandRunner runner = new FakeCommandRunner().answering("git status", "0 0");
+
+        new AgentEnding(
+                        runner,
+                        Clock.fixed(NOW, ZoneOffset.UTC),
+                        (agent, lines) -> new AgentEnd(true, "", AgentEnd.AGENT, null))
+                .about("porelo-p-t", true, "example", dir);
+
+        final java.util.List<String> arguments = runner.only("git status").arguments();
+        assertThat(arguments).hasSize(8);
+        assertThat(arguments.subList(0, 4)).containsExactly("podman", "exec", "--user", "agent");
+        assertThat(arguments.subList(5, 8)).containsExactly("sh", "-c", UnhandedWork.CENSUS);
+    }
 }

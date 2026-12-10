@@ -1741,4 +1741,77 @@ class PodmanTest {
                                 line.matches(
                                         ".*(\"git\"|\\bgit (push|clone|commit|add|config|-C)).*"));
     }
+
+    @Test
+    void readsAFileAsTheAgentThroughItsFixedScriptWithThePathAndTheCountAsArguments() {
+
+        // The script spelled out here, character for character: a change to it, or to where the
+        // path and the count go, is a change of what a task shows its person and fails here.
+        final String script =
+                "p=$1; n=$2; [ -L \"$p\" ] && exit 4; r=$(realpath -e -- \"$p\") || exit 3;"
+                        + " [ \"$r\" = \"$p\" ] || exit 4; [ -f \"$p\" ] || exit 5;"
+                        + " exec 3< \"$p\" || exit 1; [ -f /proc/self/fd/3 ] || exit 5;"
+                        + " exec head -c \"$n\" <&3";
+
+        assertThat(podman.readFileArguments("porelo-uc-1", "/workspace/notes.md", 1025L))
+                .containsExactly(
+                        "exec",
+                        "--user",
+                        "agent",
+                        "porelo-uc-1",
+                        "sh",
+                        "-c",
+                        script,
+                        "sh",
+                        "/workspace/notes.md",
+                        "1025");
+    }
+
+    @Test
+    void copiesAPathOutOfAContainerWithPodmansOwnCopy() {
+        podman.copyOut("porelo-uc-1", "/home/agent/.config/example", Path.of("/srv/login"));
+
+        assertThat(runner.only(" cp ").arguments())
+                .containsExactly(
+                        "podman", "cp", "porelo-uc-1:/home/agent/.config/example", "/srv/login");
+    }
+
+    @Test
+    void theScriptsASessionStartsWithAreTheOnesPinnedHere() {
+
+        // Pinned by digest, as their text is built from other constants: one character changed in
+        // any of them fails here and names each script it changed.
+        org.assertj.core.api.SoftAssertions.assertSoftly(
+                softly -> {
+                    softly.assertThat(sha256(Podman.SESSION_START))
+                            .as("SESSION_START changed")
+                            .isEqualTo(
+                                    "01c5e11f51c4ff5b46a5f38559b07a5b337784552c0c3a43e08c3c9c898f5944");
+                    softly.assertThat(sha256(Podman.ROOT_ALONE))
+                            .as("ROOT_ALONE changed")
+                            .isEqualTo(
+                                    "8d7b5375f88bf0a58cf8d5e664571f64f94daef08f4431aa3de2b3ac7a2b36ec");
+                    softly.assertThat(sha256(Podman.ENTER))
+                            .as("ENTER changed")
+                            .isEqualTo(
+                                    "f3434e5ade2df82ad884dcb5d49fdc821fe9d71cf4fa7666c4bf2850e9cfe877");
+                });
+    }
+
+    @Test
+    void aSessionIsProbedForTenSecondsAndAFileReadForSixty() {
+        assertThat(Podman.SESSION_PROBE).isEqualTo(java.time.Duration.ofSeconds(10));
+        assertThat(Podman.READ_TIMEOUT).isEqualTo(java.time.Duration.ofSeconds(60));
+    }
+
+    private static String sha256(final String text) {
+        try {
+            return java.util.HexFormat.of()
+                    .formatHex(
+                            java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest(text.getBytes(UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
 }
