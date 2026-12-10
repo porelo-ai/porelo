@@ -65,7 +65,7 @@ class UnhandedWorkTest {
                                                                     workspace.toString()))
                                             .withEnvironment(environment));
                 };
-        return UnhandedWork.ask(new org.fuin.porelo.runtime.Podman(here), "porelo-p-t");
+        return UnhandedWork.ask(new org.fuin.porelo.runtime.Podman(here).commands(), "porelo-p-t");
     }
 
     @Test

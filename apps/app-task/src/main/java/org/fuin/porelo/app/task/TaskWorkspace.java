@@ -501,7 +501,7 @@ public class TaskWorkspace {
      * <p><strong>Runs as the container's agent user, never as its root or on the host.</strong> The
      * workspace is the agent's to write, so a hook, filter, fsmonitor, {@code sshCommand},
      * credential helper or {@code insteadOf} it planted runs with only the rights the agent already
-     * has: the caller hands this to {@code Podman.ask}, which execs as the agent with no
+     * has: the caller hands this to {@code TaskCommands.ask}, which execs as the agent with no
      * capabilities. A test fails the build if a call site hands it to anything else. It pushes to
      * the address the environment names, with no hook and no monitor, but the agent's own url
      * rewrite still applies to that address, so a zero exit does not say the gate has the work: the

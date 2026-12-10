@@ -162,7 +162,7 @@ public final class TaskSession {
                         + "' -exec ls -t {} + 2>/dev/null | head -n 1";
         final CommandResult newest;
         try {
-            newest = context.podman().ask(container, Map.of(), List.of("sh", "-c", script));
+            newest = context.commands().ask(container, Map.of(), List.of("sh", "-c", script));
         } catch (RuntimeException ex) {
             return Optional.empty();
         }
@@ -194,7 +194,7 @@ public final class TaskSession {
         final CommandResult head;
         try {
             head =
-                    context.podman()
+                    context.commands()
                             .ask(
                                     container,
                                     Map.of(),
@@ -387,7 +387,7 @@ public final class TaskSession {
         }
         // Before its opening text is taken: a refused start leaves it for the next.
         final AgentBinary.Pinned binary =
-                switch (AgentBinary.check(context.podman(), container, definition)) {
+                switch (AgentBinary.check(context.commands(), container, definition)) {
                     case AgentBinary.Pinned pinned -> pinned;
                     case AgentBinary.Refused refused -> throw new AgentBinary.Refusal(refused);
                 };

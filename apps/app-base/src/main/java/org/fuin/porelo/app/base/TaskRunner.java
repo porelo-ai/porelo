@@ -375,7 +375,7 @@ public class TaskRunner {
      * @param container The task.
      */
     public void trustCertificates(String container) {
-        TaskCertificates.install(commands, podman, paths, container);
+        TaskCertificates.install(podman.commands(), podman.containers(), paths, container);
     }
 
     /**
@@ -386,43 +386,28 @@ public class TaskRunner {
      * @param container The task's container.
      * @param out Where the start is said.
      */
-    private void giveAccountTmux(final String container, final PrintWriter out) {
-        final List<List<String>> steps = accountTmuxSteps(container);
-        if (steps.isEmpty()) {
+    void giveAccountTmux(final String container, final PrintWriter out) {
+        if (!Files.isRegularFile(paths.tasks().accountTmux())) {
             return;
         }
+        final String target = org.fuin.porelo.runtime.Containerfile.ACCOUNT_TMUX_CONF;
         try {
-            runOrFail(
-                    steps.get(0),
+            asRoot(
+                    container,
+                    List.of("dd", "of=" + target, "status=none"),
                     paths.tasks().accountTmux(),
                     "the account's tmux settings could not be written");
-            runOrFail(
-                    steps.get(1), null, "the account's tmux settings could not be made read-only");
+            asRoot(
+                    container,
+                    List.of("chmod", "0644", target),
+                    null,
+                    "the account's tmux settings could not be made read-only");
             out.println(
                     "tmux      " + paths.tasks().accountTmux() + " (the account's own settings)");
         } catch (final IOException ex) {
             out.println(
                     "tmux      " + paths.tasks().accountTmux() + " not given: " + ex.getMessage());
         }
-    }
-
-    /**
-     * Returns what copies the account's tmux settings into a task: written as root and left
-     * readable, so the agent reads them and cannot change them, and none when the account has no
-     * such file.
-     *
-     * @param container The task's container.
-     * @return The commands, in order; empty without the file.
-     */
-    List<List<String>> accountTmuxSteps(final String container) {
-        if (!Files.isRegularFile(paths.tasks().accountTmux())) {
-            return List.of();
-        }
-        final String target = org.fuin.porelo.runtime.Containerfile.ACCOUNT_TMUX_CONF;
-        return List.of(
-                podman.asRootWithInputArguments(
-                        container, List.of("dd", "of=" + target, "status=none")),
-                podman.asRootArguments(container, List.of("chmod", "0644", target)));
     }
 
     /**
@@ -434,11 +419,11 @@ public class TaskRunner {
      */
     public void startScreenWriter(final String container) {
         try {
-            runOrFail(
-                    podman.asRootDetachedArguments(container, ScreenFile.writer(factors.get())),
-                    null,
-                    "the screen writer did not start");
-        } catch (IOException ex) {
+            if (podman.commands().asRootDetached(container, ScreenFile.writer(factors.get()))
+                    != 0) {
+                throw new IOException("the screen writer did not start");
+            }
+        } catch (IOException | org.fuin.porelo.runtime.ContainerException ex) {
             // Its screen is then asked of the task, as it always was.
         }
     }
@@ -602,18 +587,21 @@ public class TaskRunner {
             org.fuin.porelo.runtime.container.@Nullable RunClient client) {
         // Told what Porelo gives it as an attended start is: the agent builds its command, and
         // Porelo adds the effort and the guide, both behind its sandboxed prefix.
-        return podman.execute(
-                container,
-                environment,
-                binary.running(
-                        new TaskGuide(paths, container)
-                                .instructing(
-                                        agent.definition(),
-                                        agent.definition()
-                                                .efforted(agent.buildCommand(request), effort))),
-                logFile,
-                timeout,
-                client);
+        return podman.commands()
+                .execute(
+                        container,
+                        environment,
+                        binary.running(
+                                new TaskGuide(paths, container)
+                                        .instructing(
+                                                agent.definition(),
+                                                agent.definition()
+                                                        .efforted(
+                                                                agent.buildCommand(request),
+                                                                effort))),
+                        logFile,
+                        timeout,
+                        client);
     }
 
     /**
@@ -625,7 +613,7 @@ public class TaskRunner {
      */
     public AgentBinary.Checked agentBinary(
             String container, org.fuin.porelo.agent.api.AgentDefinition definition) {
-        return AgentBinary.check(podman, container, definition);
+        return AgentBinary.check(podman.commands(), container, definition);
     }
 
     /**
@@ -647,57 +635,46 @@ public class TaskRunner {
                                         "rw-------")));
         try {
             Files.writeString(temporary, file.content(), StandardCharsets.UTF_8);
-            // Three calls rather than one shell script. The script concatenated the path into
-            // quoted text three times, so a path containing a quote became commands; these pass it
-            // as an argument, where it can only ever be a path.
-            runOrFail(
-                    podman.makeParentArguments(container, file.path()),
-                    null,
-                    "Could not create the directory for " + file.path() + " in " + container);
-            runOrFail(
-                    podman.writeFileArguments(container, file.path()),
-                    temporary,
-                    "Could not write " + file.path() + " in " + container);
-            runOrFail(
-                    podman.setModeArguments(
-                            container, file.path(), file.ownerOnly() ? "600" : "644"),
-                    null,
-                    "Could not set the permissions of " + file.path() + " in " + container);
+            final @Nullable String failure;
+            try {
+                failure =
+                        podman.files()
+                                .write(
+                                        container,
+                                        file.path(),
+                                        temporary,
+                                        file.ownerOnly() ? "600" : "644");
+            } catch (org.fuin.porelo.runtime.ContainerException ex) {
+                throw new IOException("Could not write " + file.path() + " in " + container, ex);
+            }
+            if (failure != null) {
+                throw new IOException(failure);
+            }
         } finally {
             Files.deleteIfExists(temporary);
         }
     }
 
     /**
-     * Runs one step of placing a file, failing with what it was trying to do.
+     * Runs a command as the container's root, failing with what it was trying to do.
      *
-     * @param arguments The command.
+     * @param container The task's container.
+     * @param command The command in it.
      * @param stdin A file to feed it, or {@code null}.
      * @param failure What to say when it does not succeed.
-     * @throws IOException If it fails.
+     * @throws IOException If it fails or cannot be started.
      */
-    private void runOrFail(List<String> arguments, @Nullable Path stdin, String failure)
+    private void asRoot(
+            String container, List<String> command, @Nullable Path stdin, String failure)
             throws IOException {
-        // The stand-in a test names, as Podman.execute takes it: without it, a unit test ran the
-        // machine's own podman against whatever container has the task's name.
-        final List<String> started = new java.util.ArrayList<>(arguments);
-        final String named = System.getProperty(Podman.NAMED);
-        if (named != null && !named.isBlank()) {
-            started.set(0, named);
-        }
-        final ProcessBuilder builder = new ProcessBuilder(started);
-        if (stdin != null) {
-            builder.redirectInput(stdin.toFile());
-        }
-        builder.redirectErrorStream(true);
-        builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        final int exit;
         try {
-            if (builder.start().waitFor() != 0) {
-                throw new IOException(failure);
-            }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
+            exit = podman.commands().asRoot(container, command, stdin);
+        } catch (org.fuin.porelo.runtime.ContainerException ex) {
             throw new IOException(failure, ex);
+        }
+        if (exit != 0) {
+            throw new IOException(failure);
         }
     }
 
@@ -717,7 +694,7 @@ public class TaskRunner {
             java.util.List<String> command,
             Path log,
             java.time.Duration timeout) {
-        return podman.execute(container, environment, command, log, timeout);
+        return podman.commands().execute(container, environment, command, log, timeout, null);
     }
 
     /**

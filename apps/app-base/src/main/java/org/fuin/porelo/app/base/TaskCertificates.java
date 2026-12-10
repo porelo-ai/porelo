@@ -14,11 +14,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.fuin.porelo.core.net.TrustedCertificates;
-import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
-import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.runtime.Containerfile;
-import org.fuin.porelo.runtime.Podman;
+import org.fuin.porelo.runtime.container.TaskCommands;
+import org.fuin.porelo.runtime.container.TaskContainers;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -194,13 +193,13 @@ public final class TaskCertificates {
     /**
      * Updates the image's trust store in one root step, before any agent runs.
      *
-     * @param runner Runs the root step.
-     * @param podman Runtime recognizing the task's recorded id.
+     * @param commands Runs the root step, recognizing the task's recorded id.
+     * @param containers Stops the task when the step fails, recognizing its recorded id too.
      * @param paths The account's paths.
      * @param container Task name.
      */
     public static void install(
-            CommandRunner runner, Podman podman, PoreloPaths paths, String container) {
+            TaskCommands commands, TaskContainers containers, PoreloPaths paths, String container) {
         if (!Files.exists(
                 paths.tasks().containerState(container).resolve(FILE), LinkOption.NOFOLLOW_LINKS)) {
             return;
@@ -225,25 +224,17 @@ public final class TaskCertificates {
         final org.fuin.porelo.core.process.CommandResult result;
         try {
             result =
-                    runner.run(
-                            Command.of(
-                                    podman.asRootArguments(
-                                            container,
-                                            List.of(
-                                                    "sh",
-                                                    "-ec",
-                                                    script,
-                                                    "porelo-task-ca",
-                                                    MOUNT))));
+                    commands.askAsRoot(
+                            container, List.of("sh", "-ec", script, "porelo-task-ca", MOUNT));
         } catch (CommandException ex) {
-            podman.stop(container);
+            containers.stop(container);
             throw new Refused(
                     paths.taskCaCertificates()
                             + ": cannot update the task's trust store; the root step could not run; check podman and the image",
                     ex);
         }
         if (!result.successful()) {
-            podman.stop(container);
+            containers.stop(container);
             throw new Refused(
                     paths.taskCaCertificates()
                             + ": cannot update the task's trust store; "

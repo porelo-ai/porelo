@@ -409,7 +409,7 @@ final class CheckoutApproval {
             }
             final UnhandedWork.Held work =
                     task.running()
-                            ? UnhandedWork.ask(context.podman(), task.name())
+                            ? UnhandedWork.ask(context.commands(), task.name())
                             : UnhandedWork.read(
                                     context.paths().tasks().containerState(task.name()));
             if (work.anything()) {

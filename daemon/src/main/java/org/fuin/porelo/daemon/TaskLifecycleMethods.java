@@ -546,29 +546,31 @@ final class TaskLifecycleMethods {
                                 java.nio.file.attribute.PosixFilePermissions.fromString(
                                         "rw-------")));
         try {
-            final int exit;
+            final org.fuin.porelo.runtime.container.FileRead read;
             try {
-                exit = context.podman().readFile(task, path, bound + 1, copy);
+                read = context.files().read(task, path, bound + 1, copy);
             } catch (org.fuin.porelo.runtime.ContainerException ex) {
                 throw new java.io.IOException("the file could not be read in the task", ex);
             }
-            switch (exit) {
-                case 0 -> {}
-                case org.fuin.porelo.runtime.Podman.READ_MISSING ->
+            switch (read.outcome()) {
+                case READ -> {}
+                case MISSING ->
                         throw new VarlinkException(
                                 INTERFACE + ".FileNameRefused",
                                 Map.of("name", name, "reason", "there is no such file"));
-                case org.fuin.porelo.runtime.Podman.READ_LINKED ->
+                case LINKED ->
                         throw new VarlinkException(
                                 INTERFACE + ".FileNameRefused",
                                 Map.of("name", name, "reason", "a link is on its way"));
-                case org.fuin.porelo.runtime.Podman.READ_NOT_A_FILE ->
+                case NOT_A_FILE ->
                         throw new VarlinkException(
                                 INTERFACE + ".FileNameRefused",
                                 Map.of("name", name, "reason", "it is not a regular file"));
-                default ->
+                case FAILED ->
                         throw new java.io.IOException(
-                                "the file could not be read in the task (exit " + exit + ")");
+                                "the file could not be read in the task (exit "
+                                        + read.exitCode()
+                                        + ")");
             }
             if (java.nio.file.Files.size(copy) > bound) {
                 throw new VarlinkException(INTERFACE + ".PictureTooLarge", Map.of("limit", bound));

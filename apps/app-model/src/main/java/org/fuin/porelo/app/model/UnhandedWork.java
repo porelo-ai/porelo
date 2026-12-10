@@ -110,13 +110,14 @@ public final class UnhandedWork {
     /**
      * Asks a running task's workspace what it holds that never reached the gate.
      *
-     * @param podman Runs the census in the container.
+     * @param commands Runs the census in the container.
      * @param container The task.
      * @return What it holds, or unknown when it could not be asked.
      */
-    public static Held ask(org.fuin.porelo.runtime.Podman podman, String container) {
+    public static Held ask(
+            org.fuin.porelo.runtime.container.TaskCommands commands, String container) {
         final org.fuin.porelo.core.process.CommandResult result =
-                podman.ask(container, java.util.Map.of(), java.util.List.of("sh", "-c", CENSUS));
+                commands.ask(container, java.util.Map.of(), java.util.List.of("sh", "-c", CENSUS));
         return result.successful() ? census(result.trimmedOutput()) : Held.unknown();
     }
 

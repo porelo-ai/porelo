@@ -135,7 +135,7 @@ public final class AgentEnding {
 
     private record Seen(long size, java.time.Instant written, @Nullable Ended ended) {}
 
-    private final Podman podman;
+    private final org.fuin.porelo.runtime.container.TaskCommands commands;
 
     private final Clock clock;
 
@@ -170,7 +170,7 @@ public final class AgentEnding {
             Clock clock,
             Reader reader,
             Function<String, Waiting.@Nullable LastMessage> declared) {
-        this.podman = podman;
+        this.commands = podman.commands();
         this.clock = clock;
         this.reader = reader;
         this.declared = declared;
@@ -325,7 +325,7 @@ public final class AgentEnding {
     private int unpushed(String container, boolean running, Path state) {
         // A stopped task is not asked: what it held was written down when it stopped.
         final UnhandedWork.Held held =
-                running ? UnhandedWork.ask(podman, container) : UnhandedWork.read(state);
+                running ? UnhandedWork.ask(commands, container) : UnhandedWork.read(state);
         return held.readable() ? held.changedFiles() + held.unpushedCommits() : 0;
     }
 

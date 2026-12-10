@@ -83,25 +83,27 @@ public final class HandIns {
 
     private final TaskPaths paths;
 
-    private final org.fuin.porelo.runtime.Podman podman;
-
     private final Runner runner;
 
     private final Clock clock;
 
-    /** Runs a command, feeding it a file on standard input when one is given. */
+    /**
+     * Runs a command as the task container's root, feeding it a file on standard input when one is
+     * given.
+     */
     @FunctionalInterface
     public interface Runner {
 
         /**
          * Runs it.
          *
-         * @param arguments The command.
+         * @param container The task.
+         * @param command The command in its container.
          * @param stdin A file to feed it, or {@code null}.
          * @return Its exit code.
          * @throws IOException When it cannot be started.
          */
-        int run(List<String> arguments, @Nullable Path stdin) throws IOException;
+        int run(String container, List<String> command, @Nullable Path stdin) throws IOException;
     }
 
     /**
@@ -233,17 +235,11 @@ public final class HandIns {
      * Constructor.
      *
      * @param paths Where a task's state and the record are.
-     * @param podman The runtime, for the commands that place a file.
-     * @param runner Runs those commands.
+     * @param runner Runs the commands that place a file, as the container's root.
      * @param clock The time a record line carries.
      */
-    public HandIns(
-            final TaskPaths paths,
-            final org.fuin.porelo.runtime.Podman podman,
-            final Runner runner,
-            final Clock clock) {
+    public HandIns(final TaskPaths paths, final Runner runner, final Clock clock) {
         this.paths = paths;
-        this.podman = podman;
         this.runner = runner;
         this.clock = clock;
     }
@@ -256,11 +252,7 @@ public final class HandIns {
      */
     public static HandIns of(final PoreloContext context) {
         final HandIns handIns =
-                new HandIns(
-                        context.paths().tasks(),
-                        context.podman(),
-                        HandIns::process,
-                        Clock.systemUTC());
+                new HandIns(context.paths().tasks(), rooted(context.commands()), Clock.systemUTC());
         handIns.events = context;
         return handIns;
     }
@@ -444,9 +436,8 @@ public final class HandIns {
                                                             + name
                                                             + " that was handed in"));
             run(
-                    podman.asRootArguments(
-                            container,
-                            List.of("rm", "-f", Containerfile.HAND_IN_FILES + "/" + name)),
+                    container,
+                    List.of("rm", "-f", Containerfile.HAND_IN_FILES + "/" + name),
                     null,
                     "Could not remove " + name + " from " + container);
             final HandedFile taken =
@@ -655,18 +646,20 @@ public final class HandIns {
         final boolean replaced =
                 summary(container).files().stream().anyMatch(each -> each.name().equals(name));
         run(
-                podman.asRootWithInputArguments(
-                        container, List.of("dd", "of=" + incoming, "bs=1M", "status=none")),
+                container,
+                List.of("dd", "of=" + incoming, "bs=1M", "status=none"),
                 source,
                 "Could not write " + name + " into " + container);
         run(
-                podman.asRootArguments(container, List.of("chmod", "0644", incoming)),
+                container,
+                List.of("chmod", "0644", incoming),
                 null,
                 "Could not set the permissions of " + name + " in " + container);
         // Renamed into place on the same filesystem: whole or not at all, to an agent that looks at
         // any moment.
         run(
-                podman.asRootArguments(container, List.of("mv", "-f", incoming, target)),
+                container,
+                List.of("mv", "-f", incoming, target),
                 null,
                 "Could not move " + name + " into place in " + container);
         final HandedFile file = new HandedFile(name, bytes, sha256, now(), by, run(container));
@@ -674,9 +667,13 @@ public final class HandIns {
         return file;
     }
 
-    private void run(final List<String> arguments, final @Nullable Path stdin, final String failure)
+    private void run(
+            final String container,
+            final List<String> command,
+            final @Nullable Path stdin,
+            final String failure)
             throws IOException {
-        if (runner.run(arguments, stdin) != 0) {
+        if (runner.run(container, command, stdin) != 0) {
             throw new IOException(failure);
         }
     }
@@ -868,19 +865,22 @@ public final class HandIns {
         }
     }
 
-    private static int process(final List<String> arguments, final @Nullable Path stdin)
-            throws IOException {
-        final ProcessBuilder builder = new ProcessBuilder(arguments);
-        if (stdin != null) {
-            builder.redirectInput(stdin.toFile());
-        }
-        builder.redirectErrorStream(true);
-        builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
-        try {
-            return builder.start().waitFor();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted while " + arguments.get(0) + " ran", ex);
-        }
+    /**
+     * Returns the runner that runs each command as the container's root through the task's
+     * commands; a command that cannot be started fails as one that could not be kept.
+     *
+     * @param commands The task's commands.
+     * @return The runner.
+     */
+    private static Runner rooted(final org.fuin.porelo.runtime.container.TaskCommands commands) {
+        return (container, command, stdin) -> {
+            try {
+                return commands.asRoot(container, command, stdin);
+            } catch (org.fuin.porelo.runtime.NotATaskException ex) {
+                throw ex;
+            } catch (org.fuin.porelo.runtime.ContainerException ex) {
+                throw new IOException(command.get(0) + " could not run in " + container, ex);
+            }
+        };
     }
 }

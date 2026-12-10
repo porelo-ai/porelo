@@ -186,7 +186,7 @@ public class TaskResumeCommand implements Callable<Integer>, PoreloFactory.Conte
                 false)) {
             return false;
         }
-        context.podman().copyOut(container, "/workspace", target);
+        context.files().copyOut(container, "/workspace", target);
         out.println("recovered " + container + ":/workspace into " + target);
         if (offer.confirm(
                 "the workspace is copied to " + target,

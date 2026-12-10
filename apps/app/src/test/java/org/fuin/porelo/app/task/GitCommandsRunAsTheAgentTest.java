@@ -13,14 +13,14 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Keeps every git Porelo runs in a workspace the agent writes behind {@code Podman.ask} and {@code
- * Podman.execute}, which exec as the container's agent user.
+ * Keeps every git Porelo runs in a workspace the agent writes behind {@code TaskCommands.ask} and
+ * {@code TaskCommands.execute}, which exec as the container's agent user.
  *
  * <p>The commands are the workspace's clone, its pinned-head fetch, the rescue's push and the
- * census of what it holds. Handed to any other podman method, such as one that execs as the
- * container's root, a hook, filter, fsmonitor, sshCommand or credential helper the agent planted
- * would run with more rights than the agent has. A source scan, since what it follows is the call a
- * command is handed to.
+ * census of what it holds. Handed to any other method, such as one that execs as the container's
+ * root, a hook, filter, fsmonitor, sshCommand or credential helper the agent planted would run with
+ * more rights than the agent has. A source scan, since what it follows is the call a command is
+ * handed to.
  */
 class GitCommandsRunAsTheAgentTest {
 

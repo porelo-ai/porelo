@@ -1,11 +1,8 @@
 package org.fuin.porelo.runtime;
 
-import java.io.IOException;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
@@ -13,7 +10,6 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.IdentityState;
-import org.fuin.porelo.runtime.container.RunClient;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -33,11 +29,12 @@ public class Podman implements PodmanProcesses {
     private final @Nullable Path networkConfiguration;
 
     /**
-     * The system property that names the program {@link #execute} starts, for a test.
+     * The system property that names the program started in place of podman, for a test.
      *
-     * <p>Every other command goes through the runner, which a test fakes. This one starts its
-     * process itself, so a unit test reached the developer's real podman, and failed where there is
-     * none, as in a Porelo task. A test names a stand-in instead.
+     * <p>Most commands go through the runner, which a test fakes. An agent's run, a file's read and
+     * write and the root steps start their process themselves, so a unit test reached the
+     * developer's real podman, and failed where there is none, as in a Porelo task. A test names a
+     * stand-in instead.
      */
     public static final String NAMED = "porelo.podman";
 
@@ -285,7 +282,7 @@ public class Podman implements PodmanProcesses {
      * @param command Program and arguments.
      * @return The command, through {@link PodmanSessions#ENTER} where a task profile holds.
      */
-    private List<String> entering(List<String> command) {
+    List<String> entering(List<String> command) {
         return PodmanSessions.entering(taskProfile, command);
     }
 
@@ -678,63 +675,6 @@ public class Podman implements PodmanProcesses {
     }
 
     /**
-     * Runs a short command in a container and returns what it printed.
-     *
-     * <p>For the small questions - what does the workspace look like, what is this variable set to
-     * - where the answer is the point and it fits in memory. {@link #execute} is for an agent run,
-     * whose output is measured in megabytes and belongs in a file.
-     *
-     * <p><strong>Execs as the container's agent user, never as its root.</strong> Porelo runs git
-     * in the workspace the agent writes through this and {@link #execute}, so a hook, filter,
-     * fsmonitor, {@code sshCommand}, credential helper or {@code insteadOf} the agent planted runs
-     * with only the rights the agent already has: no capabilities, no new privileges. No exec as
-     * the root runs git.
-     *
-     * @param container Container name or id.
-     * @param environment Extra variables for this command only.
-     * @param command Program and arguments.
-     * @return The result, successful or not.
-     */
-    public CommandResult ask(
-            String container, Map<String, String> environment, List<String> command) {
-        final List<String> arguments = exec(AGENT_USER);
-        arguments.addAll(PodmanArguments.passedThrough(environment.keySet()));
-        arguments.add(target(container));
-        arguments.addAll(command);
-        return runner.run(podman(arguments.toArray(new String[0])).withEnvironment(environment));
-    }
-
-    /**
-     * Checks, as the container's root, the program the task's image pinned for a name.
-     *
-     * @param container Container name or id.
-     * @param name The program's bare name, as the image recorded it.
-     * @return Its checked path, or why it must not be started; a check that could not run is not an
-     *     answer of yes.
-     */
-    public PinnedBinary.Answer pinnedBinary(String container, String name) {
-        if (!PinnedBinary.pinnable(name)) {
-            return new PinnedBinary.Unpinned(PinnedBinary.Reason.UNRECORDED, name);
-        }
-        try {
-            return PinnedBinary.read(
-                    name,
-                    runner.run(
-                            podman(
-                                    exec(
-                                            ROOT_USER,
-                                            target(container),
-                                            "/bin/sh",
-                                            "-c",
-                                            PinnedBinary.CHECK,
-                                            PinnedBinary.CHECKED_BY,
-                                            name))));
-        } catch (RuntimeException ex) {
-            return new PinnedBinary.Unpinned(PinnedBinary.Reason.UNCHECKED, "");
-        }
-    }
-
-    /**
      * Lists Porelo's containers with the state the runtime reports for each.
      *
      * @return Summaries, running or not, in the runtime's own order.
@@ -750,276 +690,6 @@ public class Podman implements PodmanProcesses {
      */
     public List<ContainerSummary> taskCandidates() {
         return containers().taskCandidates();
-    }
-
-    /**
-     * Runs a command inside a running container and writes its output to a file.
-     *
-     * <p>Output goes to a file rather than being collected in memory: an agent run produces a great
-     * deal of it, and the file is also what the agent's own formatter is later asked to render.
-     *
-     * @param container Container name or id.
-     * @param environment Extra variables for this command only.
-     * @param command Program and arguments.
-     * @param output File to write standard output and error into.
-     * @param timeout How long the command may run.
-     * @return Exit code of the command.
-     * @throws ContainerException If the command cannot be started.
-     */
-    /**
-     * Returns the argument list an unattended run is started with.
-     *
-     * <p>Separate so it can be read without starting anything, which is the only way to assert what
-     * it does NOT contain.
-     *
-     * @param container Container name or id.
-     * @param environment Extra variables for this command only.
-     * @param command Program and arguments.
-     * @return Arguments.
-     */
-    List<String> executeArguments(
-            String container, Map<String, String> environment, List<String> command) {
-        final List<String> arguments = new ArrayList<>(List.of(executable));
-        arguments.addAll(exec(AGENT_USER));
-        arguments.addAll(PodmanArguments.passedThrough(environment.keySet()));
-        arguments.addAll(NO_START_FILES);
-        arguments.add(target(container));
-        arguments.addAll(entering(command));
-        return List.copyOf(arguments);
-    }
-
-    public int execute(
-            String container,
-            Map<String, String> environment,
-            List<String> command,
-            Path output,
-            Duration timeout) {
-        return execute(container, environment, command, output, timeout, null);
-    }
-
-    /**
-     * Writes the exit code of the command it is given to the file it is named after, whole, and
-     * ends with that code. It writes nothing beside it: its output is the run's log.
-     */
-    private static final String KEEPING_EXIT =
-            "\"$@\"; code=$?;"
-                    + " { printf '%s\\n' \"$code\" >\"$0.new\" && mv -f \"$0.new\" \"$0\"; } 2>/dev/null;"
-                    + " exit \"$code\"";
-
-    /** A name the shell hands on to what it starts; it drops a variable of any other name. */
-    private static final java.util.regex.Pattern SHELL_NAME =
-            java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
-
-    /**
-     * Returns what starts a run's client: in a scope of its own, so that its starter's end does not
-     * end it, and through a shell that keeps its exit code.
-     *
-     * @param container The task, which the scope is named after.
-     * @param environment The run's variables; one the shell would drop has the client started
-     *     without it, and its exit code is then not kept.
-     * @param client What the client leaves.
-     * @param arguments The client's own command.
-     * @return The command.
-     */
-    static List<String> clientArguments(
-            String container,
-            Map<String, String> environment,
-            RunClient client,
-            List<String> arguments) {
-        final List<String> kept = new ArrayList<>();
-        if (environment.keySet().stream().allMatch(SHELL_NAME.asMatchPredicate())) {
-            kept.addAll(List.of("/bin/sh", "-c", KEEPING_EXIT, client.exit().toString()));
-        }
-        kept.addAll(arguments);
-        return org.fuin.porelo.core.process.Scope.around("porelo " + container + " run", kept);
-    }
-
-    /**
-     * Runs a command inside a running container as {@link #execute(String, Map, List, Path,
-     * Duration)} does, with a client that goes on when the process waiting for it ends.
-     *
-     * @param container Container name or id.
-     * @param environment Extra variables for this command only.
-     * @param command Program and arguments.
-     * @param output File to write standard output and error into.
-     * @param timeout How long the command may run.
-     * @param client What the client leaves, or {@code null} for one that is its starter's alone.
-     * @return Exit code of the command.
-     * @throws ContainerException If the command cannot be started.
-     */
-    public int execute(
-            String container,
-            Map<String, String> environment,
-            List<String> command,
-            Path output,
-            Duration timeout,
-            @Nullable RunClient client) {
-
-        // NO --interactive, and that is load-bearing rather than an omission. Measured on
-        // 2026-09-12: two shipped agents block at startup when stdin is an open pipe - one sat in
-        // 'readPipedInput' past 150 s, pi produced nothing for 180 s - and both run normally with
-        // stdin closed. Without '-i' podman attaches nothing to the container's stdin, so the agent
-        // sees it closed. Adding the flag here would hang an unattended run forever, and it would
-        // look like a task that is WORKING, because the agent's own "still starting" lines keep the
-        // log growing. A test asserts this flag stays absent.
-        final List<String> arguments =
-                new ArrayList<>(executeArguments(container, environment, command));
-        final String named = System.getProperty(NAMED);
-        if (named != null && !named.isBlank()) {
-            arguments.set(0, named);
-        }
-
-        try {
-            final ProcessBuilder builder =
-                    new ProcessBuilder(
-                                    client == null
-                                            ? arguments
-                                            : clientArguments(
-                                                    container, environment, client, arguments))
-                            .redirectErrorStream(true)
-                            .redirectOutput(output.toFile());
-            // Where the values go, since the arguments above carry only the names.
-            builder.environment().putAll(environment);
-            final Process process = builder.start();
-            if (client != null) {
-                client.started().accept(process.toHandle());
-            }
-            if (!process.waitFor(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                // Only the client: the agent in the container goes on until the caller stops it.
-                // The shell goes first, so it keeps no exit code of a client ended here; what it
-                // started would go on without it.
-                final List<ProcessHandle> started = process.children().toList();
-                process.destroyForcibly();
-                started.forEach(ProcessHandle::destroyForcibly);
-                throw new RunTimedOut(timeout);
-            }
-            return process.exitValue();
-        } catch (IOException ex) {
-            throw new ContainerException("Cannot run the agent in " + container, ex);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new ContainerException("Interrupted while running the agent", ex);
-        }
-    }
-
-    /**
-     * Returns the arguments that write a file inside a container, reading it from standard input.
-     *
-     * <p>Over standard input rather than as an argument: one of these files carries the task's
-     * token, and a command line is readable by every process on the host.
-     *
-     * @param container Container name.
-     * @param path Absolute path inside the container.
-     * @return Arguments.
-     */
-    public List<String> writeFileArguments(String container, String path) {
-        // 'tee', so the path is an ARGUMENT rather than text in a script. This was one 'sh -c' with
-        // the path concatenated into single quotes three times over, and a path containing a quote
-        // ended the quoting and turned the rest into commands - executed in the container as the
-        // agent user. The path comes from the agent's own answer, which makes that a command
-        // injection across an API boundary rather than a formatting slip.
-        //
-        // Nothing here needs a shell: the content arrives on standard input and tee writes it,
-        // which is the whole of what the removed script did apart from mkdir and chmod - and those
-        // are their own calls now, for the same reason.
-        final List<String> arguments = new ArrayList<>(List.of(executable));
-        arguments.addAll(exec(AGENT_USER, "--interactive", target(container), "tee", path));
-        return List.copyOf(arguments);
-    }
-
-    /**
-     * Returns the arguments that run a command as root in a task's container: what Porelo does with
-     * the files it hands to a task, which the agent may read but not change.
-     *
-     * <p>The command and its arguments stay separate, never one string for a shell: a file name a
-     * person chose must only ever be a path.
-     *
-     * @param container Container name.
-     * @param command The command and its arguments.
-     * @return Arguments.
-     */
-    public List<String> asRootArguments(String container, List<String> command) {
-        final List<String> arguments = new java.util.ArrayList<>(List.of(executable));
-        arguments.addAll(exec(ROOT_USER, target(container)));
-        arguments.addAll(command);
-        return arguments;
-    }
-
-    /**
-     * Returns the arguments that start a command as root in a task's container and return at once,
-     * the command going on in the container: a writer that lives as long as the container does.
-     *
-     * @param container Container name.
-     * @param command The command and its arguments.
-     * @return Arguments.
-     */
-    public List<String> asRootDetachedArguments(String container, List<String> command) {
-        return asUserDetachedArguments(container, "root", command);
-    }
-
-    /**
-     * Returns the arguments that start a command as a given user in a task's container and return
-     * at once.
-     *
-     * @param container Container name.
-     * @param user The user in the container.
-     * @param command The command and its arguments.
-     * @return Arguments.
-     */
-    public List<String> asUserDetachedArguments(
-            String container, String user, List<String> command) {
-        final List<String> arguments = new java.util.ArrayList<>(List.of(executable));
-        arguments.addAll(exec(user, "--detach", target(container)));
-        arguments.addAll(command);
-        return arguments;
-    }
-
-    /**
-     * Returns the arguments that run a command as root in a task's container, reading standard
-     * input.
-     *
-     * @param container Container name.
-     * @param command The command and its arguments.
-     * @return Arguments.
-     */
-    public List<String> asRootWithInputArguments(String container, List<String> command) {
-        final List<String> arguments = new java.util.ArrayList<>(List.of(executable));
-        arguments.addAll(exec(ROOT_USER, "--interactive", target(container)));
-        arguments.addAll(command);
-        return arguments;
-    }
-
-    /**
-     * Returns the arguments that create the directory a file is about to be written into.
-     *
-     * @param container Container name.
-     * @param path Absolute path of the file itself.
-     * @return Arguments.
-     */
-    public List<String> makeParentArguments(String container, String path) {
-        final List<String> arguments = new ArrayList<>(List.of(executable));
-        arguments.addAll(
-                exec(
-                        AGENT_USER,
-                        target(container),
-                        "mkdir",
-                        "-p",
-                        path.substring(0, path.lastIndexOf('/'))));
-        return List.copyOf(arguments);
-    }
-
-    /**
-     * Returns the arguments that set a written file's permissions.
-     *
-     * @param container Container name.
-     * @param path Absolute path inside the container.
-     * @param mode Octal permissions.
-     * @return Arguments.
-     */
-    public List<String> setModeArguments(String container, String path, String mode) {
-        final List<String> arguments = new ArrayList<>(List.of(executable));
-        arguments.addAll(exec(AGENT_USER, target(container), "chmod", mode, path));
-        return List.copyOf(arguments);
     }
 
     /**
@@ -1039,101 +709,6 @@ public class Podman implements PodmanProcesses {
         return List.copyOf(all);
     }
 
-    /**
-     * Copies a path out of a container onto this machine.
-     *
-     * <p>Used to collect what a login left behind, so the credential is read by the same extractor
-     * that reads one from a directory on the node - rather than by a second implementation that
-     * would eventually disagree with the first about where an agent keeps things.
-     *
-     * @param container Container to copy from.
-     * @param source Path inside it.
-     * @param target Directory on this machine.
-     */
-    public void copyOut(String container, String source, Path target) {
-        runner.runOrFail(podman("cp", target(container) + ":" + source, target.toString()));
-    }
-
-    /**
-     * Reads one file of a container's workspace as the agent's user, writing at most {@code most}
-     * bytes of it to a file on this machine: what a task shows its person.
-     *
-     * <p>As the agent's user, so it reads nothing the agent could not read itself, and only a
-     * regular file reached by no link at all: {@code realpath} of the path must be the path itself.
-     * The path is an argument of a fixed script, never text in it.
-     *
-     * @param container The task's container.
-     * @param path An absolute, normalized path under {@code /workspace}.
-     * @param most The most bytes to read; one more than a bound tells a larger file apart.
-     * @param target The file on this machine its bytes are written to.
-     * @return 0 when read; {@link #READ_MISSING}, {@link #READ_LINKED} or {@link #READ_NOT_A_FILE}
-     *     when refused; anything else when it could not run.
-     */
-    public int readFile(String container, String path, long most, Path target) {
-        final List<String> arguments = new ArrayList<>(List.of(executable));
-        arguments.addAll(readFileArguments(container, path, most));
-        final String named = System.getProperty(NAMED);
-        if (named != null && !named.isBlank()) {
-            arguments.set(0, named);
-        }
-        try {
-            final Process process =
-                    new ProcessBuilder(arguments)
-                            .redirectOutput(target.toFile())
-                            .redirectError(ProcessBuilder.Redirect.DISCARD)
-                            .redirectInput(
-                                    ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))
-                            .start();
-            if (!process.waitFor(
-                    READ_TIMEOUT.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly();
-                throw new RunTimedOut(READ_TIMEOUT);
-            }
-            return process.exitValue();
-        } catch (IOException ex) {
-            throw new ContainerException("Cannot read " + path + " in " + container, ex);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new ContainerException("Interrupted while reading " + path, ex);
-        }
-    }
-
-    /** No file at the path. */
-    public static final int READ_MISSING = 3;
-
-    /** A link on the way to the file, or the file a link. */
-    public static final int READ_LINKED = 4;
-
-    /** Something there, but no regular file. */
-    public static final int READ_NOT_A_FILE = 5;
-
+    /** How long reading a task's file may take; a FIFO swapped in waits for a writer. */
     static final java.time.Duration READ_TIMEOUT = java.time.Duration.ofSeconds(60);
-
-    /**
-     * The script {@link #readFile} runs: the path and the count are its arguments, never its text.
-     * The file is opened once and what is read is that open file, checked to be a regular file: a
-     * file swapped for another kind after the checks by name is never read. Opening a FIFO swapped
-     * in between the checks and the open waits for a writer; {@code READ_TIMEOUT} bounds that wait
-     * on the host, as no other script here runs under {@code timeout}.
-     */
-    static final String READ_SCRIPT =
-            "p=$1; n=$2; [ -L \"$p\" ] && exit 4; r=$(realpath -e -- \"$p\") || exit 3;"
-                    + " [ \"$r\" = \"$p\" ] || exit 4; [ -f \"$p\" ] || exit 5;"
-                    + " exec 3< \"$p\" || exit 1; [ -f /proc/self/fd/3 ] || exit 5;"
-                    + " exec head -c \"$n\" <&3";
-
-    /**
-     * Returns the arguments {@link #readFile} runs podman with, without the executable.
-     *
-     * @param container The task's container.
-     * @param path The path in it.
-     * @param most The most bytes.
-     * @return Arguments.
-     */
-    List<String> readFileArguments(String container, String path, long most) {
-        final List<String> arguments = exec(AGENT_USER);
-        arguments.add(target(container));
-        arguments.addAll(List.of("sh", "-c", READ_SCRIPT, "sh", path, Long.toString(most)));
-        return arguments;
-    }
 }

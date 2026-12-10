@@ -1,0 +1,75 @@
+package org.fuin.porelo.runtime;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.runtime.container.TaskCommands;
+import org.fuin.porelo.runtime.container.TaskCommandsContract;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+
+/**
+ * Runs the {@link TaskCommands} contract against podman: the commands it asks over a fake command
+ * runner, the ones it starts as processes of their own over a stand-in for podman.
+ */
+class PodmanCommandsTest extends TaskCommandsContract {
+
+    /** The id Porelo recorded for the task. */
+    private static final String ID = "a1b2c3";
+
+    private final FakeCommandRunner runner = new FakeCommandRunner();
+
+    private @Nullable StandInPodman standIn;
+
+    @Override
+    protected TaskCommands given(final Map<String, Answer> answers) {
+        final Map<String, Map.Entry<String, Integer>> arms = new LinkedHashMap<>();
+        answers.forEach(
+                (word, answer) -> {
+                    if (answer.exit() == 0) {
+                        runner.answering(" " + ID + " " + word, answer.output());
+                    } else {
+                        runner.failing(" " + ID + " " + word, answer.exit(), answer.output(), "");
+                    }
+                    arms.put(word, Map.entry(answer.output(), answer.exit()));
+                });
+        standIn = new StandInPodman(directory, ID, StandInPodman.arms(arms));
+        standIn.named();
+        return new Podman(runner).recognizing(Map.of(TASK, ID)::get).commands();
+    }
+
+    @AfterEach
+    void clearTheStandIn() {
+        StandInPodman.cleared();
+    }
+
+    @Override
+    protected List<Ran> ran() {
+        final List<Ran> ran = new ArrayList<>();
+        for (final Command command : runner.invocations()) {
+            ran.add(ran(command.arguments().subList(1, command.arguments().size()), null));
+        }
+        if (standIn != null) {
+            for (final StandInPodman.Call call : standIn.calls()) {
+                ran.add(ran(call.arguments(), call.input()));
+            }
+        }
+        return ran;
+    }
+
+    /** Reads a podman exec's user, whether it was left to run, and its command after the id. */
+    private static Ran ran(final List<String> arguments, final @Nullable String input) {
+        if (!arguments.subList(0, 2).equals(List.of("exec", "--user"))) {
+            throw new IllegalStateException("not an exec naming its user: " + arguments);
+        }
+        final int target = arguments.indexOf(ID);
+        return new Ran(
+                arguments.get(2),
+                List.copyOf(arguments.subList(target + 1, arguments.size())),
+                input,
+                arguments.subList(3, target).contains("--detach"));
+    }
+}

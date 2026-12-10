@@ -572,8 +572,7 @@ class AgentWakeTest {
         final HandIns handIns =
                 new HandIns(
                         context.paths().tasks(),
-                        context.podman(),
-                        (arguments, stdin) -> 0,
+                        (container, command, stdin) -> 0,
                         java.time.Clock.systemUTC());
         final java.util.List<String> lines = new java.util.ArrayList<>();
         final boolean[] atRest = {false};

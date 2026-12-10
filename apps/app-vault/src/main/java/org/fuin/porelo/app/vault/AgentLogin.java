@@ -1242,7 +1242,7 @@ public final class AgentLogin {
                 // took its tmpfs with it, and a copy now finds what is still there, or nothing.
                 java.util.Optional<Credential> left;
                 try {
-                    podman.copyOut(container, contentsOf(configDirectory), collected);
+                    podman.files().copyOut(container, contentsOf(configDirectory), collected);
                     left = agent.extractor().apply(collected);
                 } catch (final RuntimeException ex) {
                     left = java.util.Optional.empty();
@@ -1731,7 +1731,7 @@ public final class AgentLogin {
             // look after the mark is the last one, and it is taken while the tmpfs still exists.
             final @Nullable Integer exit = exitOf(podman, container, marker);
             try {
-                podman.copyOut(container, contentsOf(configDirectory), into);
+                podman.files().copyOut(container, contentsOf(configDirectory), into);
                 final java.util.Optional<Credential> credential = agent.extractor().apply(into);
                 if (credential.isEmpty()) {
                     if (exit != null) {
@@ -1801,7 +1801,7 @@ public final class AgentLogin {
             final java.nio.file.Path marker) {
         try {
             Files.deleteIfExists(marker);
-            podman.copyOut(container, EXIT_MARKER, marker);
+            podman.files().copyOut(container, EXIT_MARKER, marker);
             return Integer.valueOf(Files.readString(marker).strip());
         } catch (final RuntimeException | java.io.IOException ex) {
             // Not written yet: the login runs.

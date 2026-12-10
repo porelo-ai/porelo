@@ -3,12 +3,17 @@ package org.fuin.porelo.app.base;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.Containerfile;
+import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -33,6 +38,36 @@ class AccountTmuxTest {
                 dir.resolve("bin"));
     }
 
+    /**
+     * Names a stand-in for podman that keeps each call's arguments, one per line, in {@code calls},
+     * and what it read on standard input in {@code input}.
+     */
+    private static Path standIn(final Path dir) throws IOException {
+        final Path podman = dir.resolve("podman");
+        Files.writeString(
+                podman,
+                """
+                #!/bin/sh
+                printf '%%s\\n' "$*" >> '%1$s/calls'
+                for a in "$@"; do
+                  if [ "$a" = --interactive ]; then cat >> '%1$s/input'; fi
+                done
+                exit 0
+                """
+                        .formatted(dir),
+                StandardCharsets.UTF_8);
+        if (!podman.toFile().setExecutable(true)) {
+            throw new IOException("cannot make the stand-in executable");
+        }
+        System.setProperty(Podman.NAMED, podman.toString());
+        return dir.resolve("calls");
+    }
+
+    @AfterEach
+    void clearTheStandIn() {
+        System.clearProperty(Podman.NAMED);
+    }
+
     @Test
     void theAccountsFileIsTheOneBesideItsOtherPoreloSettings(@TempDir final Path dir) {
         assertThat(paths(dir).tasks().accountTmux())
@@ -40,14 +75,17 @@ class AccountTmuxTest {
     }
 
     @Test
-    void withoutTheFileNothingIsCopied(@TempDir final Path dir) {
+    void withoutTheFileNothingIsCopied(@TempDir final Path dir) throws IOException {
+        final Path calls = standIn(dir);
         final TaskRunner runner =
                 new TaskRunner(
                         new FakeCommandRunner(),
                         paths(dir),
                         new org.fuin.porelo.runtime.Podman(new FakeCommandRunner()));
 
-        assertThat(runner.accountTmuxSteps("porelo-p-t")).isEmpty();
+        runner.giveAccountTmux("porelo-p-t", new PrintWriter(new StringWriter()));
+
+        assertThat(calls).doesNotExist();
     }
 
     @Test
@@ -55,20 +93,26 @@ class AccountTmuxTest {
         final PoreloPaths paths = paths(dir);
         Files.createDirectories(paths.tasks().accountTmux().getParent());
         Files.writeString(paths.tasks().accountTmux(), "bind -n F5 display-message mine\n");
+        final Path calls = standIn(dir);
         final TaskRunner runner =
                 new TaskRunner(
                         new FakeCommandRunner(),
                         paths,
                         new org.fuin.porelo.runtime.Podman(new FakeCommandRunner()));
 
-        final List<List<String>> steps = runner.accountTmuxSteps("porelo-p-t");
+        runner.giveAccountTmux("porelo-p-t", new PrintWriter(new StringWriter()));
 
+        final List<String> steps = Files.readAllLines(calls, StandardCharsets.UTF_8);
         assertThat(steps).hasSize(2);
         assertThat(steps.get(0))
-                .containsSubsequence("exec", "--user", "root", "--interactive")
-                .contains("of=" + Containerfile.ACCOUNT_TMUX_CONF);
+                .contains("exec --user root --interactive")
+                .endsWith("dd of=" + Containerfile.ACCOUNT_TMUX_CONF + " status=none");
         assertThat(steps.get(1))
-                .containsSubsequence("exec", "--user", "root")
-                .containsSubsequence("chmod", "0644", Containerfile.ACCOUNT_TMUX_CONF);
+                .contains("exec --user root ")
+                .endsWith("chmod 0644 " + Containerfile.ACCOUNT_TMUX_CONF);
+        assertThat(dir.resolve("input"))
+                .as("the account's settings, on standard input")
+                .content()
+                .isEqualTo("bind -n F5 display-message mine\n");
     }
 }

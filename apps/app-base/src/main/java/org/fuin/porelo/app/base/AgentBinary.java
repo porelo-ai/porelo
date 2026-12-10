@@ -3,7 +3,7 @@ package org.fuin.porelo.app.base;
 import java.util.List;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.runtime.PinnedBinary;
-import org.fuin.porelo.runtime.Podman;
+import org.fuin.porelo.runtime.container.TaskCommands;
 
 /**
  * What every start of an agent, unattended or attended, runs as its program: the absolute path its
@@ -110,14 +110,14 @@ public final class AgentBinary {
     /**
      * Checks an agent's binary in a running task, as the container's root.
      *
-     * @param podman Runs the check.
+     * @param commands Runs the check.
      * @param container The task.
      * @param definition The agent.
      * @return Its checked path, or the refusal.
      */
     public static Checked check(
-            final Podman podman, final String container, final AgentDefinition definition) {
-        return switch (podman.pinnedBinary(container, definition.binary())) {
+            final TaskCommands commands, final String container, final AgentDefinition definition) {
+        return switch (commands.pinnedBinary(container, definition.binary())) {
             case PinnedBinary.Pinned pinned -> new Pinned(definition.name(), pinned);
             case PinnedBinary.Unpinned unpinned ->
                     new Refused(definition.name(), unpinned.reason(), unpinned.path());
@@ -127,7 +127,7 @@ public final class AgentBinary {
     /**
      * Returns an agent's command running its checked path, or throws its refusal.
      *
-     * @param podman Runs the check.
+     * @param commands Runs the check.
      * @param container The task.
      * @param definition The agent.
      * @param command The command as built, starting with the agent's binary.
@@ -135,11 +135,11 @@ public final class AgentBinary {
      * @throws Refusal When the start is refused.
      */
     public static List<String> started(
-            final Podman podman,
+            final TaskCommands commands,
             final String container,
             final AgentDefinition definition,
             final List<String> command) {
-        return switch (check(podman, container, definition)) {
+        return switch (check(commands, container, definition)) {
             case Pinned pinned -> pinned.running(command);
             case Refused refused -> throw new Refusal(refused);
         };

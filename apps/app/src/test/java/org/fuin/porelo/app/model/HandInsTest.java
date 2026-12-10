@@ -21,7 +21,6 @@ import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.GitGate;
-import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -116,25 +115,16 @@ class HandInsTest {
                         return now;
                     }
                 };
-        return new HandIns(
-                paths,
-                new Podman(
-                        command -> {
-                            throw new AssertionError("nothing is run through podman's own runner");
-                        }),
-                this::inContainer,
-                clock);
+        return new HandIns(paths, this::inContainer, clock);
     }
 
-    /**
-     * dd, chmod, mv and rm as they act on the container's files, run as root after 'exec ... --user
-     * root TASK'.
-     */
-    private int inContainer(final List<String> arguments, final @Nullable Path stdin)
+    /** dd, chmod, mv and rm as they act on the container's files, each run as its root. */
+    private int inContainer(
+            final String task, final List<String> command, final @Nullable Path stdin)
             throws IOException {
+        final List<String> arguments = new ArrayList<>(List.of(task));
+        arguments.addAll(command);
         ran.add(arguments);
-        final List<String> command =
-                arguments.subList(arguments.indexOf(TASK) + 1, arguments.size());
         switch (command.get(0)) {
             case "dd" ->
                     Files.copy(
@@ -499,7 +489,7 @@ class HandInsTest {
 
         assertThat(container.resolve("porelo/files/screenshot.png")).hasSameBinaryContentAs(source);
         assertThat(file.sha256()).isEqualTo(HandIns.sha256Of(source));
-        assertThat(ran).anySatisfy(command -> assertThat(command).contains("--user", "root", "dd"));
+        assertThat(ran).anySatisfy(command -> assertThat(command).startsWith(TASK, "dd"));
     }
 
     @Test

@@ -713,7 +713,7 @@ final class TaskStopper {
      * @return What is held, or {@code null}.
      */
     UnhandedWork.Held heldBy(String container) {
-        return UnhandedWork.ask(context.podman(), container);
+        return UnhandedWork.ask(context.commands(), container);
     }
 
     /**
@@ -732,7 +732,7 @@ final class TaskStopper {
     private Rescue rescue(String container) {
 
         final CommandResult reference =
-                context.podman()
+                context.commands()
                         .ask(
                                 container,
                                 Map.of(),
@@ -750,7 +750,7 @@ final class TaskStopper {
         }
         final String rescueRef = taskRef + org.fuin.porelo.gate.GitGate.RESCUED;
         final CommandResult pushed =
-                context.podman()
+                context.commands()
                         .ask(
                                 container,
                                 Map.of("PORELO_TASK_REF", rescueRef),

@@ -1,0 +1,95 @@
+package org.fuin.porelo.runtime;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.runtime.container.TaskFiles;
+import org.fuin.porelo.runtime.container.TaskFilesContract;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+
+/**
+ * Runs the {@link TaskFiles} contract against podman, over a stand-in for podman that answers the
+ * read's fixed script by its exit codes, as {@code PinnedBinaryInContainerTest} and the pin of the
+ * script itself in {@code PodmanTest} keep it.
+ */
+class PodmanFilesTest extends TaskFilesContract {
+
+    /** The id Porelo recorded for the task. */
+    private static final String ID = "a1b2c3";
+
+    private final FakeCommandRunner runner = new FakeCommandRunner();
+
+    private @Nullable StandInPodman standIn;
+
+    @Override
+    protected TaskFiles given(final Map<String, There> paths) {
+        final List<String> read = new ArrayList<>();
+        read.add("p=$9; n=${10}");
+        read.add("case \"$p\" in");
+        paths.forEach(
+                (path, there) ->
+                        read.add(
+                                StandInPodman.quoted(path)
+                                        + ") "
+                                        + switch (there) {
+                                            case Regular regular ->
+                                                    "printf '%s' "
+                                                            + StandInPodman.quoted(
+                                                                    regular.content())
+                                                            + " | head -c \"$n\"; exit 0;;";
+                                            case Linked _ -> "exit 4;;";
+                                            case NotAFile _ -> "exit 5;;";
+                                        }));
+        read.add("*) exit 3;;");
+        read.add("esac");
+        // 'exec --user agent ID sh -c SCRIPT sh PATH MOST': the path is the ninth argument.
+        standIn =
+                new StandInPodman(directory, ID, List.of("sh) " + String.join("\n", read) + ";;"));
+        standIn.named();
+        return new Podman(runner).recognizing(Map.of(TASK, ID)::get).files();
+    }
+
+    @AfterEach
+    void clearTheStandIn() {
+        StandInPodman.cleared();
+    }
+
+    @Override
+    protected @Nullable Written written(final String path) {
+        final List<StandInPodman.Call> calls = standIn == null ? List.of() : standIn.calls();
+        int made = -1;
+        int tee = -1;
+        String mode = null;
+        String content = null;
+        String owner = null;
+        for (int n = 0; n < calls.size(); n++) {
+            final List<String> arguments = calls.get(n).arguments();
+            final List<String> command =
+                    arguments.subList(arguments.indexOf(ID) + 1, arguments.size());
+            if (command.equals(List.of("mkdir", "-p", path.substring(0, path.lastIndexOf('/'))))) {
+                made = n;
+            } else if (command.equals(List.of("tee", path))) {
+                tee = n;
+                content = calls.get(n).input();
+                owner = arguments.get(2);
+            } else if (command.size() == 3
+                    && command.get(0).equals("chmod")
+                    && command.get(2).equals(path)
+                    && n > tee
+                    && tee >= 0) {
+                mode = command.get(1);
+            }
+        }
+        if (made < 0 || tee < made || content == null || mode == null || owner == null) {
+            return null;
+        }
+        return new Written(content, mode, owner);
+    }
+
+    @Override
+    protected boolean reached() {
+        return !runner.invocations().isEmpty() || standIn != null && !standIn.calls().isEmpty();
+    }
+}

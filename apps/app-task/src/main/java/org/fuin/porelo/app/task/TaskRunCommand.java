@@ -1935,7 +1935,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                         "agent".equals(attach) && running.selected() != null
                                                 ? TaskSession.sessionCommand(
                                                         AgentBinary.started(
-                                                                context.podman(),
+                                                                context.commands(),
                                                                 running.container(),
                                                                 running.selected().definition(),
                                                                 new TaskGuide(

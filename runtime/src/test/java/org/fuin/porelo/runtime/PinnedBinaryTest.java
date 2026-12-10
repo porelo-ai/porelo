@@ -72,7 +72,7 @@ class PinnedBinaryTest {
         // Asked as the agent, the check would be one the agent's own files could answer.
         runner.answering(PinnedBinary.CHECKED_BY, "run\t/usr/local/bin/preview\n");
 
-        final PinnedBinary.Answer answer = podman.pinnedBinary("box", "preview");
+        final PinnedBinary.Answer answer = podman.commands().pinnedBinary("box", "preview");
 
         assertThat(answer)
                 .as("the recorded path, as the check found it")
@@ -93,7 +93,7 @@ class PinnedBinaryTest {
         // An agent that wrote over its own binary picked what Porelo started as it next time.
         runner.failing(PinnedBinary.CHECKED_BY, 3, "changeable\t/home/agent/.local/bin\n", "");
 
-        assertThat(podman.pinnedBinary("box", "preview"))
+        assertThat(podman.commands().pinnedBinary("box", "preview"))
                 .as("refused, with the path the agent's user can write")
                 .isEqualTo(
                         new PinnedBinary.Unpinned(
@@ -104,7 +104,7 @@ class PinnedBinaryTest {
     void aCheckThatAnsweredNothingIsNoYes() {
 
         // A check that did not run must not read as a binary that passed it.
-        assertThat(podman.pinnedBinary("box", "preview"))
+        assertThat(podman.commands().pinnedBinary("box", "preview"))
                 .as("an empty answer refuses")
                 .isEqualTo(new PinnedBinary.Unpinned(PinnedBinary.Reason.UNCHECKED, ""));
     }
@@ -130,7 +130,7 @@ class PinnedBinaryTest {
                 PinnedBinary.CHECKED_BY,
                 "run\t/usr/bin/node\nrun\t--no-warnings\nrun\t/usr/local/bin/preview\n");
 
-        final PinnedBinary.Answer answer = podman.pinnedBinary("box", "preview");
+        final PinnedBinary.Answer answer = podman.commands().pinnedBinary("box", "preview");
 
         assertThat(((PinnedBinary.Pinned) answer).running(List.of("preview", "-p", "go on")))
                 .as("the recorded interpreter, its argument, the script, then the agent's words")
@@ -144,7 +144,7 @@ class PinnedBinaryTest {
         // Whatever else the check printed could be anything; only its run lines are words.
         runner.answering(PinnedBinary.CHECKED_BY, "run\t/usr/bin/node\nnoise\n");
 
-        assertThat(podman.pinnedBinary("box", "preview"))
+        assertThat(podman.commands().pinnedBinary("box", "preview"))
                 .as("refused rather than run in part")
                 .isEqualTo(new PinnedBinary.Unpinned(PinnedBinary.Reason.UNCHECKED, ""));
     }

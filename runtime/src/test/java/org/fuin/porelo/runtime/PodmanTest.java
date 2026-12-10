@@ -225,10 +225,11 @@ class PodmanTest {
 
         // The second exposure: the agent is started with 'podman exec', once per run, and the
         // phantom token was on that command line as well.
-        podman.ask(
-                "porelo-uc-shell-1",
-                Map.of("PROVIDER_A_API_KEY", "porelo_pt_phantom"),
-                List.of("printenv", "PROVIDER_A_API_KEY"));
+        podman.commands()
+                .ask(
+                        "porelo-uc-shell-1",
+                        Map.of("PROVIDER_A_API_KEY", "porelo_pt_phantom"),
+                        List.of("printenv", "PROVIDER_A_API_KEY"));
 
         assertThat(runner.only("exec").describe())
                 .contains("--env PROVIDER_A_API_KEY")
@@ -712,10 +713,11 @@ class PodmanTest {
         // a task that is WORKING: the agent's own "still starting" lines keep the log growing, so
         // the one signal anything outside can see says it is fine.
         final List<String> arguments =
-                podman.executeArguments(
-                        "box",
-                        java.util.Map.of("PROVIDER_A_API_KEY", "x"),
-                        List.of("agent-a", "-p", "do it"));
+                commands(podman)
+                        .executeArguments(
+                                "box",
+                                java.util.Map.of("PROVIDER_A_API_KEY", "x"),
+                                List.of("agent-a", "-p", "do it"));
 
         assertThat(arguments).doesNotContain("--interactive").doesNotContain("-i");
         assertThat(arguments).doesNotContain("--tty").doesNotContain("-t");
@@ -757,8 +759,11 @@ class PodmanTest {
         // before the container name, so neither names one the agent wrote.
         final List<List<String>> starts =
                 List.of(
-                        podman.executeArguments(
-                                "box", Map.of("PROVIDER_A_API_KEY", "x"), List.of("agent-cli")),
+                        commands(podman)
+                                .executeArguments(
+                                        "box",
+                                        Map.of("PROVIDER_A_API_KEY", "x"),
+                                        List.of("agent-cli")),
                         sessions.sessionArguments("box", "agent-cli", List.of()),
                         sessions.attachArguments("box", List.of("/bin/bash"), List.of()),
                         sessions.attachArguments(
@@ -1025,7 +1030,7 @@ class PodmanTest {
         final Podman podman = recording();
 
         podman.stop("porelo-p-real");
-        podman.ask("porelo-p-real", java.util.Map.of(), java.util.List.of("true"));
+        podman.commands().ask("porelo-p-real", java.util.Map.of(), java.util.List.of("true"));
         sessionsOf(podman).type("porelo-p-real", "line");
 
         assertThat(runner.invocations())
@@ -1059,12 +1064,14 @@ class PodmanTest {
             assertThatThrownBy(
                             () ->
                                     new Podman(runner)
+                                            .commands()
                                             .execute(
                                                     "porelo-p-fake",
                                                     Map.of(),
                                                     List.of("agent"),
                                                     directory.resolve("task.log"),
-                                                    java.time.Duration.ofMillis(300)))
+                                                    java.time.Duration.ofMillis(300),
+                                                    null))
                     .isInstanceOfSatisfying(
                             RunTimedOut.class,
                             ex ->
@@ -1087,6 +1094,7 @@ class PodmanTest {
         try {
             final int code =
                     new Podman(runner)
+                            .commands()
                             .execute(
                                     "porelo-p-fake",
                                     Map.of("TOKEN", "handed on"),
@@ -1108,15 +1116,16 @@ class PodmanTest {
     @Test
     void aRunsCommandLineHoldsNoValueOfItsEnvironment(@TempDir Path directory) {
         assertThat(
-                        Podman.clientArguments(
+                        PodmanCommands.clientArguments(
                                 "porelo-p-fake",
                                 Map.of("TOKEN", "s3cret"),
                                 new org.fuin.porelo.runtime.container.RunClient(
                                         directory.resolve("exit"), process -> {}),
-                                podman.executeArguments(
-                                        "porelo-p-fake",
-                                        Map.of("TOKEN", "s3cret"),
-                                        List.of("agent"))))
+                                commands(podman)
+                                        .executeArguments(
+                                                "porelo-p-fake",
+                                                Map.of("TOKEN", "s3cret"),
+                                                List.of("agent"))))
                 .noneMatch(argument -> argument.contains("s3cret"))
                 .contains("TOKEN");
     }
@@ -1125,7 +1134,7 @@ class PodmanTest {
     void aVariableTheShellWouldDropStartsTheClientWithoutIt(@TempDir Path directory) {
         // Dropped, the name on the command line would hand the container nothing.
         assertThat(
-                        Podman.clientArguments(
+                        PodmanCommands.clientArguments(
                                 "porelo-p-fake",
                                 Map.of("A.B", "x"),
                                 new org.fuin.porelo.runtime.container.RunClient(
@@ -1146,6 +1155,7 @@ class PodmanTest {
             assertThatThrownBy(
                             () ->
                                     new Podman(runner)
+                                            .commands()
                                             .execute(
                                                     "porelo-p-fake",
                                                     Map.of(),
@@ -1184,7 +1194,7 @@ class PodmanTest {
         // The task profile may connect only to a socket Porelo bound, and the agent must be in it
         // before its first instruction runs.
         final List<String> arguments =
-                podman.confining("porelo-task")
+                commands(podman.confining("porelo-task"))
                         .executeArguments(
                                 "box", Map.of("PROVIDER_A_API_KEY", "x"), List.of("agent-a", "-p"));
 
@@ -1217,9 +1227,9 @@ class PodmanTest {
             Files.writeString(current, label + "\n");
             final Podman outside = podman.confining(profile.taskProfile());
 
-            assertThat(outside.executeArguments("box", Map.of(), List.of("agent")))
+            assertThat(commands(outside).executeArguments("box", Map.of(), List.of("agent")))
                     .as("%s must reach Porelo's own sockets without the wrapper", label)
-                    .isEqualTo(podman.executeArguments("box", Map.of(), List.of("agent")))
+                    .isEqualTo(commands(podman).executeArguments("box", Map.of(), List.of("agent")))
                     .doesNotContain(PodmanSessions.ENTER);
             assertThat(sessionsOf(outside).attachArguments("box", List.of("/bin/bash"), List.of()))
                     .as("an attached shell must follow the same confinement decision for %s", label)
@@ -1228,7 +1238,7 @@ class PodmanTest {
 
         Files.writeString(current, "porelo (unconfined)\n");
         assertThat(
-                        podman.confining(profile.taskProfile())
+                        commands(podman.confining(profile.taskProfile()))
                                 .executeArguments("box", Map.of(), List.of("agent")))
                 .as("plain porelo serves sockets that porelo-task permits")
                 .containsSubsequence(
@@ -1272,8 +1282,10 @@ class PodmanTest {
     void leavesEveryStartAsItWasWhereTheProfileDoesNotHold() {
         final Podman unconfined = podman.confining(null);
 
-        assertThat(unconfined.executeArguments("box", Map.of(), List.of("agent-a", "-p")))
-                .isEqualTo(podman.executeArguments("box", Map.of(), List.of("agent-a", "-p")))
+        assertThat(commands(unconfined).executeArguments("box", Map.of(), List.of("agent-a", "-p")))
+                .isEqualTo(
+                        commands(podman)
+                                .executeArguments("box", Map.of(), List.of("agent-a", "-p")))
                 .doesNotContain(PodmanSessions.ENTER);
         assertThat(sessionsOf(unconfined).sessionArguments("box", "agent-cli", List.of()))
                 .isEqualTo(sessions.sessionArguments("box", "agent-cli", List.of()));
@@ -1285,21 +1297,21 @@ class PodmanTest {
         // tee, mkdir and chmod are Porelo's, run for a moment and gone; the plan leaves them out.
         final Podman confined = podman.confining("porelo-task");
 
-        assertThat(confined.writeFileArguments("box", "/a/b"))
-                .isEqualTo(podman.writeFileArguments("box", "/a/b"));
-        assertThat(confined.makeParentArguments("box", "/a/b"))
-                .isEqualTo(podman.makeParentArguments("box", "/a/b"));
-        assertThat(confined.setModeArguments("box", "/a/b", "0644"))
-                .isEqualTo(podman.setModeArguments("box", "/a/b", "0644"));
-        assertThat(confined.asRootArguments("box", List.of("chmod", "0644", "/a")))
-                .isEqualTo(podman.asRootArguments("box", List.of("chmod", "0644", "/a")));
+        assertThat(files(confined).writeFileArguments("box", "/a/b"))
+                .isEqualTo(files(podman).writeFileArguments("box", "/a/b"));
+        assertThat(files(confined).makeParentArguments("box", "/a/b"))
+                .isEqualTo(files(podman).makeParentArguments("box", "/a/b"));
+        assertThat(files(confined).setModeArguments("box", "/a/b", "0644"))
+                .isEqualTo(files(podman).setModeArguments("box", "/a/b", "0644"));
+        assertThat(commands(confined).asRootArguments("box", List.of("chmod", "0644", "/a")))
+                .isEqualTo(commands(podman).asRootArguments("box", List.of("chmod", "0644", "/a")));
     }
 
     @Test
     void keepsTheTaskProfileWhenItLearnsTheRecordedTasks() {
         final Podman confined = podman.confining("porelo-task").recognizing(name -> null);
 
-        assertThat(confined.executeArguments("box", Map.of(), List.of("agent")))
+        assertThat(commands(confined).executeArguments("box", Map.of(), List.of("agent")))
                 .containsSubsequence(
                         "box", "sh", "-c", PodmanSessions.ENTER, "porelo-task", "agent");
     }
@@ -1467,12 +1479,12 @@ class PodmanTest {
         // Porelo runs git in a workspace the agent writes through these two; as the container's
         // root, a hook, filter or credential helper the agent planted would run with more rights
         // than the agent has.
-        podman.ask("box", Map.of(), List.of("git", "status"));
+        podman.commands().ask("box", Map.of(), List.of("git", "status"));
 
         assertThat(runner.only("exec").arguments())
                 .containsSubsequence("exec", "--user", Podman.AGENT_USER)
                 .doesNotContain(Podman.ROOT_USER);
-        assertThat(podman.executeArguments("box", Map.of(), List.of("git", "status")))
+        assertThat(commands(podman).executeArguments("box", Map.of(), List.of("git", "status")))
                 .containsSubsequence("podman", "exec", "--user", Podman.AGENT_USER)
                 .doesNotContain(Podman.ROOT_USER);
     }
@@ -1482,18 +1494,24 @@ class PodmanTest {
 
         // The root execs are Porelo's own: tmux, the pinned-binary check, the trust store, hand-in
         // moves and the screen writer. The one place a git runs is the agent's exec.
-        final Path source = Path.of("src/main/java/org/fuin/porelo/runtime/Podman.java");
-        final List<String> code =
-                Files.readAllLines(source, UTF_8).stream()
+        final List<String> code = new java.util.ArrayList<>();
+        for (final String file : List.of("Podman", "PodmanCommands", "PodmanFiles")) {
+            code.addAll(
+                    Files.readAllLines(
+                            Path.of("src/main/java/org/fuin/porelo/runtime/" + file + ".java"),
+                            UTF_8));
+        }
+        final List<String> lines =
+                code.stream()
                         .map(String::strip)
                         .filter(line -> !line.startsWith("*") && !line.startsWith("//"))
                         .filter(line -> !line.startsWith("/**"))
                         .toList();
 
-        assertThat(code)
-                .as("the source this test reads is Podman's")
+        assertThat(lines)
+                .as("the source this test reads is Podman's, its commands' and its files'")
                 .anyMatch(line -> line.contains("ROOT_USER"));
-        assertThat(code)
+        assertThat(lines)
                 .as("no line of Podman's code names git, so none can be a root exec of it")
                 .noneMatch(
                         line ->
@@ -1512,7 +1530,7 @@ class PodmanTest {
                         + " exec 3< \"$p\" || exit 1; [ -f /proc/self/fd/3 ] || exit 5;"
                         + " exec head -c \"$n\" <&3";
 
-        assertThat(podman.readFileArguments("porelo-uc-1", "/workspace/notes.md", 1025L))
+        assertThat(files(podman).readFileArguments("porelo-uc-1", "/workspace/notes.md", 1025L))
                 .containsExactly(
                         "exec",
                         "--user",
@@ -1528,7 +1546,7 @@ class PodmanTest {
 
     @Test
     void copiesAPathOutOfAContainerWithPodmansOwnCopy() {
-        podman.copyOut("porelo-uc-1", "/home/agent/.config/example", Path.of("/srv/login"));
+        podman.files().copyOut("porelo-uc-1", "/home/agent/.config/example", Path.of("/srv/login"));
 
         assertThat(runner.only(" cp ").arguments())
                 .containsExactly(
@@ -1572,5 +1590,34 @@ class PodmanTest {
         } catch (java.security.NoSuchAlgorithmException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    @Test
+    void noPublicMethodHandsOutTheArgumentsOfAnExecOrOfAFileStep() {
+
+        // A caller outside the runtime that holds an exec's arguments runs them its own way; it
+        // asks TaskCommands or TaskFiles, which run them and give back a result.
+        assertThat(
+                        java.util.Arrays.stream(Podman.class.getMethods())
+                                .map(java.lang.reflect.Method::getName))
+                .as("the public methods of Podman")
+                .contains("pidOf")
+                .doesNotContain(
+                        "asRootArguments",
+                        "asRootDetachedArguments",
+                        "asUserDetachedArguments",
+                        "asRootWithInputArguments",
+                        "writeFileArguments",
+                        "makeParentArguments",
+                        "setModeArguments",
+                        "readFile");
+    }
+
+    private static PodmanCommands commands(final Podman runtime) {
+        return (PodmanCommands) runtime.commands();
+    }
+
+    private static PodmanFiles files(final Podman runtime) {
+        return (PodmanFiles) runtime.files();
     }
 }
