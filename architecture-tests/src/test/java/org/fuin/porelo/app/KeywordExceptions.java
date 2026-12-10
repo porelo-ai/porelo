@@ -463,7 +463,7 @@ final class KeywordExceptions {
                             "OMP_NUM_THREADS, the OpenMP thread-count variable",
                             "omp"),
                     sense(
-                            "runtime/src/test/java/org/fuin/porelo/runtime/PodmanTest.java",
+                            "runtime/src/test/java/org/fuin/porelo/runtime/PodmanImagesTest.java",
                             "OMP_NUM_THREADS, the OpenMP thread-count variable",
                             "omp"),
                     sense(
@@ -475,7 +475,7 @@ final class KeywordExceptions {
                             "OMP_NUM_THREADS, the OpenMP thread-count variable",
                             "omp"),
                     sense(
-                            "runtime/src/main/java/org/fuin/porelo/runtime/Podman.java",
+                            "runtime/src/main/java/org/fuin/porelo/runtime/PodmanImages.java",
                             "OMP_NUM_THREADS, the OpenMP thread-count variable",
                             "omp"),
                     sense(

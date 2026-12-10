@@ -632,12 +632,12 @@ final class TaskResumer {
      * @return The image name when it has drifted, otherwise {@code null}.
      */
     @Nullable String imageDrift(String container) {
-        return context.podman()
-                .imageOf(container)
+        return context.images()
+                .of(container)
                 .flatMap(
                         image ->
-                                context.podman()
-                                        .imageId(image[0])
+                                context.images()
+                                        .id(image[0])
                                         .filter(now -> !now.equals(image[1]))
                                         .map(now -> image[0]))
                 .orElse(null);

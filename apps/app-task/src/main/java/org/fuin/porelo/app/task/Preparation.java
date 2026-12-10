@@ -215,16 +215,16 @@ public final class Preparation {
                 return new Result(Outcome.PREVIEWED, project.imageName(), rebuild, "");
             }
 
-            if (!context.podman().hasImage(project.baseImage())) {
+            if (!context.images().has(project.baseImage())) {
                 out.println("loading   " + project.baseImage());
                 out.flush();
-                context.podman().loadImages(project, layers);
+                context.images().load(project, layers);
             }
             out.println("building  " + project.imageName() + " from " + project.baseImage());
             out.flush();
             final String image =
-                    context.podman()
-                            .buildImage(
+                    context.images()
+                            .build(
                                     project,
                                     context.paths().tasks().buildContext(project.imageKey()),
                                     layers,

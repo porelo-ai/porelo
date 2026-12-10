@@ -29,6 +29,19 @@ public interface TaskImages {
             Consumer<String> noted);
 
     /**
+     * Returns a build of a project's image to run on the caller's own terminal: what the build says
+     * shows while it works, and it runs without the build's time limit, as the person watching it
+     * can stop it. The images it starts from are loaded first, through {@link #load}.
+     *
+     * @param project The project.
+     * @param contextDirectory The build's context.
+     * @param layers The layers it is built from.
+     * @param rebuild How much of a previous build is discarded.
+     * @return The build, ready to run.
+     */
+    Terminal building(Project project, Path contextDirectory, ImageLayers layers, Rebuild rebuild);
+
+    /**
      * Loads the images a project's build starts from that are not there yet.
      *
      * @param project The project.

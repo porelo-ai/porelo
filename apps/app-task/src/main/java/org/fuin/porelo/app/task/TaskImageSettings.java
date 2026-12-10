@@ -24,14 +24,14 @@ public final class TaskImageSettings {
      * @return The answer, as the contract names its fields.
      */
     public static Map<String, Object> read(final PoreloContext context, final String task) {
-        final Optional<String> image = context.podman().imageOf(task).map(found -> found[1]);
+        final Optional<String> image = context.images().of(task).map(found -> found[1]);
         if (image.isEmpty()) {
             return unknown();
         }
-        final Optional<ImageSettings> recorded = context.podman().imageSettings(image.get());
+        final Optional<ImageSettings> recorded = context.images().settings(image.get());
         return recorded.isEmpty()
                 ? unknown()
-                : known(recorded.get(), context.podman().imageBuilt(image.get()).orElse(""));
+                : known(recorded.get(), context.images().built(image.get()).orElse(""));
     }
 
     private static Map<String, Object> known(final ImageSettings settings, final String built) {

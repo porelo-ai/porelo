@@ -625,7 +625,7 @@ public final class Prune {
             final boolean apply,
             final List<Item> removes,
             final List<Item> keeps) {
-        for (final String image : context.podman().poreloImages()) {
+        for (final String image : context.images().list()) {
             final String project =
                     org.fuin.porelo.core.project.Project.projectOfImage(
                             image.substring("porelo/".length()));
@@ -633,7 +633,7 @@ public final class Prune {
                     && !remaining.contains(project)
                     && !named.contains("image " + image)) {
                 if (apply) {
-                    context.podman().removeImage(image);
+                    context.images().remove(image);
                 }
                 removes.add(new Item("IMAGE", image, List.of("the image"), ""));
             }

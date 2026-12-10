@@ -501,12 +501,12 @@ public final class ProjectDeletion {
                             prepared.gone().keySet())) {
                 forgetRecords(name);
             }
-            context.podman().removeImage("porelo/" + project);
+            context.images().remove("porelo/" + project);
             // Its repositories' own images too, which are named after it.
-            for (final String image : context.podman().poreloImages()) {
+            for (final String image : context.images().list()) {
                 if (image.startsWith(
                         "porelo/" + project + org.fuin.porelo.core.project.Project.IMAGE_VARIANT)) {
-                    context.podman().removeImage(image);
+                    context.images().remove(image);
                 }
             }
             for (final Path mirror : mirrorsOf(project)) {

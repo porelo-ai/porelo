@@ -59,10 +59,10 @@ class RuntimeTimeFactorsTest {
     @Test
     void anImageBuildMayLastAsLongAsTheLargerFactorSays() {
         // The apt bound follows services; a build that did not would end before it.
-        assertThat(Podman.buildLimit(LimitFactors.DEFAULT)).isEqualTo(Duration.ofMinutes(10));
-        assertThat(Podman.buildLimit(LimitFactors.parse("services=4")))
+        assertThat(PodmanImages.buildLimit(LimitFactors.DEFAULT)).isEqualTo(Duration.ofMinutes(10));
+        assertThat(PodmanImages.buildLimit(LimitFactors.parse("services=4")))
                 .isEqualTo(Duration.ofMinutes(40));
-        assertThat(Podman.buildLimit(LimitFactors.parse("machines=2")))
+        assertThat(PodmanImages.buildLimit(LimitFactors.parse("machines=2")))
                 .isEqualTo(Duration.ofMinutes(20));
     }
 
@@ -70,7 +70,9 @@ class RuntimeTimeFactorsTest {
     void anImageBuildRunsUnderItsOwnLimitInPlaceOfTheRunners(@TempDir Path context) {
         final FakeCommandRunner runner = new FakeCommandRunner();
 
-        new Podman(runner).limitedBy(LimitFactors.parse("services=4")).buildImage(PROJECT, context);
+        new PodmanImages(runner)
+                .limitedBy(LimitFactors.parse("services=4"))
+                .buildImage(PROJECT, context);
 
         assertThat(runner.only("build").timeout()).isEqualTo(Duration.ofMinutes(40));
         assertThat(runner.only("build").limitInstead()).isTrue();

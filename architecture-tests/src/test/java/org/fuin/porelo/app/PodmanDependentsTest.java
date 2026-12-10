@@ -31,7 +31,7 @@ class PodmanDependentsTest {
     private static final String PODMAN = RUNTIME + ".Podman";
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 29;
+    private static final int FROZEN_BOUND = 23;
 
     /** The top-level classes that depend on the runtime today: they only go. */
     private static final Set<String> FROZEN =
@@ -47,17 +47,11 @@ class PodmanDependentsTest {
                     "org.fuin.porelo.app.model.AgentEnding",
                     "org.fuin.porelo.app.model.AgentWaiting",
                     "org.fuin.porelo.app.model.HandIns",
-                    "org.fuin.porelo.app.model.ProjectInventory",
                     "org.fuin.porelo.app.model.TaskSession",
                     "org.fuin.porelo.app.model.UnhandedWork",
-                    "org.fuin.porelo.app.project.ProjectDeletion",
-                    "org.fuin.porelo.app.project.Prune",
                     "org.fuin.porelo.app.task.GateWiring",
-                    "org.fuin.porelo.app.task.Preparation",
                     "org.fuin.porelo.app.task.TaskAttachCommand",
-                    "org.fuin.porelo.app.task.TaskImageSettings",
                     "org.fuin.porelo.app.task.TaskResumeCommand",
-                    "org.fuin.porelo.app.task.TaskResumer",
                     "org.fuin.porelo.app.task.TaskRunCommand",
                     "org.fuin.porelo.app.task.TaskStopper",
                     "org.fuin.porelo.app.vault.AgentLogin",

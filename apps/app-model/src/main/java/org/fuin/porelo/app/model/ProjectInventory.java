@@ -795,7 +795,7 @@ public final class ProjectInventory {
 
         // Asked once for every project rather than once per project: 'podman image exists' is a
         // subprocess, and this list is re-read after every task start and every approval.
-        final java.util.Set<String> images = context.podman().poreloImages();
+        final java.util.Set<String> images = context.images().list();
         // Read, never measured: measuring reaches the network, and this list is re-read after every
         // task start and every approval. What is read here was measured on a timer and carries the
         // moment it was taken.
@@ -1443,7 +1443,7 @@ public final class ProjectInventory {
             // The image is there and the file that would say whether it is current is not.
             return Readiness.UNKNOWN;
         }
-        final java.util.Optional<String> recorded = context.podman().imageRecipe("porelo/" + name);
+        final java.util.Optional<String> recorded = context.images().recipe("porelo/" + name);
         if (recorded.isEmpty()) {
             return Readiness.UNKNOWN;
         }

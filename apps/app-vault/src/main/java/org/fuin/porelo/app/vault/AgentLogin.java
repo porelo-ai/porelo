@@ -954,7 +954,6 @@ public final class AgentLogin {
             @Nullable Detached detached,
             PrintWriter out) {
 
-        final org.fuin.porelo.runtime.Podman podman = context.podman();
         final Project project = loginProject();
 
         org.fuin.porelo.runtime.ImageLayers layers = org.fuin.porelo.runtime.ImageLayers.none();
@@ -965,12 +964,12 @@ public final class AgentLogin {
         layers = layers.and(own.asRoot(), own.asAgent());
 
         try {
-            if (!podman.hasImage(project.baseImage())) {
+            if (!context.images().has(project.baseImage())) {
                 out.println("loading   " + project.baseImage());
                 out.flush();
             }
             // The build below runs on the terminal without a limit, so what it needs is here first.
-            podman.loadImages(project, layers);
+            context.images().load(project, layers);
         } catch (final RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
         }
@@ -983,13 +982,13 @@ public final class AgentLogin {
             // it over at the end. A build says a great deal while it works and none of it reached
             // anybody: one line, then silence long enough to look like a hang.
             final int built =
-                    context.exec()
-                            .applyAsInt(
-                                    podman.buildArguments(
-                                            project,
-                                            context.paths().tasks().buildContext("porelo-login"),
-                                            layers,
-                                            org.fuin.porelo.runtime.container.Rebuild.CACHED));
+                    context.images()
+                            .building(
+                                    project,
+                                    context.paths().tasks().buildContext("porelo-login"),
+                                    layers,
+                                    org.fuin.porelo.runtime.container.Rebuild.CACHED)
+                            .run(context.exec());
             if (built != 0) {
                 return failed(
                         Outcome.FAILED,

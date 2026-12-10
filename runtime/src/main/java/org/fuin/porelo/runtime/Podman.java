@@ -1,27 +1,21 @@
 package org.fuin.porelo.runtime;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
-import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.IdentityState;
-import org.fuin.porelo.runtime.container.Rebuild;
 import org.fuin.porelo.runtime.container.RunClient;
 import org.fuin.porelo.runtime.container.Screen;
 import org.fuin.porelo.runtime.container.SessionState;
-import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -668,7 +662,7 @@ public class Podman implements PodmanProcesses {
      * @return The address, or empty when it cannot be determined.
      */
     public Optional<String> hostAddressFromContainer(String image) {
-        load(image);
+        new PodmanImages(settings).load(image);
         final CommandResult result = runner.run(podman("run", "--rm", image, "cat", "/etc/hosts"));
         if (!result.successful()) {
             return Optional.empty();
@@ -686,271 +680,6 @@ public class Podman implements PodmanProcesses {
             }
         }
         return Optional.empty();
-    }
-
-    /**
-     * Tells whether an image is present locally.
-     *
-     * @param image Image name, with or without a tag.
-     * @return {@code true} if podman knows the image.
-     */
-    public boolean hasImage(String image) {
-        return runner.run(podman("image", "exists", image)).successful();
-    }
-
-    /**
-     * Builds the task image for a project.
-     *
-     * @param project The project.
-     * @param contextDirectory Directory the Containerfile is written into and built from.
-     * @return Name of the built image.
-     */
-    public String buildImage(Project project, Path contextDirectory) {
-        return buildImage(project, contextDirectory, ImageLayers.none());
-    }
-
-    /**
-     * Builds the task image for a project, including layers contributed from outside.
-     *
-     * @param project The project.
-     * @param contextDirectory Directory the Containerfile is written into and built from.
-     * @param layers What the agent and the project contribute.
-     * @return Name of the built image.
-     */
-    public String buildImage(Project project, Path contextDirectory, ImageLayers layers) {
-        final Path containerfile = contextDirectory.resolve("Containerfile");
-        try {
-            Directories.create(contextDirectory);
-            Files.writeString(
-                    containerfile,
-                    Containerfile.render(project, layers, limits.get()),
-                    StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            throw new ContainerException("Cannot write " + containerfile, ex);
-        }
-        return buildImage(project, contextDirectory, layers, Rebuild.CACHED);
-    }
-
-    /**
-     * Builds a project's task image, discarding as much of the previous build as asked.
-     *
-     * @param project The project.
-     * @param contextDirectory Where the Containerfile is written.
-     * @param layers What the agent and the project contribute.
-     * @param rebuild How much to discard.
-     * @return The image name.
-     */
-    public String buildImage(
-            Project project, Path contextDirectory, ImageLayers layers, Rebuild rebuild) {
-        return buildImage(project, contextDirectory, layers, rebuild, line -> {});
-    }
-
-    /**
-     * Builds the task image and hands on what the recipe says of a mirror it left.
-     *
-     * @param project The project.
-     * @param contextDirectory Where the Containerfile is written.
-     * @param layers What the agent and the project contribute.
-     * @param rebuild How much to discard.
-     * @param noted Takes each line the recipe prints as its own, once the build has passed.
-     * @return The image name.
-     */
-    public String buildImage(
-            Project project,
-            Path contextDirectory,
-            ImageLayers layers,
-            Rebuild rebuild,
-            java.util.function.Consumer<String> noted) {
-        loadImages(project, layers);
-        final CommandResult result =
-                runner.runOrFail(
-                        Command.of(buildArguments(project, contextDirectory, layers, rebuild))
-                                .withLimitInstead(buildLimit(limits.get())));
-        (result.standardOutput() + "\n" + result.standardError())
-                .lines()
-                .filter(line -> line.startsWith("porelo: "))
-                .map(Podman::shown)
-                .forEach(noted);
-        return project.imageName();
-    }
-
-    /** How long loading one image a recipe names may take. */
-    static final java.time.Duration LOAD_LIMIT = java.time.Duration.ofMinutes(10);
-
-    private static final java.util.regex.Pattern COPIED_IMAGE =
-            java.util.regex.Pattern.compile(
-                    "COPY\\s.*?--from=([a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64})(?:\\s.*)?");
-
-    /**
-     * Loads the images a task image is built from that are not on this machine, each within a limit
-     * of its own, so a registry that stalls ends the wait and is named.
-     *
-     * <p>podman alone waits on a silent registry without an end. A mirror it is configured with
-     * ({@code registries.conf}) is its second source when one refuses; it leaves none that stalls.
-     *
-     * @param project The project.
-     * @param layers What the agent and the project contribute.
-     */
-    public void loadImages(Project project, ImageLayers layers) {
-        final java.util.Set<String> images = new java.util.LinkedHashSet<>();
-        images.add(project.baseImage());
-        for (final List<String> part : List.of(layers.asRoot(), layers.asAgent())) {
-            for (final String line : part) {
-                line.lines()
-                        .map(String::strip)
-                        .map(COPIED_IMAGE::matcher)
-                        .filter(java.util.regex.Matcher::matches)
-                        .forEach(found -> images.add(found.group(1)));
-            }
-        }
-        images.forEach(this::load);
-    }
-
-    // A build of FROM alone, not 'podman pull': that one reads its argument as a transport too, and
-    // would take a file of this machine for an image. It leaves no image of its own.
-    private void load(String image) {
-        if (hasImage(image)) {
-            return;
-        }
-        final java.time.Duration limit = limits.get().services(LOAD_LIMIT);
-        Path empty = null;
-        try {
-            empty = Files.createTempDirectory("porelo-load-");
-            runner.runOrFail(
-                    podman("build", "--quiet", "--file", "-", empty.toString())
-                            .withInput("FROM " + image + "\n")
-                            .withLimitInstead(limit));
-        } catch (final IOException ex) {
-            throw new ContainerException("Cannot make a directory to load " + image + " with", ex);
-        } catch (final CommandException ex) {
-            if (ex.cancelled()) {
-                throw ex;
-            }
-            throw new ContainerException(
-                    "the image "
-                            + image
-                            + (ex.timedOut()
-                                    ? " was not loaded: its registry, or a mirror registries.conf"
-                                            + " names, did not deliver it within "
-                                            + minutes(limit)
-                                    : " could not be loaded: " + said(ex.standardError())),
-                    ex);
-        } finally {
-            if (empty != null) {
-                empty.toFile().delete();
-            }
-        }
-    }
-
-    private static String minutes(java.time.Duration limit) {
-        return limit.toSeconds() % 60 == 0
-                ? limit.toMinutes() + (limit.toMinutes() == 1 ? " minute" : " minutes")
-                : limit.toSeconds() + " seconds";
-    }
-
-    /**
-     * What podman said last, for a person: no control character, no user or query of an address.
-     */
-    private static String said(String standardError) {
-        final List<String> lines =
-                standardError.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
-        if (lines.isEmpty()) {
-            return "podman said nothing";
-        }
-        return shown(lines.getLast());
-    }
-
-    private static String shown(String line) {
-        final String clean =
-                line.replaceAll("\\p{C}", " ")
-                        .replaceAll("://[^/@\\s]*@", "://")
-                        .replaceAll("\\?[^\\s\"]*", "?...");
-        return clean.length() > 400 ? clean.substring(0, 400) + "..." : clean;
-    }
-
-    /** How long building an image may take. */
-    static final java.time.Duration BUILD_LIMIT = java.time.Duration.ofMinutes(10);
-
-    /**
-     * Returns how long building an image may take: under {@code machines}, since it runs a program,
-     * or under {@code services} where that is longer, since the downloads inside it follow that.
-     *
-     * @param limits The factors.
-     * @return {@link #BUILD_LIMIT} under the larger of the two.
-     */
-    static java.time.Duration buildLimit(final org.fuin.porelo.wire.LimitFactors limits) {
-        final java.time.Duration machines = limits.machines(BUILD_LIMIT);
-        final java.time.Duration services = limits.services(BUILD_LIMIT);
-        return machines.compareTo(services) < 0 ? services : machines;
-    }
-
-    /**
-     * Writes the Containerfile and returns the command that would build it.
-     *
-     * <p>Exists so a caller that has a terminal can run the build on it rather than through the
-     * runner, which collects output and hands it over at the end. A build takes minutes and says a
-     * great deal while it works - which layer is cached, what is being fetched - and none of that
-     * reached anybody: the only line was Porelo's own "building", followed by silence long enough
-     * to look like a hang.
-     *
-     * @param project The project.
-     * @param contextDirectory Where the Containerfile is written.
-     * @param layers What the agent and the project contribute.
-     * @param rebuild How much of any previous build to discard.
-     * @return The executable and its arguments.
-     */
-    public List<String> buildArguments(
-            Project project, Path contextDirectory, ImageLayers layers, Rebuild rebuild) {
-        final Path containerfile = contextDirectory.resolve("Containerfile");
-        try {
-            Directories.create(contextDirectory);
-            Files.writeString(
-                    containerfile,
-                    Containerfile.render(project, layers, limits.get()),
-                    StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            throw new ContainerException("Cannot write " + containerfile, ex);
-        }
-        final List<String> arguments =
-                new ArrayList<>(
-                        List.of(
-                                "build",
-                                "--tag",
-                                project.imageName(),
-                                "--file",
-                                containerfile.toString()));
-        final String cpuLimit = project.limits().cpus();
-        if (cpuLimit != null) {
-            final java.math.BigDecimal cpus = new java.math.BigDecimal(cpuLimit);
-            if (project.limits().memory() != null) {
-                arguments.add("--memory");
-                arguments.add(project.limits().memory());
-            }
-            final int period = 100000;
-            arguments.addAll(
-                    List.of(
-                            "--cpu-period",
-                            String.valueOf(period),
-                            "--cpu-quota",
-                            cpus.multiply(java.math.BigDecimal.valueOf(period))
-                                    .setScale(0, java.math.RoundingMode.DOWN)
-                                    .toPlainString()));
-            arguments.addAll(
-                    List.of(
-                            "--build-arg",
-                            "OMP_NUM_THREADS="
-                                    + org.fuin.porelo.core.project.Limits.threadHint(cpuLimit)));
-        }
-        if (rebuild == Rebuild.EVERYTHING) {
-            arguments.add("--no-cache");
-        } else if (rebuild == Rebuild.AGENT) {
-            // A value podman has not seen before. The clock is enough: this only has to differ from
-            // whatever the last build used, and nothing in the image reads it.
-            arguments.add("--build-arg");
-            arguments.add(Containerfile.LAYER_EPOCH + "=" + java.time.Instant.now().toEpochMilli());
-        }
-        arguments.add(contextDirectory.toString());
-        return arguments(arguments);
     }
 
     /**
@@ -1155,45 +884,6 @@ public class Podman implements PodmanProcesses {
     }
 
     /**
-     * Removes a project image, if it is there.
-     *
-     * <p>An image that is not there is the outcome asked for, not a failure - the same rule as
-     * removing a container. A project whose image was never built, or was pruned, must not make a
-     * deletion look as though it went wrong.
-     *
-     * @param image Image name.
-     * @return {@code true} if podman removed something.
-     */
-    public boolean removeImage(String image) {
-        return runner.run(podman("rmi", "--force", image)).successful();
-    }
-
-    /** What podman puts before the name of an image built on this machine. */
-    private static final String LOCAL = "localhost/";
-
-    /**
-     * Lists the project images Porelo has built, by name.
-     *
-     * <p>One call rather than {@link #hasImage} per project. Anything reporting on every project
-     * asks this once: a subprocess per project is a cost nothing on screen explains, and the
-     * interface re-asks for the project list after every task start and every approval.
-     *
-     * @return Image names, as {@code porelo/<project>}, possibly empty.
-     */
-    public Set<String> poreloImages() {
-        return runner.run(podman("images", "--format", "{{.Repository}}"))
-                .standardOutput()
-                .lines()
-                .map(String::strip)
-                // podman names an image it built here 'localhost/porelo/<project>'. Kept only when
-                // it began 'porelo/', not one was found: every project read as never prepared, and
-                // an unfollow never named its image.
-                .map(name -> name.startsWith(LOCAL) ? name.substring(LOCAL.length()) : name)
-                .filter(name -> name.startsWith("porelo/"))
-                .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
-    }
-
-    /**
      * Runs a short command in a container and returns what it printed.
      *
      * <p>For the small questions - what does the workspace look like, what is this variable set to
@@ -1259,111 +949,6 @@ public class Podman implements PodmanProcesses {
      */
     public CommandResult askSession(String container, String... arguments) {
         return runner.run(podman(sessionCall(target(container), arguments)));
-    }
-
-    /**
-     * Returns the image a container was created from, as name and id.
-     *
-     * <p>Both are needed to tell an operator that a task is running something older than the
-     * project's current image: the name is what was asked for, and the id is what it actually
-     * resolved to when the container was made.
-     *
-     * @param container Container name or id.
-     * @return {@code name} and {@code id}, or empty if the container is unknown.
-     */
-    public Optional<String[]> imageOf(String container) {
-        final CommandResult result =
-                runner.run(
-                        podman(
-                                "container",
-                                "inspect",
-                                "--format",
-                                "{{.ImageName}}\t{{.Image}}",
-                                target(container)));
-        if (!result.successful()) {
-            return Optional.empty();
-        }
-        final String[] parts = result.trimmedOutput().split("\t", 2);
-        return parts.length == 2 && !parts[0].isBlank() ? Optional.of(parts) : Optional.empty();
-    }
-
-    /**
-     * Returns the id an image name resolves to now.
-     *
-     * @param image Image name or tag.
-     * @return Image id, or empty if there is no such image.
-     */
-    public Optional<String> imageId(String image) {
-        final CommandResult result =
-                runner.run(podman("image", "inspect", "--format", "{{.Id}}", image));
-        return result.successful() && !result.trimmedOutput().isBlank()
-                ? Optional.of(result.trimmedOutput())
-                : Optional.empty();
-    }
-
-    /**
-     * Returns what an image records about the recipe it was built from.
-     *
-     * <p>Empty when there is no such image, and also when the image predates the label - an older
-     * image cannot be called stale on the strength of a label nobody wrote, so it reads as built
-     * and unknown rather than as out of date.
-     *
-     * @param image Image name or tag.
-     * @return The recipe fingerprint, or empty.
-     */
-    public Optional<String> imageRecipe(String image) {
-        final CommandResult result =
-                runner.run(
-                        podman(
-                                "image",
-                                "inspect",
-                                "--format",
-                                "{{index .Labels \"org.fuin.porelo.recipe\"}}",
-                                image));
-        if (!result.successful()) {
-            return Optional.empty();
-        }
-        final String label = result.trimmedOutput();
-        // podman prints "<no value>" for a label an image does not carry.
-        return label.isBlank() || label.startsWith("<") ? Optional.empty() : Optional.of(label);
-    }
-
-    /**
-     * Returns what an image records about the settings it was built with.
-     *
-     * @param image Image name, tag or id.
-     * @return The settings, or empty when there is no such image or it recorded none it can say.
-     */
-    public Optional<ImageSettings> imageSettings(String image) {
-        final CommandResult result =
-                runner.run(
-                        podman(
-                                "image",
-                                "inspect",
-                                "--format",
-                                "{{index .Labels \"" + ImageSettings.LABEL + "\"}}",
-                                image));
-        return result.successful() ? ImageSettings.parse(result.trimmedOutput()) : Optional.empty();
-    }
-
-    /**
-     * Returns when an image was built.
-     *
-     * @param image Image name, tag or id.
-     * @return The time, ISO-8601, or empty when there is no such image.
-     */
-    public Optional<String> imageBuilt(String image) {
-        final CommandResult result =
-                runner.run(
-                        podman(
-                                "image",
-                                "inspect",
-                                "--format",
-                                "{{.Created.Format \"2006-01-02T15:04:05Z07:00\"}}",
-                                image));
-        return result.successful() && !result.trimmedOutput().isBlank()
-                ? Optional.of(result.trimmedOutput())
-                : Optional.empty();
     }
 
     /**
