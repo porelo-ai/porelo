@@ -185,17 +185,13 @@ class FollowCredentialHelperTest {
                 source.equals("record-with-port")
                         ? "https://forge.example.org:8443"
                         : "https://forge.example.org");
-        try {
-            final GitAnswer answer =
-                    credentialFill(leasedArguments(context, ON_ITS_PORT), "forge.example.org:8443");
+        final GitAnswer answer =
+                credentialFill(leasedArguments(context, ON_ITS_PORT), "forge.example.org:8443");
 
-            assertThat(answer.exit()).as(answer.said()).isZero();
-            assertThat(answer.said())
-                    .as("the credential lent for it")
-                    .contains("password=lent:PORELO_GIT_CREDENTIAL_TOKEN");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(answer.exit()).as(answer.said()).isZero();
+        assertThat(answer.said())
+                .as("the credential lent for it")
+                .contains("password=lent:PORELO_GIT_CREDENTIAL_TOKEN");
     }
 
     /** An address without a port and one on the scheme's own port are one destination to git. */

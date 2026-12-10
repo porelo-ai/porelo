@@ -49,7 +49,6 @@ class IdentityBackupKeyCommandTest {
     @AfterEach
     void tidyUp() throws Exception {
         registry.close();
-        PoreloContext.forgetAsked();
     }
 
     /**

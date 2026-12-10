@@ -61,7 +61,6 @@ class HostStopSecretsCommandTest {
 
     @AfterEach
     void tearDown() {
-        PoreloContext.forgetAsked();
         if (context != null) {
             try {
                 new VaultForgetting(context).forget();
@@ -539,7 +538,7 @@ class HostStopSecretsCommandTest {
                 .contains("The host's stop is done; close this terminal, and setup goes on.");
         assertThat(out.toString() + err.toString()).doesNotContain(VAULT_PASSPHRASE);
 
-        PoreloContext.forgetAsked();
+        context.vaultSession().forgetAll();
         new VaultForgetting(context).forget();
         out.getBuffer().setLength(0);
         err.getBuffer().setLength(0);

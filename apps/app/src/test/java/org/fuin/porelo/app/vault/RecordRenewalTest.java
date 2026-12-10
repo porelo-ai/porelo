@@ -108,7 +108,6 @@ class RecordRenewalTest {
     @AfterEach
     void stop() {
         server.stop(0);
-        PoreloContext.forgetAsked();
     }
 
     private void signedIn(final Instant ends) throws IOException {

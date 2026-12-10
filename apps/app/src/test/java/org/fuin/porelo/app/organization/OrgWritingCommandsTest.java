@@ -104,6 +104,12 @@ class OrgWritingCommandsTest {
                         });
     }
 
+    /**
+     * What this test's process knows about opening the vault, shared by every context it builds.
+     */
+    private final org.fuin.porelo.app.base.VaultSession session =
+            new org.fuin.porelo.app.base.VaultSession();
+
     private PoreloContext context() {
         return contextWith(Map.of());
     }
@@ -119,11 +125,12 @@ class OrgWritingCommandsTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(
-                        new ProcessCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0,
-                        environment::get)
+        return session.heldBy(
+                        new PoreloContext(
+                                new ProcessCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0,
+                                environment::get))
                 .reading(new StandardInput(java.io.InputStream.nullInputStream(), terminal));
     }
 
@@ -440,7 +447,6 @@ class OrgWritingCommandsTest {
 
             assertThat(answer().get("reason")).as("the forge's").isEqualTo("cannot-say");
         } finally {
-            PoreloContext.forgetAsked();
             new org.fuin.porelo.vault.KernelKeyring(machine.paths().vault().vaultKeyringKey())
                     .forget();
         }

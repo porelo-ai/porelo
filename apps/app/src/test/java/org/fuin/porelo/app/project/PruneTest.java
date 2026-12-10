@@ -675,20 +675,14 @@ class PruneTest {
                                 "task/porelo-p-gone/gate-token",
                                 org.fuin.porelo.vault.VaultEntry.of("left")),
                         passphrase);
-        try {
-            assertThat(
-                            context.openerAsking(
-                                    false, new java.io.PrintWriter(new java.io.StringWriter())))
-                    .isPresent();
+        assertThat(context.openerAsking(false, new java.io.PrintWriter(new java.io.StringWriter())))
+                .isPresent();
 
-            new Prune(context).run(true, false);
+        new Prune(context).run(true, false);
 
-            assertThat(context.vault().read(context.opener().orElseThrow()).keySet())
-                    .as("the starting task's tokens stay, the gone one's go")
-                    .containsExactly("task/porelo-p-new/gate-token");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(context.vault().read(context.opener().orElseThrow()).keySet())
+                .as("the starting task's tokens stay, the gone one's go")
+                .containsExactly("task/porelo-p-new/gate-token");
     }
 
     /** Makes everything under a directory look untouched for longer than {@link Prune#SETTLED}. */

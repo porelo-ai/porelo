@@ -21,7 +21,6 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -100,11 +99,6 @@ class CredentialListingTest {
     private final StringWriter out = new StringWriter();
 
     private final StringWriter err = new StringWriter();
-
-    @AfterEach
-    void forgetThePassphrase() {
-        PoreloContext.forgetAsked();
-    }
 
     private int execute(final PoreloContext context, final String... args) {
         final CommandLine cmd = PoreloCli.commandLine(context);

@@ -23,7 +23,6 @@ import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.SigningKey;
 import org.fuin.porelo.vault.VaultEntry;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -32,11 +31,6 @@ import picocli.CommandLine;
 public class LeftDeployKeysTest {
     private static final char[] PASSPHRASE = "test passphrase".toCharArray();
     @TempDir Path dir;
-
-    @AfterEach
-    void forgetThePassphrase() {
-        PoreloContext.forgetAsked();
-    }
 
     private PoreloContext context() {
         final XdgPaths xdg =

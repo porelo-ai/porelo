@@ -342,37 +342,33 @@ class StartCredentialEffectsTest {
                                 TaskSecrets.GRANT_PREFIX + "forge",
                                 org.fuin.porelo.vault.VaultEntry.of("fixture")),
                         "test passphrase".toCharArray());
-        try {
-            assertThat(context.openerAsking(false, sink)).as("the test vault is open").isPresent();
-            final TaskLaunch launch =
-                    new TaskLaunch(
-                            context,
-                            LaunchRequest.builder()
-                                    .task("work")
-                                    .projectFile(project)
-                                    .agentName(null)
-                                    .providerName(null)
-                                    .credentialType(null)
-                                    .tokenHours(8)
-                                    .upstream(null)
-                                    .noGate(false)
-                                    .dryRun(false)
-                                    .clearance("deny")
-                                    .keep(true)
-                                    .mode(TaskMode.UNATTENDED)
-                                    .prompt("work")
-                                    .minutes(1)
-                                    .repository("p")
-                                    .build());
-            assertThat(launch.credentialsReady(new PrintingNotices(sink, sink)).isEmpty())
-                    .as("an authorized non-model grant must remain usable: %s", text)
-                    .isTrue();
-            assertThat(context.paths().hooksDirectory())
-                    .as("the credential preflight changes no hooks")
-                    .doesNotExist();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(context.openerAsking(false, sink)).as("the test vault is open").isPresent();
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        LaunchRequest.builder()
+                                .task("work")
+                                .projectFile(project)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(true)
+                                .mode(TaskMode.UNATTENDED)
+                                .prompt("work")
+                                .minutes(1)
+                                .repository("p")
+                                .build());
+        assertThat(launch.credentialsReady(new PrintingNotices(sink, sink)).isEmpty())
+                .as("an authorized non-model grant must remain usable: %s", text)
+                .isTrue();
+        assertThat(context.paths().hooksDirectory())
+                .as("the credential preflight changes no hooks")
+                .doesNotExist();
     }
 
     @Test
@@ -449,44 +445,40 @@ class StartCredentialEffectsTest {
                                 "forge",
                                 new org.fuin.porelo.vault.VaultEntry("fixture", "oauth-device")),
                         "test passphrase".toCharArray());
-        try {
-            assertThat(context.openerAsking(false, sink)).as("the test vault is open").isPresent();
-            final TaskLaunch launch =
-                    new TaskLaunch(
-                            context,
-                            LaunchRequest.builder()
-                                    .task("work")
-                                    .projectFile(project)
-                                    .agentName(null)
-                                    .providerName(null)
-                                    .credentialType(null)
-                                    .tokenHours(8)
-                                    .upstream(null)
-                                    .noGate(false)
-                                    .dryRun(false)
-                                    .clearance("deny")
-                                    .keep(true)
-                                    .mode(TaskMode.UNATTENDED)
-                                    .prompt("work")
-                                    .minutes(1)
-                                    .repository("p")
-                                    .build());
-            assertThat(launch.credentialsReady(new PrintingNotices(sink, sink)).isEmpty())
-                    .as("%s", text)
-                    .isFalse();
-            assertThat(text.toString())
-                    .contains("credential 'forge': nobody has granted it yet")
-                    .contains("porelo vault authorize forge");
-            assertThat(AuthorizationsNeeded.open(context))
-                    .as("the refusal is a question every interface sees")
-                    .anySatisfy(
-                            asked ->
-                                    assertThat(asked)
-                                            .containsEntry("credential", "forge")
-                                            .containsEntry("state", AuthorizationsNeeded.NEVER));
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(context.openerAsking(false, sink)).as("the test vault is open").isPresent();
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        LaunchRequest.builder()
+                                .task("work")
+                                .projectFile(project)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(true)
+                                .mode(TaskMode.UNATTENDED)
+                                .prompt("work")
+                                .minutes(1)
+                                .repository("p")
+                                .build());
+        assertThat(launch.credentialsReady(new PrintingNotices(sink, sink)).isEmpty())
+                .as("%s", text)
+                .isFalse();
+        assertThat(text.toString())
+                .contains("credential 'forge': nobody has granted it yet")
+                .contains("porelo vault authorize forge");
+        assertThat(AuthorizationsNeeded.open(context))
+                .as("the refusal is a question every interface sees")
+                .anySatisfy(
+                        asked ->
+                                assertThat(asked)
+                                        .containsEntry("credential", "forge")
+                                        .containsEntry("state", AuthorizationsNeeded.NEVER));
     }
 
     @Test
@@ -629,32 +621,23 @@ class StartCredentialEffectsTest {
                                 context.paths().tasks().taskRecord("porelo-p-work")));
         Files.createDirectories(context.vault().path().getParent());
         context.vault().write(Map.of(), "test passphrase".toCharArray());
-        try {
-            final var opener = context.openerAsking(false, sink);
-            assertThat(opener).as("the test vault is open").isPresent();
-            new ProviderCredentials(context)
-                    .store(
-                            context.providers().get("provider-a"),
-                            ProviderCredentials.Signed.of(
-                                    ProviderCredentials.API_KEY,
-                                    "fixture",
-                                    null,
-                                    null,
-                                    Map.of(),
-                                    null),
-                            opener.get());
-            assertThat(launch.startExisting(new PrintingNotices(sink, sink), false))
-                    .as("the stopped task is handled")
-                    .isNotNull();
-            assertThat(machine.lines())
-                    .as(
-                            "a ready recorded credential lets resume reach the existing container: %s",
-                            text)
-                    .anyMatch(line -> line.contains("container inspect"));
-            assertThat(launch.credentialRefusal()).as("the model credential is ready").isNull();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        final var opener = context.openerAsking(false, sink);
+        assertThat(opener).as("the test vault is open").isPresent();
+        new ProviderCredentials(context)
+                .store(
+                        context.providers().get("provider-a"),
+                        ProviderCredentials.Signed.of(
+                                ProviderCredentials.API_KEY, "fixture", null, null, Map.of(), null),
+                        opener.get());
+        assertThat(launch.startExisting(new PrintingNotices(sink, sink), false))
+                .as("the stopped task is handled")
+                .isNotNull();
+        assertThat(machine.lines())
+                .as(
+                        "a ready recorded credential lets resume reach the existing container: %s",
+                        text)
+                .anyMatch(line -> line.contains("container inspect"));
+        assertThat(launch.credentialRefusal()).as("the model credential is ready").isNull();
     }
 
     @Test

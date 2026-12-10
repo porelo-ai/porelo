@@ -109,7 +109,6 @@ class MachineTransportsTest {
 
     @AfterEach
     void forgetWhatTheKeyringHolds() {
-        PoreloContext.forgetAsked();
         if (used != null && KernelKeyring.available()) {
             new KernelKeyring(used.paths().vault().vaultKeyringKey()).forget();
             VaultShare.forget(used.paths());

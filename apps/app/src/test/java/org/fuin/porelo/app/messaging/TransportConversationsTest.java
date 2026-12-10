@@ -926,7 +926,14 @@ class TransportConversationsTest {
     void aProjectWhoseSweepFailsKeepsNoOtherFromLeaving() throws Exception {
         // One project's failure ended the sweep, and every project after it waited for ever.
         final TransportLifecycle lifecycle = roomLeaving();
-        final PoreloContext context = context();
+        // A context holds its own vault session: the sweep's opens the vault as the lifecycle's
+        // did, or it sees no secret to retire a task with and lets none leave.
+        final PoreloContext context = context().asking(prompt -> PASSPHRASE.clone());
+        assertThat(
+                        context.openerAsking(
+                                false, new java.io.PrintWriter(java.io.Writer.nullWriter())))
+                .as("the sweep's vault is open")
+                .isPresent();
         for (final String name : List.of("a", "p")) {
             final Path file = dir.resolve(name + ".yml");
             Files.writeString(

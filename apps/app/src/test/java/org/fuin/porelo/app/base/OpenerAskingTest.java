@@ -29,11 +29,6 @@ class OpenerAskingTest {
 
     @TempDir Path dir;
 
-    @org.junit.jupiter.api.AfterEach
-    void forget() {
-        PoreloContext.forgetAsked();
-    }
-
     private final StringWriter said = new StringWriter();
 
     private final List<String> shown = new ArrayList<>();
@@ -81,7 +76,7 @@ class OpenerAskingTest {
                 .as("asked once per command")
                 .isPresent();
         assertThat(shown).hasSize(1);
-        PoreloContext.forgetAsked();
+        context.vaultSession().forgetAll();
         assertThat(context.opener()).as("nothing kept beyond this process").isEmpty();
     }
 

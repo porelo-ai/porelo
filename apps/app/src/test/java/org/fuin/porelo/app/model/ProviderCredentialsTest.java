@@ -23,7 +23,6 @@ import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.core.credential.NoCredential;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -82,11 +81,6 @@ class ProviderCredentialsTest {
         context.openerAsking(false, new PrintWriter(Writer.nullWriter()));
         provider = context.providers().get("example");
         credentials = new ProviderCredentials(context);
-    }
-
-    @AfterEach
-    void forgetThePassphrase() {
-        PoreloContext.forgetAsked();
     }
 
     private static ProviderCredentials.Signed key(final String value) {

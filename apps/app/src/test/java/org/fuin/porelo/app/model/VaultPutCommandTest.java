@@ -444,33 +444,28 @@ class VaultPutCommandTest {
         // project's builds name exactly that entry: a person told so removes it, and the task's
         // build reader fails later.
         final PoreloContext context = machine(dir);
-        try {
-            OrganizationProjects.of(context)
-                    .write(
-                            new OrganizationProjects.Placed(
-                                    "relay-dry",
-                                    "0123456789abcdef0123456789abcdef01234567",
-                                    "https://forge.example.org/acme/relay-dry.git",
-                                    null,
-                                    java.util.List.of(),
-                                    null,
-                                    null,
-                                    java.util.List.of(),
-                                    new org.fuin.porelo.core.project.Builds(
-                                            "forge",
-                                            "https://forge.example/",
-                                            "",
-                                            org.fuin.porelo.core.project.Builds.FAILURE,
-                                            "forge-actions")));
+        OrganizationProjects.of(context)
+                .write(
+                        new OrganizationProjects.Placed(
+                                "relay-dry",
+                                "0123456789abcdef0123456789abcdef01234567",
+                                "https://forge.example.org/acme/relay-dry.git",
+                                null,
+                                java.util.List.of(),
+                                null,
+                                null,
+                                java.util.List.of(),
+                                new org.fuin.porelo.core.project.Builds(
+                                        "forge",
+                                        "https://forge.example/",
+                                        "",
+                                        org.fuin.porelo.core.project.Builds.FAILURE,
+                                        "forge-actions")));
 
-            final var reader = declared(context, "forge-actions");
+        final var reader = declared(context, "forge-actions");
 
-            assertThat(VaultEntryUse.askedByProjects(context))
-                    .containsEntry(
-                            reader.vaultName(), java.util.List.of("relay-dry's build reader"));
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(VaultEntryUse.askedByProjects(context))
+                .containsEntry(reader.vaultName(), java.util.List.of("relay-dry's build reader"));
     }
 
     @Test
@@ -478,12 +473,11 @@ class VaultPutCommandTest {
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws IOException {
 
         final PoreloContext context = machine(dir);
-        try {
-            final java.nio.file.Path file = context.paths().projects().defaultProjectFile("shop");
-            java.nio.file.Files.createDirectories(file.getParent());
-            java.nio.file.Files.writeString(
-                    file,
-                    """
+        final java.nio.file.Path file = context.paths().projects().defaultProjectFile("shop");
+        java.nio.file.Files.createDirectories(file.getParent());
+        java.nio.file.Files.writeString(
+                file,
+                """
                     project:
                       name: shop
                       security_class: online
@@ -494,13 +488,10 @@ class VaultPutCommandTest {
                       search-key: brave-search
                     """);
 
-            assertThat(put(context, "search-key")).as(err.toString()).isZero();
+        assertThat(put(context, "search-key")).as(err.toString()).isZero();
 
-            assertThat(out.toString()).contains("used for  shop's brave-search");
-            assertThat(err.toString()).doesNotContain("porelo:");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(out.toString()).contains("used for  shop's brave-search");
+        assertThat(err.toString()).doesNotContain("porelo:");
     }
 
     @Test
@@ -510,20 +501,16 @@ class VaultPutCommandTest {
         // Stored before the project that needs it is placed, which is common: no mistake to warn
         // of, only what may ask for it.
         final PoreloContext context = machine(dir);
-        try {
-            assertThat(put(context, "forge-actions")).as(err.toString()).isZero();
+        assertThat(put(context, "forge-actions")).as(err.toString()).isZero();
 
-            assertThat(out.toString())
-                    .contains(
-                            "unused    until something asks for it: a provider of that name"
-                                    + " (declared: none), a project's builds.credential or"
-                                    + " credentials, or a declaration with --vault forge-actions")
-                    .as("said under a word of its own, never as a use")
-                    .doesNotContain("used for");
-            assertThat(err.toString()).doesNotContain("porelo:");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(out.toString())
+                .contains(
+                        "unused    until something asks for it: a provider of that name"
+                                + " (declared: none), a project's builds.credential or"
+                                + " credentials, or a declaration with --vault forge-actions")
+                .as("said under a word of its own, never as a use")
+                .doesNotContain("used for");
+        assertThat(err.toString()).doesNotContain("porelo:");
     }
 
     /** Declares the person's token at the forge instance, under {@code id}. */
@@ -577,22 +564,18 @@ class VaultPutCommandTest {
         // Called used by the build reader and nothing more, an ssh key there fails only when the
         // task's builds are read, days later.
         final PoreloContext context = machine(dir);
-        try {
-            placed(context, "forge-actions");
-            final var reader = declared(context, "forge-actions");
+        placed(context, "forge-actions");
+        final var reader = declared(context, "forge-actions");
 
-            assertThat(
-                            VaultEntryUse.useOf(
-                                            reader.vaultName(),
-                                            "ssh-key",
-                                            java.util.List.of(),
-                                            VaultEntryUse.askedByProjects(context))
-                                    .misfit())
-                    .contains("relay-dry's build reader")
-                    .contains("an ssh key");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(
+                        VaultEntryUse.useOf(
+                                        reader.vaultName(),
+                                        "ssh-key",
+                                        java.util.List.of(),
+                                        VaultEntryUse.askedByProjects(context))
+                                .misfit())
+                .contains("relay-dry's build reader")
+                .contains("an ssh key");
     }
 
     @Test
@@ -624,19 +607,15 @@ class VaultPutCommandTest {
         // As a task wires them: the host's builds.credential is not read where the project's own
         // file names another.
         final PoreloContext context = machine(dir);
-        try {
-            placed(context, "host-reader");
-            final var host = declared(context, "host-reader");
-            final var own = declared(context, "own-reader");
-            final java.nio.file.Path file =
-                    context.paths()
-                            .projects()
-                            .organizationClone("relay-dry")
-                            .resolve("project.yml");
-            java.nio.file.Files.createDirectories(file.getParent());
-            java.nio.file.Files.writeString(
-                    file,
-                    """
+        placed(context, "host-reader");
+        final var host = declared(context, "host-reader");
+        final var own = declared(context, "own-reader");
+        final java.nio.file.Path file =
+                context.paths().projects().organizationClone("relay-dry").resolve("project.yml");
+        java.nio.file.Files.createDirectories(file.getParent());
+        java.nio.file.Files.writeString(
+                file,
+                """
                     project:
                       name: relay-dry
                       security_class: online
@@ -649,12 +628,9 @@ class VaultPutCommandTest {
                       credential: own-reader
                     """);
 
-            assertThat(VaultEntryUse.askedByProjects(context))
-                    .containsEntry(own.vaultName(), java.util.List.of("relay-dry's build reader"))
-                    .doesNotContainKey(host.vaultName());
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(VaultEntryUse.askedByProjects(context))
+                .containsEntry(own.vaultName(), java.util.List.of("relay-dry's build reader"))
+                .doesNotContainKey(host.vaultName());
     }
 
     @Test
@@ -664,19 +640,15 @@ class VaultPutCommandTest {
         // Generated from the repositories added to it, it names no credential of its own; read,
         // it would be written anew on every 'vault put' for nothing.
         final PoreloContext context = machine(dir);
-        try {
-            assertThat(VaultEntryUse.askedByProjects(context)).isEmpty();
-            assertThat(
-                            context.paths()
-                                    .xdg()
-                                    .state()
-                                    .resolve(DefaultProject.NAME)
-                                    .resolve("project.yml"))
-                    .as("the built-in project's file, which reading it writes")
-                    .doesNotExist();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(VaultEntryUse.askedByProjects(context)).isEmpty();
+        assertThat(
+                        context.paths()
+                                .xdg()
+                                .state()
+                                .resolve(DefaultProject.NAME)
+                                .resolve("project.yml"))
+                .as("the built-in project's file, which reading it writes")
+                .doesNotExist();
     }
 
     @Test
@@ -686,16 +658,14 @@ class VaultPutCommandTest {
         // A file that does not read is the start's to report: storing says nothing of it, and
         // what the other projects ask for is still found.
         final PoreloContext context = machine(dir);
-        try {
-            final java.nio.file.Path broken =
-                    context.paths().projects().defaultProjectFile("broken");
-            java.nio.file.Files.createDirectories(broken.getParent());
-            java.nio.file.Files.writeString(broken, "project: [ not, a, project\n");
-            final java.nio.file.Path shop = context.paths().projects().defaultProjectFile("shop");
-            java.nio.file.Files.createDirectories(shop.getParent());
-            java.nio.file.Files.writeString(
-                    shop,
-                    """
+        final java.nio.file.Path broken = context.paths().projects().defaultProjectFile("broken");
+        java.nio.file.Files.createDirectories(broken.getParent());
+        java.nio.file.Files.writeString(broken, "project: [ not, a, project\n");
+        final java.nio.file.Path shop = context.paths().projects().defaultProjectFile("shop");
+        java.nio.file.Files.createDirectories(shop.getParent());
+        java.nio.file.Files.writeString(
+                shop,
+                """
                     project:
                       name: shop
                       security_class: online
@@ -706,13 +676,10 @@ class VaultPutCommandTest {
                       search-key: brave-search
                     """);
 
-            assertThat(put(context, "search-key")).as(err.toString()).isZero();
+        assertThat(put(context, "search-key")).as(err.toString()).isZero();
 
-            assertThat(out.toString()).contains("used for  shop's brave-search");
-            assertThat(err.toString()).as("nothing said of the file").isEmpty();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(out.toString()).contains("used for  shop's brave-search");
+        assertThat(err.toString()).as("nothing said of the file").isEmpty();
     }
 
     @Test
@@ -1008,55 +975,47 @@ class VaultPutCommandTest {
     void aKeyWithNoEndIsStoredAndSaidToHaveNone(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
         final PoreloContext context = machine(dir);
-        try {
-            assertThat(putWith(context)).as(err.toString()).isZero();
+        assertThat(putWith(context)).as(err.toString()).isZero();
 
-            assertThat(out.toString())
-                    .contains("stored    search-key")
-                    .contains("expires   never - nothing ends this credential")
-                    .contains("--setting expires_at=<instant>");
+        assertThat(out.toString())
+                .contains("stored    search-key")
+                .contains("expires   never - nothing ends this credential")
+                .contains("--setting expires_at=<instant>");
 
-            // And the list shows no end for it, until something records one.
-            out.getBuffer().setLength(0);
-            final picocli.CommandLine list = PoreloCli.commandLine(context);
-            list.setOut(new java.io.PrintWriter(out));
-            list.setErr(new java.io.PrintWriter(err));
-            assertThat(list.execute("vault", "list")).isZero();
-            assertThat(out.toString())
-                    .startsWith("search-key\n")
-                    .doesNotContain("Expires:")
-                    .doesNotContain("characters")
-                    .doesNotContain("no expiry");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        // And the list shows no end for it, until something records one.
+        out.getBuffer().setLength(0);
+        final picocli.CommandLine list = PoreloCli.commandLine(context);
+        list.setOut(new java.io.PrintWriter(out));
+        list.setErr(new java.io.PrintWriter(err));
+        assertThat(list.execute("vault", "list")).isZero();
+        assertThat(out.toString())
+                .startsWith("search-key\n")
+                .doesNotContain("Expires:")
+                .doesNotContain("characters")
+                .doesNotContain("no expiry");
     }
 
     @Test
     void aKeyStoredWithItsEndIsNotSaidToHaveNone(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
         final PoreloContext context = machine(dir);
-        try {
-            assertThat(putWith(context, "--setting", "expires_at=2027-01-31T00:00:00Z"))
-                    .as(err.toString())
-                    .isZero();
+        assertThat(putWith(context, "--setting", "expires_at=2027-01-31T00:00:00Z"))
+                .as(err.toString())
+                .isZero();
 
-            assertThat(out.toString())
-                    .contains("stored    search-key")
-                    .doesNotContain("expires   never");
+        assertThat(out.toString())
+                .contains("stored    search-key")
+                .doesNotContain("expires   never");
 
-            out.getBuffer().setLength(0);
-            final picocli.CommandLine list = PoreloCli.commandLine(context);
-            list.setOut(new java.io.PrintWriter(out));
-            list.setErr(new java.io.PrintWriter(err));
-            assertThat(list.execute("vault", "list")).isZero();
-            assertThat(out.toString())
-                    .startsWith("search-key\n")
-                    .contains("  Expires:    2027-01-31")
-                    .doesNotContain("no expiry");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        out.getBuffer().setLength(0);
+        final picocli.CommandLine list = PoreloCli.commandLine(context);
+        list.setOut(new java.io.PrintWriter(out));
+        list.setErr(new java.io.PrintWriter(err));
+        assertThat(list.execute("vault", "list")).isZero();
+        assertThat(out.toString())
+                .startsWith("search-key\n")
+                .contains("  Expires:    2027-01-31")
+                .doesNotContain("no expiry");
     }
 
     @Test
@@ -1064,15 +1023,10 @@ class VaultPutCommandTest {
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
         // A typo would count as an end it is not, and the key would never be named as endless.
         final PoreloContext context = machine(dir);
-        try {
-            assertThat(putWith(context, "--setting", "expires_at=next week")).isEqualTo(2);
+        assertThat(putWith(context, "--setting", "expires_at=next week")).isEqualTo(2);
 
-            assertThat(err.toString()).contains("not an ISO-8601 instant");
-            assertThat(context.vault().read(context.requireOpener()))
-                    .doesNotContainKey("search-key");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(err.toString()).contains("not an ISO-8601 instant");
+        assertThat(context.vault().read(context.requireOpener())).doesNotContainKey("search-key");
     }
 
     @Test
@@ -1156,68 +1110,54 @@ class VaultPutCommandTest {
             final String name, @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir)
             throws IOException {
         final PoreloContext context = machine(dir);
-        try {
-            CredentialSeams.recordOnly(
-                    new CredentialDeclarations(context),
-                    TestCredentials.of(
-                            "forge-work",
-                            "token",
-                            "https://forge.example.org/",
-                            null,
-                            "git",
-                            org.fuin.porelo.core.credential.Credential.Source.VAULT));
-            context.vault()
-                    .update(
-                            context.requireOpener(),
-                            entries -> {
-                                entries.put(
-                                        name, org.fuin.porelo.vault.VaultEntry.of("kept-value"));
-                                return entries;
-                            });
-            final byte[] vaultBefore = java.nio.file.Files.readAllBytes(context.vault().path());
-            final byte[] recordsBefore =
-                    java.nio.file.Files.readAllBytes(context.paths().vault().credentialRegistry());
-            final byte[] value =
-                    "replacement-value".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            final var input = new java.io.ByteArrayInputStream(value);
+        CredentialSeams.recordOnly(
+                new CredentialDeclarations(context),
+                TestCredentials.of(
+                        "forge-work",
+                        "token",
+                        "https://forge.example.org/",
+                        null,
+                        "git",
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT));
+        context.vault()
+                .update(
+                        context.requireOpener(),
+                        entries -> {
+                            entries.put(name, org.fuin.porelo.vault.VaultEntry.of("kept-value"));
+                            return entries;
+                        });
+        final byte[] vaultBefore = java.nio.file.Files.readAllBytes(context.vault().path());
+        final byte[] recordsBefore =
+                java.nio.file.Files.readAllBytes(context.paths().vault().credentialRegistry());
+        final byte[] value = "replacement-value".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        final var input = new java.io.ByteArrayInputStream(value);
 
-            final int exit = putInput(context, name, input);
+        final int exit = putInput(context, name, input);
 
-            assertThat(exit).as("a forge credential must be declared").isNotZero();
-            assertThat(err.toString()).contains("porelo credentials declare");
-            assertThat(out.toString()).isEmpty();
-            assertThat(input.available()).as("no secret was read").isEqualTo(value.length);
-            assertThat(java.nio.file.Files.readAllBytes(context.vault().path()))
-                    .isEqualTo(vaultBefore);
-            assertThat(
-                            java.nio.file.Files.readAllBytes(
-                                    context.paths().vault().credentialRegistry()))
-                    .isEqualTo(recordsBefore);
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(exit).as("a forge credential must be declared").isNotZero();
+        assertThat(err.toString()).contains("porelo credentials declare");
+        assertThat(out.toString()).isEmpty();
+        assertThat(input.available()).as("no secret was read").isEqualTo(value.length);
+        assertThat(java.nio.file.Files.readAllBytes(context.vault().path())).isEqualTo(vaultBefore);
+        assertThat(java.nio.file.Files.readAllBytes(context.paths().vault().credentialRegistry()))
+                .isEqualTo(recordsBefore);
     }
 
     @Test
     void anOrdinaryNameStillStoresItsValue(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
         final PoreloContext context = machine(dir);
-        try {
-            final int exit =
-                    putInput(
-                            context,
-                            "room-token",
-                            new java.io.ByteArrayInputStream(
-                                    "room-value"
-                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        final int exit =
+                putInput(
+                        context,
+                        "room-token",
+                        new java.io.ByteArrayInputStream(
+                                "room-value".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
 
-            assertThat(exit).as(err.toString()).isZero();
-            final var entries = context.vault().read(context.requireOpener());
-            assertThat(entries).containsOnlyKeys("room-token");
-            assertThat(entries.get("room-token").value().equals("room-value")).isTrue();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(exit).as(err.toString()).isZero();
+        final var entries = context.vault().read(context.requireOpener());
+        assertThat(entries).containsOnlyKeys("room-token");
+        assertThat(entries.get("room-token").value().equals("room-value")).isTrue();
     }
 
     @Test
@@ -1233,14 +1173,10 @@ class VaultPutCommandTest {
                         return -1;
                     }
                 };
-        try {
-            assertThat(putInput(context, TaskSecrets.PREFIX + "task", input)).isEqualTo(64);
+        assertThat(putInput(context, TaskSecrets.PREFIX + "task", input)).isEqualTo(64);
 
-            assertThat(read[0]).as("standard input was read").isFalse();
-            assertThat(context.vault().read(context.requireOpener())).isEmpty();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(read[0]).as("standard input was read").isFalse();
+        assertThat(context.vault().read(context.requireOpener())).isEmpty();
     }
 
     @Test
@@ -1249,37 +1185,27 @@ class VaultPutCommandTest {
         final PoreloContext context = machine(dir);
         final java.nio.file.Path file =
                 java.nio.file.Files.writeString(dir.resolve("id.pub"), "a-line-of-text");
-        try {
-            assertThat(
-                            putInput(
-                                    context,
-                                    "search-key",
-                                    java.io.InputStream.nullInputStream(),
-                                    "--from-file",
-                                    file.toString()))
-                    .isEqualTo(70);
+        assertThat(
+                        putInput(
+                                context,
+                                "search-key",
+                                java.io.InputStream.nullInputStream(),
+                                "--from-file",
+                                file.toString()))
+                .isEqualTo(70);
 
-            assertThat(err.toString()).contains("public key");
-            assertThat(context.vault().read(context.requireOpener()))
-                    .doesNotContainKey("search-key");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(err.toString()).contains("public key");
+        assertThat(context.vault().read(context.requireOpener())).doesNotContainKey("search-key");
     }
 
     @Test
     void anEmptyValueIsRefusedWithExitTwoAndNothingIsStored(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
         final PoreloContext context = machine(dir);
-        try {
-            assertThat(putInput(context, "search-key", java.io.InputStream.nullInputStream()))
-                    .isEqualTo(2);
+        assertThat(putInput(context, "search-key", java.io.InputStream.nullInputStream()))
+                .isEqualTo(2);
 
-            assertThat(err.toString()).contains("nothing on standard input");
-            assertThat(context.vault().read(context.requireOpener()))
-                    .doesNotContainKey("search-key");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(err.toString()).contains("nothing on standard input");
+        assertThat(context.vault().read(context.requireOpener())).doesNotContainKey("search-key");
     }
 }

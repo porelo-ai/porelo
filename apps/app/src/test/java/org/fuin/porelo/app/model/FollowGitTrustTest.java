@@ -255,7 +255,6 @@ class FollowGitTrustTest {
                         .isEqualTo(source.equals("vault-closed") || source.equals("vault-typed"));
             }
         } finally {
-            PoreloContext.forgetAsked();
             if (source.equals("vault-token")) {
                 keyring.forget();
             }

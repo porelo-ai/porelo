@@ -56,10 +56,9 @@ class KeyringRetryTest {
 
     @Test
     void aKeptPassphraseThatNoLongerOpensTheVaultIsStale() {
-        assertThat(PoreloContext.stale(Optional.of("old".toCharArray()), typed -> false)).isTrue();
-        assertThat(PoreloContext.stale(Optional.of("right".toCharArray()), typed -> true))
-                .isFalse();
-        assertThat(PoreloContext.stale(Optional.empty(), typed -> false))
+        assertThat(VaultOpening.stale(Optional.of("old".toCharArray()), typed -> false)).isTrue();
+        assertThat(VaultOpening.stale(Optional.of("right".toCharArray()), typed -> true)).isFalse();
+        assertThat(VaultOpening.stale(Optional.empty(), typed -> false))
                 .as("nothing kept")
                 .isFalse();
     }

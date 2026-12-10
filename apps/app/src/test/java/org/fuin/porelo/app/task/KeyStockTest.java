@@ -22,7 +22,6 @@ import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -55,7 +54,6 @@ class KeyStockTest {
 
     @BeforeEach
     void machine() throws Exception {
-        PoreloContext.forgetAsked();
         context =
                 new PoreloContext(
                         new FakeCommandRunner(),
@@ -73,11 +71,6 @@ class KeyStockTest {
         certifier = keygen("certifier");
         stranger = keygen("stranger");
         stock = new KeyStock(context, now, project -> List.of(certifier));
-    }
-
-    @AfterEach
-    void forget() {
-        PoreloContext.forgetAsked();
     }
 
     @Test
@@ -375,7 +368,7 @@ class KeyStockTest {
         final String line =
                 sign("certifier", wanted.key(), wanted.principal(), "-1m", stamp(until));
         stock.certify(PROJECT, PURPOSE, List.of(line));
-        PoreloContext.forgetAsked();
+        context.vaultSession().forgetAll();
 
         assertThatThrownBy(() -> stock.keyStock(PROJECT, PURPOSE, 2, until))
                 .isInstanceOf(KeyStock.VaultLocked.class);
@@ -460,7 +453,7 @@ class KeyStockTest {
         final Instant until = now.instant().plus(Duration.ofHours(2));
         certifyAll(1, until);
         final String name = stock.left(PROJECT, PURPOSE).get(0).name();
-        PoreloContext.forgetAsked();
+        context.vaultSession().forgetAll();
 
         assertThatThrownBy(() -> stock.draw(PROJECT, PURPOSE, name, "porelo-demo-x"))
                 .isInstanceOf(KeyStock.VaultLocked.class);

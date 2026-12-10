@@ -94,7 +94,6 @@ class HostForgeTokenCommandTest {
 
     @AfterEach
     void tearDown() {
-        PoreloContext.forgetAsked();
         if (context != null) {
             try {
                 new VaultForgetting(context).forget();

@@ -110,50 +110,45 @@ class StartStepsTest {
                             }
                             events.add(event);
                         });
-        try {
-            final LaunchRequest request =
-                    LaunchRequest.builder()
-                            .task("work")
-                            .projectFile(projectFile)
-                            .agentName(null)
-                            .providerName(null)
-                            .credentialType(null)
-                            .tokenHours(8)
-                            .upstream(null)
-                            .noGate(true)
-                            .dryRun(false)
-                            .clearance("deny")
-                            .keep(true)
-                            .minutes(1)
-                            .repository("p")
-                            .build();
-            final int code =
-                    new TaskLaunch(context, request, steps)
-                            .launch(
-                                    new PrintingNotices(
-                                            new PrintWriter(new StringWriter()),
-                                            new PrintWriter(new StringWriter())),
-                                    running -> 0)
-                            .exitCode();
-            assertThat(events)
-                    .as(
-                            "a blocked conversation must expose its wait and the dependency's last error")
-                    .extracting(
-                            event ->
-                                    List.of(
-                                            event.step().name(),
-                                            event.state().name(),
-                                            event.waitingOn(),
-                                            event.cause()))
-                    .containsSubsequence(
-                            List.of("CONVERSATION", "WAITING", "the room homeserver", ""),
-                            List.of("CONVERSATION", "FAILED", "", "homeserver refused"));
-            assertThat(code)
-                    .as("a conversation refusal must stop before building or creating a task")
-                    .isEqualTo(69);
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        final LaunchRequest request =
+                LaunchRequest.builder()
+                        .task("work")
+                        .projectFile(projectFile)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(true)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .minutes(1)
+                        .repository("p")
+                        .build();
+        final int code =
+                new TaskLaunch(context, request, steps)
+                        .launch(
+                                new PrintingNotices(
+                                        new PrintWriter(new StringWriter()),
+                                        new PrintWriter(new StringWriter())),
+                                running -> 0)
+                        .exitCode();
+        assertThat(events)
+                .as("a blocked conversation must expose its wait and the dependency's last error")
+                .extracting(
+                        event ->
+                                List.of(
+                                        event.step().name(),
+                                        event.state().name(),
+                                        event.waitingOn(),
+                                        event.cause()))
+                .containsSubsequence(
+                        List.of("CONVERSATION", "WAITING", "the room homeserver", ""),
+                        List.of("CONVERSATION", "FAILED", "", "homeserver refused"));
+        assertThat(code)
+                .as("a conversation refusal must stop before building or creating a task")
+                .isEqualTo(69);
     }
 
     private void installHooks(PoreloContext context) throws Exception {

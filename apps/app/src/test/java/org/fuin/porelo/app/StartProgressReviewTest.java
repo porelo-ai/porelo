@@ -170,19 +170,15 @@ class StartProgressReviewTest {
         adapter.toFile().setExecutable(true);
         final List<StartStep> events = new ArrayList<>();
         final Throwable failure;
-        try {
-            failure =
-                    catchThrowable(
-                            () ->
-                                    new TaskConversations(context)
-                                            .enroll(
-                                                    ProjectReader.read(projectFile(true)),
-                                                    "porelo-p-work",
-                                                    null,
-                                                    new StartSteps(events::add)));
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        failure =
+                catchThrowable(
+                        () ->
+                                new TaskConversations(context)
+                                        .enroll(
+                                                ProjectReader.read(projectFile(true)),
+                                                "porelo-p-work",
+                                                null,
+                                                new StartSteps(events::add)));
         assertThat(events)
                 .as("the transport must finish its conversation step even on a deadline")
                 .isNotEmpty();
@@ -489,23 +485,19 @@ class StartProgressReviewTest {
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         final List<StartStep> events = new ArrayList<>();
-        try {
-            final LaunchExisting result =
-                    new TaskLaunch(context, request(projectFile(true)), new StartSteps(events::add))
-                            .startExisting(
-                                    new PrintingNotices(
-                                            new PrintWriter(new StringWriter()),
-                                            new PrintWriter(new StringWriter())),
-                                    false);
-            assertThat(result)
-                    .as("a conversation warning must preserve the existing resume result")
-                    .isNotNull();
-            assertThat(result.code())
-                    .as("conversation refusal must not prevent the established resume behavior")
-                    .isZero();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        final LaunchExisting result =
+                new TaskLaunch(context, request(projectFile(true)), new StartSteps(events::add))
+                        .startExisting(
+                                new PrintingNotices(
+                                        new PrintWriter(new StringWriter()),
+                                        new PrintWriter(new StringWriter())),
+                                false);
+        assertThat(result)
+                .as("a conversation warning must preserve the existing resume result")
+                .isNotNull();
+        assertThat(result.code())
+                .as("conversation refusal must not prevent the established resume behavior")
+                .isZero();
         assertThat(events)
                 .as("resume must report its conversation wait and refusal cause")
                 .filteredOn(event -> event.step() == StartStep.Step.CONVERSATION)

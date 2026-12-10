@@ -150,13 +150,9 @@ class HostPullRequestReaderTest {
 
     @AfterEach
     void forget() {
-        try {
-            if (context != null)
-                new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
-                        .forget();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        if (context != null)
+            new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
+                    .forget();
     }
 
     private String git(Path mirror, String... arguments) {

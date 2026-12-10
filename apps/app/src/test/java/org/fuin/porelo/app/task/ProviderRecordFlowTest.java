@@ -21,7 +21,6 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.CredentialKindUnsaid;
 import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -66,11 +65,6 @@ class ProviderRecordFlowTest {
         context.vault().write(Map.of(), PASSPHRASE);
         context.openerAsking(false, new PrintWriter(Writer.nullWriter()));
         provider = context.providers().get("example");
-    }
-
-    @AfterEach
-    void forget() {
-        PoreloContext.forgetAsked();
     }
 
     private int run(final String input, final String... arguments) {

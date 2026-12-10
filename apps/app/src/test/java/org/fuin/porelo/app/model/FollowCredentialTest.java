@@ -10,7 +10,6 @@ import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -104,17 +103,22 @@ class FollowCredentialTest {
                 .isInstanceOf(org.fuin.porelo.gate.GateException.class);
     }
 
-    @AfterEach
-    void forgetThePassphrase() {
-        PoreloContext.onOpening(null);
-        PoreloContext.forgetAsked();
-    }
-
     @Test
     void aGitLeaseMovesAnOldTokenAndReportsWhenItsHelperCannotOpenTheVault(@TempDir Path dir) {
         final char[] passphrase = "test-passphrase".toCharArray();
         final String value = "old-token-for-the-unit-test";
-        final PoreloContext context = context(dir).asking(prompt -> passphrase.clone());
+        // Not done at the opening below, and looked at again at once: the lease's opening moves.
+        final java.util.concurrent.atomic.AtomicBoolean armed =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final PoreloContext context =
+                new org.fuin.porelo.app.base.VaultSession(
+                                (machine, opener) ->
+                                        armed.get()
+                                                && OldForgeEntries.hook().opened(machine, opener),
+                                java.time.Duration.ZERO,
+                                System::nanoTime)
+                        .heldBy(context(dir))
+                        .asking(prompt -> passphrase.clone());
         context.vault()
                 .write(
                         java.util.Map.of(
@@ -122,7 +126,7 @@ class FollowCredentialTest {
                                 org.fuin.porelo.vault.VaultEntry.of(value)),
                         passphrase);
         context.requireOpener();
-        PoreloContext.onOpening(OldForgeEntries.hook());
+        armed.set(true);
 
         try (FollowCredential lent =
                 FollowCredential.open(context, "https://forge.example.org/acme/p.git", "test")) {

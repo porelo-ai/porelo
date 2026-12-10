@@ -32,12 +32,20 @@ class ProjectInitCommandTest {
     java.util.function.UnaryOperator<String> environment = key -> null;
     java.util.function.ToIntFunction<List<String>> exec = args -> 0;
 
+    /**
+     * What this test's process knows about opening the vault, shared by every context it builds.
+     */
+    final org.fuin.porelo.app.base.VaultSession session =
+            new org.fuin.porelo.app.base.VaultSession();
+
     PoreloContext context() {
-        return new PoreloContext(
-                runner,
-                new PoreloPaths(XdgPaths.of(key -> null, directory), directory.resolve("bin")),
-                exec,
-                environment);
+        return session.heldBy(
+                new PoreloContext(
+                        runner,
+                        new PoreloPaths(
+                                XdgPaths.of(key -> null, directory), directory.resolve("bin")),
+                        exec,
+                        environment));
     }
 
     Path checkout(String origin) throws Exception {
@@ -429,11 +437,6 @@ class ProjectInitCommandTest {
     final List<String> asked = new java.util.ArrayList<>();
     final java.util.ArrayDeque<String> answers = new java.util.ArrayDeque<>();
     final StringWriter commandSaid = new StringWriter();
-
-    @org.junit.jupiter.api.AfterEach
-    void forgetPassphrase() {
-        PoreloContext.forgetAsked();
-    }
 
     /** A vault holding {@code held}, opened for this process as a typed passphrase opens it. */
     void vault(boolean open, String... held) {

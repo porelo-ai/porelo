@@ -546,25 +546,21 @@ class DefaultProjectTest {
         // Removing a repository must not leave a key that silently restores its access.
         final char[] passphrase = "test passphrase".toCharArray();
         final PoreloContext context = context().asking(prompt -> passphrase.clone());
-        try {
-            context.vault().write(java.util.Map.of(), passphrase);
-            context.openerAsking(false, new java.io.PrintWriter(new java.io.StringWriter()));
-            final DefaultProject project = new DefaultProject(context);
-            project.add("git@forge.example:you/app.git", null, "");
-            final LeftDeployKeys.Key made =
-                    LeftDeployKeysTest.earlierKey(
-                            context, "default", "app", "git@forge.example:you/app.git", false);
+        context.vault().write(java.util.Map.of(), passphrase);
+        context.openerAsking(false, new java.io.PrintWriter(new java.io.StringWriter()));
+        final DefaultProject project = new DefaultProject(context);
+        project.add("git@forge.example:you/app.git", null, "");
+        final LeftDeployKeys.Key made =
+                LeftDeployKeysTest.earlierKey(
+                        context, "default", "app", "git@forge.example:you/app.git", false);
 
-            assertThat(project.remove("app"))
-                    .as("the person is told which earlier key to remove at the forge")
-                    .containsExactly(made);
-            assertThat(context.vault().read(passphrase))
-                    .as("removing the repository forgets its private half")
-                    .doesNotContainKey(made.entry());
-            assertThat(project.remove("app")).as("no longer there").isNull();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(project.remove("app"))
+                .as("the person is told which earlier key to remove at the forge")
+                .containsExactly(made);
+        assertThat(context.vault().read(passphrase))
+                .as("removing the repository forgets its private half")
+                .doesNotContainKey(made.entry());
+        assertThat(project.remove("app")).as("no longer there").isNull();
     }
 
     @Test

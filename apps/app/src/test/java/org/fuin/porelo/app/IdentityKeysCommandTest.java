@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.vault.IdentityRun;
 import org.fuin.porelo.core.process.Command;
 import org.junit.jupiter.api.AfterEach;
@@ -28,7 +27,6 @@ class IdentityKeysCommandTest {
     @AfterEach
     void tidyUp() throws Exception {
         registry.close();
-        PoreloContext.forgetAsked();
     }
 
     private static List<Object> keys(Object map) {

@@ -1147,7 +1147,6 @@ public class TaskRunCommandTest {
             Files.writeString(events, "refused\n", java.nio.file.StandardOpenOption.APPEND);
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
-            PoreloContext.forgetAsked();
         }
 
         assertThat(code)
@@ -1285,17 +1284,13 @@ public class TaskRunCommandTest {
         // A start refused for a key in its tree left its claim, and the project could not be
         // removed until a task that never existed was (VM, 2026-11-14).
         final PoreloContext context = refusingProviderContext(dir, false);
-        try {
-            refusesBeforeCreatingATask(unattendedStart(context, dir));
+        refusesBeforeCreatingATask(unattendedStart(context, dir));
 
-            final TaskReservations reservations = new TaskReservations(context);
-            assertThat(reservations.unfinishedNames())
-                    .as("a refusal before anything was made holds no start")
-                    .isEmpty();
-            assertThat(reservations.projects()).as("nor any project against its removal").isEmpty();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThat(reservations.unfinishedNames())
+                .as("a refusal before anything was made holds no start")
+                .isEmpty();
+        assertThat(reservations.projects()).as("nor any project against its removal").isEmpty();
     }
 
     @Test
@@ -1304,15 +1299,11 @@ public class TaskRunCommandTest {
         // Inventing a refused kind sends the operator to a different provider instead of signing
         // in.
         final PoreloContext context = refusingProviderContext(dir, false);
-        try {
-            refusesBeforeCreatingATask(unattendedStart(context, dir));
-            assertThat(err.toString())
-                    .as("the missing credential reaches the existing availability check")
-                    .contains("the vault holds no credential for 'preview'")
-                    .doesNotContain("stored");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        refusesBeforeCreatingATask(unattendedStart(context, dir));
+        assertThat(err.toString())
+                .as("the missing credential reaches the existing availability check")
+                .contains("the vault holds no credential for 'preview'")
+                .doesNotContain("stored");
     }
 
     @Test
@@ -1321,35 +1312,26 @@ public class TaskRunCommandTest {
         // An explicit incompatible kind must be refused before a task can start without
         // authentication.
         final PoreloContext context = refusingProviderContext(dir, false);
-        try {
-            refusesBeforeCreatingATask(
-                    unattendedStart(context, dir, "--credential-type", "api-key"));
-            assertThat(err.toString())
-                    .as("the refusal identifies the requested kind and the provider's remedy")
-                    .contains(
-                            "the 'api-key' credential asked for 'preview' cannot be used.",
-                            "This provider takes a sign-in; use the key provider for an API key.")
-                    .doesNotContain("stored", "the vault holds no credential");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        refusesBeforeCreatingATask(unattendedStart(context, dir, "--credential-type", "api-key"));
+        assertThat(err.toString())
+                .as("the refusal identifies the requested kind and the provider's remedy")
+                .contains(
+                        "the 'api-key' credential asked for 'preview' cannot be used.",
+                        "This provider takes a sign-in; use the key provider for an API key.")
+                .doesNotContain("stored", "the vault holds no credential");
     }
 
     @Test
     void aStoredRefusedKindStillPreventsAnUnattendedStart(@TempDir Path dir) throws IOException {
         // A stored incompatible credential must never reach a container that cannot authenticate.
         final PoreloContext context = refusingProviderContext(dir, true);
-        try {
-            refusesBeforeCreatingATask(unattendedStart(context, dir));
-            assertThat(err.toString())
-                    .as("the stored-kind refusal keeps its existing explanation")
-                    .contains(
-                            "the 'api-key' credential stored for 'preview' cannot be used.",
-                            "This provider takes a sign-in; use the key provider for an API key.")
-                    .doesNotContain("asked for", "the vault holds no credential");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        refusesBeforeCreatingATask(unattendedStart(context, dir));
+        assertThat(err.toString())
+                .as("the stored-kind refusal keeps its existing explanation")
+                .contains(
+                        "the 'api-key' credential stored for 'preview' cannot be used.",
+                        "This provider takes a sign-in; use the key provider for an API key.")
+                .doesNotContain("asked for", "the vault holds no credential");
     }
 
     @Test
@@ -1357,28 +1339,22 @@ public class TaskRunCommandTest {
             throws IOException {
         // An incompatible override must be refused without blaming a usable stored sign-in.
         final PoreloContext context = refusingProviderContext(dir, true);
-        try {
-            ProviderRecords.write(
-                    context,
-                    java.util.Map.of(
-                            "preview",
-                            new org.fuin.porelo.vault.VaultEntry("test-sign-in", "oauth")),
-                    "test-passphrase".toCharArray());
+        ProviderRecords.write(
+                context,
+                java.util.Map.of(
+                        "preview", new org.fuin.porelo.vault.VaultEntry("test-sign-in", "oauth")),
+                "test-passphrase".toCharArray());
 
-            refusesBeforeCreatingATask(
-                    unattendedStart(context, dir, "--credential-type", "api-key"));
+        refusesBeforeCreatingATask(unattendedStart(context, dir, "--credential-type", "api-key"));
 
-            assertThat(err.toString())
-                    .as(
-                            "both refusal lines describe the explicit override rather than the stored sign-in")
-                    .contains(
-                            "the 'api-key' credential asked for 'preview' cannot be used.",
-                            "This provider takes a sign-in; use the key provider for an API key.",
-                            "--credential-type selects the kind for one run")
-                    .doesNotContain("stored");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(err.toString())
+                .as(
+                        "both refusal lines describe the explicit override rather than the stored sign-in")
+                .contains(
+                        "the 'api-key' credential asked for 'preview' cannot be used.",
+                        "This provider takes a sign-in; use the key provider for an API key.",
+                        "--credential-type selects the kind for one run")
+                .doesNotContain("stored");
     }
 
     @Test
@@ -1396,7 +1372,7 @@ public class TaskRunCommandTest {
         final var keyring =
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey());
         try {
-            PoreloContext.forgetAsked();
+            context.vaultSession().forgetAll();
             assertThat(context.readableCredentials())
                     .as("the vault must be shut when the start begins")
                     .isEmpty();
@@ -1413,7 +1389,6 @@ public class TaskRunCommandTest {
                             "--credential-type overrides the stored kind for one run");
             refusesBeforeCreatingATask(code);
         } finally {
-            PoreloContext.forgetAsked();
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 keyring.forget();
             }
@@ -1873,7 +1848,6 @@ public class TaskRunCommandTest {
         } finally {
             TaskLifecycle.stopHelpers(shellState(context));
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
-            PoreloContext.forgetAsked();
         }
     }
 
@@ -5767,70 +5741,65 @@ public class TaskRunCommandTest {
         // and its state stayed, with no recorded task a removal could reach them by.
         final char[] passphrase = "test-passphrase".toCharArray();
         final PoreloContext context = countingContext(dir).asking(shown -> passphrase.clone());
-        try {
-            Files.createDirectories(context.vault().path().getParent());
-            ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
-            context.openerAsking(false, new PrintWriter(new StringWriter()));
-            final Path adapters =
-                    context.paths().messaging().transportDirectory().locations().getFirst();
-            Files.createDirectories(adapters);
-            final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
-            Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
-            adapter.toFile().setExecutable(true);
-            runner.answering(
-                    "describe",
-                    "{"
-                            + TransportFixture.SERVICES
-                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
-            runner.answering(
-                    " setup ", "{\"conversation\":\"!room\",\"reaches\":[\"127.0.0.1:18008\"]}");
-            runner.answering(" enroll ", "{\"secrets\":{\"TASK\":\"t-1\"}}");
-            runner.answering(" retire ", "{}");
-            runner.failing("podman build", 125, "the image does not build");
-            final List<String> arguments =
-                    new ArrayList<>(
-                            List.of(
-                                    "task",
-                                    "start",
-                                    "-p",
-                                    projectFile(
-                                            dir,
-                                            MINIMAL
-                                                    + "mail:\n  transports:\n    room: {}\n"
-                                                    + "  peers:\n    reviewer: { address: 'room:',"
-                                                    + " trust: vouched }\n"),
-                                    "--agent",
-                                    "preview",
-                                    "--no-gate"));
-            if (removed) {
-                arguments.add("--rm");
-            }
-
-            final int started = execute(context, arguments.toArray(String[]::new));
-
-            assertThat(started).as("it failed: %s", err).isNotZero();
-            assertThat(runner.lines())
-                    .as("it joined the project's conversation first: %s", runner.lines())
-                    .anyMatch(line -> line.contains(" enroll "));
-            assertThat(runner.lines())
-                    .as("and leaves it: %s", err)
-                    .anyMatch(line -> line.contains(" retire "));
-            assertThat(
-                            new TransportLifecycle(
-                                            context,
-                                            context.paths().messaging().transportDirectory())
-                                    .secrets("room", "task/porelo-uc-shell"))
-                    .as("nothing is kept to retire it by")
-                    .isEmpty();
-            assertThat(context.paths().messaging().mailbox("porelo-uc-shell"))
-                    .as("its mailbox goes")
-                    .doesNotExist();
-            assertThat(context.paths().tasks().containerState("porelo-uc-shell"))
-                    .as("and its state")
-                    .doesNotExist();
-        } finally {
-            PoreloContext.forgetAsked();
+        Files.createDirectories(context.vault().path().getParent());
+        ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
+        context.openerAsking(false, new PrintWriter(new StringWriter()));
+        final Path adapters =
+                context.paths().messaging().transportDirectory().locations().getFirst();
+        Files.createDirectories(adapters);
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
+        adapter.toFile().setExecutable(true);
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
+        runner.answering(
+                " setup ", "{\"conversation\":\"!room\",\"reaches\":[\"127.0.0.1:18008\"]}");
+        runner.answering(" enroll ", "{\"secrets\":{\"TASK\":\"t-1\"}}");
+        runner.answering(" retire ", "{}");
+        runner.failing("podman build", 125, "the image does not build");
+        final List<String> arguments =
+                new ArrayList<>(
+                        List.of(
+                                "task",
+                                "start",
+                                "-p",
+                                projectFile(
+                                        dir,
+                                        MINIMAL
+                                                + "mail:\n  transports:\n    room: {}\n"
+                                                + "  peers:\n    reviewer: { address: 'room:',"
+                                                + " trust: vouched }\n"),
+                                "--agent",
+                                "preview",
+                                "--no-gate"));
+        if (removed) {
+            arguments.add("--rm");
         }
+
+        final int started = execute(context, arguments.toArray(String[]::new));
+
+        assertThat(started).as("it failed: %s", err).isNotZero();
+        assertThat(runner.lines())
+                .as("it joined the project's conversation first: %s", runner.lines())
+                .anyMatch(line -> line.contains(" enroll "));
+        assertThat(runner.lines())
+                .as("and leaves it: %s", err)
+                .anyMatch(line -> line.contains(" retire "));
+        assertThat(
+                        new TransportLifecycle(
+                                        context, context.paths().messaging().transportDirectory())
+                                .secrets("room", "task/porelo-uc-shell"))
+                .as("nothing is kept to retire it by")
+                .isEmpty();
+        assertThat(context.paths().messaging().mailbox("porelo-uc-shell"))
+                .as("its mailbox goes")
+                .doesNotExist();
+        assertThat(context.paths().tasks().containerState("porelo-uc-shell"))
+                .as("and its state")
+                .doesNotExist();
     }
 
     @Test
@@ -7427,7 +7396,6 @@ public class TaskRunCommandTest {
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers);
-            PoreloContext.forgetAsked();
             // What the start's opening cached, as the account's keyring would have kept it.
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
@@ -7470,7 +7438,6 @@ public class TaskRunCommandTest {
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers);
-            PoreloContext.forgetAsked();
             // What the start's opening cached, as the account's keyring would have kept it.
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
@@ -7537,7 +7504,6 @@ public class TaskRunCommandTest {
                     .as("a project that declares no repository never reads the records")
                     .doesNotContain("the credentials this machine records cannot be read");
         } finally {
-            PoreloContext.forgetAsked();
             // What the start's opening cached, as the account's keyring would have kept it.
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
@@ -7632,7 +7598,6 @@ public class TaskRunCommandTest {
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers);
-            PoreloContext.forgetAsked();
             // What the start's opening cached, as the account's keyring would have kept it.
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
@@ -7843,7 +7808,6 @@ public class TaskRunCommandTest {
             theirs.destroyForcibly();
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers);
-            PoreloContext.forgetAsked();
             // What the start's opening cached, as the account's keyring would have kept it.
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
@@ -7977,7 +7941,6 @@ public class TaskRunCommandTest {
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers);
-            PoreloContext.forgetAsked();
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
                         .forget();
@@ -8032,7 +7995,6 @@ public class TaskRunCommandTest {
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers);
-            PoreloContext.forgetAsked();
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
                         .forget();
@@ -8137,7 +8099,6 @@ public class TaskRunCommandTest {
             theirs.destroyForcibly();
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers);
-            PoreloContext.forgetAsked();
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
                         .forget();
@@ -8178,7 +8139,6 @@ public class TaskRunCommandTest {
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers);
-            PoreloContext.forgetAsked();
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
                         .forget();
@@ -12716,25 +12676,21 @@ public class TaskRunCommandTest {
     void theImageAStartBuildsRecordsTheAgentItCarries(@TempDir Path dir) throws IOException {
         final char[] passphrase = "test-passphrase".toCharArray();
         final PoreloContext context = countingContext(dir).asking(shown -> passphrase.clone());
-        try {
-            Files.createDirectories(context.vault().path().getParent());
-            ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
-            context.openerAsking(false, new PrintWriter(new StringWriter()));
+        Files.createDirectories(context.vault().path().getParent());
+        ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
+        context.openerAsking(false, new PrintWriter(new StringWriter()));
 
-            execute(
-                    context,
-                    "task",
-                    "start",
-                    "-p",
-                    projectFile(dir, MINIMAL),
-                    "--agent",
-                    "preview",
-                    "--no-gate");
+        execute(
+                context,
+                "task",
+                "start",
+                "-p",
+                projectFile(dir, MINIMAL),
+                "--agent",
+                "preview",
+                "--no-gate");
 
-            assertThat(recordedFor(context, "uc").agent()).isEqualTo("preview");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(recordedFor(context, "uc").agent()).isEqualTo("preview");
     }
 
     @Test

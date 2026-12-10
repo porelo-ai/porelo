@@ -95,7 +95,6 @@ class VaultClearingTest {
 
     @AfterEach
     void forgetWhatTheKeyringHolds() {
-        PoreloContext.forgetAsked();
         // Every test's own description, from its own temporary vault: a passphrase left behind
         // outlives the test in the developer's account.
         if (used != null && KernelKeyring.available()) {

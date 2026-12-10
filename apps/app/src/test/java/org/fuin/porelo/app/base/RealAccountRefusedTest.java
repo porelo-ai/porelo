@@ -146,13 +146,9 @@ class RealAccountRefusedTest {
         cli.setOut(new PrintWriter(new StringWriter()));
         cli.setErr(new PrintWriter(err));
 
-        try {
-            assertThat(cli.execute("not-a-real-entry", "--from-file", value.toString()))
-                    .as(err.toString())
-                    .isZero();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(cli.execute("not-a-real-entry", "--from-file", value.toString()))
+                .as(err.toString())
+                .isZero();
 
         assertThat(context.vault().read(passphrase))
                 .as("the guard takes nothing from a command that has its context")

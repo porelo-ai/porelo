@@ -40,7 +40,6 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -126,11 +125,6 @@ class TransportLentTest {
                     return super.run(command);
                 }
             };
-
-    @AfterEach
-    void forgetTheAskedPassphrase() {
-        PoreloContext.forgetAsked();
-    }
 
     private PoreloContext context(final CommandRunner runner) {
         final XdgPaths xdg =
@@ -348,7 +342,6 @@ class TransportLentTest {
         assertThat(secretsOf(" part "))
                 .as("a verb not listed is lent nothing, the vault being open")
                 .doesNotContainKey(NAME);
-        PoreloContext.forgetAsked();
 
         final PoreloContext shut = context(fake);
         assertThat(shut.opener()).as("the vault is shut for the second part").isEmpty();
@@ -536,7 +529,6 @@ class TransportLentTest {
         assertThat(secretsOf(" setup "))
                 .as("a server's token, asked by a socket")
                 .doesNotContainKey(NAME);
-        PoreloContext.forgetAsked();
 
         final FakeCommandRunner second = new TransportTestRunner();
         final PoreloContext socketsOnly = open(second, Map.of(PLAIN + "." + SOCKET, TOKEN));

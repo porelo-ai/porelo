@@ -126,11 +126,7 @@ class BuildStatusCommandTest {
 
     @AfterEach
     void forgetPassphrase() {
-        try {
-            PoreloContext.forgetAsked();
-        } finally {
-            new KernelKeyring(context.paths().vault().vaultKeyringKey()).forget();
-        }
+        new KernelKeyring(context.paths().vault().vaultKeyringKey()).forget();
     }
 
     private void project(boolean builds) throws Exception {

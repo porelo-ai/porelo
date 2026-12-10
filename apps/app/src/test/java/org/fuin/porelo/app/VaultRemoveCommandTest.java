@@ -114,16 +114,12 @@ class VaultRemoveCommandTest {
                                 TaskSecrets.GRANT_PREFIX + "forge",
                                 new VaultEntry("example-grant", CredentialLifetime.HELD)),
                         PASSPHRASE);
-        try {
-            assertThat(execute(context, "vault", "remove", "forge"))
-                    .as("a grant that cannot be revoked needs explicit consent to remove")
-                    .isEqualTo(1);
-            assertThat(context.vault().read(PASSPHRASE))
-                    .as("the grant and credential remain until consent is given")
-                    .containsKeys("forge", TaskSecrets.GRANT_PREFIX + "forge");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(execute(context, "vault", "remove", "forge"))
+                .as("a grant that cannot be revoked needs explicit consent to remove")
+                .isEqualTo(1);
+        assertThat(context.vault().read(PASSPHRASE))
+                .as("the grant and credential remain until consent is given")
+                .containsKeys("forge", TaskSecrets.GRANT_PREFIX + "forge");
     }
 
     @Test
@@ -195,34 +191,24 @@ class VaultRemoveCommandTest {
     @Test
     void aProvidersGrantThatNeverEndsIsKeptUntilThePersonSaysTheyKnowItLivesOn(@TempDir Path dir) {
         final PoreloContext context = GrantedProvider.open(dir, "http://127.0.0.1:9", true);
-        try {
-            VaultAuthorizing.of(context)
-                    .keepGranted(
-                            GrantedProvider.NAME,
-                            new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
-                                    "granted", null, "at-marker", null));
+        VaultAuthorizing.of(context)
+                .keepGranted(
+                        GrantedProvider.NAME,
+                        new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
+                                "granted", null, "at-marker", null));
 
-            assertThat(execute(context, "vault", "remove", GrantedProvider.NAME)).isEqualTo(1);
-            assertThat(err.toString())
-                    .contains("does not expire", "only the application's owner can")
-                    .doesNotContain("at-marker");
-            assertThat(GrantedProvider.records(context)).as("kept").hasSize(1);
+        assertThat(execute(context, "vault", "remove", GrantedProvider.NAME)).isEqualTo(1);
+        assertThat(err.toString())
+                .contains("does not expire", "only the application's owner can")
+                .doesNotContain("at-marker");
+        assertThat(GrantedProvider.records(context)).as("kept").hasSize(1);
 
-            assertThat(
-                            execute(
-                                    context,
-                                    "vault",
-                                    "remove",
-                                    GrantedProvider.NAME,
-                                    "--without-revoking"))
-                    .as(err.toString())
-                    .isZero();
-            assertThat(out.toString()).contains("works there until it is revoked");
-            assertThat(GrantedProvider.records(context)).isEmpty();
-            assertThat(context.vault().read(GrantedProvider.PASSPHRASE)).isEmpty();
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(execute(context, "vault", "remove", GrantedProvider.NAME, "--without-revoking"))
+                .as(err.toString())
+                .isZero();
+        assertThat(out.toString()).contains("works there until it is revoked");
+        assertThat(GrantedProvider.records(context)).isEmpty();
+        assertThat(context.vault().read(GrantedProvider.PASSPHRASE)).isEmpty();
     }
 
     @Test
@@ -272,7 +258,6 @@ class VaultRemoveCommandTest {
             assertThat(GrantedProvider.records(context)).isEmpty();
             assertThat(context.vault().read(GrantedProvider.PASSPHRASE)).isEmpty();
         } finally {
-            PoreloContext.forgetAsked();
             service.stop(0);
         }
     }
@@ -308,7 +293,6 @@ class VaultRemoveCommandTest {
             assertThat(err.toString()).contains("is kept").doesNotContain("rt-marker");
             assertThat(GrantedProvider.records(context)).hasSize(1);
         } finally {
-            PoreloContext.forgetAsked();
             service.stop(0);
         }
     }

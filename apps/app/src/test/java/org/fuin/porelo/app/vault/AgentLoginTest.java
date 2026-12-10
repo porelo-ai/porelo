@@ -703,28 +703,24 @@ class AgentLoginTest {
                 .as("kept under the provider it is for: " + result.detail())
                 .isEqualTo("beta");
         final PoreloContext machine = context.asking(prompt -> PASSPHRASE.clone());
-        try {
-            machine.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter()));
-            final ProviderCredentials credentials = new ProviderCredentials(machine);
-            assertThat(
-                            credentials
-                                    .held(machine.providers().get("beta"), "oauth", List.of())
-                                    .orElseThrow()
-                                    .view()
-                                    .value())
-                    .as("the sign-in under its provider")
-                    .isEqualTo("at-for-beta");
-            assertThat(
-                            credentials
-                                    .held(machine.providers().get("alpha"), "api-key", List.of())
-                                    .orElseThrow()
-                                    .view()
-                                    .value())
-                    .as("the default's credential untouched")
-                    .isEqualTo("alphas-own");
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        machine.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter()));
+        final ProviderCredentials credentials = new ProviderCredentials(machine);
+        assertThat(
+                        credentials
+                                .held(machine.providers().get("beta"), "oauth", List.of())
+                                .orElseThrow()
+                                .view()
+                                .value())
+                .as("the sign-in under its provider")
+                .isEqualTo("at-for-beta");
+        assertThat(
+                        credentials
+                                .held(machine.providers().get("alpha"), "api-key", List.of())
+                                .orElseThrow()
+                                .view()
+                                .value())
+                .as("the default's credential untouched")
+                .isEqualTo("alphas-own");
     }
 
     @Test

@@ -22,7 +22,6 @@ import org.fuin.porelo.core.credential.NoCredential;
 import org.fuin.porelo.core.project.ToolRepository;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultFile;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -41,11 +40,6 @@ class PackagesNeedTest {
     private static final ToolRepository SNAPSHOTS =
             new ToolRepository(
                     "maven", "snapshots", "https://nexus.corp.example/repository/maven-snapshots/");
-
-    @AfterEach
-    void forgetThePassphrase() {
-        PoreloContext.forgetAsked();
-    }
 
     private static PoreloContext context(final Path dir) {
         final XdgPaths xdg =

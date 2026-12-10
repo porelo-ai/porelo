@@ -101,7 +101,6 @@ class CredentialSignInTest {
     @AfterEach
     void stop() {
         server.stop(0);
-        PoreloContext.forgetAsked();
     }
 
     private void reply(final HttpExchange exchange, final int status, final String json)

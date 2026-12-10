@@ -28,7 +28,6 @@ import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,11 +61,6 @@ class CredentialRecordUseTest {
                                 new PoreloPaths(xdg, dir.resolve("bin")),
                                 arguments -> 0)
                         .asking(prompt -> PASSPHRASE.clone());
-    }
-
-    @AfterEach
-    void forgetThePassphrase() {
-        PoreloContext.forgetAsked();
     }
 
     private void vault(final Map<String, VaultEntry> entries) {

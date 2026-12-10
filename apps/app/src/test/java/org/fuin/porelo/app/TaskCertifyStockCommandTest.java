@@ -17,7 +17,6 @@ import org.fuin.porelo.app.task.KeyStock;
 import org.fuin.porelo.app.testsupport.TestSshAgent;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -44,7 +43,6 @@ class TaskCertifyStockCommandTest {
 
     @BeforeEach
     void machine() throws Exception {
-        PoreloContext.forgetAsked();
         keygen("person");
         final Path socket = dir.resolve("agent.sock");
         agents.start(socket);
@@ -81,11 +79,6 @@ class TaskCertifyStockCommandTest {
         context.requireOpener(() -> Optional.of("passphrase".toCharArray()));
     }
 
-    @AfterEach
-    void forget() {
-        PoreloContext.forgetAsked();
-    }
-
     @Test
     void theCommandFillsAStockForThisMachineAndEndsItWithEnd() {
         final String until = Instant.now().plus(Duration.ofDays(2)).toString();
@@ -114,7 +107,7 @@ class TaskCertifyStockCommandTest {
         final String until = Instant.now().plus(Duration.ofDays(2)).toString();
         assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "1", "--until", until))
                 .isZero();
-        PoreloContext.forgetAsked();
+        context.vaultSession().forgetAll();
 
         assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "2", "--until", until))
                 .isEqualTo(66);

@@ -27,7 +27,6 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.TaskMode;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -63,11 +62,6 @@ class CertifiedAheadStartTest {
     private final List<List<String>> heldDuring = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private String certifier;
-
-    @AfterEach
-    void forget() {
-        PoreloContext.forgetAsked();
-    }
 
     @Test
     void aStartWithAnEmptyStockWaitsForThePersonAndSaysSo() throws Exception {
@@ -257,7 +251,7 @@ class CertifiedAheadStartTest {
     @Test
     void aLockedVaultIsRefusedAsAStartThatNeedsTheVaultIs() throws Exception {
         machine(1);
-        PoreloContext.forgetAsked();
+        context.vaultSession().forgetAll();
 
         final StartResult result = launch(launchWith(PURPOSE));
 
@@ -454,7 +448,6 @@ class CertifiedAheadStartTest {
 
     /** An account with an open vault and a stock of {@code count} keys certified for a purpose. */
     private void machine(final int count) throws Exception {
-        PoreloContext.forgetAsked();
         final XdgPaths paths =
                 XdgPaths.of(
                         name ->

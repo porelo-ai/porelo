@@ -12,7 +12,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.vault.IdentityOrganization;
 import org.fuin.porelo.app.vault.IdentityRun;
 import org.fuin.porelo.app.vault.IdentityStore;
@@ -41,7 +40,6 @@ class IdentityCreateCommandTest {
     @AfterEach
     void tidyUp() throws Exception {
         registry.close();
-        PoreloContext.forgetAsked();
     }
 
     private static List<Object> keys(Object map) {

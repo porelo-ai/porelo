@@ -137,7 +137,6 @@ class OrgCreateCheckTest {
     @AfterEach
     void tidyUp() throws Exception {
         registry.close();
-        PoreloContext.forgetAsked();
     }
 
     /** One forge for the check and the founding, which reads the same local repository. */

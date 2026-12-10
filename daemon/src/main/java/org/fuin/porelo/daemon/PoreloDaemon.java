@@ -903,8 +903,9 @@ public final class PoreloDaemon {
                 org.fuin.porelo.app.messaging.MessageWatch.interval(System::getenv);
         // Each opening of a vault by this daemon moves what an older Porelo kept in it, before any
         // credential is answered.
-        PoreloContext.onOpening(org.fuin.porelo.app.model.OldForgeEntries.hook());
-        final PoreloContext context = checkedContext(PoreloContext.real());
+        final PoreloContext context =
+                checkedContext(
+                        PoreloContext.real(org.fuin.porelo.app.model.OldForgeEntries.hook()));
         try (Watches watches = watches(context, every, messages)) {
             serve(watches, every, messages);
         } catch (RuntimeException ex) {

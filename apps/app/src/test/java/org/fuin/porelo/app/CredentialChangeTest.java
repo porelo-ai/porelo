@@ -19,7 +19,6 @@ import org.fuin.porelo.app.vault.VaultAuthorizing;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -45,11 +44,6 @@ class CredentialChangeTest {
         assertThat(context.openerAsking(false, new PrintWriter(Writer.nullWriter())))
                 .as("the fixture opens its own vault")
                 .isPresent();
-    }
-
-    @AfterEach
-    void forgetThePassphrase() {
-        PoreloContext.forgetAsked();
     }
 
     private static TaskInventory.Task task(
@@ -152,7 +146,6 @@ class CredentialChangeTest {
     }
 
     private void grant(final String refresh, final String access, final java.time.Duration ends) {
-        PoreloContext.forgetAsked();
         context = GrantedProvider.open(dir, "http://127.0.0.1:9", true);
         assertThat(
                         VaultAuthorizing.of(context)

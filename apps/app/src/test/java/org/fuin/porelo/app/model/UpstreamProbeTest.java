@@ -408,7 +408,6 @@ class UpstreamProbeTest {
 
         assertThat(answer).as("the read goes through").isNull();
         assertThat(runner.only("ls-remote")).isNotNull();
-        PoreloContext.forgetAsked();
     }
 
     private static final String UPSTREAM = "ssh://git@forge.example.org:7999/project/backend.git";

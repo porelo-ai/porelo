@@ -9,13 +9,17 @@ import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.VaultPrompt;
+import org.fuin.porelo.app.base.VaultSession;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialSeams;
 import org.fuin.porelo.app.model.OldForgeEntries;
@@ -26,7 +30,6 @@ import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -62,12 +65,6 @@ class VaultCredentialForTest {
     /** What the fixture vault holds, kept to be written again with each secret bound. */
     private final Map<String, VaultEntry> held = new java.util.LinkedHashMap<>();
 
-    @AfterEach
-    void forgetThePassphrase() {
-        PoreloContext.onOpening(null);
-        PoreloContext.forgetAsked();
-    }
-
     private PoreloContext context() {
         return new PoreloContext(
                         new FakeCommandRunner(),
@@ -83,8 +80,14 @@ class VaultCredentialForTest {
 
     /** A vault holding these entries, opened in this process as a typed passphrase opens it. */
     private PoreloContext openVault(final Map<String, VaultEntry> entries) {
+        return openVault(entries, new VaultSession());
+    }
+
+    /** As {@link #openVault(Map)}, its context holding the given session. */
+    private PoreloContext openVault(
+            final Map<String, VaultEntry> entries, final VaultSession session) {
         final PoreloContext writing =
-                context()
+                session.heldBy(context())
                         .asking(
                                 prompt -> {
                                     asked.incrementAndGet();
@@ -96,7 +99,8 @@ class VaultCredentialForTest {
                 .as("the fixture opens its own vault")
                 .isPresent();
         asked.set(0);
-        return context();
+        // What was typed stays with the context and its copies, as in one command.
+        return writing.asking(VaultPrompt.NOBODY);
     }
 
     /** A vault holding these entries that nothing in this process or account opens. */
@@ -203,9 +207,18 @@ class VaultCredentialForTest {
 
     @Test
     void anOldForgeEntryMovesBeforeTheHelperChoosesItsToken() {
+        // Not done at the fixture's opening, and looked at again at once: the command's counts.
+        final AtomicBoolean armed = new AtomicBoolean();
         final PoreloContext context =
-                openVault(Map.of("git.token.forge.example.org", VaultEntry.of(IMPLIED)));
-        PoreloContext.onOpening(OldForgeEntries.hook());
+                openVault(
+                        Map.of("git.token.forge.example.org", VaultEntry.of(IMPLIED)),
+                        new VaultSession(
+                                (machine, opener) ->
+                                        armed.get()
+                                                && OldForgeEntries.hook().opened(machine, opener),
+                                Duration.ZERO,
+                                System::nanoTime));
+        armed.set(true);
 
         final int exit =
                 run(context, request("forge.example.org", "acme/p.git"), "--for", FOR, "get");
@@ -231,15 +244,19 @@ class VaultCredentialForTest {
 
     @Test
     void aShutVaultWithOnlyAnOldEntryFailsWithoutOpeningOrAsking() throws Exception {
-        final PoreloContext context =
-                shutVault(Map.of("git.token.forge.example.org", VaultEntry.of(IMPLIED)));
-        final byte[] before = java.nio.file.Files.readAllBytes(context.vault().path());
         final AtomicInteger opened = new AtomicInteger();
-        PoreloContext.onOpening(
-                (machine, opener) -> {
-                    opened.incrementAndGet();
-                    return OldForgeEntries.hook().opened(machine, opener);
-                });
+        final PoreloContext context =
+                VaultSession.opening(
+                                (machine, opener) -> {
+                                    opened.incrementAndGet();
+                                    return OldForgeEntries.hook().opened(machine, opener);
+                                })
+                        .heldBy(
+                                shutVault(
+                                        Map.of(
+                                                "git.token.forge.example.org",
+                                                VaultEntry.of(IMPLIED))));
+        final byte[] before = java.nio.file.Files.readAllBytes(context.vault().path());
 
         final int exit =
                 run(context, request("forge.example.org", "acme/p.git"), "--for", FOR, "get");

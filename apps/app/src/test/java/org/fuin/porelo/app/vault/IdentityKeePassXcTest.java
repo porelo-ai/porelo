@@ -43,7 +43,6 @@ class IdentityKeePassXcTest {
     @AfterEach
     void tidyUp() throws Exception {
         registry.close();
-        PoreloContext.forgetAsked();
     }
 
     private KeePassXcStandIn standIn(final KeePassXcStandIn.Mode mode) throws Exception {

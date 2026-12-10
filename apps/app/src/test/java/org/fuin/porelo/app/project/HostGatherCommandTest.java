@@ -186,7 +186,6 @@ class HostGatherCommandTest {
 
     @AfterEach
     void forget() {
-        PoreloContext.forgetAsked();
         new VaultForgetting(context).forget();
     }
 

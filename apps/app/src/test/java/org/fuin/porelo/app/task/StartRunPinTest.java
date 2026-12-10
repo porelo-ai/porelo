@@ -399,18 +399,17 @@ class StartRunPinTest {
         final PoreloContext context = context(dir).asking(shown -> "test passphrase".toCharArray());
         installStub(context);
         vaultWithUngrantedAuthorization(context);
-        try {
-            final int code =
-                    launch(
-                            context,
-                            request(projectFile(dir, MINIMAL + "credentials:\n  marker: preview\n"))
-                                    .agentName(FixtureAgent.name())
-                                    .mode(TaskMode.AGENT)
-                                    .build());
+        final int code =
+                launch(
+                        context,
+                        request(projectFile(dir, MINIMAL + "credentials:\n  marker: preview\n"))
+                                .agentName(FixtureAgent.name())
+                                .mode(TaskMode.AGENT)
+                                .build());
 
-            assertThat(said(dir, code))
-                    .isEqualTo(
-                            """
+        assertThat(said(dir, code))
+                .isEqualTo(
+                        """
                 exit 69
                 err:
                 porelo: credential 'marker': nobody has granted it yet; a person authorizes it once with 'porelo vault authorize marker'
@@ -426,20 +425,17 @@ class StartRunPinTest {
                 subagents      none
                 branch         porelo/t1
                 """);
-            assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
-            assertThat(org.fuin.porelo.app.vault.AuthorizationsNeeded.open(context))
-                    .as("the refusal is a question every interface sees")
-                    .anySatisfy(
-                            asked ->
-                                    assertThat(asked)
-                                            .containsEntry("credential", "marker")
-                                            .containsEntry(
-                                                    "state",
-                                                    org.fuin.porelo.app.vault.AuthorizationsNeeded
-                                                            .NEVER));
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+        assertThat(org.fuin.porelo.app.vault.AuthorizationsNeeded.open(context))
+                .as("the refusal is a question every interface sees")
+                .anySatisfy(
+                        asked ->
+                                assertThat(asked)
+                                        .containsEntry("credential", "marker")
+                                        .containsEntry(
+                                                "state",
+                                                org.fuin.porelo.app.vault.AuthorizationsNeeded
+                                                        .NEVER));
     }
 
     @Test
@@ -447,18 +443,17 @@ class StartRunPinTest {
         final PoreloContext context = context(dir).asking(shown -> "test passphrase".toCharArray());
         installStub(context);
         vaultWithUngrantedAuthorization(context);
-        try {
-            final int code =
-                    launch(
-                            context,
-                            request(projectFile(dir, MINIMAL + "credentials:\n  marker: preview\n"))
-                                    .agentName(FixtureAgent.name())
-                                    .mode(TaskMode.SHELL)
-                                    .build());
+        final int code =
+                launch(
+                        context,
+                        request(projectFile(dir, MINIMAL + "credentials:\n  marker: preview\n"))
+                                .agentName(FixtureAgent.name())
+                                .mode(TaskMode.SHELL)
+                                .build());
 
-            assertThat(said(dir, code))
-                    .isEqualTo(
-                            """
+        assertThat(said(dir, code))
+                .isEqualTo(
+                        """
                 exit 70
                 err:
                 porelo: credential 'marker': nobody has granted it yet; a person authorizes it once with 'porelo vault authorize marker' - the task starts, and requests that need it will fail until the authorization server sells a token
@@ -477,9 +472,6 @@ class StartRunPinTest {
                 branch         porelo/t1
                 agent     stub\s
                 """);
-        } finally {
-            PoreloContext.forgetAsked();
-        }
     }
 
     @Test

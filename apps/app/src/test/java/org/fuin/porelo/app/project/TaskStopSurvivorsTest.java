@@ -466,7 +466,6 @@ class TaskStopSurvivorsTest {
         assertThat(runner.lines())
                 .as("a surviving task is never retired from its conversation")
                 .noneMatch(line -> line.contains(" retire "));
-        PoreloContext.forgetAsked();
         assertThat(context.recordedId(CONTAINER))
                 .as("durable identity is kept for retry")
                 .isEqualTo("a1b2c3d4e5f6");

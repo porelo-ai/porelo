@@ -63,22 +63,18 @@ class VaultLoginCommandTest {
         final CommandLine line = new CommandLine(command);
         line.setOut(new PrintWriter(out));
         line.setErr(new PrintWriter(err));
-        try {
-            assertThat(line.execute("example"))
-                    .as("the sign-in stores its provider's credential: %s", err)
-                    .isZero();
-            assertThat(context.vault().read(passphrase).get("alpha").value())
-                    .as("the use is reported for the entry actually stored")
-                    .isEqualTo(value);
-            assertThat(out.toString())
-                    .as("a needed credential must not be mistaken for an unused entry and removed")
-                    .contains("used for  shop's search");
-            assertThat(out.toString() + err)
-                    .as("reporting a use never reports the credential")
-                    .doesNotContain(value);
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(line.execute("example"))
+                .as("the sign-in stores its provider's credential: %s", err)
+                .isZero();
+        assertThat(context.vault().read(passphrase).get("alpha").value())
+                .as("the use is reported for the entry actually stored")
+                .isEqualTo(value);
+        assertThat(out.toString())
+                .as("a needed credential must not be mistaken for an unused entry and removed")
+                .contains("used for  shop's search");
+        assertThat(out.toString() + err)
+                .as("reporting a use never reports the credential")
+                .doesNotContain(value);
     }
 
     @Test

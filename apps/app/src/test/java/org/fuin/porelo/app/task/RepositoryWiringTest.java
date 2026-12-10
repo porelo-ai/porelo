@@ -264,7 +264,6 @@ class RepositoryWiringTest {
                 System.setProperty(PoreloBinary.NAMED, before);
             }
             HelperStandIn.stop(helpers);
-            PoreloContext.forgetAsked();
             if (org.fuin.porelo.vault.KernelKeyring.available()) {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
                         .forget();

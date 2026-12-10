@@ -267,15 +267,11 @@ class CredentialImportTest {
     /** The key a provider's record holds, as a start reads it; {@code null} when it holds none. */
     private @Nullable String keyOf(final String provider) {
         final PoreloContext machine = context.asking(prompt -> PASSPHRASE.clone());
-        try {
-            machine.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter()));
-            return new ProviderCredentials(machine)
-                    .held(machine.providers().get(provider), "api-key", List.of())
-                    .map(held -> held.view().value())
-                    .orElse(null);
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        machine.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter()));
+        return new ProviderCredentials(machine)
+                .held(machine.providers().get(provider), "api-key", List.of())
+                .map(held -> held.view().value())
+                .orElse(null);
     }
 
     /** Puts a key into a provider's record, as a person's own earlier put did. */
@@ -320,32 +316,23 @@ class CredentialImportTest {
         final picocli.CommandLine line = PoreloCli.commandLine(machine);
         line.setOut(new java.io.PrintWriter(out));
         line.setErr(new java.io.PrintWriter(err));
-        try {
-            machine.requireOpener();
-            final int code =
-                    login
-                            ? line.execute(
-                                    "vault",
-                                    "login",
-                                    "holder",
-                                    "--credentials-from",
-                                    dir.toString())
-                            : line.execute(
-                                    "vault", "import", "holder", "--config-dir", dir.toString());
+        machine.requireOpener();
+        final int code =
+                login
+                        ? line.execute(
+                                "vault", "login", "holder", "--credentials-from", dir.toString())
+                        : line.execute("vault", "import", "holder", "--config-dir", dir.toString());
 
-            assertThat(code).as("the command stores the agent's credential: %s", err).isZero();
-            assertThat(keyOf("alpha"))
-                    .as("the reported use belongs to the entry actually stored")
-                    .isEqualTo(ALPHA_VALUE);
-            assertThat(out.toString())
-                    .as("a needed credential must not be mistaken for an unused entry and removed")
-                    .contains("used for  shop's search");
-            assertThat(out.toString() + err)
-                    .as("reporting a use never reports the credential")
-                    .doesNotContain(ALPHA_VALUE, BETA_VALUE);
-        } finally {
-            PoreloContext.forgetAsked();
-        }
+        assertThat(code).as("the command stores the agent's credential: %s", err).isZero();
+        assertThat(keyOf("alpha"))
+                .as("the reported use belongs to the entry actually stored")
+                .isEqualTo(ALPHA_VALUE);
+        assertThat(out.toString())
+                .as("a needed credential must not be mistaken for an unused entry and removed")
+                .contains("used for  shop's search");
+        assertThat(out.toString() + err)
+                .as("reporting a use never reports the credential")
+                .doesNotContain(ALPHA_VALUE, BETA_VALUE);
     }
 
     @Test

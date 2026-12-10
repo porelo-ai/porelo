@@ -53,7 +53,6 @@ class ResumeVaultOfferTest {
     void forget() throws IOException {
         // The resumed task's broker is a stand-in that blocks until it is stopped.
         HelperStandIn.stop(dir.resolve("helpers"));
-        PoreloContext.forgetAsked();
         if (context != null && KernelKeyring.available()) {
             // The answer unlocks the vault as 'vault unlock' does, which keeps it in this account's
             // keyring.

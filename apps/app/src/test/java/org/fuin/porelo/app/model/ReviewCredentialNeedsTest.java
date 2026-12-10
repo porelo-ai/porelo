@@ -26,7 +26,6 @@ import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.VaultEntry;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -88,11 +87,6 @@ class ReviewCredentialNeedsTest {
         Files.setPosixFilePermissions(
                 executable, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         context.vault().write(Map.of("other", VaultEntry.of("marker")), PASSPHRASE.toCharArray());
-    }
-
-    @AfterEach
-    void forgetPassphrase() {
-        PoreloContext.forgetAsked();
     }
 
     private Credential declared(final String id, final String login) throws Exception {

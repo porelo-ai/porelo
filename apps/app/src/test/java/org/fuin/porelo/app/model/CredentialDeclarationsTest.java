@@ -13,7 +13,6 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -28,11 +27,6 @@ import org.junit.jupiter.api.io.TempDir;
 class CredentialDeclarationsTest {
 
     private Path root;
-
-    @AfterEach
-    void forgetThePassphrase() {
-        PoreloContext.forgetAsked();
-    }
 
     private PoreloContext context(final Path dir) {
         root = dir;

@@ -6,15 +6,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.VaultSession;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialAccountDiffers;
@@ -23,7 +26,6 @@ import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,13 +91,6 @@ class OldForgeEntriesTest {
                                         dir),
                                 dir.resolve("bin")),
                         args -> 0);
-    }
-
-    @AfterEach
-    void forget() {
-        PoreloContext.retryEvery(java.time.Duration.ofMinutes(1));
-        PoreloContext.onOpening(null);
-        PoreloContext.forgetAsked();
     }
 
     private void vaultHolds(final Map<String, String> entries) {
@@ -329,11 +324,13 @@ class OldForgeEntriesTest {
     void theFirstOpeningMovesThemBeforeAnythingIsAnsweredAndTheNextOnesDoNotLookAgain() {
         vaultHolds(Map.of("git.token." + HOST, "marker-token", "git.token", "marker-plain"));
         final int[] runs = {0};
-        PoreloContext.onOpening(
-                (opened, opener) -> {
-                    runs[0]++;
-                    return moving(null, List.of()).moveOn(opener);
-                });
+        context =
+                VaultSession.opening(
+                                (opened, opener) -> {
+                                    runs[0]++;
+                                    return moving(null, List.of()).moveOn(opener);
+                                })
+                        .heldBy(context);
 
         context.requireOpener(() -> Optional.of(PASSPHRASE.clone()));
 
@@ -355,7 +352,6 @@ class OldForgeEntriesTest {
         assertThat(moved.confirmed()).isFalse();
         asked.clear();
         answers = true;
-        PoreloContext.onOpening(null);
         context.requireOpener(() -> Optional.of(PASSPHRASE.clone()));
 
         final Credential used = declarations().confirm(moved, vault().get(moved.vaultName()));
@@ -615,19 +611,23 @@ class OldForgeEntriesTest {
         vaultHolds(Map.of("git.token." + HOST, "marker-token"));
         final int[] runs = {0};
         final boolean[] fail = {true};
-        PoreloContext.retryEvery(java.time.Duration.ofMinutes(1));
-        PoreloContext.onOpening(
-                (opened, opener) -> {
-                    runs[0]++;
-                    return !fail[0] && moving(null, List.of()).moveOn(opener);
-                });
+        final AtomicLong now = new AtomicLong();
+        context =
+                new VaultSession(
+                                (opened, opener) -> {
+                                    runs[0]++;
+                                    return !fail[0] && moving(null, List.of()).moveOn(opener);
+                                },
+                                Duration.ofMinutes(1),
+                                now::get)
+                        .heldBy(context);
 
         context.requireOpener(() -> Optional.of(PASSPHRASE.clone()));
         context.opener();
 
         assertThat(runs[0]).as("not again within the wait").isEqualTo(1);
 
-        PoreloContext.retryEvery(java.time.Duration.ZERO);
+        now.addAndGet(Duration.ofMinutes(1).toNanos());
         fail[0] = false;
         context.opener();
 
@@ -642,13 +642,23 @@ class OldForgeEntriesTest {
     @Test
     void aDryRunStoreOpensWithoutMovingAndARealOneMoves() throws IOException {
         vaultHolds(Map.of("git.token." + HOST, "marker-token"));
-        context.requireOpener(() -> Optional.of(PASSPHRASE.clone()));
         final int[] runs = {0};
-        PoreloContext.onOpening(
-                (opened, opener) -> {
-                    runs[0]++;
-                    return true;
-                });
+        final boolean[] armed = {false};
+        // Not done at the opening below, and looked at again at once: only what follows counts.
+        context =
+                new VaultSession(
+                                (opened, opener) -> {
+                                    if (!armed[0]) {
+                                        return false;
+                                    }
+                                    runs[0]++;
+                                    return true;
+                                },
+                                Duration.ZERO,
+                                System::nanoTime)
+                        .heldBy(context);
+        context.requireOpener(() -> Optional.of(PASSPHRASE.clone()));
+        armed[0] = true;
         final Credential given =
                 new Credential(
                         "dry-token",

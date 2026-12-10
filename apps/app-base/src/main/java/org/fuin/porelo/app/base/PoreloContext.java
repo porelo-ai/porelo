@@ -31,6 +31,9 @@ import org.jspecify.annotations.Nullable;
  *     IllegalArgumentException} when the host and account make none: {@code <host>-<account>} for
  *     {@link #real()}, {@link #TEST_MACHINE} for a context a test builds unless it says otherwise,
  *     so no test depends on the host it runs on.
+ * @param accountSettings The account's settings, read when first asked.
+ * @param vaultSession What this process knows about opening its vaults: made with the context,
+ *     handed on by every copy of it, shared with no context built apart.
  */
 public record PoreloContext(
         CommandRunner runner,
@@ -42,7 +45,34 @@ public record PoreloContext(
         StandardInput input,
         java.util.function.Supplier<String> machineName,
         HostVaultAccess hostVault,
-        java.util.function.Supplier<AccountConfig> accountSettings) {
+        java.util.function.Supplier<AccountConfig> accountSettings,
+        VaultSession vaultSession) {
+
+    /** Creates a context with a session of its own, which runs nothing at an opening. */
+    public PoreloContext(
+            CommandRunner runner,
+            PoreloPaths paths,
+            java.util.function.ToIntFunction<List<String>> exec,
+            java.util.function.UnaryOperator<String> environment,
+            boolean recognizesTasks,
+            VaultPrompt prompt,
+            StandardInput input,
+            java.util.function.Supplier<String> machineName,
+            HostVaultAccess hostVault,
+            java.util.function.Supplier<AccountConfig> accountSettings) {
+        this(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                new VaultSession());
+    }
 
     /** Creates a context whose host vault is owned by the daemon at its socket. */
     public PoreloContext(
@@ -131,11 +161,7 @@ public record PoreloContext(
      * @return The context.
      */
     public PoreloContext withAccount(final AccountConfig settings) {
-        return new PoreloContext(
-                runner,
-                paths,
-                exec,
-                environment,
+        return copy(
                 recognizesTasks,
                 prompt,
                 input,
@@ -153,11 +179,7 @@ public record PoreloContext(
      */
     public PoreloContext withLimits(final org.fuin.porelo.wire.LimitFactors factors) {
         final java.util.function.Supplier<AccountConfig> own = accountSettings;
-        return new PoreloContext(
-                runner,
-                paths,
-                exec,
-                environment,
+        return copy(
                 recognizesTasks,
                 prompt,
                 input,
@@ -192,6 +214,28 @@ public record PoreloContext(
         }
     }
 
+    /** Returns this context with the given parts, handing on its runner, paths and session. */
+    private PoreloContext copy(
+            final boolean recognizing,
+            final VaultPrompt asking,
+            final StandardInput reading,
+            final java.util.function.Supplier<String> naming,
+            final HostVaultAccess owner,
+            final java.util.function.Supplier<AccountConfig> settings) {
+        return new PoreloContext(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizing,
+                asking,
+                reading,
+                naming,
+                owner,
+                settings,
+                vaultSession);
+    }
+
     /** The daemon's connection waiting as the account's factors say; any other owner as it is. */
     private static HostVaultAccess following(
             final HostVaultAccess owner,
@@ -206,17 +250,7 @@ public record PoreloContext(
         if (owner instanceof HostVaultOwner local) {
             local.bind(vault());
         }
-        return new PoreloContext(
-                runner,
-                paths,
-                exec,
-                environment,
-                recognizesTasks,
-                prompt,
-                input,
-                machineName,
-                owner,
-                accountSettings);
+        return copy(recognizesTasks, prompt, input, machineName, owner, accountSettings);
     }
 
     /** Forgets the host share; an unreachable socket is empty only if this uid has no daemon. */
@@ -306,20 +340,6 @@ public record PoreloContext(
     }
 
     /**
-     * How often a wrong passphrase is asked again before the command refuses as it would without a
-     * terminal. A bound on a person's guesses, so it follows no factor.
-     */
-    private static final int TRIES = 3;
-
-    /**
-     * What a person typed in this process, by vault file: one command asks once, and everything it
-     * reads after that opens the vault with it. A command is one process; the daemon has no
-     * terminal and never asks.
-     */
-    private static final java.util.Map<java.nio.file.Path, char[]> ASKED =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    /**
      * Constructor for a context that asks nobody for the vault passphrase.
      *
      * @param runner Runs commands.
@@ -377,17 +397,7 @@ public record PoreloContext(
      * @return The context.
      */
     public PoreloContext recognizingTasks() {
-        return new PoreloContext(
-                runner,
-                paths,
-                exec,
-                environment,
-                true,
-                prompt,
-                input,
-                machineName,
-                hostVault,
-                accountSettings);
+        return copy(true, prompt, input, machineName, hostVault, accountSettings);
     }
 
     /**
@@ -397,17 +407,7 @@ public record PoreloContext(
      * @return The context.
      */
     public PoreloContext asking(final VaultPrompt asking) {
-        return new PoreloContext(
-                runner,
-                paths,
-                exec,
-                environment,
-                recognizesTasks,
-                asking,
-                input,
-                machineName,
-                hostVault,
-                accountSettings);
+        return copy(recognizesTasks, asking, input, machineName, hostVault, accountSettings);
     }
 
     /**
@@ -417,17 +417,7 @@ public record PoreloContext(
      * @return The context.
      */
     public PoreloContext reading(final StandardInput reading) {
-        return new PoreloContext(
-                runner,
-                paths,
-                exec,
-                environment,
-                recognizesTasks,
-                prompt,
-                reading,
-                machineName,
-                hostVault,
-                accountSettings);
+        return copy(recognizesTasks, prompt, reading, machineName, hostVault, accountSettings);
     }
 
     /**
@@ -437,17 +427,7 @@ public record PoreloContext(
      * @return The context.
      */
     public PoreloContext namedAs(final java.util.function.Supplier<String> naming) {
-        return new PoreloContext(
-                runner,
-                paths,
-                exec,
-                environment,
-                recognizesTasks,
-                prompt,
-                input,
-                naming,
-                hostVault,
-                accountSettings);
+        return copy(recognizesTasks, prompt, input, naming, hostVault, accountSettings);
     }
 
     /**
@@ -517,21 +497,39 @@ public record PoreloContext(
     /**
      * Returns the context used by the shipped binary.
      *
-     * @return Context talking to the real machine.
+     * @return Context talking to the real machine, whose session runs nothing at an opening.
      */
     public static PoreloContext real() {
+        return real(new VaultSession());
+    }
+
+    /**
+     * Returns the context a program that opens vaults builds: the command line and the daemon.
+     *
+     * @param hook What runs when this context or a copy of it first opens a vault.
+     * @return Context talking to the real machine.
+     */
+    public static PoreloContext real(final OpenedVault hook) {
+        return real(VaultSession.opening(hook));
+    }
+
+    private static PoreloContext real(final VaultSession session) {
         if (org.fuin.porelo.core.config.RealAccount.refused()) {
-            return refused();
+            return RefusedContext.context(REAL_RECOGNIZES_TASKS);
         }
+        final PoreloPaths paths = PoreloPaths.current();
         return new PoreloContext(
                         new ProcessCommandRunner(),
-                        PoreloPaths.current(),
+                        paths,
                         PoreloContext::runInTerminal,
                         System::getenv,
                         REAL_RECOGNIZES_TASKS,
                         VaultPrompt.terminal(),
                         StandardInput.real(),
-                        MachineName::thisAccount)
+                        MachineName::thisAccount,
+                        new HostVaultConnection(paths.daemonSocket(), paths.vault().vaultFile()),
+                        () -> AccountConfig.DEFAULT,
+                        session)
                 .readingAccount();
     }
 
@@ -554,11 +552,7 @@ public record PoreloContext(
                     }
                     return java.util.Objects.requireNonNull(read.get(), "set just above");
                 };
-        return new PoreloContext(
-                runner,
-                paths,
-                exec,
-                environment,
+        return copy(
                 recognizesTasks,
                 prompt,
                 input,
@@ -574,88 +568,14 @@ public record PoreloContext(
     private static final boolean REAL_RECOGNIZES_TASKS = true;
 
     /**
-     * What stands for the paths in {@link #refused()}: no path of anybody's, so a slip past {@link
-     * #paths()} finds nothing real either.
-     */
-    private static final PoreloPaths REFUSED_PATHS = refusedPaths();
-
-    private static PoreloPaths refusedPaths() {
-        final java.nio.file.Path nowhere = java.nio.file.Path.of("/nonexistent/porelo-refused");
-        return new PoreloPaths(
-                new org.fuin.porelo.core.config.XdgPaths(
-                        nowhere, nowhere, nowhere, nowhere, nowhere),
-                nowhere,
-                nowhere,
-                nowhere);
-    }
-
-    /**
-     * Returns what {@link #real()} is in a test's JVM: built as every command's default is, before
-     * a factory replaces it, and refusing as soon as anything in it is used.
-     */
-    private static PoreloContext refused() {
-        return new PoreloContext(
-                command -> {
-                    throw refusal("its runner, for " + command.arguments().getFirst());
-                },
-                REFUSED_PATHS,
-                arguments -> {
-                    throw refusal("its terminal");
-                },
-                name -> {
-                    throw refusal("its environment, for " + name);
-                },
-                REAL_RECOGNIZES_TASKS,
-                prompt -> {
-                    throw refusal("its passphrase prompt");
-                },
-                new StandardInput(
-                        new java.io.InputStream() {
-                            @Override
-                            public int read() {
-                                throw refusal("its standard input");
-                            }
-                        },
-                        false),
-                () -> {
-                    throw refusal("its machine name");
-                },
-                new HostVaultAccess() {
-                    @Override
-                    public void keep(final byte[] share) {
-                        throw refusal("its host vault");
-                    }
-
-                    @Override
-                    public boolean isOpen() {
-                        throw refusal("its host vault");
-                    }
-
-                    @Override
-                    public byte[] share() {
-                        throw refusal("its host vault");
-                    }
-
-                    @Override
-                    public boolean forget() {
-                        throw refusal("its host vault");
-                    }
-                });
-    }
-
-    private static Error refusal(final String what) {
-        return org.fuin.porelo.core.config.RealAccount.refusal("PoreloContext.real(): " + what);
-    }
-
-    /**
      * Returns where files go.
      *
      * @return The paths.
      */
     @Override
     public PoreloPaths paths() {
-        if (paths == REFUSED_PATHS) {
-            throw refusal("its paths");
+        if (paths == RefusedContext.PATHS) {
+            throw RefusedContext.refusal("its paths");
         }
         return paths;
     }
@@ -669,11 +589,6 @@ public record PoreloContext(
         return new HookInstaller(paths().hooksDirectory(), paths().binaryDirectory());
     }
 
-    /**
-     * Returns the vault file for these paths, whether or not it exists yet.
-     *
-     * @return The vault.
-     */
     /**
      * Returns what this machine is configured to connect out with.
      *
@@ -704,12 +619,7 @@ public record PoreloContext(
      * @throws org.fuin.porelo.vault.VaultException If only shares can open it.
      */
     public void requirePassphraseSlot() {
-        if (vault().exists() && !vault().hasPassphrase()) {
-            throw new org.fuin.porelo.vault.VaultException(
-                    vault().isHostVault()
-                            ? "This vault has no passphrase slot; use 'porelo host unlock <host>'"
-                            : "This vault has no passphrase slot; unlock it with an enrolled device");
-        }
+        new VaultOpening(this).requirePassphraseSlot();
     }
 
     /**
@@ -721,47 +631,7 @@ public record PoreloContext(
      */
     public org.fuin.porelo.vault.VaultFile.Opener requireOpener(
             final org.fuin.porelo.vault.PassphraseSource... sources) {
-        return checked(
-                        opening(
-                                () -> {
-                                    final java.util.List<org.fuin.porelo.vault.PassphraseSource>
-                                            tiers =
-                                                    new java.util.ArrayList<>(
-                                                            java.util.Arrays.asList(sources));
-                                    tiers.add(
-                                            () ->
-                                                    java.util.Optional.ofNullable(
-                                                            prompt.ask("Vault passphrase: ")));
-                                    final char[] answer =
-                                            new org.fuin.porelo.vault.PassphraseTiers(tiers)
-                                                    .require();
-                                    final var opened =
-                                            org.fuin.porelo.vault.VaultFile.Opener.passphrase(
-                                                    answer);
-                                    if (vault().exists()) {
-                                        vault().read(opened);
-                                        ASKED.put(
-                                                paths().vault().vaultFile().toAbsolutePath(),
-                                                answer.clone());
-                                    }
-                                    return java.util.Optional.of(opened);
-                                }))
-                .orElseThrow(
-                        () ->
-                                new org.fuin.porelo.vault.VaultException(
-                                        "No vault opener is available"));
-    }
-
-    private java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opening(
-            final java.util.function.Supplier<
-                            java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener>>
-                    ask) {
-        final var held = opener();
-        if (held.isPresent()) {
-            return held;
-        }
-        requirePassphraseSlot();
-        return ask.get();
+        return new VaultOpening(this).requireOpener(sources);
     }
 
     /**
@@ -773,7 +643,7 @@ public record PoreloContext(
      * @return An opener, or empty when the vault is shut.
      */
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener() {
-        return checked(whatOpens());
+        return new VaultOpening(this).opener();
     }
 
     /**
@@ -783,143 +653,28 @@ public record PoreloContext(
      * @return An opener, or empty when the vault is shut.
      */
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> openerWithoutMoving() {
-        return whatOpens();
+        return new VaultOpening(this).openerWithoutMoving();
     }
 
     /**
      * What runs when a process first opens a vault, before anything is answered from it.
      *
-     * <p>It moves what an older Porelo kept in the vault. It is installed by the programs that open
-     * vaults, never by a context a test builds.
+     * <p>It moves what an older Porelo kept in the vault. It is given to the session of the
+     * programs that open vaults, never to a context a test builds unless it says so.
      */
     @FunctionalInterface
     public interface OpenedVault {
 
         /**
-         * Handles the vault's opening, once for as long as the vault stays open in this process.
+         * Handles the vault's opening, once for as long as the vault stays open in this session.
          *
          * @param context The machine.
          * @param opener What opens the vault.
-         * @return Whether it is done, so that this process does not look again while the vault
+         * @return Whether it is done, so that this session does not look again while the vault
          *     stays open; {@code false} after a failure, which is looked at again at a later
-         *     opening call, at most once a minute.
+         *     opening call, at most once per the session's retry period.
          */
         boolean opened(PoreloContext context, org.fuin.porelo.vault.VaultFile.Opener opener);
-    }
-
-    private static final java.util.concurrent.atomic.AtomicReference<@Nullable OpenedVault>
-            ON_OPENING = new java.util.concurrent.atomic.AtomicReference<>();
-
-    private static final java.util.Set<Path> OPENED =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    private static final java.util.concurrent.ConcurrentHashMap<
-                    Path, java.util.concurrent.locks.ReentrantLock>
-            OPENING_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
-
-    private static final java.util.concurrent.ConcurrentHashMap<Path, Long> TRIED =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    private static volatile java.time.Duration retryEvery = java.time.Duration.ofMinutes(1);
-
-    /**
-     * Sets how long a failed hook waits before it is run again by this process; another time only
-     * in a test.
-     *
-     * @param every The wait.
-     */
-    public static void retryEvery(final java.time.Duration every) {
-        retryEvery = every;
-    }
-
-    /**
-     * Sets what runs when a vault is opened in this process, and forgets which vaults it already
-     * ran for.
-     *
-     * @param hook What to run, or {@code null} for nothing.
-     */
-    public static void onOpening(final @Nullable OpenedVault hook) {
-        ON_OPENING.set(hook);
-        OPENED.clear();
-        TRIED.clear();
-    }
-
-    private java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> checked(
-            final java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener) {
-        final OpenedVault hook = ON_OPENING.get();
-        if (hook == null) {
-            return opener;
-        }
-        final Path file = paths().vault().vaultFile().toAbsolutePath();
-        if (opener.isEmpty()) {
-            // Shut again: its next opening is looked at anew.
-            OPENED.remove(file);
-            return opener;
-        }
-        if (OPENED.contains(file)) {
-            return opener;
-        }
-        final java.util.concurrent.locks.ReentrantLock lock =
-                OPENING_LOCKS.computeIfAbsent(
-                        file, key -> new java.util.concurrent.locks.ReentrantLock());
-        if (lock.isHeldByCurrentThread()) {
-            // What the hook itself asks of this context.
-            return opener;
-        }
-        // One thread moves, and the others wait: nothing is answered from the old names meanwhile.
-        lock.lock();
-        try {
-            if (OPENED.contains(file) || !vault().exists()) {
-                return opener;
-            }
-            final Long before = TRIED.get(file);
-            if (before != null && System.nanoTime() - before < retryEvery.toNanos()) {
-                return opener;
-            }
-            boolean done = false;
-            try {
-                done = hook.opened(this, opener.get());
-            } catch (RuntimeException ex) {
-                System.err.println(
-                        "porelo: the old forge entries in the vault were not moved ("
-                                + ex.getClass().getSimpleName()
-                                + "); they are looked at again at a later opening");
-                System.err.flush();
-            }
-            if (done) {
-                OPENED.add(file);
-                TRIED.remove(file);
-            } else {
-                TRIED.put(file, System.nanoTime());
-            }
-        } finally {
-            lock.unlock();
-        }
-        return opener;
-    }
-
-    private java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> whatOpens() {
-        if (vault().isHostVault()) {
-            return hostVault.isOpen()
-                    ? java.util.Optional.of(
-                            org.fuin.porelo.vault.VaultFile.Opener.keptShare(hostVault::share))
-                    : java.util.Optional.empty();
-        }
-        final char[] asked = ASKED.get(paths().vault().vaultFile().toAbsolutePath());
-        if (asked != null && (!vault().exists() || vault().hasPassphrase())) {
-            return java.util.Optional.of(
-                    org.fuin.porelo.vault.VaultFile.Opener.passphrase(asked.clone()));
-        }
-        final java.util.Optional<char[]> passphrase =
-                new org.fuin.porelo.vault.PassphraseTiers(
-                                org.fuin.porelo.vault.KernelKeyring.source(
-                                        paths().vault().vaultKeyringKey()))
-                        .passphrase();
-        if (passphrase.isPresent() && (!vault().exists() || vault().hasPassphrase())) {
-            return java.util.Optional.of(
-                    org.fuin.porelo.vault.VaultFile.Opener.passphrase(passphrase.get()));
-        }
-        return VaultShare.held(paths()).map(org.fuin.porelo.vault.VaultFile.Opener::share);
     }
 
     /**
@@ -927,8 +682,8 @@ public record PoreloContext(
      * there is one to ask.
      *
      * <p>Without a terminal it asks nobody and returns what {@link #opener()} does, so a script,
-     * the daemon and the watchers refuse as before. A wrong passphrase is asked again, {@value
-     * #TRIES} times in all, whatever the retries factor.
+     * the daemon and the watchers refuse as before. A wrong passphrase is asked again, three times
+     * in all, whatever the retries factor.
      *
      * @param unlock Whether the answer unlocks the vault as {@code porelo vault unlock} does, for
      *     the same time, because a task needs it after this command: a task's start, run and
@@ -938,62 +693,7 @@ public record PoreloContext(
      */
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> openerAsking(
             final boolean unlock, final java.io.PrintWriter err) {
-        try {
-            return checked(
-                    opening(
-                            () ->
-                                    vault().exists()
-                                            ? askOpener(unlock, err)
-                                            : java.util.Optional.empty()));
-        } catch (final org.fuin.porelo.vault.VaultException ex) {
-            err.println("porelo: " + ex.getMessage());
-            err.flush();
-            return java.util.Optional.empty();
-        }
-    }
-
-    private java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> askOpener(
-            final boolean unlock, final java.io.PrintWriter err) {
-        final String shown =
-                unlock
-                        ? "Vault passphrase (unlocks it as 'porelo vault unlock' does): "
-                        : "Vault passphrase (for this command only): ";
-        for (int tried = 0; tried < TRIES; tried++) {
-            final char[] answer = prompt.ask(shown);
-            if (answer == null) {
-                return java.util.Optional.empty();
-            }
-            final boolean opens;
-            try {
-                opens = vault().accepts(answer);
-            } catch (final org.fuin.porelo.vault.VaultException ex) {
-                err.println("porelo: " + ex.getMessage());
-                err.flush();
-                return java.util.Optional.empty();
-            }
-            if (opens) {
-                if (unlock && org.fuin.porelo.vault.KernelKeyring.available()) {
-                    try {
-                        // Until reboot, as 'vault unlock' without --for: the broker spends the
-                        // tokens for the task's life, and the daemon and later sessions find it
-                        // there.
-                        new org.fuin.porelo.vault.KernelKeyring(paths().vault().vaultKeyringKey())
-                                .store(answer, null);
-                    } catch (final org.fuin.porelo.vault.VaultException ex) {
-                        err.println(
-                                "porelo: the vault opens, but the passphrase could not be kept: "
-                                        + ex.getMessage());
-                        err.flush();
-                    }
-                }
-                ASKED.put(paths().vault().vaultFile().toAbsolutePath(), answer.clone());
-                return java.util.Optional.of(
-                        org.fuin.porelo.vault.VaultFile.Opener.passphrase(answer));
-            }
-            err.println("porelo: that passphrase does not open " + vault().path());
-            err.flush();
-        }
-        return java.util.Optional.empty();
+        return new VaultOpening(this).openerAsking(unlock, err);
     }
 
     /**
@@ -1008,71 +708,12 @@ public record PoreloContext(
      */
     public void openIfShut(
             final boolean needed, final boolean unlock, final java.io.PrintWriter err) {
-        if (!needed || !vault().exists()) {
-            return;
-        }
-        // A kept passphrase that no longer opens the vault - changed elsewhere, or a vault replaced
-        // - is dropped and
-        // asked again, rather than every command failing in words that read like a damaged vault.
-        // At a terminal only: checking costs one key derivation, and only a person there can be
-        // asked again.
-        if (Offer.atTerminal()
-                && !ASKED.containsKey(paths().vault().vaultFile().toAbsolutePath())
-                && org.fuin.porelo.vault.KernelKeyring.available()
-                && stale(
-                        new org.fuin.porelo.vault.PassphraseTiers(
-                                        org.fuin.porelo.vault.KernelKeyring.source(
-                                                paths().vault().vaultKeyringKey()))
-                                .passphrase(),
-                        typed -> vault().accepts(typed))) {
-            new org.fuin.porelo.vault.KernelKeyring(paths().vault().vaultKeyringKey()).forget();
-            err.println(
-                    "porelo: the passphrase kept in this account's keyring no longer opens "
-                            + vault().path()
-                            + "; it was dropped");
-            err.flush();
-        }
-        if (opener().isEmpty()) {
-            openerAsking(unlock, err);
-        }
+        new VaultOpening(this).openIfShut(needed, unlock, err);
     }
 
-    /**
-     * Says whether a kept passphrase no longer opens the vault.
-     *
-     * @param kept The passphrase kept, if any.
-     * @param accepts Whether the vault takes a passphrase.
-     * @return {@code true} when one is kept and the vault refuses it.
-     */
-    static boolean stale(
-            final java.util.Optional<char[]> kept,
-            final java.util.function.Predicate<char[]> accepts) {
-        if (kept.isEmpty()) {
-            return false;
-        }
-        try {
-            return !accepts.test(kept.get());
-        } catch (final RuntimeException ex) {
-            return false;
-        } finally {
-            java.util.Arrays.fill(kept.get(), '\0');
-        }
-    }
-
-    /** Forgets the passphrase typed in this process for this vault, once it no longer opens it. */
+    /** Forgets the passphrase typed in this session for this vault, once it no longer opens it. */
     public void forgetTyped() {
-        final char[] asked = ASKED.remove(paths().vault().vaultFile().toAbsolutePath());
-        if (asked != null) {
-            java.util.Arrays.fill(asked, '\0');
-        }
-    }
-
-    /**
-     * Forgets every passphrase typed in this process, as a test that asked must before the next.
-     */
-    public static void forgetAsked() {
-        ASKED.values().forEach(answer -> java.util.Arrays.fill(answer, '\0'));
-        ASKED.clear();
+        new VaultOpening(this).forgetTyped();
     }
 
     /**

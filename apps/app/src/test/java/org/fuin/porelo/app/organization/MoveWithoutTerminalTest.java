@@ -25,7 +25,6 @@ import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -49,11 +48,6 @@ class MoveWithoutTerminalTest {
     static void seal(@TempDir Path shared) {
         sealed = shared.resolve("sealed");
         new VaultFile(sealed).write(Map.of("forge", VaultEntry.of("test token")), PASSPHRASE);
-    }
-
-    @AfterEach
-    void forget() {
-        PoreloContext.forgetAsked();
     }
 
     private PoreloContext machine(String stdin) throws Exception {

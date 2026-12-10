@@ -212,7 +212,6 @@ class VaultAuthorizeCommandTest {
                             "test-access-value", "test-refresh-value", "device-for-this-test");
         } finally {
             service.stop(0);
-            PoreloContext.forgetAsked();
         }
     }
 

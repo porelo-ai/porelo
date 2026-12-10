@@ -135,7 +135,7 @@ public final class OldForgeEntries {
      * Returns what a program installs to have the old entries moved at the first opening of a
      * vault.
      *
-     * @return The hook for {@link PoreloContext#onOpening}.
+     * @return The hook for {@link PoreloContext#real(PoreloContext.OpenedVault)}.
      */
     public static PoreloContext.OpenedVault hook() {
         return (context, opener) -> new OldForgeEntries(context).moveOn(opener);

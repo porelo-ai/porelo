@@ -25,7 +25,6 @@ import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.VaultEntry;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
@@ -96,11 +95,6 @@ class BuildTargetTest {
 
     private static Builds builds(final String address) {
         return new Builds("test-forge", address, API, Builds.FAILURE, null);
-    }
-
-    @AfterEach
-    void forgetPassphrase() {
-        PoreloContext.forgetAsked();
     }
 
     /** The task's container, whose own forge token a host made at its start. */

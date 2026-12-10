@@ -95,7 +95,6 @@ class CredentialRenewalTest {
     @AfterEach
     void stop() {
         server.stop(0);
-        PoreloContext.forgetAsked();
     }
 
     private void answer(final HttpExchange exchange) throws IOException {
@@ -292,7 +291,7 @@ class CredentialRenewalTest {
         assertThat(new NeedCredentials(context).value(record, opener))
                 .as("due, not ended: the held token still holds")
                 .isEqualTo("old-access");
-        PoreloContext.forgetAsked();
+        context.vaultSession().forgetAll();
 
         final PoreloContext later = context;
         final Credential ended = record;
