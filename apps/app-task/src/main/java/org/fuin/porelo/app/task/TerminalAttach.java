@@ -1,9 +1,9 @@
 package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
-import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.runtime.container.Terminal;
 import org.jspecify.annotations.Nullable;
 
 /** Returns a person's terminal to its saved settings after attaching to a task's session. */
@@ -24,7 +24,7 @@ final class TerminalAttach {
      * modes are still reset after it, and one line says the settings were not.
      *
      * @param context Runs the attach with inherited I/O and stty with captured output.
-     * @param arguments The attach's program and arguments.
+     * @param attach The attach, run as a child process on this terminal and waited for.
      * @param terminal Whether standard input and output are a terminal.
      * @param out The attach's terminal output stream.
      * @param err Where a save or restore failure is reported, in one line each.
@@ -32,16 +32,16 @@ final class TerminalAttach {
      */
     static int run(
             final PoreloContext context,
-            final List<String> arguments,
+            final Terminal attach,
             final boolean terminal,
             final PrintWriter out,
             final PrintWriter err) {
         if (!terminal) {
-            return context.exec().applyAsInt(arguments);
+            return attach.run(context.exec());
         }
         final String saved = save(context, err);
         try {
-            return context.exec().applyAsInt(arguments);
+            return attach.run(context.exec());
         } finally {
             // An interrupted wait must not prevent the runner from waiting for stty's restore.
             final boolean interrupted = Thread.interrupted();

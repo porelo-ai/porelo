@@ -102,7 +102,7 @@ class TaskSessionPrivilegeTest {
                                     container,
                                     "sh",
                                     "-c",
-                                    Podman.SESSION_START.replace(
+                                    PodmanSessions.SESSION_START.replace(
                                             "new-session -A", "new-session -d -A"),
                                     "porelo-session",
                                     "{ id -un; grep -E '^(CapPrm|CapEff|CapAmb|NoNewPrivs):'"

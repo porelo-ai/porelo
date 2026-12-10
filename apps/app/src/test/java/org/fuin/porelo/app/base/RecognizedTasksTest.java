@@ -50,7 +50,7 @@ class RecognizedTasksTest {
                 .extracting(TaskInventory.Task::name)
                 .containsExactly("porelo-p-real");
         assertThat(new AgentWake(context).wake("porelo-p-forged")).isFalse();
-        assertThat(context.podman().screen("porelo-p-forged", 5, false).live()).isFalse();
+        assertThat(context.sessions().screen("porelo-p-forged", 5, false).live()).isFalse();
         assertThat(runner.invocations())
                 .noneMatch(command -> command.arguments().contains("porelo-p-forged"));
     }

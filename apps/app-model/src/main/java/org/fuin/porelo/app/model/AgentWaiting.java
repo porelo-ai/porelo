@@ -16,7 +16,6 @@ import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.Waiting;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ScreenFile;
-import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
@@ -524,21 +523,12 @@ public final class AgentWaiting {
         if (written != null) {
             return new Shown(written.isEmpty() ? null : written, false);
         }
-        final java.util.concurrent.FutureTask<CommandResult> capture =
-                new java.util.concurrent.FutureTask<>(
-                        () ->
-                                context.podman()
-                                        .askSession(
-                                                container,
-                                                "capture-pane",
-                                                "-p",
-                                                "-J",
-                                                "-t",
-                                                org.fuin.porelo.runtime.Containerfile.SESSION));
+        final java.util.concurrent.FutureTask<@Nullable String> capture =
+                new java.util.concurrent.FutureTask<>(() -> context.sessions().shown(container));
         // A platform thread of its own, so a capture that hangs is given up, and interrupted,
         // which ends its process.
         Thread.ofPlatform().daemon().name("porelo-capture-" + container).start(capture);
-        final CommandResult drawn;
+        final @Nullable String drawn;
         try {
             drawn =
                     capture.get(
@@ -554,8 +544,8 @@ public final class AgentWaiting {
         } catch (java.util.concurrent.ExecutionException ex) {
             return new Shown(null, false);
         }
-        // A non-zero exit: no session yet, or one that ended, so nothing is drawn to read.
-        return new Shown(drawn.exitCode() == 0 ? drawn.standardOutput() : null, false);
+        // Null: no session yet, or one that ended, so nothing is drawn to read.
+        return new Shown(drawn, false);
     }
 
     private boolean unproven(String container, Captured screen) {

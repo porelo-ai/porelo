@@ -88,18 +88,18 @@ class AgentWakeTest {
                                                 "* Working (esc to interrupt)",
                                                 "  bypass permissions on"),
                                         true)
-                                : context.podman().screen(container, 20, false);
+                                : context.sessions().screen(container, 20, false);
                     }
 
                     @Override
                     public boolean type(final String container, final String line) {
-                        typed[0] = context.podman().type(container, line);
+                        typed[0] = context.sessions().type(container, line);
                         return typed[0];
                     }
 
                     @Override
                     public boolean enter(final String container) {
-                        return context.podman().enter(container);
+                        return context.sessions().enter(container);
                     }
                 });
     }

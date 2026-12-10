@@ -210,7 +210,7 @@ final class TaskLogMethods {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
         final org.fuin.porelo.runtime.container.Screen screen =
-                context.podman()
+                context.sessions()
                         .screen(
                                 task,
                                 Objects.requireNonNullElse(lastLines(parameters), 20),

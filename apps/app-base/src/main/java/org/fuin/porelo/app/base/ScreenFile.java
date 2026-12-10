@@ -146,7 +146,7 @@ public final class ScreenFile {
      * @return The script.
      */
     static String writerScript(final String directory, final Duration look) {
-        final String tmux = String.join(" ", org.fuin.porelo.runtime.Podman.tmux());
+        final String tmux = String.join(" ", org.fuin.porelo.runtime.PodmanSessions.tmux());
         final String session = org.fuin.porelo.runtime.Containerfile.SESSION;
         return "d='"
                 + directory
@@ -210,7 +210,9 @@ public final class ScreenFile {
                 + KEPT
                 + " ]; do rm -f \"$1\"; shift; done;"
                 + "   if "
-                + String.join(" ", org.fuin.porelo.runtime.Podman.tmux("capture-pane", "-p", "-J"))
+                + String.join(
+                        " ",
+                        org.fuin.porelo.runtime.PodmanSessions.tmux("capture-pane", "-p", "-J"))
                 + " -t "
                 + org.fuin.porelo.runtime.Containerfile.SESSION
                 + " > \"$d/.next\" 2>/dev/null && [ -s \"$d/.next\" ]; then"

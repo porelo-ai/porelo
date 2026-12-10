@@ -80,7 +80,11 @@ class TerminalAttachTest {
     /** Attaches with the test's terminal and output streams. */
     private int attach(Path dir, boolean terminal) {
         return TerminalAttach.run(
-                context(dir), ATTACH, terminal, new PrintWriter(out), new PrintWriter(err));
+                context(dir),
+                org.fuin.porelo.runtime.container.Terminal.of(ATTACH),
+                terminal,
+                new PrintWriter(out),
+                new PrintWriter(err));
     }
 
     /** Checks the saved value, terminal device, cleanup order and flushed terminal modes. */

@@ -12329,7 +12329,7 @@ public class TaskRunCommandTest {
                         containerName(),
                         "sh",
                         "-c",
-                        org.fuin.porelo.runtime.Podman.SESSION_START,
+                        org.fuin.porelo.runtime.PodmanSessions.SESSION_START,
                         "porelo-session");
         // One argument, because tmux joins several into one string with spaces and would take the
         // script apart at its quoting. The shell is a child, not an exec: the marker that says the

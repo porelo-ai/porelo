@@ -12,6 +12,7 @@ import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.Podman;
+import org.fuin.porelo.runtime.container.Terminal;
 import org.fuin.porelo.shield.NftRuleset;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Sidecar;
@@ -55,6 +56,9 @@ public class TaskRunner {
     public static final String HOST_ADDRESS_FILE = "host-address";
 
     private final Podman podman;
+
+    /** The agent's sessions, from the same runtime, so a container's terminal is asked once. */
+    private final org.fuin.porelo.runtime.container.TaskSessions sessions;
 
     private final PoreloPaths paths;
 
@@ -109,6 +113,7 @@ public class TaskRunner {
             Podman podman,
             java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits) {
         this.podman = podman;
+        this.sessions = podman.sessions();
         this.paths = paths;
         this.commands = runner;
         this.factors = limits;
@@ -731,26 +736,25 @@ public class TaskRunner {
     }
 
     /**
-     * Returns the command that attaches a shell to a running container.
+     * Returns the attach of a shell to a running container, for the person's terminal.
      *
      * @param container Container name.
      * @param shell Shell to run.
-     * @return Argument list.
+     * @return The terminal to run.
      */
-    public List<String> attachCommand(String container, String shell) {
-        return podman.attachArguments(
-                container, java.util.List.of(shell), podman.terminalFor(container));
+    public Terminal attachCommand(String container, String shell) {
+        return sessions.attach(container, java.util.List.of(shell), java.util.List.of());
     }
 
     /**
-     * Returns the command that runs something and then leaves a shell.
+     * Returns the attach that runs something and then leaves a shell.
      *
      * @param container Container name.
      * @param shell Shell to leave behind.
      * @param command What to run first.
-     * @return Command and arguments.
+     * @return The terminal to run.
      */
-    public List<String> attachCommand(String container, String shell, String command) {
+    public Terminal attachCommand(String container, String shell, String command) {
         return attachCommand(container, shell, command, null);
     }
 
@@ -761,19 +765,19 @@ public class TaskRunner {
      * @return Whether the work finished, as opposed to somebody detaching.
      */
     public boolean sessionEnded(String container) {
-        return podman.sessionEnded(container);
+        return sessions.ended(container);
     }
 
     /**
-     * Returns the command that runs something, then leaves a shell whose prompt names the task.
+     * Returns the attach that runs something, then leaves a shell whose prompt names the task.
      *
      * @param container Container name.
      * @param shell Shell to leave behind.
      * @param command What to run first, or {@code null} for the shell alone.
      * @param label Text for the prompt.
-     * @return Command and arguments.
+     * @return The terminal to run.
      */
-    public List<String> attachCommand(
+    public Terminal attachCommand(
             String container,
             String shell,
             @org.jspecify.annotations.Nullable String command,
@@ -781,10 +785,7 @@ public class TaskRunner {
         // Inside the task's one session rather than beside it. A plain exec ran the agent as a
         // child of this terminal: closing the window took the agent with it, and attaching from
         // anywhere else created a second, empty session and showed a bare shell in the workspace.
-        return podman.sessionArguments(
-                container,
-                podman.attachScript(shell, command, label),
-                podman.terminalFor(container));
+        return sessions.attach(container, shell, command, label, java.util.List.of());
     }
 
     /**

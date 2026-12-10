@@ -366,7 +366,7 @@ public final class TaskSession {
             return null;
         }
         // Only a session tmux says is gone: one it cannot answer for may still have its agent.
-        if (context.podman().sessionState(container)
+        if (context.sessions().state(container)
                 != org.fuin.porelo.runtime.container.SessionState.GONE) {
             return null;
         }

@@ -90,17 +90,17 @@ public final class AgentWake {
                 new Terminal() {
                     @Override
                     public org.fuin.porelo.runtime.container.Screen screen(final String container) {
-                        return context.podman().screen(container, 20, false);
+                        return context.sessions().screen(container, 20, false);
                     }
 
                     @Override
                     public boolean type(final String container, final String line) {
-                        return context.podman().type(container, line);
+                        return context.sessions().type(container, line);
                     }
 
                     @Override
                     public boolean enter(final String container) {
-                        return context.podman().enter(container);
+                        return context.sessions().enter(container);
                     }
                 });
     }

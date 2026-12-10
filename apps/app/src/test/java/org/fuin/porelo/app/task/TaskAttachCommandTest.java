@@ -305,7 +305,7 @@ class TaskAttachCommandTest {
 
         assertThat(attached)
                 .as("the existing tmux session is attached")
-                .contains(org.fuin.porelo.runtime.Podman.SESSION_START);
+                .contains(org.fuin.porelo.runtime.PodmanSessions.SESSION_START);
         assertThat(runner.only("stty \"$1\"").arguments())
                 .as("the terminal settings saved before attach are restored")
                 .endsWith("saved-settings");
@@ -336,7 +336,7 @@ class TaskAttachCommandTest {
                         "porelo-uc-shell-1",
                         "sh",
                         "-c",
-                        org.fuin.porelo.runtime.Podman.SESSION_START);
+                        org.fuin.porelo.runtime.PodmanSessions.SESSION_START);
     }
 
     @Test
@@ -369,9 +369,11 @@ class TaskAttachCommandTest {
 
         assertThat(
                         attached.subList(
-                                0, attached.indexOf(org.fuin.porelo.runtime.Podman.SESSION_START)))
+                                0,
+                                attached.indexOf(
+                                        org.fuin.porelo.runtime.PodmanSessions.SESSION_START)))
                 .noneMatch(argument -> argument.contains(" "));
-        assertThat(attached).contains(org.fuin.porelo.runtime.Podman.SESSION_START);
+        assertThat(attached).contains(org.fuin.porelo.runtime.PodmanSessions.SESSION_START);
     }
 
     @Test
@@ -467,7 +469,7 @@ class TaskAttachCommandTest {
         assertThat(run(dir, "task", "attach", "porelo_pi")).as("%s", err).isZero();
         assertThat(attached)
                 .as("the task's session")
-                .contains("porelo_pi", org.fuin.porelo.runtime.Podman.SESSION_START);
+                .contains("porelo_pi", org.fuin.porelo.runtime.PodmanSessions.SESSION_START);
     }
 
     @Test
@@ -482,7 +484,7 @@ class TaskAttachCommandTest {
                         "porelo-offlineproj-shell-1\tUp 4 minutes\n", "a1b2c3d4e5f6"));
 
         assertThat(run(dir, "task", "attach", "porelo-offlineproj-shell-1")).isZero();
-        assertThat(attached).contains(org.fuin.porelo.runtime.Podman.SESSION_START);
+        assertThat(attached).contains(org.fuin.porelo.runtime.PodmanSessions.SESSION_START);
     }
 
     @Test
@@ -498,8 +500,8 @@ class TaskAttachCommandTest {
 
         run(dir, "task", "attach", "porelo-uc-shell-1");
 
-        assertThat(attached).contains(org.fuin.porelo.runtime.Podman.SESSION_START);
-        assertThat(org.fuin.porelo.runtime.Podman.SESSION_START)
+        assertThat(attached).contains(org.fuin.porelo.runtime.PodmanSessions.SESSION_START);
+        assertThat(org.fuin.porelo.runtime.PodmanSessions.SESSION_START)
                 .contains(" -f /etc/porelo/tmux.conf ");
     }
 }

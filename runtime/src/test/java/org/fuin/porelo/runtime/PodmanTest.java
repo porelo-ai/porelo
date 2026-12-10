@@ -31,6 +31,13 @@ class PodmanTest {
 
     private final Podman podman = new Podman(runner);
 
+    private final PodmanSessions sessions = sessionsOf(podman);
+
+    /** The sessions of a runtime, with the argument lists they build. */
+    private static PodmanSessions sessionsOf(final Podman runtime) {
+        return (PodmanSessions) runtime.sessions();
+    }
+
     @Test
     void asksPodmanWhereAContainerReachesTheHost() {
 
@@ -433,7 +440,7 @@ class PodmanTest {
     @Test
     void buildsTheAttachCommandWithoutRunningIt() {
 
-        final List<String> arguments = podman.attachArguments("porelo-uc-shell-1", "/bin/bash");
+        final List<String> arguments = sessions.attachArguments("porelo-uc-shell-1", "/bin/bash");
 
         assertThat(arguments)
                 .containsExactly(
@@ -460,7 +467,8 @@ class PodmanTest {
         final String line =
                 String.join(
                         " ",
-                        podman.attachArguments("box", "/bin/bash", "agent-cli", "myproject/shell"));
+                        sessions.attachArguments(
+                                "box", "/bin/bash", "agent-cli", "myproject/shell"));
 
         assertThat(line).contains("myproject/shell");
         assertThat(line).contains("PS1=");
@@ -472,7 +480,7 @@ class PodmanTest {
         // The agent draws a full-screen interface; without this the shell that follows inherits raw
         // mode and the alternate screen, and the operator's display is scrambled.
         final String line =
-                String.join(" ", podman.attachArguments("box", "/bin/bash", "agent-cli", "p/t"));
+                String.join(" ", sessions.attachArguments("box", "/bin/bash", "agent-cli", "p/t"));
 
         assertThat(line).contains("1049l");
         assertThat(line).contains("stty sane");
@@ -502,7 +510,7 @@ class PodmanTest {
         // The negative case: with no full-screen program there is nothing to restore, and emitting
         // escape sequences into a fresh shell is noise.
         final String line =
-                String.join(" ", podman.attachArguments("box", "/bin/bash", null, "p/t"));
+                String.join(" ", sessions.attachArguments("box", "/bin/bash", null, "p/t"));
 
         assertThat(line).doesNotContain("stty sane");
         assertThat(line).contains("PS1=");
@@ -522,7 +530,8 @@ class PodmanTest {
                         null,
                         name -> "TERM".equals(name) ? "xterm-256color" : null);
 
-        assertThat(probing.terminalFor("box")).containsExactly("--env", "TERM=xterm-256color");
+        assertThat(sessionsOf(probing).terminalFor("box"))
+                .containsExactly("--env", "TERM=xterm-256color");
     }
 
     @Test
@@ -538,8 +547,8 @@ class PodmanTest {
                 new Podman(
                         runner, "podman", null, name -> "TERM".equals(name) ? "alacritty" : null);
 
-        assertThat(probing.terminalFor("box"))
-                .containsExactly("--env", "TERM=" + Podman.FALLBACK_TERMINAL);
+        assertThat(sessionsOf(probing).terminalFor("box"))
+                .containsExactly("--env", "TERM=" + PodmanSessions.FALLBACK_TERMINAL);
     }
 
     @Test
@@ -553,7 +562,7 @@ class PodmanTest {
                 new Podman(
                         runner, "podman", null, name -> "TERM".equals(name) ? "alacritty" : null);
 
-        assertThat(probing.terminalFor("box")).isEmpty();
+        assertThat(sessionsOf(probing).terminalFor("box")).isEmpty();
     }
 
     @Test
@@ -564,7 +573,7 @@ class PodmanTest {
         final Podman probing =
                 new Podman(runner, "podman", null, name -> "TERM".equals(name) ? "dumb" : null);
 
-        assertThat(probing.terminalFor("box")).isEmpty();
+        assertThat(sessionsOf(probing).terminalFor("box")).isEmpty();
         assertThat(runner.invocations()).as("and it did not even ask").isEmpty();
     }
 
@@ -584,7 +593,7 @@ class PodmanTest {
                                     default -> null;
                                 });
 
-        assertThat(probing.terminalFor("box"))
+        assertThat(sessionsOf(probing).terminalFor("box"))
                 .containsExactly("--env", "TERM=xterm-256color", "--env", "COLORTERM=truecolor");
     }
 
@@ -601,8 +610,9 @@ class PodmanTest {
                         null,
                         name -> "TERM".equals(name) ? "xterm-256color" : null);
 
-        probing.terminalFor("box");
-        probing.terminalFor("box");
+        final PodmanSessions attaching = sessionsOf(probing);
+        attaching.terminalFor("box");
+        attaching.terminalFor("box");
 
         assertThat(runner.invocations()).hasSize(1);
     }
@@ -613,9 +623,9 @@ class PodmanTest {
         // The builders are handed straight to exec(), and the test above this one pins why the
         // asking is separate: a builder that ran a command would make every caller pay for a round
         // trip whether a person's terminal was on the other end or not.
-        podman.attachArguments(
+        sessions.attachArguments(
                 "box", List.of("/bin/bash"), List.of("--env", "TERM=xterm-256color"));
-        podman.attachArguments("box", "/bin/bash", "agent-cli", "p/t", List.of());
+        sessions.attachArguments("box", "/bin/bash", "agent-cli", "p/t", List.of());
 
         assertThat(runner.invocations()).isEmpty();
     }
@@ -626,7 +636,7 @@ class PodmanTest {
         // podman reads them as options of 'exec'; after the container name they would be arguments
         // of the program instead, which is a different and very confusing failure.
         assertThat(
-                        podman.attachArguments(
+                        sessions.attachArguments(
                                 "box",
                                 List.of("/bin/bash"),
                                 List.of("--env", "TERM=xterm-256color")))
@@ -656,7 +666,7 @@ class PodmanTest {
         final String script =
                 String.join(
                         " ",
-                        podman.attachArguments("box", "/bin/bash", "agent-cli", null, List.of()));
+                        sessions.attachArguments("box", "/bin/bash", "agent-cli", null, List.of()));
 
         assertThat(script).contains("\\033[H\\033[2J");
         assertThat(script.indexOf("\\033[H\\033[2J"))
@@ -673,7 +683,7 @@ class PodmanTest {
         final String script =
                 String.join(
                         " ",
-                        podman.attachArguments("box", "/bin/bash", "agent-cli", null, List.of()));
+                        sessions.attachArguments("box", "/bin/bash", "agent-cli", null, List.of()));
 
         assertThat(script).doesNotContain("[3J");
     }
@@ -684,7 +694,8 @@ class PodmanTest {
         // Nothing has drawn over the report yet, and clearing it would take away the only copy of
         // what was just printed for no gain at all.
         final String script =
-                String.join(" ", podman.attachArguments("box", "/bin/bash", null, null, List.of()));
+                String.join(
+                        " ", sessions.attachArguments("box", "/bin/bash", null, null, List.of()));
 
         assertThat(script).doesNotContain("[2J");
     }
@@ -718,7 +729,7 @@ class PodmanTest {
         // Ubuntu VM on 2026-09-12, has-session answered "gone" on the first probe every time - but
         // the direction of failure. A container that cannot be asked has no session either, and
         // that answer alone would remove a task; tmux only vetoes.
-        final String script = podman.attachScript("/bin/bash", "agent-cli", "p/t");
+        final String script = PodmanSessions.attachScript("/bin/bash", "agent-cli", "p/t");
 
         assertThat(script)
                 .as("cleared when the window starts, so it describes THIS session")
@@ -734,7 +745,7 @@ class PodmanTest {
         // A login shell reads ~/.profile, which the agent owns: a variable an agent wrote there
         // was what its next start ran with.
         final List<String> arguments =
-                podman.attachArguments("box", "/bin/bash", "agent-cli", "p/t", List.of());
+                sessions.attachArguments("box", "/bin/bash", "agent-cli", "p/t", List.of());
 
         assertThat(arguments).doesNotContain("-lc").containsSubsequence("box", "/bin/bash", "-c");
     }
@@ -748,9 +759,10 @@ class PodmanTest {
                 List.of(
                         podman.executeArguments(
                                 "box", Map.of("PROVIDER_A_API_KEY", "x"), List.of("agent-cli")),
-                        podman.sessionArguments("box", "agent-cli", List.of()),
-                        podman.attachArguments("box", List.of("/bin/bash"), List.of()),
-                        podman.attachArguments("box", "/bin/bash", "agent-cli", "p/t", List.of()));
+                        sessions.sessionArguments("box", "agent-cli", List.of()),
+                        sessions.attachArguments("box", List.of("/bin/bash"), List.of()),
+                        sessions.attachArguments(
+                                "box", "/bin/bash", "agent-cli", "p/t", List.of()));
 
         for (final List<String> start : starts) {
             assertThat(start.subList(0, start.indexOf("box")))
@@ -764,7 +776,8 @@ class PodmanTest {
 
         // 'exec' replaces the process, so the marker could never be written. This is the one line
         // that makes the mechanism work and the one an optimisation would put back.
-        assertThat(podman.attachScript("/bin/bash", null, null)).doesNotContain("exec /bin/bash");
+        assertThat(PodmanSessions.attachScript("/bin/bash", null, null))
+                .doesNotContain("exec /bin/bash");
     }
 
     @Test
@@ -775,7 +788,7 @@ class PodmanTest {
         // discard it.
         runner.failing("test -f", 1, "");
 
-        assertThat(podman.sessionEnded("box")).isFalse();
+        assertThat(sessions.ended("box")).isFalse();
     }
 
     @Test
@@ -783,7 +796,7 @@ class PodmanTest {
         runner.answering("test -f", "");
         runner.failing("has-session", 1, "can't find session: porelo");
 
-        assertThat(podman.sessionEnded("box"))
+        assertThat(sessions.ended("box"))
                 .as("the shell returned and no window of the session lives")
                 .isTrue();
     }
@@ -795,7 +808,7 @@ class PodmanTest {
         runner.answering("test -f", "");
         runner.answering("has-session", "");
 
-        assertThat(podman.sessionEnded("box"))
+        assertThat(sessions.ended("box"))
                 .as("a window of the session still lives, so the session has not ended")
                 .isFalse();
     }
@@ -805,7 +818,7 @@ class PodmanTest {
         runner.answering("test -f", "");
         runner.failing("has-session", 125, "Error: cannot exec into container");
 
-        assertThat(podman.sessionEnded("box"))
+        assertThat(sessions.ended("box"))
                 .as("podman exec's own failure says nothing about the session")
                 .isFalse();
     }
@@ -815,7 +828,7 @@ class PodmanTest {
         runner.answering("test -f", "");
         runner.timingOut("has-session");
 
-        assertThat(podman.sessionEnded("box"))
+        assertThat(sessions.ended("box"))
                 .as("a wedged tmux, timed out by the runner, keeps the task")
                 .isFalse();
     }
@@ -824,18 +837,18 @@ class PodmanTest {
     void tmuxIsGivenAShortTimeToAnswer() {
         runner.failing("has-session", 1, "");
 
-        podman.sessionState("box");
+        sessions.state("box");
 
         assertThat(runner.only("has-session").timeout())
                 .as("a wedged tmux holds an attach's end only briefly")
-                .isEqualTo(Podman.SESSION_PROBE);
+                .isEqualTo(PodmanSessions.SESSION_PROBE);
     }
 
     @Test
     void withoutAMarkerTmuxIsNeverAsked() {
         runner.failing("test -f", 1, "");
 
-        assertThat(podman.sessionEnded("box")).as("no marker, no end").isFalse();
+        assertThat(sessions.ended("box")).as("no marker, no end").isFalse();
         assertThat(runner.lines())
                 .as("the marker alone decides when it is missing")
                 .noneMatch(line -> line.contains("has-session"));
@@ -844,18 +857,18 @@ class PodmanTest {
     @Test
     void tellsALiveSessionFromAGoneOneAndFromOneThatCannotBeAsked() {
         runner.answering("has-session", "");
-        assertThat(podman.sessionState("box"))
+        assertThat(sessions.state("box"))
                 .as("exit 0")
                 .isEqualTo(org.fuin.porelo.runtime.container.SessionState.ALIVE);
 
         runner.failing("has-session", 1, "no server running on /run/porelo-tmux/tmux");
-        assertThat(podman.sessionState("box"))
+        assertThat(sessions.state("box"))
                 .as("exit 1")
                 .isEqualTo(org.fuin.porelo.runtime.container.SessionState.GONE);
 
         for (final int code : new int[] {2, 125, 126, 127}) {
             runner.failing("has-session", code, "");
-            assertThat(podman.sessionState("box"))
+            assertThat(sessions.state("box"))
                     .as("exit %d", code)
                     .isEqualTo(org.fuin.porelo.runtime.container.SessionState.UNKNOWN);
         }
@@ -867,8 +880,7 @@ class PodmanTest {
         // Put between single quotes as it came: a quote in it ended the string, and what followed
         // ran in the task's window. Safe only while every name is checked upstream.
         final String script =
-                new Podman(new org.fuin.porelo.testing.FakeCommandRunner())
-                        .attachScript("/bin/bash", null, "p/t'; touch /tmp/owned; '");
+                PodmanSessions.attachScript("/bin/bash", null, "p/t'; touch /tmp/owned; '");
 
         assertThat(script)
                 .contains(
@@ -883,7 +895,7 @@ class PodmanTest {
         // attached.
         runner.answering("capture-pane", "older\n$ make test\n\u001b[32mok\u001b[0m\n\n\n");
 
-        final org.fuin.porelo.runtime.container.Screen screen = podman.screen("box", 2, true);
+        final org.fuin.porelo.runtime.container.Screen screen = sessions.screen("box", 2, true);
 
         assertThat(screen.live()).isTrue();
         assertThat(screen.lines())
@@ -912,7 +924,7 @@ class PodmanTest {
     void readsPlainTextUnlessAskedForTheEscapes() {
         runner.answering("capture-pane", "plain\n");
 
-        podman.screen("box", 5, false);
+        sessions.screen("box", 5, false);
 
         assertThat(runner.only("capture-pane").arguments()).doesNotContain("-e");
     }
@@ -921,7 +933,7 @@ class PodmanTest {
     void aTaskWithoutATerminalSessionShowsNothingAndSaysSo() {
         runner.failing("capture-pane", 1, "can't find session: porelo");
 
-        final org.fuin.porelo.runtime.container.Screen screen = podman.screen("box", 5, false);
+        final org.fuin.porelo.runtime.container.Screen screen = sessions.screen("box", 5, false);
 
         assertThat(screen.live()).isFalse();
         assertThat(screen.lines()).isEmpty();
@@ -931,7 +943,7 @@ class PodmanTest {
     void typesALineIntoATasksSessionLiterallyThenEnter() {
 
         // Literal, so nothing in the line is read as a key name; Enter on its own, as the key.
-        assertThat(podman.type("box", "A message waits; read it")).isTrue();
+        assertThat(sessions.type("box", "A message waits; read it")).isTrue();
 
         assertThat(runner.invocations())
                 .extracting(command -> String.join(" ", command.arguments()))
@@ -1014,7 +1026,7 @@ class PodmanTest {
 
         podman.stop("porelo-p-real");
         podman.ask("porelo-p-real", java.util.Map.of(), java.util.List.of("true"));
-        podman.type("porelo-p-real", "line");
+        sessionsOf(podman).type("porelo-p-real", "line");
 
         assertThat(runner.invocations())
                 .allSatisfy(
@@ -1030,7 +1042,7 @@ class PodmanTest {
                 .isInstanceOf(ContainerException.class)
                 .hasMessageContaining("porelo-p-fake")
                 .hasMessageContaining("no task Porelo made");
-        assertThat(recording().screen("porelo-p-fake", 5, false).live()).isFalse();
+        assertThat(sessionsOf(recording()).screen("porelo-p-fake", 5, false).live()).isFalse();
         assertThat(runner.invocations()).isEmpty();
     }
 
@@ -1161,7 +1173,7 @@ class PodmanTest {
     /** What an agent's start is wrapped in where the task profile holds, after the container. */
     private static List<String> entering(List<String> command) {
         final List<String> wrapped =
-                new java.util.ArrayList<>(List.of("sh", "-c", Podman.ENTER, "porelo-task"));
+                new java.util.ArrayList<>(List.of("sh", "-c", PodmanSessions.ENTER, "porelo-task"));
         wrapped.addAll(command);
         return wrapped;
     }
@@ -1208,10 +1220,10 @@ class PodmanTest {
             assertThat(outside.executeArguments("box", Map.of(), List.of("agent")))
                     .as("%s must reach Porelo's own sockets without the wrapper", label)
                     .isEqualTo(podman.executeArguments("box", Map.of(), List.of("agent")))
-                    .doesNotContain(Podman.ENTER);
-            assertThat(outside.attachArguments("box", List.of("/bin/bash"), List.of()))
+                    .doesNotContain(PodmanSessions.ENTER);
+            assertThat(sessionsOf(outside).attachArguments("box", List.of("/bin/bash"), List.of()))
                     .as("an attached shell must follow the same confinement decision for %s", label)
-                    .isEqualTo(podman.attachArguments("box", List.of("/bin/bash"), List.of()));
+                    .isEqualTo(sessions.attachArguments("box", List.of("/bin/bash"), List.of()));
         }
 
         Files.writeString(current, "porelo (unconfined)\n");
@@ -1219,7 +1231,8 @@ class PodmanTest {
                         podman.confining(profile.taskProfile())
                                 .executeArguments("box", Map.of(), List.of("agent")))
                 .as("plain porelo serves sockets that porelo-task permits")
-                .containsSubsequence("box", "sh", "-c", Podman.ENTER, "porelo-task", "agent");
+                .containsSubsequence(
+                        "box", "sh", "-c", PodmanSessions.ENTER, "porelo-task", "agent");
     }
 
     @Test
@@ -1230,15 +1243,17 @@ class PodmanTest {
         final Podman confined = podman.confining("porelo-task");
         final List<List<String>> starts =
                 List.of(
-                        confined.sessionArguments("box", "agent-cli", List.of()),
-                        confined.attachArguments("box", List.of("/bin/bash"), List.of()),
-                        confined.attachArguments(
-                                "box", "/bin/bash", "agent-cli", "p/t", List.of()));
+                        sessionsOf(confined).sessionArguments("box", "agent-cli", List.of()),
+                        sessionsOf(confined)
+                                .attachArguments("box", List.of("/bin/bash"), List.of()),
+                        sessionsOf(confined)
+                                .attachArguments(
+                                        "box", "/bin/bash", "agent-cli", "p/t", List.of()));
 
         for (final List<String> start : starts) {
             assertThat(start.subList(start.indexOf("box") + 1, start.indexOf("box") + 5))
                     .as(String.join(" ", start))
-                    .containsExactly("sh", "-c", Podman.ENTER, "porelo-task");
+                    .containsExactly("sh", "-c", PodmanSessions.ENTER, "porelo-task");
         }
     }
 
@@ -1247,7 +1262,7 @@ class PodmanTest {
 
         // The profile is an argument, never text in the script; and the command is "$@", so a
         // word in it is never read by this shell.
-        assertThat(Podman.ENTER)
+        assertThat(PodmanSessions.ENTER)
                 .contains("> /proc/self/attr/apparmor/exec")
                 .contains("&& exec \"$@\"")
                 .doesNotContain("porelo-task");
@@ -1259,9 +1274,9 @@ class PodmanTest {
 
         assertThat(unconfined.executeArguments("box", Map.of(), List.of("agent-a", "-p")))
                 .isEqualTo(podman.executeArguments("box", Map.of(), List.of("agent-a", "-p")))
-                .doesNotContain(Podman.ENTER);
-        assertThat(unconfined.sessionArguments("box", "agent-cli", List.of()))
-                .isEqualTo(podman.sessionArguments("box", "agent-cli", List.of()));
+                .doesNotContain(PodmanSessions.ENTER);
+        assertThat(sessionsOf(unconfined).sessionArguments("box", "agent-cli", List.of()))
+                .isEqualTo(sessions.sessionArguments("box", "agent-cli", List.of()));
     }
 
     @Test
@@ -1285,7 +1300,8 @@ class PodmanTest {
         final Podman confined = podman.confining("porelo-task").recognizing(name -> null);
 
         assertThat(confined.executeArguments("box", Map.of(), List.of("agent")))
-                .containsSubsequence("box", "sh", "-c", Podman.ENTER, "porelo-task", "agent");
+                .containsSubsequence(
+                        "box", "sh", "-c", PodmanSessions.ENTER, "porelo-task", "agent");
     }
 
     /**
@@ -1311,7 +1327,7 @@ class PodmanTest {
                 "for f do :; done\ncase \"$f\" in '"
                         + agents
                         + "') echo '1001 644' ;; *) echo '0 755' ;; esac\n");
-        final List<String> start = podman.sessionArguments("box", "agent-cli", List.of());
+        final List<String> start = sessions.sessionArguments("box", "agent-cli", List.of());
         // Through a shell, so the command is found on the PATH given here, as in the container.
         final List<String> command =
                 new java.util.ArrayList<>(List.of("/bin/sh", "-c", "exec \"$@\"", "start"));
@@ -1407,7 +1423,7 @@ class PodmanTest {
                 new ProcessBuilder(
                                 "/bin/sh",
                                 "-c",
-                                Podman.ROOT_ALONE + "\nporelo_owned \"$1\"",
+                                PodmanSessions.ROOT_ALONE + "\nporelo_owned \"$1\"",
                                 "owned",
                                 path)
                         .redirectErrorStream(true)
@@ -1418,9 +1434,9 @@ class PodmanTest {
 
     @Test
     void theSessionStartsAsRootAndEveryOtherAttachAsTheAgent() {
-        assertThat(podman.sessionArguments("box", null, List.of()))
+        assertThat(sessions.sessionArguments("box", null, List.of()))
                 .containsSubsequence("exec", "--user", "root", "--interactive", "--tty");
-        assertThat(podman.attachArguments("box", List.of("sh")))
+        assertThat(sessions.attachArguments("box", List.of("sh")))
                 .containsSubsequence("exec", "--user", "agent", "--interactive", "--tty");
     }
 
@@ -1429,10 +1445,10 @@ class PodmanTest {
 
         // Only the container's root reaches the server's socket.
         runner.answering("capture-pane", "plain\n");
-        podman.screen("box", 5, false);
-        podman.type("box", "a line");
-        podman.enter("box");
-        podman.askSession("box", "has-session", "-t", Containerfile.SESSION);
+        sessions.screen("box", 5, false);
+        sessions.type("box", "a line");
+        sessions.enter("box");
+        sessions.askSession("box", "has-session", "-t", Containerfile.SESSION);
 
         assertThat(runner.invocations())
                 .extracting(command -> String.join(" ", command.arguments()))
@@ -1526,15 +1542,15 @@ class PodmanTest {
         // any of them fails here and names each script it changed.
         org.assertj.core.api.SoftAssertions.assertSoftly(
                 softly -> {
-                    softly.assertThat(sha256(Podman.SESSION_START))
+                    softly.assertThat(sha256(PodmanSessions.SESSION_START))
                             .as("SESSION_START changed")
                             .isEqualTo(
                                     "01c5e11f51c4ff5b46a5f38559b07a5b337784552c0c3a43e08c3c9c898f5944");
-                    softly.assertThat(sha256(Podman.ROOT_ALONE))
+                    softly.assertThat(sha256(PodmanSessions.ROOT_ALONE))
                             .as("ROOT_ALONE changed")
                             .isEqualTo(
                                     "8d7b5375f88bf0a58cf8d5e664571f64f94daef08f4431aa3de2b3ac7a2b36ec");
-                    softly.assertThat(sha256(Podman.ENTER))
+                    softly.assertThat(sha256(PodmanSessions.ENTER))
                             .as("ENTER changed")
                             .isEqualTo(
                                     "f3434e5ade2df82ad884dcb5d49fdc821fe9d71cf4fa7666c4bf2850e9cfe877");
@@ -1543,7 +1559,7 @@ class PodmanTest {
 
     @Test
     void aSessionIsProbedForTenSecondsAndAFileReadForSixty() {
-        assertThat(Podman.SESSION_PROBE).isEqualTo(java.time.Duration.ofSeconds(10));
+        assertThat(PodmanSessions.SESSION_PROBE).isEqualTo(java.time.Duration.ofSeconds(10));
         assertThat(Podman.READ_TIMEOUT).isEqualTo(java.time.Duration.ofSeconds(60));
     }
 

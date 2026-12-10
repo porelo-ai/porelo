@@ -14,7 +14,8 @@ public interface TaskSessions {
      *
      * @param container Container name.
      * @param script What the session's first window runs, or {@code null} for the shell alone.
-     * @param environment Extra variables, each {@code NAME=value}.
+     * @param environment Extra variables, each {@code NAME=value}; never a secret, as the value
+     *     stands on the runtime's command line, where any process of the account can read it.
      * @return The terminal to run.
      */
     Terminal open(String container, @Nullable String script, List<String> environment);
@@ -46,11 +47,20 @@ public interface TaskSessions {
     Screen screen(String container, int last, boolean escapes);
 
     /**
-     * Types a line into the session, without pressing enter.
+     * Reads what the session's window shows now, its visible part only, as tmux joins its wrapped
+     * lines: for a caller that reads the whole drawn screen, blank lines and all.
+     *
+     * @param container Container name.
+     * @return What it shows, or {@code null} where no session answers or it could not be asked.
+     */
+    @Nullable String shown(String container);
+
+    /**
+     * Types a line into the session, then presses enter.
      *
      * @param container Container name.
      * @param line The text.
-     * @return {@code true} if it arrived.
+     * @return {@code true} if both arrived.
      */
     boolean type(String container, String line);
 
@@ -63,13 +73,15 @@ public interface TaskSessions {
     boolean enter(String container);
 
     /**
-     * Returns the attach of the person's terminal to the session as the agent.
+     * Returns the attach of the person's terminal to the session as the agent: where the session is
+     * gone, it is made anew with a window that runs the command first, then leaves the shell.
      *
      * @param container Container name.
      * @param shell The shell the session runs.
      * @param command What its window runs, or {@code null} for the shell.
      * @param label The window's label, or {@code null}.
-     * @param environment Extra variables, each {@code NAME=value}.
+     * @param environment Extra variables, each {@code NAME=value}; never a secret, as the value
+     *     stands on the runtime's command line, where any process of the account can read it.
      * @return The terminal to run.
      */
     Terminal attach(
@@ -84,7 +96,8 @@ public interface TaskSessions {
      *
      * @param container Container name.
      * @param command Program and arguments.
-     * @param environment Extra variables, each {@code NAME=value}.
+     * @param environment Extra variables, each {@code NAME=value}; never a secret, as the value
+     *     stands on the runtime's command line, where any process of the account can read it.
      * @return The terminal to run.
      */
     Terminal attach(String container, List<String> command, List<String> environment);

@@ -211,12 +211,8 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             }
         }
 
-        // Replaces this process with the session, which is why the arguments are returned rather
-        // than run: what is on the far end of the ssh channel has to be the terminal itself. The
-        // terminal is resolved here rather than inside the builder: it costs a round trip into the
-        // container, and this is the one path where a person's own terminal is on the other end.
-        // One handle for both calls - context.podman() builds a new one each time, so asking
-        // through two of them would ask the container twice.
+        // The session runs on this terminal as a child process this waits for: what is on the far
+        // end of the ssh channel has to be the terminal itself.
         return goInto(context, container, terminal.getAsBoolean(), out, err);
     }
 
@@ -258,7 +254,6 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             final boolean terminal,
             final PrintWriter out,
             final PrintWriter err) {
-        final org.fuin.porelo.runtime.Podman podman = context.podman();
         try {
             // Somebody is in it: an earlier run's late clean-up would end this session.
             RunLimit.goneInto(context.paths().tasks().containerState(container));
@@ -301,8 +296,7 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
                                 err)
                         : TerminalAttach.run(
                                 context,
-                                podman.sessionArguments(
-                                        container, null, podman.terminalFor(container)),
+                                context.sessions().open(container, null, java.util.List.of()),
                                 terminal,
                                 out,
                                 err);
