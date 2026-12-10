@@ -44,7 +44,8 @@ class AgeTest {
     @Test
     void rendersAGenuineOldTimestampRatherThanHidingIt() {
 
-        // Go's zero time never reaches here - Podman.since() answers empty for anything at or below
+        // Go's zero time never reaches here - the container listing answers empty for anything at
+        // or below
         // zero - so an old instant that did arrive is a real one and is stated as it is.
         assertThat(at("2025-09-09T12:00:00Z")).isEqualTo("365d");
     }

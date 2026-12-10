@@ -209,7 +209,7 @@ final class TaskLogMethods {
                         .noneMatch(each -> each.name().equals(task))) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
-        final org.fuin.porelo.runtime.Podman.Screen screen =
+        final org.fuin.porelo.runtime.container.Screen screen =
                 context.podman()
                         .screen(
                                 task,

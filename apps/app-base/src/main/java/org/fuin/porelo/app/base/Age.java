@@ -25,7 +25,7 @@ public final class Age {
      * missing one, because nothing about it looks wrong.
      *
      * <p>Go's zero time - what a container created and never started reports, which podman renders
-     * as "292 years ago" - never reaches here: {@code Podman.since()} treats anything at or below
+     * as "292 years ago" - never reaches here: the container listing treats anything at or below
      * zero as "the runtime did not say" and hands over an empty string. A very old but genuine
      * timestamp is rendered as the days it really is.
      *

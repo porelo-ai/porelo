@@ -3,10 +3,13 @@ package org.fuin.porelo.runtime.container;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerSummary;
+import org.jspecify.annotations.Nullable;
 
 /**
- * The task containers on this machine: which there are and what state each is in.
+ * The task containers on this machine: which there are, what state each is in, and making,
+ * starting, stopping and removing them.
  *
  * <p>A runtime that recognizes tasks lists a task only when its live id is the one Porelo recorded
  * when it created it, and answers for a task name with no record as for nothing.
@@ -65,4 +68,51 @@ public interface TaskContainers {
      * @return Each login container's name with that label's value, "" where it carries none.
      */
     Map<String, String> loginContainers(String label);
+
+    /**
+     * Creates a container without starting it.
+     *
+     * @param description What to create.
+     * @return Container id.
+     */
+    String create(ContainerDescription description);
+
+    /**
+     * Starts a created container.
+     *
+     * @param container Container name.
+     */
+    void start(String container);
+
+    /**
+     * Stops a container, giving it the stop grace under the machine's factor before it is killed.
+     *
+     * @param container Container name.
+     * @return {@code true} if the runtime stopped it.
+     */
+    boolean stop(String container);
+
+    /**
+     * Removes a stopped container; one that is already gone is the outcome asked for.
+     *
+     * @param container Container name.
+     * @return {@code null} when it is gone, else why the runtime refused, in Porelo's words.
+     */
+    @Nullable String remove(String container);
+
+    /**
+     * Removes a container, running or not.
+     *
+     * @param container Container name.
+     * @return {@code null} when it is gone, else why the runtime refused, in Porelo's words.
+     */
+    @Nullable String forceRemove(String container);
+
+    /**
+     * Tells whether a container runs: a stopped one, or one that is not there, does not.
+     *
+     * @param container Container name.
+     * @return {@code true} while it runs.
+     */
+    boolean running(String container);
 }

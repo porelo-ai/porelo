@@ -8,7 +8,6 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.runtime.ImageLayers;
-import org.fuin.porelo.runtime.Podman;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -48,7 +47,11 @@ public final class Preparation {
      * @param rebuild How much was discarded.
      * @param detail Why it failed, or "".
      */
-    public record Result(Outcome outcome, String image, Podman.Rebuild rebuild, String detail) {}
+    public record Result(
+            Outcome outcome,
+            String image,
+            org.fuin.porelo.runtime.container.Rebuild rebuild,
+            String detail) {}
 
     private Preparation() {
         throw new UnsupportedOperationException("Utility class");
@@ -69,7 +72,7 @@ public final class Preparation {
             PoreloContext context,
             java.nio.file.Path projectFile,
             @Nullable String agentName,
-            Podman.Rebuild rebuild,
+            org.fuin.porelo.runtime.container.Rebuild rebuild,
             boolean dryRun,
             PrintWriter out) {
         return prepare(context, projectFile, null, agentName, rebuild, dryRun, out);
@@ -95,7 +98,7 @@ public final class Preparation {
             java.nio.file.Path projectFile,
             @Nullable String repositoryName,
             @Nullable String agentName,
-            Podman.Rebuild rebuild,
+            org.fuin.porelo.runtime.container.Rebuild rebuild,
             boolean dryRun,
             PrintWriter out) {
 
@@ -243,7 +246,7 @@ public final class Preparation {
      * @param rebuild The depth.
      * @return One line.
      */
-    public static String describe(Podman.Rebuild rebuild) {
+    public static String describe(org.fuin.porelo.runtime.container.Rebuild rebuild) {
         return switch (rebuild) {
             case CACHED -> "reuse whatever is still valid";
             case AGENT -> "replace the agent's tooling, keep the base image and its packages";

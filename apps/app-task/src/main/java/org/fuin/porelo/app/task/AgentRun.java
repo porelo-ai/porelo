@@ -351,7 +351,7 @@ final class AgentRun {
                                 environment,
                                 log,
                                 java.time.Duration.ofMinutes(ports.request().minutes()),
-                                new org.fuin.porelo.runtime.Podman.Client(
+                                new org.fuin.porelo.runtime.container.RunClient(
                                         RunLimit.exitFile(state, run),
                                         process ->
                                                 AgentRunSettling.recordClient(

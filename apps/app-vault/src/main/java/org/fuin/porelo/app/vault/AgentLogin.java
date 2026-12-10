@@ -989,7 +989,7 @@ public final class AgentLogin {
                                             project,
                                             context.paths().tasks().buildContext("porelo-login"),
                                             layers,
-                                            org.fuin.porelo.runtime.Podman.Rebuild.CACHED));
+                                            org.fuin.porelo.runtime.container.Rebuild.CACHED));
             if (built != 0) {
                 return failed(
                         Outcome.FAILED,

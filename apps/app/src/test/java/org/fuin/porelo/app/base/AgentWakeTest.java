@@ -81,9 +81,9 @@ class AgentWakeTest {
                 java.time.Duration.ZERO,
                 new AgentWake.Terminal() {
                     @Override
-                    public org.fuin.porelo.runtime.Podman.Screen screen(final String container) {
+                    public org.fuin.porelo.runtime.container.Screen screen(final String container) {
                         return typed[0]
-                                ? new org.fuin.porelo.runtime.Podman.Screen(
+                                ? new org.fuin.porelo.runtime.container.Screen(
                                         java.util.List.of(
                                                 "* Working (esc to interrupt)",
                                                 "  bypass permissions on"),

@@ -251,7 +251,7 @@ public class TaskRunner {
                                             project,
                                             context,
                                             layers,
-                                            org.fuin.porelo.runtime.Podman.Rebuild.CACHED,
+                                            org.fuin.porelo.runtime.container.Rebuild.CACHED,
                                             out::println));
         } catch (final java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
@@ -597,7 +597,7 @@ public class TaskRunner {
             java.util.Map<String, String> environment,
             Path logFile,
             java.time.Duration timeout,
-            Podman.@Nullable Client client) {
+            org.fuin.porelo.runtime.container.@Nullable RunClient client) {
         // Told what Porelo gives it as an attended start is: the agent builds its command, and
         // Porelo adds the effort and the guide, both behind its sandboxed prefix.
         return podman.execute(

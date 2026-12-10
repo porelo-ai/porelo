@@ -17,6 +17,10 @@ import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.IdentityState;
+import org.fuin.porelo.runtime.container.Rebuild;
+import org.fuin.porelo.runtime.container.RunClient;
+import org.fuin.porelo.runtime.container.Screen;
+import org.fuin.porelo.runtime.container.SessionState;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -28,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * same rootless as rooted. The cost is parsing output, which is why every query asks for an
  * explicit format instead of scraping the default table.
  */
-public class Podman {
+public class Podman implements PodmanProcesses {
 
     private final CommandRunner runner;
 
@@ -123,39 +127,29 @@ public class Podman {
             @Nullable Path networkConfiguration,
             java.util.function.UnaryOperator<String> environment) {
         this(
-                runner,
-                executable,
-                networkConfiguration,
-                environment,
-                null,
-                null,
-                () -> org.fuin.porelo.wire.LimitFactors.DEFAULT);
-    }
-
-    private Podman(
-            CommandRunner runner,
-            String executable,
-            @Nullable Path networkConfiguration,
-            java.util.function.UnaryOperator<String> environment,
-            java.util.function.@Nullable Function<String, @Nullable String> recorded,
-            @Nullable String taskProfile,
-            java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits) {
-        this.limits = limits;
-        this.runner = runner;
-        this.executable = executable;
-        this.networkConfiguration = networkConfiguration;
-        this.environment = environment;
-        this.recorded = recorded;
-        this.taskProfile = taskProfile;
-        this.settings =
                 new PodmanSettings(
                         runner,
                         executable,
                         networkConfiguration,
                         environment,
-                        recorded,
-                        taskProfile,
-                        limits);
+                        null,
+                        null,
+                        () -> org.fuin.porelo.wire.LimitFactors.DEFAULT));
+    }
+
+    /**
+     * Constructor with the settings every class that acts for this runtime shares.
+     *
+     * @param settings The settings.
+     */
+    Podman(final PodmanSettings settings) {
+        this.settings = settings;
+        this.limits = settings.limits();
+        this.runner = settings.runner();
+        this.executable = settings.executable();
+        this.networkConfiguration = settings.networkConfiguration();
+        this.environment = settings.environment();
+        this.taskProfile = settings.taskProfile();
     }
 
     /** What this runtime is made with, shared by every class that acts for it. */
@@ -171,10 +165,49 @@ public class Podman {
     }
 
     /**
-     * Each task's name to the container id Porelo recorded when it made it, or {@code null};
-     * absent, nothing is checked.
+     * Returns the commands run in a task's container, built from this runtime's settings.
+     *
+     * @return The commands.
      */
-    private final java.util.function.@Nullable Function<String, @Nullable String> recorded;
+    public org.fuin.porelo.runtime.container.TaskCommands commands() {
+        return new PodmanCommands(settings);
+    }
+
+    /**
+     * Returns the files of a task's container, built from this runtime's settings.
+     *
+     * @return The files.
+     */
+    public org.fuin.porelo.runtime.container.TaskFiles files() {
+        return new PodmanFiles(settings);
+    }
+
+    /**
+     * Returns the agent's sessions, built from this runtime's settings.
+     *
+     * @return The sessions.
+     */
+    public org.fuin.porelo.runtime.container.TaskSessions sessions() {
+        return new PodmanSessions(settings);
+    }
+
+    /**
+     * Returns a task's images, built from this runtime's settings.
+     *
+     * @return The images.
+     */
+    public org.fuin.porelo.runtime.container.TaskImages images() {
+        return new PodmanImages(settings);
+    }
+
+    /**
+     * Returns what this runtime is and gives.
+     *
+     * @return The facts.
+     */
+    public org.fuin.porelo.runtime.container.RuntimeFacts facts() {
+        return new PodmanFacts(settings);
+    }
 
     /**
      * The factors this runtime's own time limits, and a task image's, follow; asked for only when a
@@ -204,14 +237,7 @@ public class Podman {
      */
     public Podman limitedBy(
             final java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> factors) {
-        return new Podman(
-                runner,
-                executable,
-                networkConfiguration,
-                environment,
-                recorded,
-                taskProfile,
-                factors);
+        return new Podman(settings.withLimits(factors));
     }
 
     /**
@@ -239,14 +265,7 @@ public class Podman {
      * @return The runtime that checks.
      */
     public Podman recognizing(java.util.function.Function<String, @Nullable String> records) {
-        return new Podman(
-                runner,
-                executable,
-                networkConfiguration,
-                environment,
-                records,
-                taskProfile,
-                limits);
+        return new Podman(settings.withRecorded(records));
     }
 
     /**
@@ -368,8 +387,7 @@ public class Podman {
      * @return The runtime that puts the agent there.
      */
     public Podman confining(@Nullable String profile) {
-        return new Podman(
-                runner, executable, networkConfiguration, environment, recorded, profile, limits);
+        return new Podman(settings.withTaskProfile(profile));
     }
 
     /**
@@ -483,10 +501,7 @@ public class Podman {
     }
 
     private Command podman(String... arguments) {
-        final List<String> all = new ArrayList<>();
-        all.add(executable);
-        all.addAll(List.of(arguments));
-        return Command.of(all);
+        return settings.podman(arguments);
     }
 
     private Command podman(List<String> arguments) {
@@ -714,30 +729,6 @@ public class Podman {
             throw new ContainerException("Cannot write " + containerfile, ex);
         }
         return buildImage(project, contextDirectory, layers, Rebuild.CACHED);
-    }
-
-    /** How much of a previous build to discard. */
-    public enum Rebuild {
-
-        /**
-         * Whatever podman's cache still considers valid is reused.
-         *
-         * <p>What every task start does. Not "skip the build": the build runs and the cache decides
-         * layer by layer, so an edited project file rebuilds what it changed and nothing else.
-         */
-        CACHED,
-
-        /**
-         * The agent's tooling is rebuilt; the base image and its packages are kept.
-         *
-         * <p>Done by passing a value podman has not seen for the argument that marks where the
-         * agent's layers begin, which invalidates the cache from that line down. There is no podman
-         * flag for "rebuild from here", so this is a mechanism rather than an option.
-         */
-        AGENT,
-
-        /** Nothing is reused. Downloads the base image's packages again. */
-        EVERYTHING
     }
 
     /**
@@ -1105,6 +1096,7 @@ public class Podman {
      * @param container Container name or id.
      * @return Process id, or empty if the container is not running.
      */
+    @Override
     public Optional<Long> pidOf(String container) {
         final CommandResult result =
                 runner.run(
@@ -1134,6 +1126,7 @@ public class Podman {
      * @return The words of each process, or empty when the runtime did not say: a container that is
      *     not running, or an answer that is not the table asked for.
      */
+    @Override
     public Optional<List<List<String>>> processes(String container) {
         final CommandResult result;
         try {
@@ -1529,15 +1522,6 @@ public class Podman {
     }
 
     /**
-     * What a run's client leaves for whoever settles the run when the process waiting for it is
-     * gone.
-     *
-     * @param exit The file it writes its exit code to as it ends, replaced whole.
-     * @param started Told the client's process once it is started.
-     */
-    public record Client(Path exit, java.util.function.Consumer<ProcessHandle> started) {}
-
-    /**
      * Writes the exit code of the command it is given to the file it is named after, whole, and
      * ends with that code. It writes nothing beside it: its output is the run's log.
      */
@@ -1564,7 +1548,7 @@ public class Podman {
     static List<String> clientArguments(
             String container,
             Map<String, String> environment,
-            Client client,
+            RunClient client,
             List<String> arguments) {
         final List<String> kept = new ArrayList<>();
         if (environment.keySet().stream().allMatch(SHELL_NAME.asMatchPredicate())) {
@@ -1593,7 +1577,7 @@ public class Podman {
             List<String> command,
             Path output,
             Duration timeout,
-            @Nullable Client client) {
+            @Nullable RunClient client) {
 
         // NO --interactive, and that is load-bearing rather than an omission. Measured on
         // 2026-09-12: two shipped agents block at startup when stdin is an open pipe - one sat in
@@ -2007,15 +1991,6 @@ public class Podman {
         return attachArguments(ROOT_USER, container, List.copyOf(session), environment);
     }
 
-    /**
-     * What a task's terminal shows, read without attaching to it.
-     *
-     * @param lines Its last lines, the blank screen below them left out.
-     * @param live Whether the task has a terminal session to read: {@code false} for work without
-     *     one, and then {@code lines} is empty.
-     */
-    public record Screen(List<String> lines, boolean live) {}
-
     /** As many lines as a session keeps, and so the most a screen can show. */
     public static final int SCREEN_LINES = Integer.parseInt(Containerfile.SCROLLBACK);
 
@@ -2121,16 +2096,6 @@ public class Podman {
         } catch (RuntimeException ex) {
             return false;
         }
-    }
-
-    /** What Porelo's tmux server says about a task's session. */
-    public enum SessionState {
-        /** A window of the session lives. */
-        ALIVE,
-        /** tmux has no such session, or no server at all. */
-        GONE,
-        /** The question could not be put or was not answered. */
-        UNKNOWN
     }
 
     /** How long tmux is given to say whether a session lives. */

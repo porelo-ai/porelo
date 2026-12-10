@@ -14,7 +14,6 @@ import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,9 +59,9 @@ class WakeLandsTest {
         }
 
         @Override
-        public Podman.Screen screen(final String container) {
+        public org.fuin.porelo.runtime.container.Screen screen(final String container) {
             final String shown = screens.size() > 1 ? screens.poll() : screens.peek();
-            return new Podman.Screen(List.of(shown.split("\n")), true);
+            return new org.fuin.porelo.runtime.container.Screen(List.of(shown.split("\n")), true);
         }
 
         @Override

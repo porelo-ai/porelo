@@ -12,7 +12,6 @@ import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.task.Preparation;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.ImageSettings;
-import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,7 +66,8 @@ class PreparationTest {
         return override;
     }
 
-    private Preparation.Result prepare(Path dir, Podman.Rebuild rebuild, boolean dryRun)
+    private Preparation.Result prepare(
+            Path dir, org.fuin.porelo.runtime.container.Rebuild rebuild, boolean dryRun)
             throws Exception {
         return Preparation.prepare(
                 context(dir), projectFile(dir), null, rebuild, dryRun, new PrintWriter(out, true));
@@ -117,7 +117,12 @@ class PreparationTest {
                 """);
 
         Preparation.prepare(
-                context(dir), file, null, Podman.Rebuild.CACHED, false, new PrintWriter(out, true));
+                context(dir),
+                file,
+                null,
+                org.fuin.porelo.runtime.container.Rebuild.CACHED,
+                false,
+                new PrintWriter(out, true));
 
         final var settings = recorded(dir, "demo");
         assertThat(settings.baseImage()).isEqualTo("ubuntu:24.04");
@@ -141,7 +146,7 @@ class PreparationTest {
                 context,
                 new DefaultProject(context).file(),
                 null,
-                Podman.Rebuild.CACHED,
+                org.fuin.porelo.runtime.container.Rebuild.CACHED,
                 false,
                 new PrintWriter(out, true));
 
@@ -175,7 +180,7 @@ class PreparationTest {
                 file,
                 "backend",
                 null,
-                Podman.Rebuild.CACHED,
+                org.fuin.porelo.runtime.container.Rebuild.CACHED,
                 false,
                 new PrintWriter(out, true));
 
@@ -219,7 +224,7 @@ class PreparationTest {
                 file,
                 "backend",
                 null,
-                Podman.Rebuild.CACHED,
+                org.fuin.porelo.runtime.container.Rebuild.CACHED,
                 false,
                 new PrintWriter(out, true));
 
@@ -241,7 +246,7 @@ class PreparationTest {
 
         // Not "skip the build": the build runs and podman's cache decides layer by layer, which is
         // what every task start already does.
-        assertThat(prepare(dir, Podman.Rebuild.CACHED, false).outcome())
+        assertThat(prepare(dir, org.fuin.porelo.runtime.container.Rebuild.CACHED, false).outcome())
                 .isEqualTo(Preparation.Outcome.PREPARED);
 
         assertThat(build()).contains("build").doesNotContain("--no-cache");
@@ -255,7 +260,7 @@ class PreparationTest {
         // There is no podman flag for "rebuild from here". It works by changing a build argument
         // placed where the agent's layers begin - so if this stopped being passed, the middle depth
         // would silently become the cheapest one.
-        prepare(dir, Podman.Rebuild.AGENT, false);
+        prepare(dir, org.fuin.porelo.runtime.container.Rebuild.AGENT, false);
 
         assertThat(String.join(" ", build()))
                 .contains("--build-arg")
@@ -268,7 +273,7 @@ class PreparationTest {
     @Test
     void discardingEverythingSaysSoToPodman(@TempDir Path dir) throws Exception {
 
-        prepare(dir, Podman.Rebuild.EVERYTHING, false);
+        prepare(dir, org.fuin.porelo.runtime.container.Rebuild.EVERYTHING, false);
 
         assertThat(build()).contains("--no-cache");
     }
@@ -299,7 +304,7 @@ class PreparationTest {
                         file,
                         "backend",
                         null,
-                        Podman.Rebuild.CACHED,
+                        org.fuin.porelo.runtime.container.Rebuild.CACHED,
                         true,
                         new PrintWriter(out, true));
 
@@ -324,7 +329,7 @@ class PreparationTest {
                         file,
                         "backend",
                         null,
-                        Podman.Rebuild.CACHED,
+                        org.fuin.porelo.runtime.container.Rebuild.CACHED,
                         true,
                         new PrintWriter(out, true));
 
@@ -345,7 +350,7 @@ class PreparationTest {
                         projectFile(dir),
                         "nowhere",
                         null,
-                        Podman.Rebuild.CACHED,
+                        org.fuin.porelo.runtime.container.Rebuild.CACHED,
                         true,
                         new PrintWriter(out, true));
 
@@ -358,7 +363,9 @@ class PreparationTest {
     void aPreviewBuildsNothingAtAll(@TempDir Path dir) throws Exception {
 
         // Somebody checking what a rebuild would cost must not pay it by asking.
-        assertThat(prepare(dir, Podman.Rebuild.EVERYTHING, true).outcome())
+        assertThat(
+                        prepare(dir, org.fuin.porelo.runtime.container.Rebuild.EVERYTHING, true)
+                                .outcome())
                 .isEqualTo(Preparation.Outcome.PREVIEWED);
 
         assertThat(build()).isEmpty();
@@ -372,7 +379,7 @@ class PreparationTest {
                         context(dir),
                         dir.resolve("nothing-here.yml"),
                         null,
-                        Podman.Rebuild.CACHED,
+                        org.fuin.porelo.runtime.container.Rebuild.CACHED,
                         false,
                         new PrintWriter(out, true));
 
@@ -384,10 +391,12 @@ class PreparationTest {
     void everyDepthSaysWhatItKeeps() {
 
         // A depth whose cost is not stated is the button people press once and then avoid.
-        for (final Podman.Rebuild rebuild : Podman.Rebuild.values()) {
+        for (final org.fuin.porelo.runtime.container.Rebuild rebuild :
+                org.fuin.porelo.runtime.container.Rebuild.values()) {
             assertThat(Preparation.describe(rebuild)).isNotBlank();
         }
-        assertThat(Preparation.describe(Podman.Rebuild.AGENT)).contains("keep the base image");
+        assertThat(Preparation.describe(org.fuin.porelo.runtime.container.Rebuild.AGENT))
+                .contains("keep the base image");
     }
 
     @Test
@@ -395,7 +404,7 @@ class PreparationTest {
 
         // A build takes minutes, and an interface showing nothing for that long is
         // indistinguishable from one that hung.
-        prepare(dir, Podman.Rebuild.CACHED, false);
+        prepare(dir, org.fuin.porelo.runtime.container.Rebuild.CACHED, false);
 
         assertThat(out.toString()).contains("building").contains("rebuild");
     }

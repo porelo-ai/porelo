@@ -151,12 +151,12 @@ final class TaskStartMethods {
                         : new PrintWriter(collected, true);
 
         final String asked = text(parameters, "rebuild");
-        final org.fuin.porelo.runtime.Podman.Rebuild rebuild;
+        final org.fuin.porelo.runtime.container.Rebuild rebuild;
         try {
             rebuild =
                     asked.isEmpty()
-                            ? org.fuin.porelo.runtime.Podman.Rebuild.CACHED
-                            : org.fuin.porelo.runtime.Podman.Rebuild.valueOf(asked);
+                            ? org.fuin.porelo.runtime.container.Rebuild.CACHED
+                            : org.fuin.porelo.runtime.container.Rebuild.valueOf(asked);
         } catch (IllegalArgumentException ex) {
             // Refused rather than defaulted: silently doing the cheapest thing when
             // somebody asked for the most expensive is the failure this whole feature
@@ -424,7 +424,7 @@ final class TaskStartMethods {
 
     static Map<String, Object> prepareRefused(
             final org.fuin.porelo.app.task.Preparation.Outcome outcome,
-            final org.fuin.porelo.runtime.Podman.Rebuild rebuild,
+            final org.fuin.porelo.runtime.container.Rebuild rebuild,
             final String detail) {
         return Map.of(
                 "outcome",

@@ -5,7 +5,6 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.ProjectSource;
-import org.fuin.porelo.runtime.Podman;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -54,7 +53,8 @@ public class TaskPrepareCommand implements Callable<Integer>, PoreloFactory.Cont
             description =
                     "How much to discard: ${COMPLETION-CANDIDATES}. Default:"
                             + " ${DEFAULT-VALUE}.")
-    private Podman.Rebuild rebuild = Podman.Rebuild.CACHED;
+    private org.fuin.porelo.runtime.container.Rebuild rebuild =
+            org.fuin.porelo.runtime.container.Rebuild.CACHED;
 
     @Option(names = "--dry-run", description = "Says what it would do and does nothing.")
     private boolean dryRun;

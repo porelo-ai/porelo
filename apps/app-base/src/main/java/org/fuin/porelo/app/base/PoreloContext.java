@@ -1254,6 +1254,61 @@ public record PoreloContext(
     }
 
     /**
+     * Returns the commands run in a task's container, from the runtime {@link #podman()} gives.
+     *
+     * @return The commands.
+     */
+    public org.fuin.porelo.runtime.container.TaskCommands commands() {
+        return podman().commands();
+    }
+
+    /**
+     * Returns the files of a task's container, from the runtime {@link #podman()} gives.
+     *
+     * @return The files.
+     */
+    public org.fuin.porelo.runtime.container.TaskFiles files() {
+        return podman().files();
+    }
+
+    /**
+     * Returns the agent's sessions in the tasks, from the runtime {@link #podman()} gives.
+     *
+     * @return The sessions.
+     */
+    public org.fuin.porelo.runtime.container.TaskSessions sessions() {
+        return podman().sessions();
+    }
+
+    /**
+     * Returns the tasks' images, from the runtime {@link #podman()} gives.
+     *
+     * @return The images.
+     */
+    public org.fuin.porelo.runtime.container.TaskImages images() {
+        return podman().images();
+    }
+
+    /**
+     * Returns what the container runtime is and gives, from the runtime {@link #podman()} gives.
+     *
+     * @return The facts.
+     */
+    public org.fuin.porelo.runtime.container.RuntimeFacts facts() {
+        return podman().facts();
+    }
+
+    /**
+     * Returns podman's own process ids of the tasks, for a caller that must enter a task's
+     * namespace.
+     *
+     * @return The process ids.
+     */
+    public org.fuin.porelo.runtime.PodmanProcesses processes() {
+        return podman();
+    }
+
+    /**
      * Returns the task runner.
      *
      * @return Runner.

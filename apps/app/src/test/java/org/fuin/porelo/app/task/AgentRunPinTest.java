@@ -72,7 +72,7 @@ class AgentRunPinTest {
                 final Map<String, String> environment,
                 final Path logFile,
                 final Duration timeout,
-                final org.fuin.porelo.runtime.Podman.@org.jspecify.annotations.Nullable Client
+                final org.fuin.porelo.runtime.container.@org.jspecify.annotations.Nullable RunClient
                         client) {
             throw new RunTimedOut(timeout);
         }

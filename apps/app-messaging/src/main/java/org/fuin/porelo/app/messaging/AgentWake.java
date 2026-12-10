@@ -58,7 +58,7 @@ public final class AgentWake {
          * @param container The task.
          * @return What it shows.
          */
-        org.fuin.porelo.runtime.Podman.Screen screen(String container);
+        org.fuin.porelo.runtime.container.Screen screen(String container);
 
         /**
          * Types a line, then Enter.
@@ -89,7 +89,7 @@ public final class AgentWake {
                 LOOK,
                 new Terminal() {
                     @Override
-                    public org.fuin.porelo.runtime.Podman.Screen screen(final String container) {
+                    public org.fuin.porelo.runtime.container.Screen screen(final String container) {
                         return context.podman().screen(container, 20, false);
                     }
 
@@ -643,7 +643,7 @@ public final class AgentWake {
 
     /** Whether the agent's screen shows it at rest, with no question to a person open. */
     private boolean rests(final String container, final AgentDefinition definition) {
-        final org.fuin.porelo.runtime.Podman.Screen screen = terminal.screen(container);
+        final org.fuin.porelo.runtime.container.Screen screen = terminal.screen(container);
         if (!screen.live()) {
             return false;
         }

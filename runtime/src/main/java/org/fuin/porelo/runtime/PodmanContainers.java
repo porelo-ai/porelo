@@ -7,11 +7,14 @@ import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.IdentityState;
 import org.fuin.porelo.runtime.container.TaskContainers;
 import org.fuin.porelo.wire.Sidecar;
+import org.jspecify.annotations.Nullable;
 
 /** The task containers as podman lists them, built from the same settings as its {@link Podman}. */
 final class PodmanContainers implements TaskContainers {
 
     private final PodmanSettings settings;
+
+    private final Podman podman;
 
     /**
      * Constructor with the settings of the runtime it lists for.
@@ -20,6 +23,42 @@ final class PodmanContainers implements TaskContainers {
      */
     PodmanContainers(final PodmanSettings settings) {
         this.settings = settings;
+        this.podman = new Podman(settings);
+    }
+
+    @Override
+    public String create(final ContainerDescription description) {
+        return podman.create(description);
+    }
+
+    @Override
+    public void start(final String container) {
+        podman.start(container);
+    }
+
+    @Override
+    public boolean stop(final String container) {
+        return podman.stop(container);
+    }
+
+    @Override
+    public @Nullable String remove(final String container) {
+        return podman.remove(container);
+    }
+
+    @Override
+    public @Nullable String forceRemove(final String container) {
+        return podman.forceRemove(container);
+    }
+
+    @Override
+    public boolean running(final String container) {
+        try {
+            return podman.pidOf(container).isPresent();
+        } catch (final NotATaskException ex) {
+            // A task name Porelo has no record of runs nothing of Porelo's.
+            return false;
+        }
     }
 
     /**

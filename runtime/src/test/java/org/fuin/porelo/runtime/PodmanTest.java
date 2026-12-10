@@ -246,7 +246,10 @@ class PodmanTest {
                         .build();
         assertThat(
                         podman.buildArguments(
-                                project, context, ImageLayers.none(), Podman.Rebuild.CACHED))
+                                project,
+                                context,
+                                ImageLayers.none(),
+                                org.fuin.porelo.runtime.container.Rebuild.CACHED))
                 .as("the quota and build thread hint must come from the same CPU limit")
                 .startsWith("podman", "build")
                 .doesNotContain("taskset")
@@ -273,7 +276,10 @@ class PodmanTest {
                         .build();
         assertThat(
                         podman.buildArguments(
-                                project, context, ImageLayers.none(), Podman.Rebuild.CACHED))
+                                project,
+                                context,
+                                ImageLayers.none(),
+                                org.fuin.porelo.runtime.container.Rebuild.CACHED))
                 .as("a CPU opt-out removes the build thread hint and build resource flags")
                 .startsWith("podman", "build")
                 .doesNotContain(
@@ -387,7 +393,12 @@ class PodmanTest {
                         + " mirror, http://me:secret@b.test/ubuntu/\n");
         final java.util.List<String> noted = new java.util.ArrayList<>();
 
-        podman.buildImage(PROJECT, context, ImageLayers.none(), Podman.Rebuild.CACHED, noted::add);
+        podman.buildImage(
+                PROJECT,
+                context,
+                ImageLayers.none(),
+                org.fuin.porelo.runtime.container.Rebuild.CACHED,
+                noted::add);
 
         assertThat(noted)
                 .containsExactly(
@@ -1090,16 +1101,20 @@ class PodmanTest {
     @Test
     void tellsALiveSessionFromAGoneOneAndFromOneThatCannotBeAsked() {
         runner.answering("has-session", "");
-        assertThat(podman.sessionState("box")).as("exit 0").isEqualTo(Podman.SessionState.ALIVE);
+        assertThat(podman.sessionState("box"))
+                .as("exit 0")
+                .isEqualTo(org.fuin.porelo.runtime.container.SessionState.ALIVE);
 
         runner.failing("has-session", 1, "no server running on /run/porelo-tmux/tmux");
-        assertThat(podman.sessionState("box")).as("exit 1").isEqualTo(Podman.SessionState.GONE);
+        assertThat(podman.sessionState("box"))
+                .as("exit 1")
+                .isEqualTo(org.fuin.porelo.runtime.container.SessionState.GONE);
 
         for (final int code : new int[] {2, 125, 126, 127}) {
             runner.failing("has-session", code, "");
             assertThat(podman.sessionState("box"))
                     .as("exit %d", code)
-                    .isEqualTo(Podman.SessionState.UNKNOWN);
+                    .isEqualTo(org.fuin.porelo.runtime.container.SessionState.UNKNOWN);
         }
     }
 
@@ -1125,7 +1140,7 @@ class PodmanTest {
         // attached.
         runner.answering("capture-pane", "older\n$ make test\n\u001b[32mok\u001b[0m\n\n\n");
 
-        final Podman.Screen screen = podman.screen("box", 2, true);
+        final org.fuin.porelo.runtime.container.Screen screen = podman.screen("box", 2, true);
 
         assertThat(screen.live()).isTrue();
         assertThat(screen.lines())
@@ -1163,7 +1178,7 @@ class PodmanTest {
     void aTaskWithoutATerminalSessionShowsNothingAndSaysSo() {
         runner.failing("capture-pane", 1, "can't find session: porelo");
 
-        final Podman.Screen screen = podman.screen("box", 5, false);
+        final org.fuin.porelo.runtime.container.Screen screen = podman.screen("box", 5, false);
 
         assertThat(screen.live()).isFalse();
         assertThat(screen.lines()).isEmpty();
@@ -1323,7 +1338,8 @@ class PodmanTest {
                                     List.of("agent"),
                                     directory.resolve("task.log"),
                                     java.time.Duration.ofSeconds(30),
-                                    new Podman.Client(exit, clients::add));
+                                    new org.fuin.porelo.runtime.container.RunClient(
+                                            exit, clients::add));
 
             assertThat(code).as("the waiter's code").isEqualTo(7);
         } finally {
@@ -1340,7 +1356,8 @@ class PodmanTest {
                         Podman.clientArguments(
                                 "porelo-p-fake",
                                 Map.of("TOKEN", "s3cret"),
-                                new Podman.Client(directory.resolve("exit"), process -> {}),
+                                new org.fuin.porelo.runtime.container.RunClient(
+                                        directory.resolve("exit"), process -> {}),
                                 podman.executeArguments(
                                         "porelo-p-fake",
                                         Map.of("TOKEN", "s3cret"),
@@ -1356,7 +1373,8 @@ class PodmanTest {
                         Podman.clientArguments(
                                 "porelo-p-fake",
                                 Map.of("A.B", "x"),
-                                new Podman.Client(directory.resolve("exit"), process -> {}),
+                                new org.fuin.porelo.runtime.container.RunClient(
+                                        directory.resolve("exit"), process -> {}),
                                 List.of("podman", "exec")))
                 .containsExactly("podman", "exec");
     }
@@ -1379,7 +1397,8 @@ class PodmanTest {
                                                     List.of("agent"),
                                                     directory.resolve("task.log"),
                                                     java.time.Duration.ofSeconds(2),
-                                                    new Podman.Client(exit, process -> {})))
+                                                    new org.fuin.porelo.runtime.container.RunClient(
+                                                            exit, process -> {})))
                     .isInstanceOf(RunTimedOut.class);
         } finally {
             System.clearProperty(Podman.NAMED);

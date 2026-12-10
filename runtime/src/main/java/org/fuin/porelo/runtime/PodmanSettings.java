@@ -139,4 +139,36 @@ record PodmanSettings(
                         : runtime,
                 Path.of("/proc"));
     }
+
+    /**
+     * Starts a runtime command as its own process, its output discarded, and waits for it. The
+     * program a test names in {@link Podman#NAMED} is started in place of podman, so a unit test
+     * never reaches the machine's own.
+     *
+     * @param arguments The command, the executable first.
+     * @param input File whose bytes go to its standard input, or {@code null} for none.
+     * @return Its exit code.
+     * @throws ContainerException If it cannot be started or the wait is interrupted.
+     */
+    int started(final List<String> arguments, final @Nullable Path input) {
+        final List<String> started = new ArrayList<>(arguments);
+        final String named = System.getProperty(Podman.NAMED);
+        if (named != null && !named.isBlank()) {
+            started.set(0, named);
+        }
+        final ProcessBuilder builder = new ProcessBuilder(started);
+        if (input != null) {
+            builder.redirectInput(input.toFile());
+        }
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        try {
+            return builder.start().waitFor();
+        } catch (java.io.IOException ex) {
+            throw new ContainerException("Cannot start " + started.getFirst(), ex);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ContainerException("Interrupted while waiting for " + started.getFirst(), ex);
+        }
+    }
 }

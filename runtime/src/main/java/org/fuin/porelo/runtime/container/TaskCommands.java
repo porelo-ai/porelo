@@ -1,0 +1,92 @@
+package org.fuin.porelo.runtime.container;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.runtime.PinnedBinary;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Runs commands in a task's container. Every call names the user it runs as; the caller gets a
+ * result, never a list of arguments.
+ */
+public interface TaskCommands {
+
+    /**
+     * Runs a command as the agent and waits for it.
+     *
+     * @param container Container name.
+     * @param environment Extra variables for this command only.
+     * @param command Program and arguments.
+     * @return What it printed and its exit code.
+     */
+    CommandResult ask(String container, Map<String, String> environment, List<String> command);
+
+    /**
+     * Runs a command as the container's root and waits for it, its output discarded.
+     *
+     * @param container Container name.
+     * @param command Program and arguments.
+     * @param input File whose bytes go to its standard input, or {@code null} for none.
+     * @return Its exit code.
+     */
+    int asRoot(String container, List<String> command, @Nullable Path input);
+
+    /**
+     * Runs a command as the container's root and waits for it, its output kept.
+     *
+     * @param container Container name.
+     * @param command Program and arguments.
+     * @return What it printed and its exit code.
+     */
+    CommandResult askAsRoot(String container, List<String> command);
+
+    /**
+     * Starts a command as the container's root and does not wait for it.
+     *
+     * @param container Container name.
+     * @param command Program and arguments.
+     * @return The exit code of the start itself.
+     */
+    int asRootDetached(String container, List<String> command);
+
+    /**
+     * Starts a command as a named user and does not wait for it.
+     *
+     * @param container Container name.
+     * @param user The user it runs as.
+     * @param command Program and arguments.
+     * @return The exit code of the start itself.
+     */
+    int asUserDetached(String container, String user, List<String> command);
+
+    /**
+     * Runs an unattended command as the agent, its output written to a file.
+     *
+     * @param container Container name.
+     * @param environment Extra variables for this command only.
+     * @param command Program and arguments.
+     * @param output File to write standard output and error into.
+     * @param timeout How long the command may run.
+     * @param client What a run's client leaves for whoever settles the run, or {@code null}.
+     * @return Exit code of the command.
+     */
+    int execute(
+            String container,
+            Map<String, String> environment,
+            List<String> command,
+            Path output,
+            Duration timeout,
+            @Nullable RunClient client);
+
+    /**
+     * Asks whether a program in the container is the one Porelo pinned.
+     *
+     * @param container Container name.
+     * @param name The program's name.
+     * @return The answer.
+     */
+    PinnedBinary.Answer pinnedBinary(String container, String name);
+}
