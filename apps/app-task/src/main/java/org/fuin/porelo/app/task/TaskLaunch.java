@@ -2992,7 +2992,7 @@ public final class TaskLaunch {
                     /** {@inheritDoc} */
                     @Override
                     public java.util.Optional<String> unsupportedPodman() {
-                        return context.podman().unsupportedVersion();
+                        return context.facts().unsupported();
                     }
 
                     /** {@inheritDoc} */
@@ -6085,8 +6085,7 @@ public final class TaskLaunch {
     public static void reapOrphans(PoreloContext context, String container) {
         // A task whose removal took its record runs nothing of Porelo's, and podman is asked about
         // a task by its recorded id alone: asking by the name refuses it as no task Porelo made.
-        if (context.recordedId(container) != null
-                && context.podman().pidOf(container).orElse(0L) > 0) {
+        if (context.recordedId(container) != null && context.containers().running(container)) {
             return;
         }
         TaskLifecycle.stopHelpers(context.paths().tasks().containerState(container));

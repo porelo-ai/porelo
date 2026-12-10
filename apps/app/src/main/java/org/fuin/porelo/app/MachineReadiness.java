@@ -1033,14 +1033,14 @@ public final class MachineReadiness {
         if (stale.isPresent()) {
             return Probe.missing(name, stale.get().problem(), stale.get().action());
         }
-        final java.util.Optional<String> tooOld = context.podman().unsupportedVersion();
+        final java.util.Optional<String> tooOld = context.facts().unsupported();
         return tooOld.isPresent()
                 ? Probe.missing(
                         name,
                         tooOld.get(),
                         "run 'podman version' as this user and fix what it reports; Porelo needs"
                                 + " podman 5 or newer")
-                : Probe.ok(name, context.podman().version());
+                : Probe.ok(name, context.facts().version());
     }
 
     /**

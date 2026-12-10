@@ -153,7 +153,7 @@ public final class TaskPanic {
                     continue;
                 }
                 final String id = context.recordedId(task);
-                if (id != null && context.podman().stop(id)) {
+                if (id != null && context.containers().stop(id)) {
                     stopped.add(new Stopped(task, 0, List.of()));
                 } else {
                     stopped.add(new Stopped(task, 0, List.of(task)));

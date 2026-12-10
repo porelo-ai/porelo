@@ -1193,7 +1193,7 @@ public final class AgentLogin {
             final boolean cancelled =
                     detached == null
                             && finished == null
-                            && ending.detach(() -> podman.pidOf(container).isPresent());
+                            && ending.detach(() -> podman.containers().running(container));
 
             // Let the watch finish before looking ourselves: a watch still asking the agent for the
             // credential while this asks it too made the second call fail now and then ("Call to

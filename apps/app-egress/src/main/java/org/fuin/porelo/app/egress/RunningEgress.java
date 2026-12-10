@@ -389,7 +389,7 @@ public final class RunningEgress {
                     Outcome.FAILED, "cannot narrow " + container + ": " + ex.getMessage());
         }
 
-        final java.util.Optional<Long> pid = context.podman().pidOf(container);
+        final java.util.Optional<Long> pid = context.processes().pidOf(container);
         if (pid.isPresent()) {
             final org.fuin.porelo.shield.EgressPolicy policy =
                     new org.fuin.porelo.shield.EgressPolicy(context.runner(), pid.get());

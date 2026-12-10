@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -117,5 +118,33 @@ public abstract class TaskContainersContract {
     void listsTheLoginContainersWithTheLabelAskedFor() {
         assertThat(machine().loginContainers(LOGIN_LABEL))
                 .containsExactly(Map.entry("porelo-login-1700000000000", "stub"));
+    }
+
+    @Test
+    void tellsARunningTaskFromAStoppedOneAndFromANameWithoutARecord() {
+        final TaskContainers machine = machine();
+
+        assertThat(machine.running("porelo-p-real")).isTrue();
+        assertThat(machine.running("porelo-p-stopped")).as("a stopped one runs nothing").isFalse();
+        assertThat(machine.running("porelo-p-fake")).as("not Porelo's to ask about").isFalse();
+    }
+
+    @Test
+    void createsAContainerAndGivesItsId() {
+        assertThat(machine().create(new ContainerDescription("porelo-p-new", "porelo/p")))
+                .isNotBlank();
+    }
+
+    @Test
+    void stopsARunningTask() {
+        assertThat(machine().stop("porelo-p-real")).isTrue();
+    }
+
+    @Test
+    void removingAContainerThatIsNotThereIsTheOutcomeAskedFor() {
+        final TaskContainers machine = machine();
+
+        assertThat(machine.forceRemove("999999")).isNull();
+        assertThat(machine.remove("999999")).isNull();
     }
 }

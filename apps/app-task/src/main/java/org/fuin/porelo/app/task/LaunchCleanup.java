@@ -370,7 +370,7 @@ final class LaunchCleanup {
                                 ownHelpers(),
                                 context.limits().machines(GateWiring.HELPER_GRACE),
                                 context.limits());
-        context.podman().remove(made);
+        context.containers().remove(made);
         if (context.containers().stateOf(made)
                 != org.fuin.porelo.runtime.container.ContainerState.ABSENT) {
             notices.notice(
@@ -511,7 +511,7 @@ final class LaunchCleanup {
             // runs, which it still is: the shell was an exec beside 'sleep infinity'. Not asked of
             // a task that only read: whatever it wrote is nothing it can hand on.
             final String held =
-                    !reading && exists && context.podman().pidOf(container).orElse(0L) > 0
+                    !reading && exists && context.containers().running(container)
                             ? new TaskControl(context).heldBy(container).phrase()
                             : null;
             if (held == null) {

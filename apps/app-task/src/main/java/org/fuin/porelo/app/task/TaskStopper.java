@@ -504,12 +504,12 @@ final class TaskStopper {
 
         @Nullable String refused = null;
         if (purge) {
-            refused = context.podman().remove(id);
+            refused = context.containers().remove(id);
         } else {
             if (running && first != null) {
                 first.run();
             }
-            context.podman().stop(id);
+            context.containers().stop(id);
         }
 
         // Taken again: a helper may have started another process while the container went. Only
@@ -868,7 +868,7 @@ final class TaskStopper {
             }
             if (reason != null && !retried && state == ContainerState.TERMINAL) {
                 retried = true;
-                reason = context.podman().forceRemove(id);
+                reason = context.containers().forceRemove(id);
                 continue;
             }
             if (System.nanoTime() >= deadline) {

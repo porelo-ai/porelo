@@ -838,7 +838,7 @@ public class TaskRunner {
      */
     public void reapOrphans(String container) {
 
-        if (podman.pidOf(container).orElse(0L) > 0) {
+        if (podman.containers().running(container)) {
             // Still running, with or without an attached shell. Its helpers belong to it.
             return;
         }

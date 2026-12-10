@@ -31,7 +31,7 @@ class PodmanDependentsTest {
     private static final String PODMAN = RUNTIME + ".Podman";
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 34;
+    private static final int FROZEN_BOUND = 29;
 
     /** The top-level classes that depend on the runtime today: they only go. */
     private static final Set<String> FROZEN =
@@ -42,7 +42,6 @@ class PodmanDependentsTest {
                     "org.fuin.porelo.app.base.ScreenFile",
                     "org.fuin.porelo.app.base.TaskCertificates",
                     "org.fuin.porelo.app.base.TaskRunner",
-                    "org.fuin.porelo.app.egress.RunningEgress",
                     "org.fuin.porelo.app.gate.CheckoutApproval",
                     "org.fuin.porelo.app.messaging.AgentWake",
                     "org.fuin.porelo.app.model.AgentEnding",
@@ -54,13 +53,9 @@ class PodmanDependentsTest {
                     "org.fuin.porelo.app.project.ProjectDeletion",
                     "org.fuin.porelo.app.project.Prune",
                     "org.fuin.porelo.app.task.GateWiring",
-                    "org.fuin.porelo.app.task.LaunchCleanup",
                     "org.fuin.porelo.app.task.Preparation",
-                    "org.fuin.porelo.app.task.RunEndedReading",
                     "org.fuin.porelo.app.task.TaskAttachCommand",
                     "org.fuin.porelo.app.task.TaskImageSettings",
-                    "org.fuin.porelo.app.task.TaskLaunch",
-                    "org.fuin.porelo.app.task.TaskPanic",
                     "org.fuin.porelo.app.task.TaskResumeCommand",
                     "org.fuin.porelo.app.task.TaskResumer",
                     "org.fuin.porelo.app.task.TaskRunCommand",

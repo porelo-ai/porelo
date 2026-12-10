@@ -241,7 +241,7 @@ final class TaskResumer {
         }
         recorded = buildsWatched(recorded);
         if (recorded.helpers().isEmpty()) {
-            context.podman().start(container);
+            context.containers().start(container);
             context.tasks().trustCertificates(container);
             return new Resumed(
                     Outcome.NO_HELPERS_RECORDED, 0, 0, null, logs, List.copyOf(problems), restored);
@@ -275,12 +275,14 @@ final class TaskResumer {
         // the broker started for it ran on with no poststop hook ever coming to reap it.
         boolean containerStarted = false;
         try {
-            context.podman().start(container);
+            context.containers().start(container);
             containerStarted = true;
             context.tasks().trustCertificates(container);
             context.tasks().startScreenWriter(container);
 
-            final long pid = context.podman().pidOf(container).orElse(0L);
+            // The process id, not only whether it runs: the helpers after the start enter its
+            // namespace by it.
+            final long pid = context.processes().pidOf(container).orElse(0L);
             if (pid <= 0) {
                 problems.add("the container did not come up; see " + state);
                 return new Resumed(
@@ -381,7 +383,7 @@ final class TaskResumer {
         }
         // Checked: a stop podman refused was reported as done, and the resume said nothing of the
         // task was left running while its container was.
-        if (containerStarted && !context.podman().stop(container)) {
+        if (containerStarted && !context.containers().stop(container)) {
             problems.add(container + " could not be stopped and may still run");
             clean = false;
         }

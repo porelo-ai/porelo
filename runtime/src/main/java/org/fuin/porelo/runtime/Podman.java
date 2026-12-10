@@ -960,62 +960,16 @@ public class Podman implements PodmanProcesses {
      * @return Container id.
      */
     public String create(ContainerDescription specification) {
-        final List<String> arguments = new ArrayList<>(List.of("create"));
-        arguments.addAll(PodmanArguments.create(specification));
-        // The arguments name the variables; the values travel in this process's environment, where
-        // they are not world-readable. The two halves come from the same object so neither can be
-        // sent without the other.
-        return runner.runOrFail(
-                        podman(arguments.toArray(String[]::new))
-                                .withEnvironment(specification.environment()))
-                .trimmedOutput();
+        return containers().create(specification);
     }
 
     /**
-     * Starts a created container.
-     *
-     * <p>This is where {@link LoopbackMapping} has to be applied - podman builds the pasta command
-     * line here and nowhere else - and it is applied to every start rather than to the one in
-     * {@code task start}, so that a task started again later comes up with the same networking as
-     * one that never stopped. A gate the container cannot reach only shows up as a push that hangs.
+     * Starts a created container, with Porelo's own network configuration.
      *
      * @param container Container name or id.
      */
     public void start(String container) {
-        // In a scope of its own: 'podman start' leaves the container's monitor (conmon), its
-        // network and whatever the hooks start in the caller's control group, and a monitor that
-        // dies takes the container with it - measured, when the caller was the daemon and the
-        // daemon was stopped.
-        final Command start = withNetworkConfiguration(podman("start", target(container)));
-        runner.runOrFail(
-                new Command(
-                        org.fuin.porelo.core.process.Scope.around(
-                                "porelo " + container, start.arguments()),
-                        start.workingDirectory(),
-                        start.environment(),
-                        start.input()));
-    }
-
-    /**
-     * Returns the command with Porelo's own network configuration in its environment, writing that
-     * configuration first.
-     *
-     * <p>Written on every start rather than once at setup: the file belongs to this build of
-     * Porelo, and an operator who upgraded would otherwise keep whatever the older one left behind.
-     *
-     * @param command Command to run.
-     * @return The command, unchanged when there is no configuration to apply.
-     */
-    private Command withNetworkConfiguration(Command command) {
-        if (networkConfiguration == null) {
-            return command;
-        }
-        LoopbackMapping.write(networkConfiguration);
-        return new Command(
-                command.arguments(),
-                command.workingDirectory(),
-                Map.of(LoopbackMapping.VARIABLE, networkConfiguration.toString()),
-                command.input());
+        containers().start(container);
     }
 
     /**
@@ -1154,77 +1108,31 @@ public class Podman implements PodmanProcesses {
     /**
      * Stops a container without removing it.
      *
-     * <p>A stopped container keeps its filesystem, so the task's workspace and everything the agent
-     * did in it survive and can be resumed. Removing it is a separate decision.
-     *
      * @param container Container name or id.
-     * @return Whether podman said it stopped; a stop it refused leaves the container as it was.
+     * @return Whether podman said it stopped.
      */
     public boolean stop(String container) {
-        return runner.run(
-                        podman(
-                                "stop",
-                                "--time",
-                                String.valueOf(stopGrace(limits.get())),
-                                target(container)))
-                .successful();
+        return containers().stop(container);
     }
 
     /**
-     * Stops a container, then removes it. Neither step fails the caller: this runs on the way out,
-     * where a container that is already gone is the desired state, not a problem.
+     * Stops a container, then removes it.
      *
      * @param container Container name or id.
-     * @return Why the runtime refused the removal, or {@code null} when it removed the container or
-     *     found none.
+     * @return Why the runtime refused the removal, or {@code null}.
      */
     public @Nullable String remove(String container) {
-        final String id = target(container);
-        runner.run(podman("stop", "--time", String.valueOf(stopGrace(limits.get())), id));
-        return forceRemove(id);
+        return containers().remove(container);
     }
 
     /**
      * Removes a container, running or not, without stopping it first.
      *
-     * <p>The stop's own cleanup of the container can still run beside a removal, which then loses
-     * the race; asked again once that cleanup is over, the runtime removes it.
-     *
      * @param container Container name or id.
-     * @return Why the runtime refused, in Porelo's words, or {@code null} when it removed the
-     *     container or found none.
+     * @return Why the runtime refused, or {@code null}.
      */
     public @Nullable String forceRemove(String container) {
-        final CommandResult result = runner.run(podman("rm", "--force", target(container)));
-        if (result.successful() || result.standardError().contains("no such container")) {
-            return null;
-        }
-        return refusal(result);
-    }
-
-    /**
-     * The runtime's reasons a removal can be refused for, in its own fixed wording, so a refusal
-     * names one of them without repeating a line the runtime printed, which may hold anything.
-     */
-    private static final List<String> REMOVAL_REFUSALS =
-            List.of(
-                    "container state improper",
-                    "dependent containers",
-                    "is being removed",
-                    "is locked",
-                    "is in use",
-                    "device or resource busy");
-
-    /** Says a refused removal in Porelo's own words: the exit code and a known reason. */
-    private static String refusal(CommandResult result) {
-        final String said = result.standardError();
-        return "the runtime refused its removal, exit "
-                + result.exitCode()
-                + REMOVAL_REFUSALS.stream()
-                        .filter(said::contains)
-                        .findFirst()
-                        .map(reason -> ": " + reason)
-                        .orElse("");
+        return containers().forceRemove(container);
     }
 
     /**

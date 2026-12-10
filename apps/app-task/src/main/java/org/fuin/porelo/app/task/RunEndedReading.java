@@ -63,7 +63,7 @@ final class RunEndedReading {
             return true;
         }
         final Optional<java.util.List<java.util.List<String>>> processes =
-                context.podman().processes(container);
+                context.processes().processes(container);
         return processes.isEmpty()
                 || processes.get().stream().anyMatch(words -> runsBinary(words, binary));
     }

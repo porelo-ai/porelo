@@ -45,11 +45,14 @@ class PodmanContainersTest extends TaskContainersContract {
                 "{{.Names}}\t{{index .Labels \"" + LOGIN_LABEL + "\"}}", loginLines.toString());
         runner.answering("{{.ID}}\t{{.State}}", states.toString());
         for (final Row row : rows) {
+            runner.answering("{{.State.Pid}} " + row.id(), row.running() ? "4242" : "0");
             runner.answering("{{.State.Status}} " + row.id(), row.running() ? "running" : "exited");
             runner.answering("{{.Id}} " + row.id(), row.id());
         }
         runner.failing("{{.State.Status}}", 125, "Error: no such container");
         runner.failing("{{.Id}}", 125, "Error: no such container");
+        runner.failing("rm --force", 125, "Error: no such container");
+        runner.answering(" create ", "c0ffee");
         runner.answering("--format {{.Names}}", names.toString());
         return new Podman(runner).recognizing(recorded::get).containers();
     }

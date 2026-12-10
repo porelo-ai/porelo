@@ -604,7 +604,7 @@ public final class ProjectDeletion {
         final List<String> removed = new ArrayList<>();
         for (final ContainerSummary row : unlisted) {
             final String id = Objects.requireNonNull(row.id());
-            final String refused = context.podman().remove(id);
+            final String refused = context.containers().remove(id);
             if (refused != null
                     || context.containers().stateOf(id)
                             != org.fuin.porelo.runtime.container.ContainerState.ABSENT) {
