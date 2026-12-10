@@ -31,7 +31,7 @@ class PodmanDependentsTest {
     private static final String PODMAN = RUNTIME + ".Podman";
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 60;
+    private static final int FROZEN_BOUND = 34;
 
     /** The top-level classes that depend on the runtime today: they only go. */
     private static final Set<String> FROZEN =
@@ -41,61 +41,35 @@ class PodmanDependentsTest {
                     "org.fuin.porelo.app.base.PoreloContext",
                     "org.fuin.porelo.app.base.ScreenFile",
                     "org.fuin.porelo.app.base.TaskCertificates",
-                    "org.fuin.porelo.app.base.TaskHistory",
-                    "org.fuin.porelo.app.base.TaskIdentities",
-                    "org.fuin.porelo.app.base.TaskReservations",
                     "org.fuin.porelo.app.base.TaskRunner",
                     "org.fuin.porelo.app.egress.RunningEgress",
                     "org.fuin.porelo.app.gate.CheckoutApproval",
-                    "org.fuin.porelo.app.gate.MachineTaskRights",
                     "org.fuin.porelo.app.messaging.AgentWake",
-                    "org.fuin.porelo.app.messaging.MessageWatch",
-                    "org.fuin.porelo.app.messaging.TaskRoomSweep",
                     "org.fuin.porelo.app.model.AgentEnding",
                     "org.fuin.porelo.app.model.AgentWaiting",
                     "org.fuin.porelo.app.model.HandIns",
                     "org.fuin.porelo.app.model.ProjectInventory",
-                    "org.fuin.porelo.app.model.ProjectNames",
-                    "org.fuin.porelo.app.model.TaskCandidates",
-                    "org.fuin.porelo.app.model.TaskInventory",
-                    "org.fuin.porelo.app.model.TaskNames",
                     "org.fuin.porelo.app.model.TaskSession",
-                    "org.fuin.porelo.app.model.TaskTarget",
                     "org.fuin.porelo.app.model.UnhandedWork",
                     "org.fuin.porelo.app.project.ProjectDeletion",
                     "org.fuin.porelo.app.project.Prune",
-                    "org.fuin.porelo.app.task.AgentRun",
-                    "org.fuin.porelo.app.task.CallerKeyClaims",
                     "org.fuin.porelo.app.task.GateWiring",
                     "org.fuin.porelo.app.task.LaunchCleanup",
                     "org.fuin.porelo.app.task.Preparation",
-                    "org.fuin.porelo.app.task.PullRequestPins",
                     "org.fuin.porelo.app.task.RunEndedReading",
-                    "org.fuin.porelo.app.task.RunLimitWatch",
                     "org.fuin.porelo.app.task.TaskAttachCommand",
-                    "org.fuin.porelo.app.task.TaskBranch",
-                    "org.fuin.porelo.app.task.TaskBringBack",
-                    "org.fuin.porelo.app.task.TaskControl",
                     "org.fuin.porelo.app.task.TaskImageSettings",
                     "org.fuin.porelo.app.task.TaskLaunch",
-                    "org.fuin.porelo.app.task.TaskLogsCommand",
                     "org.fuin.porelo.app.task.TaskPanic",
-                    "org.fuin.porelo.app.task.TaskPrepareCommand",
-                    "org.fuin.porelo.app.task.TaskRefresh",
                     "org.fuin.porelo.app.task.TaskResumeCommand",
                     "org.fuin.porelo.app.task.TaskResumer",
                     "org.fuin.porelo.app.task.TaskRunCommand",
                     "org.fuin.porelo.app.task.TaskStopper",
-                    "org.fuin.porelo.app.task.WorkspaceSetup",
                     "org.fuin.porelo.app.vault.AgentLogin",
-                    "org.fuin.porelo.app.vault.VaultLockCommand",
-                    "org.fuin.porelo.app.vault.VaultPassphraseCommand",
                     "org.fuin.porelo.daemon.AgentMethods",
                     "org.fuin.porelo.daemon.PoreloDaemon",
-                    "org.fuin.porelo.daemon.ReviewParts",
                     "org.fuin.porelo.daemon.TaskLifecycleMethods",
-                    "org.fuin.porelo.daemon.TaskLogMethods",
-                    "org.fuin.porelo.daemon.TaskStartMethods");
+                    "org.fuin.porelo.daemon.TaskLogMethods");
 
     /** A known dependent, which the rule must find. */
     private static final String KNOWN_HIT = "org.fuin.porelo.app.base.PoreloContext";
