@@ -13,14 +13,19 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
@@ -170,6 +175,34 @@ class InstalledServiceTest {
             parameters.put("lines", lines);
             parameters.put("end", end);
             return call("org.fuin.porelo.Ledger1.Echo", parameters, token, false);
+        }
+
+        Map<String, Object> hold(final String tag, final String gate, final Path journal) {
+            return call("org.fuin.porelo.Ledger1.Hold", held(tag, gate, journal), null, false);
+        }
+
+        List<Map<String, Object>> holdMore(
+                final String tag,
+                final String gate,
+                final Path journal,
+                final boolean write,
+                final Duration eachReply) {
+            return callMore(
+                    "org.fuin.porelo.Ledger1.Hold",
+                    held(tag, gate, journal),
+                    null,
+                    write,
+                    eachReply,
+                    1);
+        }
+
+        private static Map<String, Object> held(
+                final String tag, final String gate, final Path journal) {
+            final Map<String, Object> parameters = parameters(API, null);
+            parameters.put("tag", tag);
+            parameters.put("gate", gate);
+            parameters.put("journal", journal.toString());
+            return parameters;
         }
 
         @Override
@@ -637,6 +670,160 @@ class InstalledServiceTest {
         } finally {
             log.removeHandler(blocking);
             release.countDown();
+        }
+    }
+
+    // Harm: two callers put their questions on the adapter's one connection at once; their replies
+    // mix, the read fails, and the adapter is ended under both.
+    @Test
+    void aSecondCallerWaitsUntilTheFirstHasItsAnswerAndEachGetsItsOwn() throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final Path gate = directory.resolve("gate");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            final FutureTask<Map<String, Object>> first =
+                    new FutureTask<>(() -> ledger.hold("first", gate.toString(), journal));
+            Thread.ofPlatform().daemon().start(first);
+            awaitJournal(journal, "received first");
+            final FutureTask<Map<String, Object>> second =
+                    new FutureTask<>(() -> ledger.hold("second", "", journal));
+            awaitWaiting(Thread.ofVirtual().start(second));
+
+            assertThat(journal(journal))
+                    .as("the second question is not out while the first is held")
+                    .containsExactly("received first");
+            Files.createFile(gate);
+
+            assertThat(first.get(60, TimeUnit.SECONDS))
+                    .as("the first caller gets its own answer")
+                    .containsEntry("tag", "first");
+            assertThat(second.get(60, TimeUnit.SECONDS))
+                    .as("the second caller gets its own answer")
+                    .containsEntry("tag", "second");
+            assertThat(journal(journal))
+                    .as("the adapter had one question out at a time")
+                    .containsExactly(
+                            "received first",
+                            "answered first",
+                            "received second",
+                            "answered second");
+            assertThat(pids(journal)).as("on one adapter, never ended").hasSize(1);
+        }
+    }
+
+    // Harm: a close that ends a hung call let the caller waiting behind it start the adapter again,
+    // and that process outlived the service that was closed.
+    @Test
+    void aCallerWaitingWhileTheServiceIsClosedStartsNoAdapterAgain() throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final Path gate = directory.resolve("never-opened");
+        final Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+        try {
+            final FutureTask<Map<String, Object>> first =
+                    new FutureTask<>(() -> ledger.hold("first", gate.toString(), journal));
+            Thread.ofPlatform().daemon().start(first);
+            awaitJournal(journal, "received first");
+            final FutureTask<Map<String, Object>> second =
+                    new FutureTask<>(() -> ledger.hold("second", "", journal));
+            awaitWaiting(Thread.ofVirtual().start(second));
+
+            ledger.close();
+
+            assertThatThrownBy(() -> first.get(60, TimeUnit.SECONDS))
+                    .as("the held call ends with the service")
+                    .isInstanceOf(java.util.concurrent.ExecutionException.class);
+            assertThatThrownBy(() -> second.get(60, TimeUnit.SECONDS))
+                    .as("the waiting call is refused, not sent on a new adapter")
+                    .isInstanceOf(java.util.concurrent.ExecutionException.class);
+            assertThat(journal(journal))
+                    .as("no adapter was started again after the close")
+                    .containsExactly("received first");
+        } finally {
+            ledger.close();
+        }
+    }
+
+    // Harm: a read that times out ends the adapter under a write waiting behind it, and the write,
+    // never sent, is taken as Unknown.
+    @Test
+    void aReadThatTimesOutBesideAWaitingWriteLeavesTheWriteAnsweredOnTheRestartedAdapter()
+            throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final Path gate = directory.resolve("never-opened");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            final FutureTask<List<Map<String, Object>>> read =
+                    new FutureTask<>(
+                            () ->
+                                    ledger.holdMore(
+                                            "read",
+                                            gate.toString(),
+                                            journal,
+                                            false,
+                                            Duration.ofSeconds(2)));
+            Thread.ofPlatform().daemon().start(read);
+            awaitJournal(journal, "received read");
+            final FutureTask<List<Map<String, Object>>> write =
+                    new FutureTask<>(
+                            () ->
+                                    ledger.holdMore(
+                                            "write", "", journal, true, Duration.ofSeconds(30)));
+            awaitWaiting(Thread.ofVirtual().start(write));
+
+            assertThatThrownBy(() -> read.get(60, TimeUnit.SECONDS))
+                    .as("the read is refused at its own limit")
+                    .isInstanceOf(ExecutionException.class)
+                    .cause()
+                    .isInstanceOf(BuildReaderException.class)
+                    .hasMessageContaining("did not answer within 2 seconds");
+            assertThat(write.get(60, TimeUnit.SECONDS))
+                    .as("the write is sent and answered, never Unknown")
+                    .singleElement()
+                    .satisfies(reply -> assertThat(reply).containsEntry("tag", "write"));
+            assertThat(journal(journal))
+                    .as("the write reached the adapter only after the read was given up")
+                    .containsExactly("received read", "received write", "answered write");
+            assertThat(pids(journal))
+                    .as("the adapter was ended once, and the write answered by the restarted one")
+                    .hasSize(2);
+        }
+    }
+
+    /** The journal's lines without the process id that heads each. */
+    private static List<String> journal(final Path journal) throws IOException {
+        if (!Files.exists(journal)) {
+            return List.of();
+        }
+        return Files.readAllLines(journal).stream()
+                .map(line -> line.substring(line.indexOf(' ') + 1))
+                .toList();
+    }
+
+    /** The distinct process ids that wrote to the journal. */
+    private static Set<String> pids(final Path journal) throws IOException {
+        return Files.readAllLines(journal).stream()
+                .map(line -> line.substring(0, line.indexOf(' ')))
+                .collect(Collectors.toSet());
+    }
+
+    private static void awaitJournal(final Path journal, final String line) throws Exception {
+        final long until = System.nanoTime() + 30_000_000_000L;
+        while (!journal(journal).contains(line)) {
+            if (System.nanoTime() > until) {
+                throw new AssertionError("the adapter never wrote '" + line + "'");
+            }
+            Thread.sleep(20);
+        }
+    }
+
+    /** Waits until a caller is parked or done, so that its call has begun. */
+    private static void awaitWaiting(final Thread caller) throws InterruptedException {
+        final long until = System.nanoTime() + 10_000_000_000L;
+        while (caller.getState() != Thread.State.WAITING
+                && caller.getState() != Thread.State.TERMINATED
+                && System.nanoTime() < until) {
+            Thread.sleep(20);
         }
     }
 

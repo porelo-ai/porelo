@@ -1,0 +1,2 @@
+title: An installed adapter's connection takes one call at a time, so a second caller waits for the first call's answer instead of mixing replies with it, and a read that fails beside a waiting write no longer leaves that write answered Unknown
+type: fixed

@@ -1,5 +1,11 @@
 package org.fuin.porelo.build.api;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -17,7 +23,9 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
  * more}: {@code n} from 1 to {@code replies}, waiting {@code pause} milliseconds before each reply
  * after the first; {@code Echo} writes {@code lines} lines to its standard error before it answers,
  * each {@code pad} times {@code x} and {@code times} times {@code text}, the last without its line
- * end when {@code end} is false.
+ * end when {@code end} is false; {@code Hold} writes {@code <pid> received <tag>} to the file
+ * {@code journal}, waits until the file {@code gate} exists (at once when {@code gate} is empty),
+ * writes {@code <pid> answered <tag>} and answers its {@code tag}.
  */
 public final class FakeLedgerAdapter implements BuildReader {
 
@@ -48,6 +56,8 @@ public final class FakeLedgerAdapter implements BuildReader {
                     + " -> (n: int)\n"
                     + "method Echo(api: string, token: ?string, text: string, pad: int, times: int,"
                     + " lines: int, end: bool) -> ()\n"
+                    + "method Hold(api: string, token: ?string, tag: string, gate: string,"
+                    + " journal: string) -> (tag: string)\n"
                     + "error Broken(detail: string)\n";
 
     /** The service as an adapter's kit would register it. */
@@ -130,8 +140,45 @@ public final class FakeLedgerAdapter implements BuildReader {
                                 System.err.flush();
                                 replies.last(Map.of());
                             });
+                    server.method(
+                            LEDGER.varlinkInterface(),
+                            "Hold",
+                            (parameters, replies) -> {
+                                final String tag = String.valueOf(parameters.get("tag"));
+                                final String gate = String.valueOf(parameters.get("gate"));
+                                final Path journal =
+                                        Path.of(String.valueOf(parameters.get("journal")));
+                                journal(journal, "received " + tag);
+                                final long until = System.nanoTime() + 60_000_000_000L;
+                                while (!gate.isEmpty()
+                                        && !Files.exists(Path.of(gate))
+                                        && System.nanoTime() < until) {
+                                    try {
+                                        Thread.sleep(20);
+                                    } catch (InterruptedException ex) {
+                                        Thread.currentThread().interrupt();
+                                        return;
+                                    }
+                                }
+                                journal(journal, "answered " + tag);
+                                replies.last(Map.of("tag", tag));
+                            });
                 }
             };
+
+    /** Writes one line, headed by this process's id, to the end of a journal. */
+    private static synchronized void journal(final Path journal, final String line) {
+        try {
+            Files.writeString(
+                    journal,
+                    ProcessHandle.current().pid() + " " + line + "\n",
+                    StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND);
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
 
     /**
      * Runs the fake as an adapter executable.

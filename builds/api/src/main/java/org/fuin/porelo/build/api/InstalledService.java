@@ -24,7 +24,13 @@ import org.jspecify.annotations.Nullable;
 /**
  * One installed adapter, started for one service: found in Porelo's catalog of installed adapters
  * by the service it offers, started on an owner-only socket, checked only for naming that service,
- * asked, and started again at the next question once its process has ended. One caller at a time.
+ * asked, and started again at the next question once its process has ended.
+ *
+ * <p>One question at a time on its one connection: a caller that asks while another's {@link #call}
+ * or {@link #callMore} is out waits until that call has its answer or has failed, and is then
+ * asked, on an adapter started again when the call before ended it. The wait has no limit of its
+ * own, since the call it waits for is bounded by its own limit; {@link #close()} does not wait, and
+ * a caller still waiting then is refused.
  *
  * <p>Lookup: of the usable adapters in the catalog whose describe names the service, the one named
  * by {@code implementation} is taken; with none named, the only one is taken. Refused, before

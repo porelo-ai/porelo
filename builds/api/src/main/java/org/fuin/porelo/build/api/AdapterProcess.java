@@ -17,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.wire.ChosenEnvironment;
@@ -31,7 +32,12 @@ import org.jspecify.annotations.Nullable;
  * started again at the next question once its process has ended.
  *
  * <p>Shared by the build and the review client, so both start, bound and end an adapter alike. One
- * caller at a time: a question and its answer share one connection.
+ * question at a time: a question and its answer share one connection, so a second caller waits
+ * until the first has its answer or has failed, and is then asked, on an adapter started again when
+ * the first ended it. The wait has no limit of its own: the call it waits for is bounded by its own
+ * limit, and an adapter that does not answer is ended at it. {@link #close()} does not wait, so an
+ * adapter whose call hangs can still be ended; that call then fails as a broken connection, and a
+ * caller waiting behind it is refused the same way rather than starting the adapter again.
  */
 final class AdapterProcess implements AutoCloseable {
 
@@ -65,10 +71,26 @@ final class AdapterProcess implements AutoCloseable {
 
     private final Handshake handshake;
 
-    private Running running;
+    /**
+     * Held across a question, from the check whether the adapter must be started again to its last
+     * reply read; a {@link ReentrantLock}, since a caller may run on a virtual thread.
+     */
+    private final ReentrantLock asking = new ReentrantLock();
 
-    /** Set when an answer broke off or could not be read: the connection holds no next answer. */
+    /** Replaced only under {@link #asking}; read without it by {@link #close()}. */
+    private volatile Running running;
+
+    /**
+     * Set when an answer broke off or could not be read: the connection holds no next answer.
+     * Guarded by {@link #asking}.
+     */
     private boolean dead;
+
+    /**
+     * Set first by {@link #close()}: a caller that waited for the lock while the adapter was closed
+     * is refused rather than starting it again, so no process outlives the close.
+     */
+    private volatile boolean closed;
 
     /** The distinct tokens lent to the adapter, the oldest first; guarded by itself. */
     private final LinkedHashSet<String> lent = new LinkedHashSet<>();
@@ -213,8 +235,26 @@ final class AdapterProcess implements AutoCloseable {
         }
     }
 
-    /** Puts one question to the adapter, ending it when the connection holds no next answer. */
+    /**
+     * Puts one question to the adapter, ending it when the connection holds no next answer; a
+     * caller waits here while another's question is out.
+     */
     private <T> T ask(final String method, final Function<VarlinkClient, T> question) {
+        asking.lock();
+        try {
+            return askAlone(method, question);
+        } finally {
+            asking.unlock();
+        }
+    }
+
+    /** As {@link #ask}, with {@link #asking} held. */
+    private <T> T askAlone(final String method, final Function<VarlinkClient, T> question) {
+        if (closed) {
+            throw new VarlinkException(
+                    "the adapter was closed before " + method + " was asked",
+                    new IllegalStateException("closed"));
+        }
         if (dead || !running.process().isAlive()) {
             // Killed for not answering in time, gone by itself, or left mid-answer: one that cannot
             // answer now must not leave every later question unanswered or read a stale answer.
@@ -222,6 +262,14 @@ final class AdapterProcess implements AutoCloseable {
             ended(running.process());
             running = start();
             dead = false;
+            if (closed) {
+                // Closed while it started: the close ended the process before this one.
+                broken(running);
+                closeQuietly(running.client());
+                throw new VarlinkException(
+                        "the adapter was closed before " + method + " was asked",
+                        new IllegalStateException("closed"));
+            }
         }
         final Running asked = running;
         try {
@@ -257,8 +305,10 @@ final class AdapterProcess implements AutoCloseable {
 
     @Override
     public void close() {
-        final Process process = running.process();
-        closeQuietly(running.client());
+        closed = true;
+        final Running ending = running;
+        final Process process = ending.process();
+        closeQuietly(ending.client());
         process.destroy();
         try {
             if (!process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS)) {
