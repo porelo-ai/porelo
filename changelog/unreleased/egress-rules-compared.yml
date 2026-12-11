@@ -1,0 +1,2 @@
+title: A task's start and every resume compare the egress rules loaded in its network namespace with the ones Porelo prepared, before any helper serves its agent; rules that differ, a missing record or a task not found running refuse with exit 70 (egress_rules_differ), each difference named on a line of its own and in the task's hooks.log, and the task is stopped
+type: security

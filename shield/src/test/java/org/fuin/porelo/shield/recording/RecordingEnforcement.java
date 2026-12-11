@@ -35,11 +35,20 @@ public final class RecordingEnforcement implements EgressEnforcement {
     /** Why rebuilding a handle fails, or {@code null} when it does not. */
     public @Nullable String lost;
 
+    /**
+     * What rebuilding a handle throws as the runtime's own failure, such as a container runtime
+     * that could not answer, or {@code null} when it does not.
+     */
+    public @Nullable RuntimeException failing;
+
     /** What runs as a handle takes a destination back, after it is recorded; may throw. */
     public @Nullable Runnable withdrawing;
 
     /** What {@link Enforced#verify} answers. */
     public List<String> differences = List.of();
+
+    /** Why a handle's verify fails, or {@code null} when it answers {@link #differences}. */
+    public @Nullable String unverifiable;
 
     /** How long a probe may run. */
     public Duration deadline = Duration.ofSeconds(6);
@@ -67,7 +76,7 @@ public final class RecordingEnforcement implements EgressEnforcement {
     @Override
     public Prepared prepare(final Path state, final EgressRules rules) {
         calls.add("prepare " + state.getFileName());
-        return new Prepared(state.resolve("ruleset.nft"), state.resolve("dns.conf"));
+        return new Prepared(state.resolve("ruleset.nft"), state.resolve("dns.conf"), rules);
     }
 
     @Override
@@ -76,6 +85,10 @@ public final class RecordingEnforcement implements EgressEnforcement {
         final String why = lost;
         if (why != null) {
             throw new EnforcementException(why);
+        }
+        final RuntimeException failure = failing;
+        if (failure != null) {
+            throw failure;
         }
         if (!running) {
             return Optional.empty();
@@ -104,9 +117,24 @@ public final class RecordingEnforcement implements EgressEnforcement {
                     @Override
                     public List<String> verify(final EgressRules rules) {
                         calls.add("verify " + container);
-                        return differences;
+                        return verified();
+                    }
+
+                    @Override
+                    public List<String> verify(final Path recordedRules) {
+                        calls.add("verify " + container + " " + recordedRules.getFileName());
+                        return verified();
                     }
                 });
+    }
+
+    /** What a handle's verify answers: {@link #differences}, or the failure a test chose. */
+    private List<String> verified() {
+        final String why = unverifiable;
+        if (why != null) {
+            throw new EnforcementException(why);
+        }
+        return differences;
     }
 
     @Override

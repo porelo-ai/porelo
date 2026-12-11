@@ -199,10 +199,18 @@ public class TaskRunner {
      * container that was created but failed to start. Returning it would leave that container
      * behind, because the failure happens before the return.
      *
+     * <p>It ends once the container runs, before anything enters it: the caller compares the rules
+     * the hook loaded with the ones returned, and only then calls {@link #finishStart}, which
+     * installs the task's authority, gives it the account's tmux settings and starts its screen
+     * writer, as a resume does after its own comparison.
+     *
      * @param spec What to start; see {@link StartSpec} for each part.
+     * @return The rules the hook loaded into the task as it started, so the start compares the
+     *     loaded rules with this decision before anything enters the task or serves its agent.
      * @throws IOException If a file cannot be written.
      */
-    public void start(final StartSpec spec) throws IOException {
+    public org.fuin.porelo.shield.EgressEnforcement.Prepared start(final StartSpec spec)
+            throws IOException {
         final Project project = spec.project();
         final org.fuin.porelo.core.project.Repository repository = spec.repository();
         final String commit = spec.commit();
@@ -424,10 +432,23 @@ public class TaskRunner {
                     podman.containers().start(container);
                     return id;
                 });
-        if (authority != null) {
-            trustCertificates(container);
-        }
         out.println("started   yes");
+        return prepared;
+    }
+
+    /**
+     * Finishes a start whose loaded rules were compared with the prepared ones: the first that
+     * enters the container. Installs the task's authority where its start copied one into its
+     * state, gives it the account's tmux settings and starts its screen writer.
+     *
+     * @param container The task, running.
+     * @param out Where the start is said.
+     * @param progress Told the container is done.
+     */
+    public void finishStart(
+            final String container, final PrintWriter out, final StartProgress progress) {
+        // Installs nothing where the start copied no authority into the task's state.
+        trustCertificates(container);
         giveAccountTmux(container, out);
         startScreenWriter(container);
         progress.containerDone();

@@ -128,7 +128,14 @@ public final class TaskControl {
          * holding, so no new session was made in it; the task, its helpers and any session in it go
          * on.
          */
-        BLOCK_UNREADABLE_KEPT
+        BLOCK_UNREADABLE_KEPT,
+
+        /**
+         * The egress rules loaded in the task are not the ones its start recorded, or could not be
+         * compared with them, so it was stopped with its helpers; its workspace and records are
+         * kept.
+         */
+        EGRESS_RULES_DIFFER
     }
 
     /**

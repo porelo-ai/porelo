@@ -45,7 +45,8 @@ class AnotherTasksPushStartRulesTest {
                                                 dir),
                                         dir.resolve("bin")),
                                 args -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         projectFile = context.paths().projects().defaultProjectFile("demo");
         Files.createDirectories(projectFile.getParent());
         Files.writeString(

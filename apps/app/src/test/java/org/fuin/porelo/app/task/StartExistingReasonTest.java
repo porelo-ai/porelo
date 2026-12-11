@@ -945,7 +945,8 @@ class StartExistingReasonTest {
                                     throw new AssertionError(
                                             "a start brought back must never attach");
                                 })
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         final Path providers =
                 Files.createDirectories(context.paths().xdg().data().resolve("providers"));
         Files.writeString(

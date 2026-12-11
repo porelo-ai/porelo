@@ -38,6 +38,8 @@ import org.jspecify.annotations.Nullable;
  * @param runtimes Builds the container runtime this context hands out: the program's composition
  *     for {@link #real(OpenedVault, RuntimeFactory)}, {@link RuntimeFactory#NONE} for a context a
  *     test builds unless it hands one, so such a context refuses its first container act.
+ * @param enforcements Builds the enforcement of the tasks' network blocks for this context: the
+ *     nftables one for every context unless a test hands its own.
  */
 public record PoreloContext(
         CommandRunner runner,
@@ -51,7 +53,39 @@ public record PoreloContext(
         HostVaultAccess hostVault,
         java.util.function.Supplier<AccountConfig> accountSettings,
         VaultSession vaultSession,
-        RuntimeFactory runtimes) {
+        RuntimeFactory runtimes,
+        java.util.function.Function<PoreloContext, org.fuin.porelo.shield.EgressEnforcement>
+                enforcements) {
+
+    /** Creates a context whose tasks' network blocks are enforced by nftables. */
+    public PoreloContext(
+            CommandRunner runner,
+            PoreloPaths paths,
+            java.util.function.ToIntFunction<List<String>> exec,
+            java.util.function.UnaryOperator<String> environment,
+            boolean recognizesTasks,
+            VaultPrompt prompt,
+            StandardInput input,
+            java.util.function.Supplier<String> machineName,
+            HostVaultAccess hostVault,
+            java.util.function.Supplier<AccountConfig> accountSettings,
+            VaultSession vaultSession,
+            RuntimeFactory runtimes) {
+        this(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                vaultSession,
+                runtimes,
+                PoreloContext::nftEnforcement);
+    }
 
     /** Creates a context that was handed no container runtime. */
     public PoreloContext(
@@ -267,7 +301,8 @@ public record PoreloContext(
                 owner,
                 settings,
                 vaultSession,
-                runtimes);
+                runtimes,
+                enforcements);
     }
 
     /**
@@ -290,7 +325,35 @@ public record PoreloContext(
                 hostVault,
                 accountSettings,
                 vaultSession,
-                factory);
+                factory,
+                enforcements);
+    }
+
+    /**
+     * Returns this context handing out the enforcement the given function builds for it: for a test
+     * whose tasks' network blocks are answered by an enforcement of its own.
+     *
+     * @param building Builds the enforcement for the context it is asked by.
+     * @return The context.
+     */
+    public PoreloContext withEnforcement(
+            final java.util.function.Function<
+                            PoreloContext, org.fuin.porelo.shield.EgressEnforcement>
+                    building) {
+        return new PoreloContext(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                vaultSession,
+                runtimes,
+                building);
     }
 
     /** The daemon's connection waiting as the account's factors say; any other owner as it is. */
@@ -1039,7 +1102,13 @@ public record PoreloContext(
      * @return The enforcement.
      */
     public org.fuin.porelo.shield.EgressEnforcement enforcement() {
+        return enforcements.apply(this);
+    }
+
+    /** The enforcement every context has unless a test hands its own: nftables in the task. */
+    private static org.fuin.porelo.shield.EgressEnforcement nftEnforcement(
+            final PoreloContext context) {
         return new org.fuin.porelo.shield.NftEgressEnforcement(
-                runner, this::runtime, paths().tasks()::containerState);
+                context.runner(), context::runtime, context.paths().tasks()::containerState);
     }
 }

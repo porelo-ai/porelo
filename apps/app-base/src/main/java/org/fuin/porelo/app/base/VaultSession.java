@@ -95,7 +95,8 @@ public final class VaultSession {
                 like.hostVault(),
                 like.accountSettings(),
                 this,
-                like.runtimes());
+                like.runtimes(),
+                like.enforcements());
     }
 
     /** Returns what runs at an opening, or {@code null} for nothing. */

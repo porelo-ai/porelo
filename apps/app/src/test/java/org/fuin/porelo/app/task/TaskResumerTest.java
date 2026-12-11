@@ -15,8 +15,10 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.container.TaskPid;
+import org.fuin.porelo.shield.recording.RecordingEnforcement;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,8 +39,18 @@ class TaskResumerTest {
         return task(state, org.fuin.porelo.runtime.TestRuntimes.HOLDING);
     }
 
-    /** As {@link #task(String)}, its network block probed by the given probe. */
+    /**
+     * As {@link #task(String)}, its network block probed by the given probe, and its loaded rules
+     * always the ones its start recorded.
+     */
     private PoreloContext task(
+            final String state, final org.fuin.porelo.runtime.container.TaskNetwork network)
+            throws Exception {
+        return RulesLoadedAsPrepared.on(enforcedTask(state, network));
+    }
+
+    /** As {@link #task(String)} with the probe given, its block enforced by nftables. */
+    private PoreloContext enforcedTask(
             final String state, final org.fuin.porelo.runtime.container.TaskNetwork network)
             throws Exception {
         final XdgPaths xdg =
@@ -212,6 +224,194 @@ class TaskResumerTest {
             (container, target, listening) ->
                     new org.fuin.porelo.runtime.container.ProbeResult.Unreadable(
                             "the probe did not end within 6 seconds");
+
+    /** A probe that records each task it probes, and shows the block holding. */
+    private static org.fuin.porelo.runtime.container.TaskNetwork recording(
+            final List<String> probed) {
+        return (container, target, listening) -> {
+            probed.add(container);
+            return new org.fuin.porelo.runtime.container.ProbeResult.Holds();
+        };
+    }
+
+    /** The test's own process, which runs: a container's process as the runtime names it. */
+    private static TaskPid ownProcess() {
+        final ProcessHandle own = ProcessHandle.current();
+        return new TaskPid(own.pid(), own.info().startInstant().orElseThrow());
+    }
+
+    @Test
+    void aResumeWithoutTheRulesItsStartRecordedIsRefusedAndTheTaskStoppedNotRemoved()
+            throws Exception {
+        // The nftables enforcement every context has: the record is read before anything enters
+        // the task, so no nsenter or nft is needed to refuse.
+        final List<String> probed = new java.util.ArrayList<>();
+        final PoreloContext context =
+                new TaskProcessFixture(ownProcess(), () -> true)
+                        .on(enforcedTask("Exited (0)", recording(probed)));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        assertThat(state.resolve("ruleset.nft")).doesNotExist();
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.EGRESS_RULES_DIFFER);
+        assertThat(resumed.problems())
+                .anyMatch(line -> line.contains("could not be verified"))
+                .anyMatch(line -> line.contains("cannot be read"))
+                .anyMatch(line -> line.contains("porelo doctor"));
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .as("stopped, never removed")
+                .anyMatch(line -> line.contains("podman start"))
+                .anyMatch(line -> line.contains("podman stop"))
+                .noneMatch(line -> line.contains("podman rm"));
+        assertThat(probed).as("refused before the probe or anything else").isEmpty();
+        assertThat(Files.readString(state.resolve("hooks.log")))
+                .contains("egress verify")
+                .contains("cannot be read");
+    }
+
+    @Test
+    void aResumeWhoseLoadedRulesDifferFromTheRecordedOnesIsRefusedWithEachDifference()
+            throws Exception {
+        final RecordingEnforcement enforcement = new RecordingEnforcement(dir);
+        enforcement.differences = List.of("not decided: ip daddr 0.0.0.0/0 accept");
+        final PoreloContext context =
+                enforcedTask("Exited (0)", org.fuin.porelo.runtime.TestRuntimes.HOLDING)
+                        .withEnforcement(any -> enforcement);
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.EGRESS_RULES_DIFFER);
+        assertThat(enforcement.calls)
+                .as("compared with the record, right after the container's start")
+                .containsSubsequence(
+                        "enforced " + CONTAINER, "verify " + CONTAINER + " ruleset.nft")
+                .noneMatch(call -> call.startsWith("probe"));
+        assertThat(resumed.problems())
+                .contains(
+                        "the egress rules loaded in "
+                                + CONTAINER
+                                + " differ: not decided: ip daddr 0.0.0.0/0 accept");
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .anyMatch(line -> line.contains("podman stop"))
+                .noneMatch(line -> line.contains("podman rm"));
+    }
+
+    @Test
+    void aResumeWhoseLoadedRulesAreTheRecordedOnesGoesOnToTheProbe() throws Exception {
+        final RecordingEnforcement enforcement = new RecordingEnforcement(dir);
+        final PoreloContext context =
+                enforcedTask("Exited (0)", org.fuin.porelo.runtime.TestRuntimes.HOLDING)
+                        .withEnforcement(any -> enforcement);
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome())
+                .as("%s", resumed.problems())
+                .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+        assertThat(enforcement.calls)
+                .containsSubsequence("verify " + CONTAINER + " ruleset.nft", "probe " + CONTAINER);
+    }
+
+    @Test
+    void aRunningTaskWhoseLoadedRulesDifferIsStoppedBeforeASessionIsHandedOut() throws Exception {
+        final RecordingEnforcement enforcement = new RecordingEnforcement(dir);
+        enforcement.differences = List.of("missing: ip daddr 169.254.1.2 tcp dport 443 accept");
+        final PoreloContext context =
+                enforcedTask("Up 4 minutes", org.fuin.porelo.runtime.TestRuntimes.HOLDING)
+                        .withEnforcement(any -> enforcement);
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.EGRESS_RULES_DIFFER);
+        assertThat(enforcement.calls).noneMatch(call -> call.startsWith("probe"));
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .anyMatch(line -> line.contains("podman stop"))
+                .noneMatch(line -> line.contains("podman rm") || line.contains("podman start"));
+    }
+
+    @Test
+    void aRuntimeThatCannotNameARunningTasksProcessRefusesItAndStopsItNotAnInternalError()
+            throws Exception {
+        // The runtime's own failure while the handle is rebuilt: escaped as an internal error, it
+        // left the task already running up with no check of its rules.
+        final RecordingEnforcement enforcement = new RecordingEnforcement(dir);
+        enforcement.failing =
+                new org.fuin.porelo.runtime.ContainerException(
+                        "podman did not answer for " + CONTAINER);
+        final PoreloContext context =
+                enforcedTask("Up 4 minutes", org.fuin.porelo.runtime.TestRuntimes.HOLDING)
+                        .withEnforcement(any -> enforcement);
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.EGRESS_RULES_DIFFER);
+        assertThat(resumed.problems())
+                .contains(
+                        "the egress rules loaded in "
+                                + CONTAINER
+                                + " could not be verified: podman did not answer for "
+                                + CONTAINER);
+        assertThat(enforcement.calls).noneMatch(call -> call.startsWith("probe"));
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .as("stopped, never removed")
+                .anyMatch(line -> line.contains("podman stop"))
+                .noneMatch(line -> line.contains("podman rm") || line.contains("podman start"));
+    }
+
+    @Test
+    void theEnforcementOfTheseTestsRefusesToChangeTheBlockOfATaskWithNoProcess() throws Exception {
+        // Its handle is handed out for any task, so a check of the loaded rules passes; a change
+        // to the block of one with no namespace did nothing and said nothing, and a test of a
+        // grant or a withdrawal could pass for a change never made.
+        final PoreloContext context = task("Exited (0)");
+        final org.fuin.porelo.shield.Enforced handle =
+                context.enforcement().enforced(CONTAINER).orElseThrow();
+        final org.fuin.porelo.shield.Destination destination =
+                org.fuin.porelo.shield.Destination.host("192.0.2.1");
+
+        assertThatThrownBy(() -> handle.allow(destination))
+                .isInstanceOf(org.fuin.porelo.shield.EnforcementException.class)
+                .hasMessage(CONTAINER + " is not running, so its block cannot be changed");
+        assertThatThrownBy(() -> handle.withdraw(destination))
+                .isInstanceOf(org.fuin.porelo.shield.EnforcementException.class)
+                .hasMessage(CONTAINER + " is not running, so its block cannot be changed");
+    }
+
+    @Test
+    void aTaskNotFoundRunningWhenItsRulesAreComparedIsRefusedAsNotRunning() throws Exception {
+        final RecordingEnforcement enforcement = new RecordingEnforcement(dir);
+        enforcement.running = false;
+        final PoreloContext context =
+                enforcedTask("Up 4 minutes", org.fuin.porelo.runtime.TestRuntimes.HOLDING)
+                        .withEnforcement(any -> enforcement);
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome())
+                .as("never reported as verified")
+                .isEqualTo(TaskControl.Outcome.EGRESS_RULES_DIFFER);
+        assertThat(resumed.problems()).anyMatch(line -> line.contains("is not running"));
+    }
+
+    @Test
+    void aProcessThatChangedUnderTheListingIsARefusalNotAnInternalError() throws Exception {
+        final RecordingEnforcement enforcement = new RecordingEnforcement(dir);
+        enforcement.unverifiable = "the process of " + CONTAINER + " is not the one that started";
+        final PoreloContext context =
+                enforcedTask("Exited (0)", org.fuin.porelo.runtime.TestRuntimes.HOLDING)
+                        .withEnforcement(any -> enforcement);
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.EGRESS_RULES_DIFFER);
+        assertThat(resumed.problems())
+                .anyMatch(line -> line.contains("could not be verified: the process of"));
+    }
 
     @Test
     void aTaskARestartTookAndNothingSavedIsSaidSo() throws Exception {

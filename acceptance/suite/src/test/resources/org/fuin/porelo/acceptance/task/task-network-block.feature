@@ -1,20 +1,24 @@
 @slow
 Feature: A task starts only after a probe from inside shows its network block holds
 
-    After its container is up and its hooks ran, and before an agent's session comes up, the start
-    probes from inside the task, as the agent's user: a listener of Porelo's own on the host must not
-    be reached, a name the task may not resolve must answer NXDOMAIN from the task's own resolver, and
-    the host's upstream resolvers must not answer. A block that does not hold refuses the start, and
-    the refusal leaves no container and no open port behind.
+    After its container is up and its hooks ran, and before any helper that serves its agent starts,
+    the start compares the egress rules loaded in the task's network namespace with the ones it
+    prepared: its output chain and its ports, never the addresses a grant adds. Rules that differ
+    refuse the start, and the task is stopped and kept. Before an agent's session comes up, the start
+    then probes from inside the task, as the agent's user: a listener of Porelo's own on the host must
+    not be reached, a name the task may not resolve must answer NXDOMAIN from the task's own resolver,
+    and the host's upstream resolvers must not answer. A block that does not hold refuses the start,
+    and the refusal leaves no container and no open port behind.
 
-    Scenario: a task whose egress a later hook opened is refused, removed, and leaves no port open
+    Scenario: a task whose loaded rules a later hook changed is refused before its helpers, and kept stopped
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "blockopen" of class "guarded" with a file in it
         # A hook of the test's own, sorted after Porelo's firewall hook and matched to this project's
-        # tasks alone, accepts every outgoing packet: the enforcement the probe must catch failing.
-        # The trap removes the hook and its directory however the script ends.
+        # tasks alone, accepts every outgoing packet: rules the start did not prepare, which the
+        # comparison of the loaded rules must catch before the probe runs. The trap removes the hook
+        # and its directory however the script ends.
         When a script runs:
             """
             hooks="${XDG_CONFIG_HOME:-$HOME/.config}/containers/oci/hooks.d"
@@ -35,18 +39,26 @@ Feature: A task starts only after a probe from inside shows its network block ho
             echo "the hook that opens egress is in place"
             porelo task start --project blockopen --repository blockopen --agent stub --detach --clearance deny > "$dir/out.txt" 2> "$dir/err.txt"
             echo "exit $?"
-            cat "$dir/err.txt"
-            port=$(grep -o '169\.254\.1\.2:[0-9][0-9]*' "$dir/err.txt" | head -n 1 | cut -d: -f2)
-            [ -n "$port" ] && echo "the line names the port the probe reached"
-            { [ -n "$port" ] && ss -Hltn "sport = :$port" | grep -q .; } && echo "the probe's port is still open" || echo "no port is left open"
-            podman ps -a --format '{{.Names}}' | grep -q '^porelo-blockopen_' && echo "a container was left" || echo "no container was left"
+            cat "$dir/out.txt" "$dir/err.txt"
+            # The name is put together, so this script's own command line never matches it.
+            p="porelo-""blockopen_"
+            name=$(podman ps -a --format '{{.Names}}' | grep "^$p" | head -n 1)
+            [ -n "$name" ] && echo "the container was kept" || echo "no container was kept"
+            podman ps --format '{{.Names}}' | grep -q "^$p" && echo "it still runs" || echo "it does not run"
+            state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/$name"
+            grep -q 'egress verify .*not decided: accept' "$state/hooks.log" 2>/dev/null \
+                && echo "the hooks log names the difference" || echo "the hooks log names nothing"
+            [ -n "$name" ] && porelo task remove "$name" --force > /dev/null 2>&1
+            podman ps -a --format '{{.Names}}' | grep -q "^$p" && echo "a container was left" || echo "no container was left"
             """
         Then its output contains "the hook that opens egress is in place"
-        And its output contains "exit 69"
-        And its output contains "does not hold"
-        And its output contains "a port no rule opens on this host"
-        And its output contains "the line names the port the probe reached"
-        And its output contains "no port is left open"
+        And its output contains "exit 70"
+        And its output contains "differ: not decided: accept"
+        And its output contains "porelo doctor"
+        And its output contains "kept      porelo-blockopen_"
+        And its output contains "the container was kept"
+        And its output contains "it does not run"
+        And its output contains "the hooks log names the difference"
         And its output contains "no container was left"
         When a script runs:
             """
@@ -57,6 +69,22 @@ Feature: A task starts only after a probe from inside shows its network block ho
             """
         Then its output contains "the hook is gone"
         And its output contains "its directory is gone"
+
+    Scenario: a task whose loaded rules are the prepared ones starts, and nothing is said of them
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "rulesheld" of class "guarded" with a file in it
+        When a task called "held" is started in "rulesheld" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            test -s {state}/ruleset.nft && echo "the prepared rules are recorded"
+            grep -q 'egress verify' {state}/hooks.log 2>/dev/null && echo "a difference was logged" || echo "no difference was logged"
+            podman ps --format '{{.Names}}' | grep -qx {task} && echo "the task runs" || echo "the task does not run"
+            """
+        Then its output contains "the prepared rules are recorded"
+        And its output contains "no difference was logged"
+        And its output contains "the task runs"
 
     Scenario: doctor proves the block on a throwaway task and leaves none behind
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set

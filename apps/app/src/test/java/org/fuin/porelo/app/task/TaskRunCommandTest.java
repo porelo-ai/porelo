@@ -789,7 +789,8 @@ public class TaskRunCommandTest {
                         new PoreloPaths(shortSockets, dir.resolve("bin")),
                         context.exec(),
                         context.environment())
-                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
     }
 
     private PoreloContext refusingProviderContext(Path dir, boolean stored) throws IOException {
@@ -1517,7 +1518,8 @@ public class TaskRunCommandTest {
                             return execExit;
                         },
                         environment)
-                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
     }
 
     /** The hook binaries without the descriptors: what 'apt install' leaves behind. */
@@ -5345,6 +5347,165 @@ public class TaskRunCommandTest {
                 .anyMatch(line -> line.startsWith("podman rm "));
         assertThat(err.toString()).doesNotContain("kept      ");
         assertThat(execCalls).as("no agent's session came up").isEmpty();
+    }
+
+    @Test
+    void aStartWhoseLoadedRulesDifferIsStoppedKeptAndRefusedBeforeAnyHelperServesItsAgent(
+            @TempDir Path dir) throws IOException {
+        final PoreloContext base = countingContext(dir);
+        final Path states = base.paths().tasks().containerState("porelo-uc_shell").getParent();
+        final org.fuin.porelo.shield.recording.RecordingEnforcement enforcement =
+                new org.fuin.porelo.shield.recording.RecordingEnforcement(states);
+        enforcement.differences = List.of("not decided: ip daddr 0.0.0.0/0 accept");
+        final PoreloContext context = base.withEnforcement(any -> enforcement);
+
+        final int started =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--agent",
+                        "preview",
+                        "--no-gate");
+
+        assertThat(started).as("refused: %s", err).isEqualTo(70);
+        assertThat(err.toString())
+                .as("each difference on a line of its own, and what to do")
+                .contains(
+                        "the egress rules loaded in porelo-uc_shell differ: not decided: ip daddr"
+                                + " 0.0.0.0/0 accept")
+                .contains("porelo doctor");
+        assertThat(out.toString())
+                .as("kept, stopped, for a look: %s", out)
+                .contains("kept      porelo-uc_shell - it failed");
+        assertThat(runner.lines())
+                .as("stopped and kept, never removed: %s", runner.lines())
+                .anyMatch(line -> line.contains("podman stop"))
+                .noneMatch(line -> line.startsWith("podman rm "));
+        assertThat(enforcement.calls)
+                .as("compared with what this start prepared, before the probe")
+                .contains("verify porelo-uc_shell")
+                .noneMatch(call -> call.startsWith("probe"));
+        assertThat(
+                        TaskHelpers.readFrom(
+                                        context.paths().tasks().containerState("porelo-uc_shell"))
+                                .helpers())
+                .as("no helper after the container's start was started")
+                .noneMatch(helper -> TaskHelpers.AFTER.equals(helper.phase()));
+        assertThat(
+                        Files.readString(
+                                context.paths()
+                                        .tasks()
+                                        .containerState("porelo-uc_shell")
+                                        .resolve("hooks.log")))
+                .contains("not decided: ip daddr 0.0.0.0/0 accept");
+        assertThat(execCalls).as("no agent's session came up").isEmpty();
+    }
+
+    @Test
+    void aGatedStartWhoseLoadedRulesDifferStartsNoGateNoMcpNoWatcherAndEntersNothingFirst(
+            @TempDir Path dir) throws IOException {
+        // With a gate, as most starts are: refused before its gate, its MCP endpoint and its
+        // clearance watcher, and before anything went into the task - its screen writer went in
+        // before the comparison, while a resume compared first.
+        final PoreloContext base = countingContext(dir);
+        final org.fuin.porelo.shield.recording.RecordingEnforcement enforcement =
+                new org.fuin.porelo.shield.recording.RecordingEnforcement(
+                        base.paths().tasks().containerState("porelo-uc_shell").getParent());
+        enforcement.differences = List.of("not decided: ip daddr 0.0.0.0/0 accept");
+        final PoreloContext context = base.withEnforcement(any -> enforcement);
+        // Every helper this build's porelo is asked to run, by its arguments, each a stand-in.
+        final Path directory = Files.createDirectories(dir.resolve("helpers"));
+        final Path asked = dir.resolve("helpers.asked");
+        final Path helpers = directory.resolve("porelo");
+        Files.writeString(
+                helpers,
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "
+                        + shellArgument(asked.toString())
+                        + "\n"
+                        + OwnPorelo.watcher(HelperStandIn.registry(directory), true)
+                        + HelperStandIn.lines(HelperStandIn.registry(directory), true));
+        Files.setPosixFilePermissions(
+                helpers, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        // What goes into the container, in the order it went.
+        final Path said = dir.resolve("podman.said");
+        final Path podman = dir.resolve("logging-podman");
+        Files.writeString(
+                podman,
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + shellArgument(said.toString()) + "\n");
+        Files.setPosixFilePermissions(
+                podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
+        final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
+        System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
+        System.setProperty(PoreloBinary.NAMED, helpers.toString());
+        final int started;
+        try {
+            started =
+                    execute(
+                            context,
+                            "task",
+                            "start",
+                            "-p",
+                            projectFile(dir, MINIMAL),
+                            "--agent",
+                            "preview");
+        } finally {
+            System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, standIn);
+            System.setProperty(PoreloBinary.NAMED, ownPorelo);
+            HelperStandIn.stop(directory);
+        }
+
+        assertThat(started).as("refused: %s", err).isEqualTo(70);
+        assertThat(err.toString())
+                .contains(
+                        "the egress rules loaded in porelo-uc_shell differ: not decided: ip daddr"
+                                + " 0.0.0.0/0 accept");
+        assertThat(enforcement.calls).contains("verify porelo-uc_shell");
+        final List<String> helpersAsked =
+                Files.exists(asked) ? Files.readAllLines(asked) : List.of();
+        assertThat(helpersAsked)
+                .as("no gate and no clearance watcher was asked for: %s", helpersAsked)
+                .noneMatch(
+                        line -> line.startsWith("gate serve") || line.startsWith("shield watch"));
+        assertThat(
+                        TaskHelpers.readFrom(
+                                        context.paths().tasks().containerState("porelo-uc_shell"))
+                                .helpers())
+                .as("no gate, MCP endpoint or clearance watcher was recorded as started")
+                .noneMatch(helper -> TaskHelpers.AFTER.equals(helper.phase()))
+                .noneMatch(helper -> List.of("gate", "mcp", "watcher").contains(helper.name()));
+        final List<String> entered = Files.exists(said) ? Files.readAllLines(said) : List.of();
+        assertThat(entered)
+                .as("nothing went into the task before its rules were compared: %s", entered)
+                .noneMatch(line -> line.contains("display-message"));
+    }
+
+    @Test
+    void aStartWhoseLoadedRulesAreThePreparedOnesGoesOnToTheProbe(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext base = countingContext(dir);
+        final org.fuin.porelo.shield.recording.RecordingEnforcement enforcement =
+                new org.fuin.porelo.shield.recording.RecordingEnforcement(
+                        base.paths().tasks().containerState("porelo-uc_shell").getParent());
+        final PoreloContext context = base.withEnforcement(any -> enforcement);
+
+        final int started =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--agent",
+                        "preview",
+                        "--no-gate");
+
+        assertThat(started).as("started: %s", err).isZero();
+        assertThat(enforcement.calls)
+                .containsSubsequence("verify porelo-uc_shell", "probe porelo-uc_shell");
     }
 
     @Test
@@ -12412,6 +12573,8 @@ public class TaskRunCommandTest {
         assertThat(
                         new PoreloContext(runner, NoAccount.context().paths(), arguments -> 0)
                                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                                .withEnforcement(
+                                        org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of)
                                 .environment()
                                 .apply("TERM"))
                 .isNull();
@@ -13805,6 +13968,7 @@ public class TaskRunCommandTest {
                                 },
                                 prepared.environment())
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of)
                         .recognizingTasks();
         runner.answering("container inspect", "0123456789abcdef");
         final int exit =

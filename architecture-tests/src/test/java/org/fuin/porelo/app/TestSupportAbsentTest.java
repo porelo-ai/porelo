@@ -20,6 +20,7 @@ class TestSupportAbsentTest {
     private static final List<String> HELPERS =
             List.of(
                     "org.fuin.porelo.app.testsupport.NoAccount",
+                    "org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared",
                     "org.fuin.porelo.app.testsupport.SocketPaths",
                     "org.fuin.porelo.app.testsupport.TestSshAgent",
                     "org.fuin.porelo.app.testsupport.TransportLogin",

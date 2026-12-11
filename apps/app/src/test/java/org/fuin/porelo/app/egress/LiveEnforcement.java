@@ -59,6 +59,11 @@ record LiveEnforcement(RecordingEnforcement recorded, Set<String> live)
                                     public List<String> verify(EgressRules rules) {
                                         return handle.verify(rules);
                                     }
+
+                                    @Override
+                                    public List<String> verify(Path recordedRules) {
+                                        return handle.verify(recordedRules);
+                                    }
                                 });
     }
 

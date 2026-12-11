@@ -169,7 +169,8 @@ class StartReasonPinTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         Files.createDirectories(dir.resolve("bin"));
         for (final String name :
                 List.of("porelo-hook-nft", "porelo-hook-supervisor", "porelo-hook-reader")) {

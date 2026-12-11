@@ -418,6 +418,12 @@ public final class TaskLaunch {
     /** The probe's rollback, armed from a probe that held until the start is handed over. */
     private NetworkBlockCheck.@Nullable Armed networkBlock;
 
+    /**
+     * The rules this start prepared for its container, which the hook loaded as it started, or
+     * {@code null} before the container is started.
+     */
+    private org.fuin.porelo.shield.EgressEnforcement.@Nullable Prepared prepared;
+
     /** What takes back what the current launch made, run when it ends. */
     private LaunchUndo undo = new LaunchUndo();
 
@@ -3090,6 +3096,8 @@ public final class TaskLaunch {
                             () -> wireBroker(container, reporter),
                             () -> settleEnvironment(agents, container, reporter),
                             () -> certifyAndStart(runner, container, reporter),
+                            () -> verifyEgressRules(runner, container, reporter),
+                            () -> finishStart(runner, container, reporter),
                             () -> startHelpers(runner, container, reporter),
                             () -> showNetworkBlock(runner, container, reporter),
                             () -> keepHostTokens(container, reporter),
@@ -4240,6 +4248,7 @@ public final class TaskLaunch {
     private java.util.Optional<StartResult> certifyAndStart(
             final TaskRunner runner, final String container, final LaunchReporter reporter)
             throws java.io.IOException {
+        prepared = null;
         final Underway at = underway;
         final StepOutcome<ContainerStarted> outcome =
                 new ContainerCreation(
@@ -4381,7 +4390,7 @@ public final class TaskLaunch {
                                     @Override
                                     public void start(final StartSpec spec)
                                             throws java.io.IOException {
-                                        runner.start(spec);
+                                        prepared = runner.start(spec);
                                     }
 
                                     /** {@inheritDoc} */
@@ -4421,6 +4430,55 @@ public final class TaskLaunch {
             return CARRY_ON;
         }
         return ended(outcome);
+    }
+
+    /**
+     * Compares the egress rules loaded in the task's network namespace with the ones this start
+     * prepared, once its container runs - the hook loaded them as it started - and before anything
+     * else enters it or any helper that serves the agent starts, in the order a resume keeps: its
+     * authority, the account's tmux settings and its screen writer go in only after it ({@link
+     * #finishStart}), and its relays, its gate, its MCP endpoint and its clearance watcher never
+     * start for a task whose rules differ.
+     *
+     * <p>A difference, a container not found running, or a listing that could not be made refuses
+     * the start through {@link #failed}, whose clean-up ({@link LaunchCleanup#cleanUp(String, int,
+     * boolean, StartNotices)} with the task not handed over) stops the container and the helpers
+     * started before it, the broker among them, and keeps the task with its workspace as it keeps
+     * any start that failed; a new task that only reads is removed, as every failed start of one
+     * is.
+     */
+    private java.util.Optional<StartResult> verifyEgressRules(
+            final TaskRunner runner, final String container, final LaunchReporter reporter) {
+        final org.fuin.porelo.shield.EgressEnforcement.Prepared loaded = prepared;
+        final java.util.List<String> refused =
+                loaded == null
+                        ? java.util.List.of(
+                                container
+                                        + " was started without rules this start prepared, so its"
+                                        + " egress rules were not verified")
+                        : EgressRulesCheck.of(context, container)
+                                .refused(container, loaded.decided());
+        if (refused.isEmpty()) {
+            return CARRY_ON;
+        }
+        steps.reasoned(refused);
+        return java.util.Optional.of(
+                failed(
+                        runner,
+                        container,
+                        reporter,
+                        StartRefusal.EGRESS_RULES_DIFFER,
+                        refused.toArray(String[]::new)));
+    }
+
+    /**
+     * Finishes the container's start once its loaded rules are the prepared ones: the first that
+     * enters it, its authority, the account's tmux settings and its screen writer.
+     */
+    private java.util.Optional<StartResult> finishStart(
+            final TaskRunner runner, final String container, final LaunchReporter reporter) {
+        runner.finishStart(container, reporter.out(), steps);
+        return CARRY_ON;
     }
 
     /**

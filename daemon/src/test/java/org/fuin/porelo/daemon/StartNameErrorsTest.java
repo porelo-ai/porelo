@@ -30,7 +30,8 @@ class StartNameErrorsTest {
                                                 dir),
                                         dir.resolve("bin")),
                                 args -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         java.nio.file.Files.createDirectories(context.paths().messaging().mailbox("porelo-web-x"));
         final var taken =
                 catchThrowableOfType(
@@ -61,7 +62,8 @@ class StartNameErrorsTest {
                                                 dir),
                                         dir.resolve("bin")),
                                 args -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         final var reservations = new TaskReservations(context);
         try (var held = reservations.reserve("web", "app-x", "porelo-web-app-x", "first")) {
             final var taken =

@@ -82,12 +82,14 @@ public interface EgressEnforcement {
     Duration deadline();
 
     /**
-     * Where a task's rules were written.
+     * Where a task's rules were written, and what they were written from, so the start that wrote
+     * them compares the loaded rules with the same decision.
      *
      * @param rules The firewall's rules.
      * @param resolver The resolver's configuration.
+     * @param decided The rules the start decided.
      */
-    record Prepared(Path rules, Path resolver) {}
+    record Prepared(Path rules, Path resolver, EgressRules decided) {}
 
     /** One thing an enforcement needs of the machine, with what fails without it. */
     sealed interface Requirement {

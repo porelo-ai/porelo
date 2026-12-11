@@ -45,6 +45,7 @@ class TaskDoneTest {
                         dir);
         return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of)
                 .recognizingTasks();
     }
 

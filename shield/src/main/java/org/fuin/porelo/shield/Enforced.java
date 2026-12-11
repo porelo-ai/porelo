@@ -1,5 +1,6 @@
 package org.fuin.porelo.shield;
 
+import java.nio.file.Path;
 import java.util.List;
 
 /**
@@ -46,4 +47,16 @@ public interface Enforced {
      * @throws EnforcementException If the task's process is not the one this handle was made for.
      */
     List<String> verify(EgressRules rules);
+
+    /**
+     * Compares the rules loaded in the task with the rules its start recorded in a file, as a
+     * resume does, which decides no rules of its own. Destinations allowed while it runs are not
+     * differences. The record is read before anything enters the task.
+     *
+     * @param recordedRules The ruleset the task's start wrote and its hook loaded.
+     * @return Each difference, empty when the loaded rules are those.
+     * @throws EnforcementException If the record is missing, cannot be read, or holds no table of
+     *     Porelo's, or if the task's process is not the one this handle was made for.
+     */
+    List<String> verify(Path recordedRules);
 }

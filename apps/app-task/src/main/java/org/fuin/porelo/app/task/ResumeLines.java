@@ -184,6 +184,18 @@ final class ResumeLines {
                 err.flush();
                 return StartRefusal.NETWORK_BLOCK_OPEN.exitCode();
             }
+            case EGRESS_RULES_DIFFER -> {
+                for (final String problem : result.problems()) {
+                    err.println("porelo: " + problem);
+                }
+                err.println(
+                        "porelo: "
+                                + container
+                                + " was stopped with its helpers and no session was started in it;"
+                                + " its workspace and records are kept");
+                err.flush();
+                return StartRefusal.EGRESS_RULES_DIFFER.exitCode();
+            }
             default -> {
                 // Resumed.
             }

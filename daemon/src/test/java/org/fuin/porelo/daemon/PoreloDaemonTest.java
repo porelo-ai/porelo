@@ -58,7 +58,8 @@ class PoreloDaemonTest {
                         routed(new PoreloPaths(xdg, dir.resolve("bin"))),
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         arguments -> 0)
-                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
     }
 
     /**
@@ -3839,7 +3840,8 @@ class PoreloDaemonTest {
                                 },
                                 base.paths(),
                                 base.exec())
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         recorded(context, "porelo-uc-shell-1", "uc", "shell-1", "111111111111");
         recorded(context, "porelo-uc-other-2", "uc", "other-2", "222222222222");
         servingContext(
@@ -3939,7 +3941,8 @@ class PoreloDaemonTest {
                                 new PoreloPaths(
                                         xdg, dir.resolve("bin"), dir.resolve("hooks"), packaged),
                                 arguments -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
 
         servingContext(
                 context,
@@ -5345,7 +5348,8 @@ class PoreloDaemonTest {
                                 },
                                 context.paths(),
                                 args -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         servingContext(
                 reading,
                 dir,
@@ -5822,7 +5826,8 @@ class PoreloDaemonTest {
                                 arguments -> 0,
                                 name -> null,
                                 true)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         final org.fuin.porelo.core.process.ProcessCommandRunner git =
                 new org.fuin.porelo.core.process.ProcessCommandRunner();
         final java.util.function.BiConsumer<Path, String[]> in =
@@ -5957,7 +5962,8 @@ class PoreloDaemonTest {
                                                 : routed(hooked.paths()).run(command),
                                 hooked.paths(),
                                 arguments -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         projectFile(dir);
         final Path upstream = Files.createDirectories(dir.resolve("upstream"));
         final Map<String, String> environment =
@@ -6310,7 +6316,8 @@ class PoreloDaemonTest {
                                 arguments -> 0,
                                 name -> null,
                                 true)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         final Path checkout = Files.createDirectories(dir.resolve("app"));
         final org.fuin.porelo.core.process.ProcessCommandRunner git =
                 new org.fuin.porelo.core.process.ProcessCommandRunner();

@@ -1191,6 +1191,9 @@ method Start(
   # block must keep out; no agent's session came up, and the output names what was reached.
   # "network_block_unreadable" (69): a probe from inside the task could not show the network block holding; no
   # agent's session came up, and the output says why.
+  # "egress_rules_differ" (70): the egress rules loaded in the task are not the ones Porelo prepared, or could
+  # not be compared with them; the task was stopped and kept, no agent's session came up, and the output names
+  # each difference. 'porelo doctor' checks the machine, and the task's hooks.log holds the same lines.
   # "record_unreadable" (69): the task's record or the runtime's listing of it could not be read.
   # "given_withheld" (65): the message filter withheld a given file; givenRefused names it.
   # "given_unscreened" (69): a given file could not be screened: the filter could not judge it or could not be

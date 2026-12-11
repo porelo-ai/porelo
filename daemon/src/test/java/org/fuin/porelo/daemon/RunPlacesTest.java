@@ -80,7 +80,8 @@ class RunPlacesTest {
                                                 dir),
                                         dir.resolve("bin")),
                                 args -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         // Where this machine keeps a project of its own, so a call naming "demo" finds it.
         projectFile = context.paths().projects().defaultProjectFile("demo");
         Files.createDirectories(projectFile.getParent());

@@ -589,6 +589,7 @@ final class TaskBringBack {
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
             case BLOCK_OPEN -> StartRefusal.NETWORK_BLOCK_OPEN;
             case BLOCK_UNREADABLE, BLOCK_UNREADABLE_KEPT -> StartRefusal.NETWORK_BLOCK_UNREADABLE;
+            case EGRESS_RULES_DIFFER -> StartRefusal.EGRESS_RULES_DIFFER;
             default -> null;
         };
     }

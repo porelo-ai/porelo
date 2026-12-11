@@ -267,6 +267,23 @@ The container's network namespace enforces the rules; only the host has authorit
 **If the ruleset cannot be loaded, the container does not start.**
 The filter is active before the agent runs.
 
+### Compared with what was prepared
+
+**A start and every resume compare the rules loaded in the task's network namespace with the ones
+Porelo prepared, once the container runs and before anything else enters it, any helper that
+serves the agent starts or a session is handed out.** The task's authority, the account's tmux
+settings and its screen writer go in only after the comparison. A start compares with the rules it
+just wrote; a resume, which writes none, with the `ruleset.nft` its start recorded in the task's
+state on the host, which no task mounts. Only what a start decides is compared, the output chain and
+the ports an allowed address is opened on: the addresses the resolver, a grant or a clearance answer
+add while the task runs are no difference. A rule missing or added, a task not found running, a
+record that is missing, empty or holds no table of Porelo's, a process that changed while its rules
+were listed, and a container runtime that could not answer for the task each refuse with exit 70
+(`egress_rules_differ`), one line per difference, the same lines in the task's `hooks.log`, and a
+pointer to `porelo doctor`. The task is stopped with its helpers as any failed start or resume stops
+it, and kept with its workspace; a new task that only reads is removed, as every failed start of one
+is. On a start, its gate, MCP endpoint and clearance watcher are never started.
+
 ### Shown from inside before a session
 
 **A start, a resume and an agent's session made anew in a running task go on only once a probe

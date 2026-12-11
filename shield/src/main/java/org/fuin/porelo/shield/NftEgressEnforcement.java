@@ -109,7 +109,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
         final Path ruleset = state.resolve(RULES_FILE);
         Files.writeString(ruleset, rules.ruleset(), StandardCharsets.UTF_8);
         final Path resolver = rules.dns().writeTo(state.resolve(RESOLVER_FILE));
-        return new Prepared(ruleset, resolver);
+        return new Prepared(ruleset, resolver, rules);
     }
 
     @Override
@@ -273,7 +273,39 @@ public final class NftEgressEnforcement implements EgressEnforcement {
 
         @Override
         public List<String> verify(final EgressRules rules) {
-            final List<String> expected = decided(rules.ruleset());
+            return compared(decided(rules.ruleset()));
+        }
+
+        @Override
+        public List<String> verify(final Path recordedRules) {
+            final String recorded;
+            try {
+                recorded = Files.readString(recordedRules, StandardCharsets.UTF_8);
+            } catch (IOException | java.io.UncheckedIOException ex) {
+                throw new EnforcementException(
+                        "the rules the start of "
+                                + container
+                                + " recorded cannot be read at "
+                                + recordedRules
+                                + ", so its loaded rules cannot be compared with them");
+            }
+            final List<String> expected = decided(recorded);
+            if (expected.isEmpty()) {
+                // An empty or cut record is no decision: compared with an empty listing, it would
+                // pass a namespace that holds no rules at all.
+                throw new EnforcementException(
+                        "the rules the start of "
+                                + container
+                                + " recorded at "
+                                + recordedRules
+                                + " hold no table of Porelo's, so its loaded rules cannot be"
+                                + " compared with them");
+            }
+            return compared(expected);
+        }
+
+        /** Lists the loaded rules in the task's namespace and names how they differ. */
+        private List<String> compared(final List<String> expected) {
             final List<String> loaded =
                     decided(
                             runner.runOrFail(

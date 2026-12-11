@@ -55,6 +55,14 @@
             <type>test-jar</type>
             <scope>test</scope>
         </dependency>
+
+        <!-- test: the egress rules a test's task loads, taken as the ones its start prepared. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-app-test-support</artifactId>
+            <version>${porelo.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <profiles>

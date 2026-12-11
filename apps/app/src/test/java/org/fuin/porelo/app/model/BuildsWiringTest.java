@@ -360,6 +360,7 @@ class BuildsWiringTest {
         runner.answering(
                 "ps", "porelo-demo-fix\tUp 4 minutes\t1788500000\t0\tdemo\tguarded\tdemo\t\t\n");
         return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
-                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
     }
 }

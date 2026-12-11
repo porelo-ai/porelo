@@ -62,7 +62,8 @@ class TaskAttachCommandTest {
                                     attached.addAll(command);
                                     return execExit;
                                 })
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         LegacyTaskFixture.record(context, "porelo-uc-shell-1", "uc", "a1b2c3d4e5f6");
         LegacyTaskFixture.record(
                 context, "porelo-offlineproj-shell-1", "offlineproj", "a1b2c3d4e5f6");

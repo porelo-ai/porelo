@@ -522,6 +522,16 @@ class TaskBringBackTest {
     }
 
     @Test
+    void aResumeWhoseLoadedRulesDifferIsRefusedForItWithItsOwnCode() {
+        assertThat(
+                        TaskBringBack.resumeAnswer(
+                                "c", "p", 70, TaskControl.Outcome.EGRESS_RULES_DIFFER))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                "c", "p", StartRefusal.EGRESS_RULES_DIFFER, null));
+    }
+
+    @Test
     void aResumeWithoutAWordAnswersItsRefusalOrNone() {
         assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.NO_CONTAINER))
                 .isEqualTo(

@@ -191,6 +191,13 @@ public enum StartRefusal {
     NETWORK_BLOCK_UNREADABLE(69),
 
     /**
+     * The egress rules loaded in the task's network namespace are not the ones its start prepared,
+     * or could not be compared with them: the task is stopped and kept, no agent's session came up,
+     * and each line names one difference.
+     */
+    EGRESS_RULES_DIFFER(70),
+
+    /**
      * The organization's project refused the start; the daemon answers with the organization's own
      * code beside it (65 a refused state, 66 not opened, 69 it cannot say, 78 no conversation), and
      * its line names the organization's word.

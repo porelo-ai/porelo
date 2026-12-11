@@ -77,15 +77,17 @@ class TaskCertificatesTest {
                                 name ->
                                         org.fuin.porelo.wire.Sidecar.recordedId(
                                                 paths().tasks().containerState(name)));
-        new TaskRunner(commands, paths(), recognizing) {
-            @Override
-            public void startScreenWriter(String container) {}
-        }.start(
-                StartSpec.builder()
-                        .project(project)
-                        .container(TASK)
-                        .out(new PrintWriter(new StringWriter()))
-                        .build());
+        final TaskRunner runner =
+                new TaskRunner(commands, paths(), recognizing) {
+                    @Override
+                    public void startScreenWriter(String container) {}
+                };
+        final PrintWriter out = new PrintWriter(new StringWriter());
+        final StartSpec spec =
+                StartSpec.builder().project(project).container(TASK).out(out).build();
+        runner.start(spec);
+        // As a launch finishes it once the loaded rules are compared: the authority goes in here.
+        runner.finishStart(TASK, out, spec.progress());
     }
 
     @Test
@@ -256,7 +258,8 @@ class TaskCertificatesTest {
         start();
         final PoreloContext context =
                 new PoreloContext(commands, paths(), arguments -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
         final Path state = paths().tasks().containerState(TASK);
         final Path copy = state.resolve("task-ca-certificates.pem");
         final String pem = Files.readString(copy);
@@ -286,7 +289,8 @@ class TaskCertificatesTest {
                                 TASK + "\tExited (0)\t\t\tp\tguarded\tp\t\t0123456789abcdef\n");
         final PoreloContext context =
                 new PoreloContext(resume, paths(), arguments -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
 
         new TaskControl(context).resume(TASK);
 

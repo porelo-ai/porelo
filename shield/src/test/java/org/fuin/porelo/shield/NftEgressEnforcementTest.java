@@ -292,12 +292,87 @@ class NftEgressEnforcementTest {
     }
 
     @Test
+    void theLoadedRulesAreComparedWithTheRulesTheStartRecorded() throws Exception {
+        // A resume decides no rules: it compares with the file its start wrote, and an address
+        // the resolver added since is no difference.
+        final Path recorded =
+                enforcement
+                        .prepare(Files.createDirectories(states.resolve(CONTAINER)), RULES)
+                        .rules();
+        runner.answering("nft", LISTED);
+
+        assertThat(handle().verify(recorded)).isEmpty();
+        assertThat(runner.only("nft").describe())
+                .isEqualTo(
+                        "podman unshare /usr/sbin/nsenter --target 4711 --net"
+                                + " /usr/sbin/nft list ruleset");
+    }
+
+    @Test
+    void aRuleMissingFromTheRecordedOnesIsADifference() throws Exception {
+        final Path recorded =
+                enforcement
+                        .prepare(Files.createDirectories(states.resolve(CONTAINER)), RULES)
+                        .rules();
+        runner.answering(
+                "nft", LISTED.replace("\t\tip daddr 169.254.1.2 tcp dport 443 accept\n", ""));
+
+        assertThat(handle().verify(recorded))
+                .containsExactly("missing: ip daddr 169.254.1.2 tcp dport 443 accept");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"", "table inet porelo {\n\tchain output {\n", "table inet other {\n}\n"})
+    void aRecordThatHoldsNoTableOfPorelosIsRefusedBeforeAnythingEntersTheTask(final String record)
+            throws Exception {
+        // Compared with it, an empty listing would pass a namespace with no rules at all.
+        final Path recorded =
+                Files.writeString(
+                        Files.createDirectories(states.resolve(CONTAINER))
+                                .resolve(NftEgressEnforcement.RULES_FILE),
+                        record);
+        runner.answering("nft", "");
+
+        assertThatThrownBy(() -> handle().verify(recorded))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("no table of Porelo's");
+        assertThat(runner.invocations()).as("nothing entered the task").isEmpty();
+    }
+
+    @Test
+    void aMissingRecordIsRefusedBeforeAnythingEntersTheTask() {
+        final Path recorded = states.resolve(CONTAINER).resolve(NftEgressEnforcement.RULES_FILE);
+
+        assertThatThrownBy(() -> handle().verify(recorded))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("cannot be read");
+        assertThat(runner.invocations()).as("nothing entered the task").isEmpty();
+    }
+
+    @Test
+    void aProcessReplacedBeforeTheListingIsAFailedVerifyAndNothingEntersIt() throws Exception {
+        final Path recorded =
+                enforcement
+                        .prepare(Files.createDirectories(states.resolve(CONTAINER)), RULES)
+                        .rules();
+        final Enforced handle = handle();
+        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+
+        assertThatThrownBy(() -> handle.verify(recorded))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("not the one that started at 2026-01-01T00:00:00Z");
+        assertThat(runner.invocations()).as("nothing entered the task").isEmpty();
+    }
+
+    @Test
     void preparingWritesTheRulesAndTheResolverTheHooksLoad() throws Exception {
         final Path state = Files.createDirectories(states.resolve(CONTAINER));
 
         final EgressEnforcement.Prepared prepared = enforcement.prepare(state, RULES);
 
         assertThat(Files.readString(prepared.rules())).isEqualTo(RULES.ruleset());
+        assertThat(prepared.decided()).as("what the start compares with").isEqualTo(RULES);
         assertThat(prepared.resolver()).isEqualTo(state.resolve("dns.conf")).isRegularFile();
         assertThat(runner.invocations()).as("nothing runs before the container exists").isEmpty();
     }

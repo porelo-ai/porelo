@@ -133,9 +133,17 @@ final class TaskResumer {
         // already gone: doing it twice is not an error, it is simply already done.
         if (context.containers().poreloTasks().stream()
                 .anyMatch(task -> task.name().equals(container) && task.running())) {
-            // Up already, and an agent's session may come up in it next: shown again on today's
-            // enforcement. Stopped, never removed, where something was reached; a probe that
-            // showed nothing readable refuses the session and leaves a session already in it be.
+            // Up already, and an agent's session may come up in it next: its loaded rules are
+            // compared with the recorded ones first, and it is stopped, never removed, where they
+            // differ.
+            final Resumed differ =
+                    rulesDiffer(container, state, List.of(), 0, recorded, null, logs, List.of());
+            if (differ != null) {
+                return differ;
+            }
+            // Shown again on today's enforcement. Stopped, never removed, where something was
+            // reached; a probe that showed nothing readable refuses the session and leaves a
+            // session already in it be.
             final Resumed refused =
                     blockNotShown(
                             container, state, recorded, List.of(), 0, null, logs, List.of(), true);
@@ -283,6 +291,11 @@ final class TaskResumer {
         recorded = buildsWatched(recorded);
         if (recorded.helpers().isEmpty()) {
             context.containers().start(container);
+            final Resumed differ =
+                    rulesDiffer(container, state, List.of(), 0, recorded, null, logs, problems);
+            if (differ != null) {
+                return differ;
+            }
             context.tasks().trustCertificates(container);
             final Resumed refused =
                     blockNotShown(
@@ -324,6 +337,13 @@ final class TaskResumer {
         try {
             context.containers().start(container);
             containerStarted = true;
+            // Before anything enters it or serves its agent: the rules its hook loaded are the ones
+            // its start recorded, or it is taken down with the helpers started before it.
+            final Resumed differ =
+                    rulesDiffer(container, state, own, started, recorded, drift, logs, problems);
+            if (differ != null) {
+                return differ;
+            }
             context.tasks().trustCertificates(container);
             context.tasks().startScreenWriter(container);
 
@@ -528,6 +548,50 @@ final class TaskResumer {
                         List.copyOf(said));
             }
         };
+    }
+
+    /**
+     * Compares the egress rules loaded in the running task with the ones its start recorded in its
+     * state, as every resume does right after it started the container or found it running. Where
+     * they differ, or cannot be compared, the task is taken down through {@link #unwind}: its
+     * container stopped, never removed, with the helpers this resume started and every helper of
+     * its state.
+     *
+     * @param container The task, running.
+     * @param state Its state directory.
+     * @param own The helpers this resume started.
+     * @param started How many helpers this resume started.
+     * @param recorded The helpers its start recorded.
+     * @param drift What the image's drift is, or {@code null}.
+     * @param logs Where its logs are, or {@code null}.
+     * @param problems What went wrong before, said with the refusal.
+     * @return The refusal, or {@code null} when the loaded rules are the recorded ones.
+     */
+    private @Nullable Resumed rulesDiffer(
+            final String container,
+            final Path state,
+            final List<ProcessHandle> own,
+            final int started,
+            final TaskHelpers recorded,
+            final @Nullable String drift,
+            final @Nullable Path logs,
+            final List<String> problems) {
+        final List<String> refused =
+                EgressRulesCheck.of(context, container).refusedAgainstRecord(container);
+        if (refused.isEmpty()) {
+            return null;
+        }
+        final List<String> said = new ArrayList<>(problems);
+        said.addAll(refused);
+        return new Resumed(
+                unwind(container, state, own, true, said)
+                        ? Outcome.EGRESS_RULES_DIFFER
+                        : Outcome.NOT_TAKEN_BACK,
+                started,
+                recorded.helpers().size(),
+                drift,
+                logs,
+                List.copyOf(said));
     }
 
     /**
