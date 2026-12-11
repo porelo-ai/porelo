@@ -42,6 +42,8 @@ public final class PullRequestReviewSteps {
 
     private final StubGitForge gitForge;
 
+    private final ForgeAdaptersAside aside;
+
     private final AnothersPushSteps waitingPush;
 
     /** The projects the scenario placed as their organization does. */
@@ -116,6 +118,7 @@ public final class PullRequestReviewSteps {
                 };
         this.gitForge = new StubGitForge(script);
         this.forge = new ForgeStub(script, gitForge);
+        this.aside = new ForgeAdaptersAside(script);
     }
 
     /**
@@ -1466,6 +1469,28 @@ public final class PullRequestReviewSteps {
     @Given("the stub forge adapter does not serve {string}")
     public void theForgeDoesNotServe(String function) throws IOException {
         forge.leaveOut(function);
+    }
+
+    /**
+     * Sets every forge adapter of the account but the stub forge aside, so the stub forge's hosts
+     * are the only forge hosts the scenario reads of, on an account with real forge adapters too.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the account's other forge adapters are set aside")
+    public void theOtherForgeAdaptersAreSetAside() throws IOException {
+        aside.setAside();
+    }
+
+    /**
+     * Puts back the forge adapters the scenario set aside, passed or failed; one that cannot go
+     * back fails the scenario, naming where it was left.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @After
+    public void putBackTheForgeAdapters() throws IOException {
+        aside.restore();
     }
 
     /** Whether this scenario had the stub forge describe a host, so its answers are taken back. */

@@ -131,7 +131,8 @@ Feature: A task in a guarded project, from its image to what it hands back
         And its output does not contain "undeclared:"
 
     Scenario: the start says which set granted each host, and warns that a forge is reachable
-        Given the stub forge adapter describes "codeberg.org" as its forge's host, labelled "Stub forge"
+        Given the account's other forge adapters are set aside
+        And the stub forge adapter describes "codeberg.org" as its forge's host, labelled "Stub forge"
         When a task called "report" is started in "guarded" for the "stub" agent and left running
         Then its output has a line matching "repo\.maven\.apache\.org +set maven"
         And its output has a line matching "codeberg\.org +set git-hosting"
