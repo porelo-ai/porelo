@@ -51,7 +51,7 @@ class NetworkProgramsPlaceTest {
         final List<String> allowed = new ArrayList<>();
         for (final Path source : sources(root)) {
             final String relative = root.relativize(source).toString();
-            for (final String line : spelled(Files.readAllLines(source, StandardCharsets.UTF_8))) {
+            for (final String line : spelled(Files.readString(source, StandardCharsets.UTF_8))) {
                 (ALLOWED.stream().anyMatch(relative::startsWith) ? allowed : found)
                         .add(relative + ": " + line);
             }
@@ -68,7 +68,8 @@ class NetworkProgramsPlaceTest {
     void theScanFindsAPlantedProgramAndLeavesProseFilesAndMarkersAlone() {
         assertThat(
                         spelled(
-                                List.of(
+                                String.join(
+                                        "\n",
                                         "runner.run(Command.of(\"nft\", \"list\", \"ruleset\"));",
                                         "binary(\"nsenter\", \"nsenter\", \"reason\"),",
                                         "final String line = \"nft add element inet porelo\";",
@@ -77,20 +78,20 @@ class NetworkProgramsPlaceTest {
                                         "\"a container comes up with no nft ruleset\"",
                                         "\"nftset\"",
                                         "// Command.of(\"nft\") in a comment",
-                                        " * {@code \"nsenter\"} in Javadoc")))
+                                        "/**\n * {@code \"nsenter\"} in Javadoc\n */",
+                                        "String s = \"\"\"\n    /* no comment\n    \"\"\";",
+                                        "/* Command.of(\"nft\") */ x(); // \"nsenter\"")))
                 .containsExactly(
                         "runner.run(Command.of(\"nft\", \"list\", \"ruleset\"));",
                         "binary(\"nsenter\", \"nsenter\", \"reason\"),",
                         "final String line = \"nft add element inet porelo\";");
     }
 
-    private static List<String> spelled(final List<String> lines) {
+    /** The lines of a source's code that spell a program in a literal. */
+    private static List<String> spelled(final String source) {
         final List<String> found = new ArrayList<>();
-        for (final String each : lines) {
+        for (final String each : JavaSource.withoutComments(source).split("\n", -1)) {
             final String line = each.strip();
-            if (line.startsWith("*") || line.startsWith("//") || line.startsWith("/*")) {
-                continue;
-            }
             final Matcher literal = LITERAL.matcher(line);
             while (literal.find()) {
                 if (PROGRAM.matcher(literal.group(1)).matches()) {

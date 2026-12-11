@@ -277,7 +277,7 @@ class CallerScanTest {
             final Pattern pattern) {
         return javaFiles(root).stream()
                 .filter(file -> scanned.test(name(root, file)))
-                .filter(file -> pattern.matcher(code(source(file))).find())
+                .filter(file -> pattern.matcher(JavaSource.withoutComments(source(file))).find())
                 .map(file -> name(root, file))
                 .sorted()
                 .toList();
@@ -292,7 +292,7 @@ class CallerScanTest {
             if (!name(root, file).startsWith("daemon" + MAIN)) {
                 continue;
             }
-            final String code = code(source(file));
+            final String code = JavaSource.withoutComments(source(file));
             final Matcher call = REGISTRATION.matcher(code);
             while (call.find()) {
                 // An override handing a registration on is no registration of its own.
@@ -320,7 +320,8 @@ class CallerScanTest {
         for (final Path file : javaFiles(root)) {
             final String name = name(root, file);
             // A string's text is no registration: a test may hold one as its planted input.
-            final String code = STRINGS.matcher(code(source(file))).replaceAll("\"\"");
+            final String code =
+                    STRINGS.matcher(JavaSource.withoutComments(source(file))).replaceAll("\"\"");
             final Matcher call = REGISTRATION.matcher(code);
             while (call.find()) {
                 final List<String> arguments = arguments(code, call.end());
@@ -358,44 +359,6 @@ class CallerScanTest {
         }
         arguments.add(current.toString());
         return arguments;
-    }
-
-    /**
-     * The code of a source file with its comments blanked: a comment's text never counts, and a
-     * string that holds {@code //} never hides the code after it.
-     */
-    static String code(final String source) {
-        final StringBuilder code = new StringBuilder(source.length());
-        int at = 0;
-        while (at < source.length()) {
-            final char c = source.charAt(at);
-            if (source.startsWith("//", at)) {
-                while (at < source.length() && source.charAt(at) != '\n') {
-                    at++;
-                }
-            } else if (source.startsWith("/*", at)) {
-                final int end = source.indexOf("*/", at + 2);
-                at = end < 0 ? source.length() : end + 2;
-                code.append(' ');
-            } else if (source.startsWith("\"\"\"", at)) {
-                final int end = source.indexOf("\"\"\"", at + 3);
-                final int stop = end < 0 ? source.length() : end + 3;
-                code.append(source, at, stop);
-                at = stop;
-            } else if (c == '"' || c == '\'') {
-                int end = at + 1;
-                while (end < source.length() && source.charAt(end) != c) {
-                    end += source.charAt(end) == '\\' ? 2 : 1;
-                }
-                final int stop = Math.min(end + 1, source.length());
-                code.append(source, at, stop);
-                at = stop;
-            } else {
-                code.append(c);
-                at++;
-            }
-        }
-        return code.toString();
     }
 
     private static String name(final Path root, final Path file) {

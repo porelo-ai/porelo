@@ -782,7 +782,7 @@ class ProcessStartScanTest {
 
     private static String code(final Path file) {
         try {
-            return stripped(Files.readString(file, StandardCharsets.UTF_8));
+            return JavaSource.withoutComments(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
@@ -847,47 +847,6 @@ class ProcessStartScanTest {
             }
         }
         return new Scanned(List.copyOf(programs), List.copyOf(lines));
-    }
-
-    /**
-     * The code without its comments, each replaced by nothing but the line breaks it spans, so line
-     * numbers hold; string, character and text block literals are kept as they are.
-     */
-    static String stripped(final String text) {
-        final StringBuilder code = new StringBuilder(text.length());
-        int index = 0;
-        while (index < text.length()) {
-            final char at = text.charAt(index);
-            if (text.startsWith("\"\"\"", index)) {
-                final int end = text.indexOf("\"\"\"", index + 3);
-                final int stop = end < 0 ? text.length() : end + 3;
-                code.append(text, index, stop);
-                index = stop;
-            } else if (at == '"' || at == '\'') {
-                int end = index + 1;
-                while (end < text.length() && text.charAt(end) != at && text.charAt(end) != '\n') {
-                    end += text.charAt(end) == '\\' ? 2 : 1;
-                }
-                final int stop = Math.min(end + 1, text.length());
-                code.append(text, index, stop);
-                index = stop;
-            } else if (text.startsWith("//", index)) {
-                final int end = text.indexOf('\n', index);
-                index = end < 0 ? text.length() : end;
-            } else if (text.startsWith("/*", index)) {
-                final int end = text.indexOf("*/", index + 2);
-                final int stop = end < 0 ? text.length() : end + 2;
-                text.substring(index, stop)
-                        .chars()
-                        .filter(character -> character == '\n')
-                        .forEach(character -> code.append('\n'));
-                index = stop;
-            } else {
-                code.append(at);
-                index++;
-            }
-        }
-        return code.toString();
     }
 
     private static Map.Entry<String, String> gate(final String name) {

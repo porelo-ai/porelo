@@ -145,16 +145,35 @@ class ContainerNameShapeTest {
                         "request.task().startsWith(ContainerName.PREFIX)",
                         "x.startsWith(org.fuin.porelo.runtime.ContainerName.PREFIX)",
                         "name.substring(\"porelo-\".length())")) {
-            assertThat(shapes(List.of(line))).as(line).hasSize(1);
+            assertThat(shapes(line)).as(line).hasSize(1);
         }
         for (final String line :
                 List.of(
                         "return ContainerName.isTask(name);",
                         "\"porelo-\" + login",
                         "// name.startsWith(\"porelo-\")",
-                        " * matches(\"porelo-[a-z]+\")")) {
-            assertThat(shapes(List.of(line))).as(line).isEmpty();
+                        "/**\n * matches(\"porelo-[a-z]+\")\n */",
+                        "/* a */ x(); /* name.startsWith(\"porelo-\") */",
+                        "String s = \"/*\"; // name.startsWith(\"porelo-\")")) {
+            assertThat(shapes(line)).as(line).isEmpty();
         }
+    }
+
+    @Test
+    void aShapeKeepsItsLineNumberAfterACommentOfSeveralLinesAndIsFoundAfterOneOnItsLine() {
+        final String source =
+                "/**\n * A name.\n */\nclass Names {\n"
+                        + "  /* old */ boolean task(String name) {\n"
+                        + "    return name.startsWith(\"porelo-\");\n  }\n"
+                        + "  String text = \"\"\"\n      /* no comment\n      \"\"\";\n"
+                        + "  /* old */ boolean other(String name) { return"
+                        + " name.startsWith(\"porelo_\"); }\n}\n";
+
+        assertThat(shapes(source))
+                .as("the shapes of a file with comments and a text block before them")
+                .containsExactly(
+                        "6: return name.startsWith(\"porelo-\");",
+                        "11: boolean other(String name) { return name.startsWith(\"porelo_\"); }");
     }
 
     private static boolean isMainSource(Path root, Path path) {
@@ -167,19 +186,18 @@ class ContainerNameShapeTest {
 
     private static List<String> shapes(Path source) {
         try {
-            return shapes(Files.readAllLines(source, StandardCharsets.UTF_8));
+            return shapes(Files.readString(source, StandardCharsets.UTF_8));
         } catch (IOException ex) {
             throw new IllegalStateException("Cannot read " + source, ex);
         }
     }
 
-    private static List<String> shapes(List<String> lines) {
+    /** The lines of a source's code that check a name's shape, each with its line number. */
+    private static List<String> shapes(String source) {
         final List<String> found = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++) {
-            final String line = lines.get(i).strip();
-            if (line.startsWith("*") || line.startsWith("//") || line.startsWith("/*")) {
-                continue;
-            }
+        final String[] lines = JavaSource.withoutComments(source).split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            final String line = lines[i].strip();
             boolean shaped = PREFIX_CHECK.matcher(line).find();
             final Matcher literal = LITERAL.matcher(line);
             while (!shaped && literal.find()) {

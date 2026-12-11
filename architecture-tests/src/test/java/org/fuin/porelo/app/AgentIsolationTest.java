@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Keeps Porelo from knowing which agents exist.
@@ -162,6 +163,27 @@ class AgentIsolationTest {
     }
 
     @Test
+    void theLiteralScanReadsCodeAloneAndReportsItsLine(@TempDir final Path root)
+            throws IOException {
+        final Path file = root.resolve("Planted.java");
+        Files.writeString(
+                file,
+                "/**\n * Runs \"marker-agent\".\n */\nclass Planted {\n"
+                        + "  /* \"marker-agent\" */ String a = \"marker-agent\";\n"
+                        + "  String b = \"\"\"\n      /* no comment\n"
+                        + "      \"\"\"; String c = \"marker-agent\"; // \"marker-agent\"\n}\n");
+        final List<String> found = new ArrayList<>();
+
+        scan(root, file, List.of("marker-agent"), found);
+
+        assertThat(found)
+                .as("the lines of a planted file whose code names an agent")
+                .containsExactly(
+                        "Planted.java:5  String a = \"marker-agent\";",
+                        "Planted.java:8  \"\"\"; String c = \"marker-agent\";");
+    }
+
+    @Test
     void noProviderNameAppearsAsAStringLiteralInJava() throws IOException {
 
         // The same rule as for agents, for the same reason: a provider is selected by name at run
@@ -298,13 +320,12 @@ class AgentIsolationTest {
 
     private static void scan(Path root, Path file, List<String> agentNames, List<String> offences) {
         try {
-            final List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
-            for (int i = 0; i < lines.size(); i++) {
-                final String line = lines.get(i);
-                if (line.strip().startsWith("*") || line.strip().startsWith("//")) {
-                    // Prose may name an agent; only code may not.
-                    continue;
-                }
+            // Prose may name an agent; only code may not.
+            final String[] lines =
+                    JavaSource.withoutComments(Files.readString(file, StandardCharsets.UTF_8))
+                            .split("\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                final String line = lines[i];
                 for (final String name : agentNames) {
                     if (line.contains('"' + name + '"')) {
                         offences.add(root.relativize(file) + ":" + (i + 1) + "  " + line.strip());

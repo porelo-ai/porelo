@@ -26,13 +26,14 @@ import org.junit.jupiter.api.io.TempDir;
  * in-memory runtime, and only the runtime's own tests know Podman's command lines.
  *
  * <p>A source scan of every Java file outside {@code runtime/} and {@code architecture-tests/},
- * comments stripped. A file stubs a fragment when it calls {@code answering}, {@code failing},
- * {@code timingOut}, {@code only} or {@code missing} with a string literal first, on the call's
- * line or the next, that is a Podman fragment: trimmed, it is {@code podman} or starts with {@code
- * podman }, it holds a Go template's field, two opening braces and a dot, which only Podman's
- * {@code --format} reads among the programs Porelo runs, or its first word is a subcommand Porelo's
- * runtime gives Podman. A fragment held in a constant is not read; the words are Podman's own, so a
- * word such as {@code ps} counts even where a file meant another program by it.
+ * comments stripped by {@link JavaSource}, so a comment opener inside a literal opens none. A file
+ * stubs a fragment when it calls {@code answering}, {@code failing}, {@code timingOut}, {@code
+ * only} or {@code missing} with a string literal first, on the call's line or the next, that is a
+ * Podman fragment: trimmed, it is {@code podman} or starts with {@code podman }, it holds a Go
+ * template's field, two opening braces and a dot, which only Podman's {@code --format} reads among
+ * the programs Porelo runs, or its first word is a subcommand Porelo's runtime gives Podman. A
+ * fragment held in a constant is not read; the words are Podman's own, so a word such as {@code ps}
+ * counts even where a file meant another program by it.
  *
  * <p>Every file that stubs one today is a frozen exception, named by its path; a file named here
  * that no longer stubs one fails, and the list's size is pinned to its bound, so each file taken
@@ -308,6 +309,58 @@ class PodmanStubsTest {
     }
 
     @Test
+    void aTextBlockHoldingABlockCommentOpenerHidesNoStub(@TempDir final Path directory)
+            throws IOException {
+        final String opener =
+                plant(
+                        directory,
+                        "Opener.java",
+                        "class Opener {\n  String text = \"\"\"\n      /* no comment\n      \"\"\";\n"
+                                + "  void stub(FakeCommandRunner runner) {\n"
+                                + "    runner.answering(\"podman ps\", \"\");\n"
+                                + "  }\n}\n");
+
+        assertThat(scan(directory))
+                .as("the scan of a file whose text block holds a /* and no */")
+                .containsOnly(Map.entry(opener, List.of("podman ps")));
+    }
+
+    @Test
+    void aTextBlockHoldingALineCommentOpenerHidesNoStub(@TempDir final Path directory)
+            throws IOException {
+        final String line =
+                plant(
+                        directory,
+                        "Line.java",
+                        "class Line {\n  void stub(FakeCommandRunner runner) {\n"
+                                + "    String url = \"\"\"\n        http://example.org/\"\"\";"
+                                + " runner.answering(\"podman ps\", \"\");\n"
+                                + "  }\n}\n");
+
+        assertThat(scan(directory))
+                .as("the scan of a file whose text block holds a // before the stub on its line")
+                .containsOnly(Map.entry(line, List.of("podman ps")));
+    }
+
+    @Test
+    void aTextBlockHoldingAnEscapedDelimiterHidesNoStub(@TempDir final Path directory)
+            throws IOException {
+        final String escaped =
+                plant(
+                        directory,
+                        "Escaped.java",
+                        "class Escaped {\n  String text = \"\"\"\n      \\\"\"\" /* no comment\n"
+                                + "      \"\"\";\n"
+                                + "  void stub(FakeCommandRunner runner) {\n"
+                                + "    runner.answering(\"podman ps\", \"\");\n"
+                                + "  }\n}\n");
+
+        assertThat(scan(directory))
+                .as("the scan of a file whose text block holds an escaped \\\"\"\" and a /*")
+                .containsOnly(Map.entry(escaped, List.of("podman ps")));
+    }
+
+    @Test
     void theRuntimeAndTheScansAreLeftOut(@TempDir final Path directory) throws IOException {
         for (final String module : List.of("runtime", "architecture-tests", "daemon")) {
             final Path file = directory.resolve(module + "/src/test/java/Kit.java");
@@ -345,7 +398,7 @@ class PodmanStubsTest {
     /** The Podman fragments a source's stubs and lookups name, in order. */
     private static List<String> fragments(final String source) {
         final List<String> fragments = new ArrayList<>();
-        final Matcher call = CALL.matcher(code(source));
+        final Matcher call = CALL.matcher(JavaSource.withoutComments(source));
         while (call.find()) {
             if (podman(call.group(2))) {
                 fragments.add(call.group(2));
@@ -365,53 +418,6 @@ class PodmanStubsTest {
         }
         final String first = fragment.split("\\s+", 2)[0];
         return SUBCOMMANDS.contains(first.toLowerCase(Locale.ROOT));
-    }
-
-    /**
-     * The source with each comment blanked, its line breaks kept, and string and character literals
-     * left as they are.
-     */
-    private static String code(final String source) {
-        final StringBuilder code = new StringBuilder(source.length());
-        int at = 0;
-        while (at < source.length()) {
-            final char c = source.charAt(at);
-            if (c == '"' || c == '\'') {
-                final int end = literalEnd(source, at, c);
-                code.append(source, at, end);
-                at = end;
-            } else if (source.startsWith("//", at)) {
-                final int end = source.indexOf('\n', at);
-                at = end < 0 ? source.length() : end;
-            } else if (source.startsWith("/*", at)) {
-                final int close = source.indexOf("*/", at + 2);
-                final int end = close < 0 ? source.length() : close + 2;
-                for (int i = at; i < end; i++) {
-                    code.append(source.charAt(i) == '\n' ? '\n' : ' ');
-                }
-                at = end;
-            } else {
-                code.append(c);
-                at++;
-            }
-        }
-        return code.toString();
-    }
-
-    /** The index after a literal that opens at {@code start} with {@code quote}. */
-    private static int literalEnd(final String source, final int start, final char quote) {
-        int at = start + 1;
-        while (at < source.length()) {
-            final char c = source.charAt(at);
-            if (c == '\\') {
-                at += 2;
-            } else if (c == quote || c == '\n') {
-                return at + 1;
-            } else {
-                at++;
-            }
-        }
-        return source.length();
     }
 
     private static String read(final Path file) {

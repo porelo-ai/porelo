@@ -40,7 +40,7 @@ class ExecNamesItsUserTest {
                         root.resolve("apps/app/src/main/java/org/fuin/porelo/app/PoreloCli.java"));
         final List<String> found = new ArrayList<>();
         for (final Path source : sources) {
-            for (final String line : spelled(Files.readAllLines(source, StandardCharsets.UTF_8))) {
+            for (final String line : spelled(Files.readString(source, StandardCharsets.UTF_8))) {
                 found.add(root.relativize(source) + ": " + line);
             }
         }
@@ -52,23 +52,26 @@ class ExecNamesItsUserTest {
     void theScanFindsAPlantedExecAndLeavesProseAlone() {
         assertThat(
                         spelled(
-                                List.of(
+                                String.join(
+                                        "\n",
                                         "runner.run(Command.of(\"podman\", \"exec\", name));",
                                         "\"podman exec \" + name",
                                         "// \"exec\" in a comment",
-                                        " * \"podman exec\" in Javadoc")))
+                                        "/**\n * \"podman exec\" in Javadoc\n */",
+                                        "/* \"exec\" */ String s = \"/*\"; // \"podman exec\"",
+                                        "String t = \"\"\"\n    /* no comment\n    \"\"\";",
+                                        "/* old */ run(\"exec\");")))
                 .containsExactly(
                         "runner.run(Command.of(\"podman\", \"exec\", name));",
-                        "\"podman exec \" + name");
+                        "\"podman exec \" + name",
+                        "run(\"exec\");");
     }
 
-    private static List<String> spelled(final List<String> lines) {
+    /** The lines of a source's code that spell an exec. */
+    private static List<String> spelled(final String source) {
         final List<String> found = new ArrayList<>();
-        for (final String each : lines) {
+        for (final String each : JavaSource.withoutComments(source).split("\n", -1)) {
             final String line = each.strip();
-            if (line.startsWith("*") || line.startsWith("//")) {
-                continue;
-            }
             if (SPELLED.matcher(line).find()) {
                 found.add(line);
             }
