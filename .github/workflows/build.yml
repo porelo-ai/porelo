@@ -114,7 +114,7 @@ jobs:
             # FFM downcalls are not found by native-image's analysis: an unregistered one fails only in the shipped binary.
             # The check is porelo-ffm-check, built in this reactor from build/ffm-check at porelo.version.
             - name: Every FFM downcall the tests made is registered
-              run: ./mvnw -B -U -s settings.xml -Pnative,ffm-check -Dagent=true -pl core,shield,vault -am verify
+              run: ./mvnw -B -s settings.xml -Pnative,ffm-check -Dagent=true -pl core,shield,vault -am verify
 
             # The legs start beside this job rather than after it, and each rents a machine for about a
             # quarter of an hour. A commit that fails here is not worth that: the run is cancelled, and each
@@ -150,7 +150,7 @@ jobs:
 
             # test, not verify: the Build job packages and checks the reactor; this job needs only the images.
             - name: Build and run the native tests
-              run: ./mvnw -B -U -s settings.xml -Pnative-test test
+              run: ./mvnw -B -s settings.xml -Pnative-test test
 
     # Before anything is rented: a run of this repository that already proved this commit's tree on both legs - a
     # squash merge of a branch that is up to date with main gives main that branch's tree - from a push, a dispatch
@@ -178,7 +178,7 @@ jobs:
               env:
                   GITHUB_TOKEN: ${{ github.token }}
               run: |
-                  ./mvnw -B -q -U -s settings.xml -N exec:exec@release \
+                  ./mvnw -B -q -s settings.xml -N exec:exec@release \
                       -Drelease.args="proven-legs --repository $GITHUB_REPOSITORY --tree $(git rev-parse 'HEAD^{tree}') --jobs 'Leg - fedora,Leg - ubuntu'"
 
     # Only what has landed on main, plus a manual run - beside the unit tests rather than after them: a
@@ -232,7 +232,7 @@ jobs:
                   # Both legs share GITHUB_RUN_ID, so the leg is what makes a server's label unique.
                   PORELO_CI_LEG: ${{ matrix.os }}
               run: |
-                  ./mvnw -B -q -U -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
+                  ./mvnw -B -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
                       -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 6 ${{ matrix.os == 'ubuntu' && '--fetch binaries' || '' }} ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
 
             # Which thread ran which feature and when, so the features that end a pass last can be split.
@@ -259,7 +259,7 @@ jobs:
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
                   PORELO_CI_LEG: ${{ matrix.os }}
-              run: ./mvnw -B -q -U -s settings.xml -N exec:exec@machines -Dmachines.args="sweep --mine"
+              run: ./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="sweep --mine"
 
     # When the legs were taken from a proof, the binaries Publish packages are built here, from this commit, with main's own
     # run number, which the binaries name: the proof's would carry its run's. Nothing is rented; the tree is the one the
@@ -289,7 +289,7 @@ jobs:
             - name: The musl toolchain's pins
               id: musl-pins
               run: |
-                  pins=$(./mvnw -B -q -U -s settings.xml -N exec:exec@machines -Dmachines.args="musl --pins")
+                  pins=$(./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="musl --pins")
                   musl=$(printf '%s\n' "$pins" | sed -n 's/^MUSL_SHA256=\([0-9a-f]\{64\}\)$/\1/p')
                   zlib=$(printf '%s\n' "$pins" | sed -n 's/^ZLIB_SHA256=\([0-9a-f]\{64\}\)$/\1/p')
                   # Two lines of one name would join into a longer value: exactly one digest each, or no key.
@@ -309,7 +309,7 @@ jobs:
             # The hooks link statically against musl, which the pom expects under ~/.local/opt. Only on a miss.
             - name: The musl toolchain
               if: steps.musl-cache.outputs.cache-hit != 'true'
-              run: ./mvnw -B -q -U -s settings.xml -N exec:exec@machines -Dmachines.args="musl"
+              run: ./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="musl"
 
             # Only a whole install: the step above failing ends the job before this.
             - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -517,7 +517,7 @@ jobs:
               if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
               env:
                   PORELO_PACKAGE_CHECK_CACHE: ${{ runner.temp }}/package-check-cache
-              run: ./mvnw -B -q -U -s settings.xml -Ptools -pl dist/package-check compile exec:java@package-check
+              run: ./mvnw -B -q -s settings.xml -Ptools -pl dist/package-check compile exec:java@package-check
 
             # Saved whatever the check found: what it keeps is only what worked. Once a day; a later run of the day
             # starts from it and updates against the live mirror as before.

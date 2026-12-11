@@ -33,7 +33,7 @@ jobs:
             # that reads one.
             # Modules in parallel: about a third less time than one after another.
             - name: The documents
-              run: ./mvnw -B -U -T 1C -s settings.xml -Pdocuments,tools test
+              run: ./mvnw -B -T 1C -s settings.xml -Pdocuments,tools test
 
             # A pull request's own commits held to the shared rule on commit messages. One from outside - from another
             # repository, or opened by someone not a member - also carries its author's Signed-off-by: on each commit,

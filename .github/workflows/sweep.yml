@@ -29,4 +29,4 @@ jobs:
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
               # porelo-machines from Central, at the root pom's porelo.buildtools.version.
-              run: ./mvnw -B -q -U -s settings.xml -N exec:exec@machines -Dmachines.args="sweep --now"
+              run: ./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="sweep --now"

@@ -84,7 +84,7 @@ runs:
               bash "$GITHUB_ACTION_PATH/../porelo-fetch/wrapper-dist.sh" maven
               # A failure says so: set -e alone would end the step at this assignment without a word. With -q,
               # Maven's [ERROR] lines go to stdout, into $sha256, so they are printed with it.
-              sha256=$(./mvnw -B -q -U -s settings.xml -N exec:exec@machines -Dmachines.args="jdk --print-sha256") \
+              sha256=$(./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="jdk --print-sha256") \
                   || { code=$?; printf '%s\n' "$sha256"; echo "::error::porelo-machines could not name the pinned digest (exit $code)"; exit 1; }
               [[ $sha256 =~ ^[0-9a-f]{64}$ ]] || { echo "::error::porelo-machines named no pinned digest"; exit 1; }
               echo "sha256=$sha256" >> "$GITHUB_OUTPUT"

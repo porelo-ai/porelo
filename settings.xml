@@ -44,7 +44,23 @@
 
             <id>standard</id>
 
+            <!-- Central named again only to keep a version range's metadata once fetched: asked again daily, it waits out
+                 Central's rate limit for minutes per range, and a release's metadata changes only by a newer release. -->
+
             <repositories>
+
+                <repository>
+                    <id>central</id>
+                    <name>Maven Central</name>
+                    <url>https://repo.maven.apache.org/maven2</url>
+                    <releases>
+                        <updatePolicy>never</updatePolicy>
+                        <enabled>true</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
 
                 <repository>
                     <id>central.sonatype.snapshots</id>
@@ -62,6 +78,19 @@
             </repositories>
 
             <pluginRepositories>
+
+                <pluginRepository>
+                    <id>central</id>
+                    <name>Maven Central</name>
+                    <url>https://repo.maven.apache.org/maven2</url>
+                    <releases>
+                        <updatePolicy>never</updatePolicy>
+                        <enabled>true</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </pluginRepository>
 
                 <pluginRepository>
                     <id>central.sonatype.snapshots</id>
