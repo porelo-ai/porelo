@@ -46,9 +46,10 @@ jobs:
         name: Build and unit tests
         # Pinned, not ubuntu-latest: the packages' C library floor is measured on what this builds.
         runs-on: ubuntu-24.04
-        # About three times a normal run (20 min on 2026-10-31: 18 for the verify, then the FFM check): GitHub's
-        # default is six hours, and a slow runner once took 14 times as long.
-        timeout-minutes: 75
+        # Room for a normal run (about 40 minutes) plus the setup's Maven calls waiting out a slow or limiting
+        # repository, which have taken over half an hour: GitHub's default is six hours, and a slow runner once took
+        # 14 times as long.
+        timeout-minutes: 120
         if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true') }}
         # To cancel this run's legs when it fails, and nothing else.
         permissions:
@@ -135,8 +136,9 @@ jobs:
     native-tests:
         name: Native tests of the libraries
         runs-on: ubuntu-24.04
-        # About twenty images in quick build mode.
-        timeout-minutes: 60
+        # About twenty images in quick build mode, plus the setup's Maven calls waiting out a slow or limiting
+        # repository, which have taken over half an hour.
+        timeout-minutes: 105
         if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true') }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
