@@ -41,7 +41,7 @@ class DaemonRunStartsTest {
     private VarlinkServer daemon(final VarlinkServer.Method beginRun) {
         final VarlinkServer server =
                 new VarlinkServer(dir.resolve("d.sock"), TasksContract.INTERFACE);
-        server.method("BeginRun", beginRun);
+        server.method("BeginRun", org.fuin.porelo.wire.varlink.Allowed.OWNER, beginRun);
         Thread.ofVirtual().start(server);
         return server;
     }
@@ -54,7 +54,7 @@ class DaemonRunStartsTest {
     void aRunAtAPullRequestIsBegunInTheDaemonForTheTasksContainer() throws Exception {
         try (VarlinkServer server =
                 daemon(
-                        (parameters, replies) -> {
+                        (caller, parameters, replies) -> {
                             asked.add(String.valueOf(parameters.get("task")));
                             replies.last(Map.of("run", 1, "head", "a".repeat(40)));
                         })) {
@@ -68,7 +68,7 @@ class DaemonRunStartsTest {
     void aDaemonsTypedRefusalRefusesTheStartByItsName() throws Exception {
         try (VarlinkServer server =
                 daemon(
-                        (parameters, replies) -> {
+                        (caller, parameters, replies) -> {
                             throw new VarlinkException(
                                     TasksContract.INTERFACE + ".NotTheTasksPush",
                                     Map.of("head", "a".repeat(40)));
@@ -84,7 +84,7 @@ class DaemonRunStartsTest {
     void aTypedRefusalIsSaidAsItsNameAndFieldsNeverAsAJavaMap() throws Exception {
         try (VarlinkServer server =
                 daemon(
-                        (parameters, replies) -> {
+                        (caller, parameters, replies) -> {
                             throw new VarlinkException(
                                     TasksContract.INTERFACE + ".NotTheTasksPush",
                                     Map.of("head", "a".repeat(40)));

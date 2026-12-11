@@ -14,6 +14,7 @@ import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
@@ -365,7 +366,8 @@ class InstalledBuildReaderTest {
             try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
                 server.method(
                         "Describe",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         AdapterDescription.of(
                                                         "fake",
@@ -379,7 +381,8 @@ class InstalledBuildReaderTest {
                 server.method(
                         BuildProtocol.INTERFACE,
                         "Head",
-                        (parameters, replies) -> {
+                        Allowed.OWNER,
+                        (caller, parameters, replies) -> {
                             record(socket, "Head");
                             replies.last(Map.of("commit", ""));
                         });
@@ -457,12 +460,15 @@ class InstalledBuildReaderTest {
             try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
                 server.method(
                         "Describe",
-                        (parameters, replies) -> replies.last(new FakeReader().describe().asMap()));
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
+                                replies.last(new FakeReader().describe().asMap()));
                 server.serving(BuildProtocol.INTERFACE, "interface " + BuildProtocol.INTERFACE);
                 server.method(
                         BuildProtocol.INTERFACE,
                         "Head",
-                        (parameters, replies) -> {
+                        Allowed.OWNER,
+                        (caller, parameters, replies) -> {
                             final String token = String.valueOf(parameters.get("token"));
                             switch (String.valueOf(parameters.get("branch"))) {
                                 case "unsupported" ->
@@ -559,7 +565,8 @@ class InstalledBuildReaderTest {
                             Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
                 server.method(
                         "Describe",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         new AdapterDescription(
                                                         "fake",

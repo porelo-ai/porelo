@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.adapter.ServiceContract;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -44,7 +45,8 @@ final class DirectoryMethods {
         server.method(
                 IFACE,
                 "Profile",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "profile");
                     final OptionalAccess access = Parameters.optionalAccess(parameters);
                     final String login = required(parameters, "login");
@@ -64,7 +66,8 @@ final class DirectoryMethods {
         server.method(
                 IFACE,
                 "Keys",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "keys");
                     final OptionalAccess access = Parameters.optionalAccess(parameters);
                     final String login = required(parameters, "login");
@@ -81,7 +84,8 @@ final class DirectoryMethods {
         server.method(
                 IFACE,
                 "Membership",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "membership");
                     final ForgeAccess access = accessAt(parameters);
                     final String organization = required(parameters, "organization");
@@ -96,7 +100,8 @@ final class DirectoryMethods {
         server.method(
                 IFACE,
                 "Reach",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "reach");
                     final ForgeAccess access = accessAt(parameters);
                     final String organization = required(parameters, "organization");
@@ -128,7 +133,8 @@ final class DirectoryMethods {
         server.method(
                 IFACE,
                 "Repositories",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "repositories");
                     final ForgeAccess access = accessAt(parameters);
                     final String organization = required(parameters, "organization");
@@ -157,7 +163,8 @@ final class DirectoryMethods {
         server.method(
                 IFACE,
                 "Installation",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "installation");
                     final ForgeAccess access = accessAt(parameters);
                     final boolean sees =
@@ -168,7 +175,8 @@ final class DirectoryMethods {
         server.method(
                 IFACE,
                 "Revision",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "revision");
                     final ForgeAccess access = accessAt(parameters);
                     final String repository = required(parameters, "repository");

@@ -497,7 +497,7 @@ final class TaskStartMethods {
      * @param method The method.
      * @return It, its refusal of an agent mapped.
      */
-    static VarlinkServer.CallerMethod refusingAnAgent(final VarlinkServer.CallerMethod method) {
+    static VarlinkServer.Method refusingAnAgent(final VarlinkServer.Method method) {
         return (caller, parameters, replies) -> {
             try {
                 method.call(caller, parameters, replies);

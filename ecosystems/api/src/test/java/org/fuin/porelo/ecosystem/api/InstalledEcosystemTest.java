@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystem.Answer;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
@@ -736,11 +737,13 @@ class InstalledEcosystemTest {
                 server.method(
                         org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(new FakeEcosystem().describe().asMap()));
                 server.method(
                         "Detect",
-                        (parameters, replies) -> {
+                        Allowed.OWNER,
+                        (caller, parameters, replies) -> {
                             try {
                                 spewing.join();
                             } catch (InterruptedException ex) {
@@ -827,7 +830,8 @@ class InstalledEcosystemTest {
                 server.method(
                         org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         described(
                                                 name ? WORDS : "fake",
@@ -836,7 +840,8 @@ class InstalledEcosystemTest {
                                                 "configure")));
                 server.method(
                         "Detect",
-                        (parameters, replies) -> {
+                        Allowed.OWNER,
+                        (caller, parameters, replies) -> {
                             final String asked = String.valueOf(parameters.get("directory"));
                             if (asked.endsWith("error")) {
                                 throw new VarlinkException(
@@ -861,7 +866,8 @@ class InstalledEcosystemTest {
                         });
                 server.method(
                         "Configure",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         Map.of(
                                                 "files",
@@ -902,11 +908,13 @@ class InstalledEcosystemTest {
                 server.method(
                         org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(described("fake", version, "detect", "configure")));
                 server.method(
                         "Detect",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         Map.of(
                                                 "findings",
@@ -992,7 +1000,8 @@ class InstalledEcosystemTest {
                 server.method(
                         org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         described(
                                                 "fake",
@@ -1001,7 +1010,8 @@ class InstalledEcosystemTest {
                                                 "configure")));
                 server.method(
                         "Configure",
-                        (parameters, replies) -> {
+                        Allowed.OWNER,
+                        (caller, parameters, replies) -> {
                             throw new VarlinkException(
                                     "org.varlink.service.InvalidParameter",
                                     Map.of("parameter", "repositories"));
@@ -1031,11 +1041,13 @@ class InstalledEcosystemTest {
                 server.method(
                         org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(new FakeEcosystem().describe().asMap()));
                 server.method(
                         "Detect",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         Map.of(
                                                 "findings",
@@ -1049,7 +1061,8 @@ class InstalledEcosystemTest {
                                                 List.of())));
                 server.method(
                         "Configure",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         Map.of(
                                                 "files",

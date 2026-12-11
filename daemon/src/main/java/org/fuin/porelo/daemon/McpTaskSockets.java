@@ -443,7 +443,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final McpEndpoint endpoint,
             final Map<String, Object> parameters,
             final VarlinkServer.Replies replies,
-            final VarlinkServer.CallerMethod start)
+            final VarlinkServer.Method start)
             throws IOException {
         final String caller = task.task();
         final String project = task.project();
@@ -905,7 +905,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final String method,
             final Map<String, Object> parameters,
             final VarlinkServer.Replies replies,
-            final VarlinkServer.CallerMethod call)
+            final VarlinkServer.Method call)
             throws IOException {
         final String project = caller.project();
         final RunPlace recorded = RunPlace.recordedPlace(context, caller.task());
@@ -1226,9 +1226,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      * the socket established for its call, with a start held to the file, and a stop or any other
      * call naming a task held to the task's own.
      *
-     * <p>Every method registered here is a {@link VarlinkServer.CallerMethod}: the guards read the
-     * caller each call is handed, never a value the socket kept, and a registration of a method
-     * that is not handed its caller is refused, since it would pass them by.
+     * <p>The guards read the caller each call is handed, never a value the socket kept.
      *
      * <p>A method registered for callers that are no task is answered as one the file does not
      * name, before the file or the task's rights are asked, and never runs.
@@ -1253,12 +1251,9 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             this.callers = callers;
             this.endpoint = endpoint;
             this.takingATask = Set.copyOf(takingATask);
-            // Every method registered here names which callers it answers and is handed its
-            // caller, which the guards below read; one its task may not call is answered as a
-            // name nobody registered: the same answer, the connection kept.
-            requiringAllowed();
+            // A method its task may not call is answered as a name nobody registered: the same
+            // answer, the connection kept.
             refusingAsNotFound();
-            requiringItsCaller();
         }
 
         /**
@@ -1337,7 +1332,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
 
         @Override
         public VarlinkServer method(
-                final String name, final Allowed allowed, final VarlinkServer.CallerMethod method) {
+                final String name, final Allowed allowed, final VarlinkServer.Method method) {
             return super.method(name, allowed, guarded(name, method));
         }
 
@@ -1346,13 +1341,13 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 final String iface,
                 final String name,
                 final Allowed allowed,
-                final VarlinkServer.CallerMethod method) {
+                final VarlinkServer.Method method) {
             return super.method(iface, name, allowed, guarded(name, method));
         }
 
         @Override
         public VarlinkServer methodEndingWithItsCaller(
-                final String name, final Allowed allowed, final VarlinkServer.CallerMethod method) {
+                final String name, final Allowed allowed, final VarlinkServer.Method method) {
             return super.methodEndingWithItsCaller(name, allowed, guarded(name, method));
         }
 
@@ -1361,7 +1356,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 final String iface,
                 final String name,
                 final Allowed allowed,
-                final VarlinkServer.CallerMethod method) {
+                final VarlinkServer.Method method) {
             return super.methodEndingWithItsCaller(iface, name, allowed, guarded(name, method));
         }
 
@@ -1379,11 +1374,11 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
          * Wraps a method in the file's check first, then in what holds it to the caller; each guard
          * reads the task the call was handed and hands the same one on.
          */
-        private VarlinkServer.CallerMethod guarded(
-                final String name, final VarlinkServer.CallerMethod registered) {
+        private VarlinkServer.Method guarded(
+                final String name, final VarlinkServer.Method registered) {
             // A task that reads another's work is answered what concerns itself and its place;
             // cut before the project's own cut, so a change of another task changes no answer.
-            final VarlinkServer.CallerMethod method =
+            final VarlinkServer.Method method =
                     ReaderCuts.METHODS.contains(name)
                             ? (caller, parameters, replies) ->
                                     registered.call(

@@ -138,10 +138,9 @@ class RegisteredCallersTest {
                         + "# x-mcp: false the person's\nmethod Kept() -> ()\n"
                         + "method Unmarked() -> ()\n"
                         + "# x-mcp: true\nmethod Missing() -> ()\n";
-        final VarlinkServer.Method method = (parameters, replies) -> replies.last(Map.of());
+        final VarlinkServer.Method method = (caller, parameters, replies) -> replies.last(Map.of());
         try (VarlinkServer server =
-                new VarlinkServer(dir.resolve("c.sock"), PoreloDaemon.INTERFACE)
-                        .requiringAllowed()) {
+                new VarlinkServer(dir.resolve("c.sock"), PoreloDaemon.INTERFACE)) {
             server.method("Offered", Allowed.OWNER, method)
                     .method("Kept", Allowed.OWNER_OR_TASK, method)
                     .method("Unmarked", Allowed.OWNER, method)
@@ -203,60 +202,21 @@ class RegisteredCallersTest {
         }
     }
 
-    /**
-     * Returns the methods of a server registered in the form that is not handed its caller.
-     *
-     * @param server The server, its methods registered.
-     * @return Their qualified names, sorted.
-     */
-    static Set<String> notHandedTheirCaller(final VarlinkServer server) {
-        final Set<String> found = new TreeSet<>();
-        for (final String name : server.methodNames()) {
-            if (!server.takesItsCaller(name).orElseThrow()) {
-                found.add(name);
-            }
-        }
-        return found;
-    }
-
-    @Test
-    void everyMethodThePersonsSocketRegistersIsHandedItsCaller(@TempDir final Path dir) {
-        try (VarlinkServer server =
-                PoreloDaemon.serving(context(dir), dir.resolve("porelod.sock"))) {
-            assertThat(server.methodNames())
-                    .as("every area registered, the task area's Start among them")
-                    .contains(PoreloDaemon.INTERFACE + ".Start", PoreloDaemon.INTERFACE + ".List");
-            assertThat(notHandedTheirCaller(server))
-                    .as("methods registered in the form that is not handed its caller")
-                    .isEmpty();
-
-            // And none can be added: a registration in the old form is refused as it is made.
-            final VarlinkServer.Method twoArguments =
-                    (parameters, replies) -> replies.last(Map.of());
-            assertThatThrownBy(() -> server.method("Planted", Allowed.OWNER, twoArguments))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("not handed its caller");
-            assertThatThrownBy(
-                            () ->
-                                    server.methodEndingWithItsCaller(
-                                            "Planted", Allowed.OWNER, twoArguments))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("not handed its caller");
-            assertThat(server.methodNames()).noneMatch(name -> name.endsWith(".Planted"));
-        }
-    }
-
     @Test
     void thePersonsSocketRefusesARegistrationThatNamesNoCallers(@TempDir final Path dir) {
         try (VarlinkServer server =
                 PoreloDaemon.serving(context(dir), dir.resolve("porelod.sock"))) {
-            final VarlinkServer.Method method = (parameters, replies) -> replies.last(Map.of());
+            final VarlinkServer.Method method =
+                    (caller, parameters, replies) -> replies.last(Map.of());
 
-            assertThatThrownBy(() -> server.method("Unnamed", method))
-                    .isInstanceOf(IllegalStateException.class)
+            final Allowed none = null;
+            assertThatThrownBy(() -> server.method("Unnamed", none, method))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(PoreloDaemon.INTERFACE + ".Unnamed")
                     .hasMessageContaining("without saying which callers it answers");
-            assertThatThrownBy(() -> server.methodEndingWithItsCaller("Unnamed", method))
-                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> server.methodEndingWithItsCaller("Unnamed", none, method))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(PoreloDaemon.INTERFACE + ".Unnamed");
             assertThat(server.methodNames()).noneMatch(name -> name.endsWith(".Unnamed"));
         }
     }
@@ -313,7 +273,7 @@ class RegisteredCallersTest {
     void thePersonsSocketNamesItsOwnUserTheOwnerAndNeverATask(@TempDir final Path dir)
             throws Exception {
         final AtomicInteger ran = new AtomicInteger();
-        final VarlinkServer.CallerMethod probe =
+        final VarlinkServer.Method probe =
                 (caller, parameters, replies) -> {
                     ran.incrementAndGet();
                     replies.last(Map.of("answered", true));

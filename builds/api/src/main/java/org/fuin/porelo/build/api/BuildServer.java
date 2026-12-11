@@ -13,6 +13,7 @@ import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.adapter.ServiceContract;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -71,7 +72,10 @@ public class BuildServer implements AutoCloseable {
         this.server =
                 new VarlinkServer(socket, AdapterProtocol.INTERFACE)
                         .describedBy(idl(AdapterProtocol.INTERFACE));
-        server.method("Describe", (parameters, replies) -> replies.last(description.asMap()));
+        server.method(
+                "Describe",
+                Allowed.OWNER,
+                (caller, parameters, replies) -> replies.last(description.asMap()));
 
         if (description.service(ForgeContracts.BUILD.name()).isPresent()) {
             server.serving(BuildProtocol.INTERFACE, idl(BuildProtocol.INTERFACE));
@@ -79,7 +83,8 @@ public class BuildServer implements AutoCloseable {
             server.method(
                     BuildProtocol.INTERFACE,
                     "Head",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         final String branch = required(parameters, "branch");
                         final String commit =
                                 answering(() -> reader.head(target(parameters), branch));
@@ -89,7 +94,8 @@ public class BuildServer implements AutoCloseable {
             server.method(
                     BuildProtocol.INTERFACE,
                     "Build",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         final String commit = required(parameters, "commit");
                         final Build.Logs logs = logs(parameters);
                         if (logs != Build.Logs.NONE) {
@@ -208,6 +214,16 @@ public class BuildServer implements AutoCloseable {
      */
     public Path socketPath() {
         return server.socketPath();
+    }
+
+    /**
+     * Returns the server its methods are registered on, for a test that reads which callers each
+     * one answers.
+     *
+     * @return The server.
+     */
+    VarlinkServer varlink() {
+        return server;
     }
 
     /**

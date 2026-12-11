@@ -1,0 +1,2 @@
+title: Every varlink method the wire library serves is handed its caller and names who may call it, so a server can no longer register a method that cannot tell the person from a task
+type: changed

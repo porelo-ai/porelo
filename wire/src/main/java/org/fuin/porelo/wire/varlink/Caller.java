@@ -12,7 +12,9 @@ public sealed interface Caller {
     /**
      * The account that owns the server: a connection of the same user.
      *
-     * @param login The account's login, read from the account database by its uid.
+     * @param login The JDK's name for the socket directory's owner: the account's login, or the
+     *     uid's number when the system holds no login for it. It names the account the process runs
+     *     as, never a person, and is never an identity for an audit.
      */
     record Owner(String login) implements Caller {}
 

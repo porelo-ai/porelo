@@ -280,11 +280,7 @@ public final class PoreloDaemon {
                                         sweep,
                                         owner))
                         .describedBy(ownDescription())
-                        .reporting(org.fuin.porelo.app.base.PoreloVersion.version())
-                        .requiringAllowed()
-                        // Every method is handed the caller its call came from, none a form
-                        // without.
-                        .requiringItsCaller();
+                        .reporting(org.fuin.porelo.app.base.PoreloVersion.version());
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
         final TaskInventory inventory = TaskInventory.deriving(context);

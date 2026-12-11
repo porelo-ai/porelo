@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -36,14 +37,17 @@ public class EcosystemServer implements AutoCloseable {
                 new VarlinkServer(socket, AdapterProtocol.INTERFACE)
                         .describedBy(idl(AdapterProtocol.class, AdapterProtocol.INTERFACE));
 
-        server.method("Describe", (parameters, replies) -> replies.last(description.asMap()));
+        server.method(
+                "Describe",
+                Allowed.OWNER,
+                (caller, parameters, replies) -> replies.last(description.asMap()));
         server.serving(EcosystemProtocol.INTERFACE, idl());
 
         method(
                 description,
                 "detect",
                 "Detect",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final Path directory = path(parameters, "directory");
                     final Path home = path(parameters, "home");
                     replies.last(answering(() -> ecosystem.detect(directory, home)).asMap());
@@ -53,7 +57,7 @@ public class EcosystemServer implements AutoCloseable {
                 description,
                 "resolve",
                 "Resolve",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final Path directory = path(parameters, "directory");
                     final Path home = path(parameters, "home");
                     final List<Finding> findings = findings(parameters);
@@ -67,7 +71,7 @@ public class EcosystemServer implements AutoCloseable {
                 description,
                 "offered-credentials",
                 "OfferedCredentials",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final Path directory = path(parameters, "directory");
                     final Path home = path(parameters, "home");
                     final Offers offers =
@@ -84,7 +88,7 @@ public class EcosystemServer implements AutoCloseable {
                 description,
                 "offered-secret",
                 "OfferedSecret",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final Path directory = path(parameters, "directory");
                     final Path home = path(parameters, "home");
                     final String id = id(parameters);
@@ -97,7 +101,7 @@ public class EcosystemServer implements AutoCloseable {
                 description,
                 "configure",
                 "Configure",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final List<Repository> repositories = repositories(parameters);
                     final Extension extension = extension(parameters);
                     final List<File> files =
@@ -113,6 +117,16 @@ public class EcosystemServer implements AutoCloseable {
      */
     public Path socketPath() {
         return server.socketPath();
+    }
+
+    /**
+     * Returns the server its methods are registered on, for a test that reads which callers each
+     * one answers.
+     *
+     * @return The server.
+     */
+    VarlinkServer varlink() {
+        return server;
     }
 
     /**
@@ -172,10 +186,11 @@ public class EcosystemServer implements AutoCloseable {
         server.method(
                 EcosystemProtocol.INTERFACE,
                 name,
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     try {
                         description.requireServes(EcosystemContracts.BUILD_TOOL.name(), function);
-                        method.call(parameters, replies);
+                        method.call(caller, parameters, replies);
                     } catch (FunctionNotSupported ex) {
                         throw new VarlinkException(
                                 EcosystemProtocol.NOT_SUPPORTED, Map.of("function", ex.function()));

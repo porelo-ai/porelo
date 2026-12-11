@@ -15,6 +15,7 @@ import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,7 +36,8 @@ class DaemonConnectCommandTest {
         final VarlinkServer server = new VarlinkServer(socket, "org.example.Test");
         server.method(
                 "Echo",
-                (parameters, replies) ->
+                Allowed.OWNER,
+                (caller, parameters, replies) ->
                         replies.last(Map.of("said", String.valueOf(parameters.get("say")))));
         return server;
     }
@@ -73,7 +75,8 @@ class DaemonConnectCommandTest {
         final VarlinkServer server = new VarlinkServer(socket, "org.example.Test");
         server.method(
                 "Count",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     for (int i = 0; i < 3; i++) {
                         replies.more(Map.of("n", i));
                     }

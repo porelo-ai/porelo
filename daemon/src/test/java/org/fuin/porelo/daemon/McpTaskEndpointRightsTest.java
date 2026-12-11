@@ -133,7 +133,7 @@ class McpTaskEndpointRightsTest {
         return start;
     }
 
-    private static final VarlinkServer.CallerMethod NEVER =
+    private static final VarlinkServer.Method NEVER =
             (caller, parameters, replies) -> {
                 throw new AssertionError("a child was started");
             };

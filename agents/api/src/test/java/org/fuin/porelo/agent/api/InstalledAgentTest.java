@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -208,10 +209,13 @@ class InstalledAgentTest {
         final org.fuin.porelo.wire.varlink.VarlinkServer server =
                 new org.fuin.porelo.wire.varlink.VarlinkServer(socket, AgentProtocol.INTERFACE);
         server.method(
-                "Known", (parameters, replies) -> replies.last(java.util.Map.of("said", "yes")));
+                "Known",
+                Allowed.OWNER,
+                (caller, parameters, replies) -> replies.last(java.util.Map.of("said", "yes")));
         server.method(
                 "Broken",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     throw new AgentException("it broke");
                 });
         Thread.ofPlatform().daemon().start(server);
@@ -265,7 +269,9 @@ class InstalledAgentTest {
                     methods) {
         final org.fuin.porelo.wire.varlink.VarlinkServer server =
                 new org.fuin.porelo.wire.varlink.VarlinkServer(socket, AgentProtocol.INTERFACE);
-        methods.forEach(server::method);
+        methods.forEach(
+                (name, method) ->
+                        server.method(name, org.fuin.porelo.wire.varlink.Allowed.OWNER, method));
         Thread.ofPlatform().daemon().start(server);
         return server;
     }
@@ -562,7 +568,7 @@ class InstalledAgentTest {
         // Both caught every error once, so a broken agent read exactly like an old one.
         final Path socket = dir.resolve("s.sock");
         final org.fuin.porelo.wire.varlink.VarlinkServer.Method broken =
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     throw new AgentException("it broke");
                 };
         try (var server = agent(socket, java.util.Map.of("Format", broken, "Ended", broken));
@@ -586,7 +592,7 @@ class InstalledAgentTest {
         final java.util.concurrent.CountDownLatch released =
                 new java.util.concurrent.CountDownLatch(1);
         final org.fuin.porelo.wire.varlink.VarlinkServer.Method hangs =
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     try {
                         released.await();
                     } catch (InterruptedException ex) {
@@ -648,7 +654,7 @@ class InstalledAgentTest {
         // and lost the connection with it.
         final Path socket = dir.resolve("s.sock");
         final org.fuin.porelo.wire.varlink.VarlinkServer.Method formats =
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(java.util.Map.of("lines", java.util.List.of("shown")));
         try (var server = agent(socket, java.util.Map.of("Format", formats));
                 var client = answeringAfter(socket, java.time.Duration.ofSeconds(31))) {
@@ -663,7 +669,7 @@ class InstalledAgentTest {
         // ContainerSetup had the 30 s every call has, and a start had no way to give it more.
         final Path socket = dir.resolve("s.sock");
         final org.fuin.porelo.wire.varlink.VarlinkServer.Method setsUp =
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 java.util.Map.of(
                                         "files",

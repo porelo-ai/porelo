@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.ServiceContract;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -79,14 +80,16 @@ public final class FakeLedgerAdapter implements BuildReader {
                     server.method(
                             LEDGER.varlinkInterface(),
                             "Tally",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 BuildServer.serving(description, LEDGER, "tally");
                                 replies.last(Map.of("lent", parameters.get("token") != null));
                             });
                     server.method(
                             LEDGER.varlinkInterface(),
                             "Leak",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 BuildServer.serving(description, LEDGER, "leak");
                                 final Object token =
                                         parameters.get("access") instanceof Map<?, ?> access
@@ -98,7 +101,8 @@ public final class FakeLedgerAdapter implements BuildReader {
                     server.method(
                             LEDGER.varlinkInterface(),
                             "Count",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 final long pause = ((Number) parameters.get("pause")).longValue();
                                 final int last = ((Number) parameters.get("replies")).intValue();
                                 if (last == 1) {
@@ -123,7 +127,8 @@ public final class FakeLedgerAdapter implements BuildReader {
                     server.method(
                             LEDGER.varlinkInterface(),
                             "Echo",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 final String line =
                                         "x".repeat(((Number) parameters.get("pad")).intValue())
                                                 + String.valueOf(parameters.get("text"))
@@ -143,7 +148,8 @@ public final class FakeLedgerAdapter implements BuildReader {
                     server.method(
                             LEDGER.varlinkInterface(),
                             "Hold",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 final String tag = String.valueOf(parameters.get("tag"));
                                 final String gate = String.valueOf(parameters.get("gate"));
                                 final Path journal =

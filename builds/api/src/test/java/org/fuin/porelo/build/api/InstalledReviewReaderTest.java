@@ -16,6 +16,7 @@ import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -316,7 +317,8 @@ class InstalledReviewReaderTest {
                             Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
                 server.method(
                         "Describe",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         new AdapterDescription(
                                                         "fake",
@@ -584,7 +586,8 @@ class InstalledReviewReaderTest {
             try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
                 server.method(
                         "Describe",
-                        (parameters, replies) ->
+                        Allowed.OWNER,
+                        (caller, parameters, replies) ->
                                 replies.last(
                                         AdapterDescription.of(
                                                         "fake",
@@ -602,7 +605,8 @@ class InstalledReviewReaderTest {
                 server.method(
                         ReviewProtocol.INTERFACE,
                         "PullRequestOf",
-                        (parameters, replies) -> {
+                        Allowed.OWNER,
+                        (caller, parameters, replies) -> {
                             record(socket, "PullRequestOf");
                             replies.last(Map.of());
                         });

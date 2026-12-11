@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
@@ -181,7 +182,8 @@ class ToolEventsTest {
 
         final Path socket = dir.resolve("old.sock");
         final VarlinkServer old = new VarlinkServer(socket, AgentProtocol.INTERFACE);
-        old.method("Describe", (parameters, replies) -> replies.last(Map.of()));
+        old.method(
+                "Describe", Allowed.OWNER, (caller, parameters, replies) -> replies.last(Map.of()));
         Thread.ofPlatform().daemon().start(old);
         try (old;
                 VarlinkClient client = new VarlinkClient(socket)) {

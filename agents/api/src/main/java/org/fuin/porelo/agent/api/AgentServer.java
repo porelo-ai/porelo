@@ -12,6 +12,7 @@ import java.util.Optional;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -45,14 +46,17 @@ public class AgentServer implements AutoCloseable {
                 new VarlinkServer(socket, AdapterProtocol.INTERFACE)
                         .describedBy(idl(AdapterProtocol.class, AdapterProtocol.INTERFACE));
 
-        server.method("Describe", (parameters, replies) -> replies.last(description.asMap()));
+        server.method(
+                "Describe",
+                Allowed.OWNER,
+                (caller, parameters, replies) -> replies.last(description.asMap()));
 
         server.serving(AgentProtocol.INTERFACE, idl(AgentServer.class, AgentProtocol.INTERFACE));
 
         method(
                 "definition",
                 "Definition",
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 Map.of(
                                         "definition",
@@ -61,7 +65,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "extract-credential",
                 "ExtractCredential",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final Object directory = parameters.get("configDirectory");
                     if (!(directory instanceof String path)) {
                         throw new AgentException("ExtractCredential needs a configDirectory");
@@ -86,7 +90,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "find",
                 "Find",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     if (!(parameters.get("configDirectory") instanceof String path)) {
                         throw new AgentException("Find needs a configDirectory");
                     }
@@ -108,7 +112,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "container-setup",
                 "ContainerSetup",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final List<Map<String, Object>> files = new java.util.ArrayList<>();
                     final SetupContext context =
                             new SetupContext(
@@ -131,7 +135,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "build-command",
                 "BuildCommand",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final Object prompt = parameters.get("prompt");
                     if (!(prompt instanceof String text)) {
                         throw new AgentException("BuildCommand needs a prompt");
@@ -151,7 +155,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "format-log",
                 "Format",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     // Line by line, in place: the whole file was read for every update of a console
                     // that shows its end.
                     final List<@org.jspecify.annotations.Nullable String> formatted =
@@ -170,7 +174,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "ended",
                 "Ended",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final AgentEnd ended =
                             parameters.get("line") instanceof String line
                                     ? agent.ended(line)
@@ -181,7 +185,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "tool-events",
                 "ToolEvents",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     // A batch, line by line: each event names the index of its line, which the
                     // agent's own mapping cannot know.
                     final List<Map<String, Object>> events = new ArrayList<>();
@@ -200,7 +204,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "format-log",
                 "FormatLog",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final Object source = parameters.get("source");
                     if (!(source instanceof String path)) {
                         throw new AgentException("FormatLog needs a source");
@@ -229,7 +233,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "image-layer",
                 "ImageLayer",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final ImageLayer layer = agent.imageLayer();
                     replies.last(Map.of("asRoot", layer.asRoot(), "asAgent", layer.asAgent()));
                 });
@@ -237,7 +241,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "read-usage",
                 "ReadUsage",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     if (!(parameters.get("target") instanceof String target)
                             || !(parameters.get("request") instanceof String request)
                             || !(parameters.get("stream") instanceof Boolean stream)
@@ -259,7 +263,7 @@ public class AgentServer implements AutoCloseable {
         method(
                 "headless",
                 "Headless",
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final HeadlessFlags flags = agent.headless();
                     final Map<String, Object> answer = new LinkedHashMap<>();
                     answer.put("promptFlag", flags.promptFlag());
@@ -282,10 +286,11 @@ public class AgentServer implements AutoCloseable {
         server.method(
                 AgentProtocol.INTERFACE,
                 name,
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     try {
                         description.requireServes(AgentContracts.AGENT.name(), function);
-                        method.call(parameters, replies);
+                        method.call(caller, parameters, replies);
                     } catch (FunctionNotSupported ex) {
                         throw new VarlinkException(
                                 AgentProtocol.NOT_SUPPORTED, Map.of("function", ex.function()));
@@ -320,6 +325,16 @@ public class AgentServer implements AutoCloseable {
      */
     public Path socketPath() {
         return server.socketPath();
+    }
+
+    /**
+     * Returns the server its methods are registered on, for a test that reads which callers each
+     * one answers.
+     *
+     * @return The server.
+     */
+    VarlinkServer varlink() {
+        return server;
     }
 
     /** Serves until the process is stopped. */

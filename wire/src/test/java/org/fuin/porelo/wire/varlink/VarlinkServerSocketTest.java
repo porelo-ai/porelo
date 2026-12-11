@@ -296,7 +296,8 @@ class VarlinkServerSocketTest {
                         client -> new VarlinkServer.Peer(2000, 123, false))) {
             server.method(
                     "Read",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         called.set(true);
                         replies.last(java.util.Map.of("share", "must not leave"));
                     });

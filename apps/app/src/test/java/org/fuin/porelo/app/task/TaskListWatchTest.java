@@ -17,6 +17,7 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.TasksContract;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
@@ -103,7 +104,8 @@ class TaskListWatchTest {
                 new VarlinkServer(socket, TasksContract.INTERFACE)
                         .method(
                                 "Watch",
-                                (parameters, replies) -> {
+                                Allowed.OWNER,
+                                (caller, parameters, replies) -> {
                                     final List<TaskInventory.Task> found = inventory.tasks();
                                     replies.last(
                                             Map.of(
@@ -114,7 +116,8 @@ class TaskListWatchTest {
                                 })
                         .method(
                                 "Prompts",
-                                (parameters, replies) -> {
+                                Allowed.OWNER,
+                                (caller, parameters, replies) -> {
                                     while (replies.open()) {
                                         try {
                                             Thread.sleep(20);

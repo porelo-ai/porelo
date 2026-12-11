@@ -63,10 +63,14 @@ class VarlinkInteropTest {
 
     private VarlinkServer server(Path dir) {
         final VarlinkServer server = new VarlinkServer(dir.resolve("interop.sock"), INTERFACE);
-        server.method("Ping", (parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
+        server.method(
+                "Ping",
+                Allowed.OWNER,
+                (caller, parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
         server.method(
                 "Stream",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     for (int i = 1; i <= 3; i++) {
                         replies.more(Map.of("seq", Integer.valueOf(i)));
                     }

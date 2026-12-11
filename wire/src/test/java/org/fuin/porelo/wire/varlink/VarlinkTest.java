@@ -35,7 +35,9 @@ class VarlinkTest {
 
         try (VarlinkServer server = server(dir)) {
             server.method(
-                    "Ping", (parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
+                    "Ping",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
 
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                 assertThat(client.call(INTERFACE + ".Ping", Map.of()))
@@ -50,7 +52,9 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Echo",
-                    (parameters, replies) -> replies.last(Map.of("got", parameters.get("say"))));
+                    Allowed.OWNER,
+                    (caller, parameters, replies) ->
+                            replies.last(Map.of("got", parameters.get("say"))));
 
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                 assertThat(client.call(INTERFACE + ".Echo", Map.of("say", "hello")))
@@ -65,7 +69,8 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Stream",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         for (int i = 1; i <= 3; i++) {
                             replies.more(Map.of("seq", Integer.valueOf(i)));
                         }
@@ -92,7 +97,8 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Stream",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         for (int i = 0; i < 100; i++) {
                             replies.more(Map.of("seq", Integer.valueOf(i)));
                         }
@@ -115,7 +121,9 @@ class VarlinkTest {
         // hangs at the end of a perfectly good stream.
         try (VarlinkServer server = server(dir)) {
             server.method(
-                    "One", (parameters, replies) -> replies.last(Map.of("done", Boolean.TRUE)));
+                    "One",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("done", Boolean.TRUE)));
 
             final AtomicInteger seen = new AtomicInteger();
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
@@ -446,7 +454,9 @@ class VarlinkTest {
         // way would make the next send or unbounded read fail.
         try (VarlinkServer server = server(dir)) {
             server.method(
-                    "Ping", (parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
+                    "Ping",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
 
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                 assertThat(
@@ -489,11 +499,14 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Boom",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         throw new IllegalStateException("deliberate");
                     });
             server.method(
-                    "Ping", (parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
+                    "Ping",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
 
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                 assertThatThrownBy(() -> client.call(INTERFACE + ".Boom", Map.of()))
@@ -528,17 +541,20 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Unnamed",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         throw new VarlinkException("the mirror could not be read");
                     });
             server.method(
                     "Silent",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         throw new IllegalStateException();
                     });
             server.method(
                     "Empty",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         throw new VarlinkException(INTERFACE + ".Failed", Map.of());
                     });
 
@@ -559,11 +575,14 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir).reportingTo(logged::add)) {
             server.method(
                     "Deep",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         throw new StackOverflowError();
                     });
             server.method(
-                    "Ping", (parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
+                    "Ping",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("pong", Boolean.TRUE)));
 
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                 assertThat(failedMessage(client, "Deep")).contains("StackOverflowError");
@@ -662,8 +681,12 @@ class VarlinkTest {
                     .method(
                             SECOND,
                             "Ping",
-                            (parameters, replies) -> replies.last(Map.of("from", "second")))
-                    .method("Ping", (parameters, replies) -> replies.last(Map.of("from", "first")));
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> replies.last(Map.of("from", "second")))
+                    .method(
+                            "Ping",
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> replies.last(Map.of("from", "first")));
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
 
                 assertThat(client.call(SECOND + ".Ping", Map.of()))
@@ -693,7 +716,8 @@ class VarlinkTest {
                     .method(
                             SECOND,
                             "Boom",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 throw new IllegalStateException("deliberate");
                             });
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
@@ -719,7 +743,9 @@ class VarlinkTest {
                                     server.method(
                                             SECOND,
                                             "Ping",
-                                            (parameters, replies) -> replies.last(Map.of())))
+                                            Allowed.OWNER,
+                                            (caller, parameters, replies) ->
+                                                    replies.last(Map.of())))
                     .as("a method under an interface neither GetInfo nor a description names")
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining(SECOND);
@@ -728,7 +754,9 @@ class VarlinkTest {
                                     server.methodEndingWithItsCaller(
                                             SECOND,
                                             "Slow",
-                                            (parameters, replies) -> replies.last(Map.of())))
+                                            Allowed.OWNER,
+                                            (caller, parameters, replies) ->
+                                                    replies.last(Map.of())))
                     .as("a method ending with its caller under an interface not served")
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining(SECOND);
@@ -737,7 +765,9 @@ class VarlinkTest {
                                     server.method(
                                             "org.varlink.service",
                                             "GetInfo",
-                                            (parameters, replies) -> replies.last(Map.of())))
+                                            Allowed.OWNER,
+                                            (caller, parameters, replies) ->
+                                                    replies.last(Map.of())))
                     .as("a method under the service interface, which the server answers itself")
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("org.varlink.service");
@@ -867,7 +897,8 @@ class VarlinkTest {
                     .method(
                             SECOND,
                             "Refuse",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 throw new VarlinkException("refused deliberately");
                             });
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
@@ -897,7 +928,8 @@ class VarlinkTest {
                     .method(
                             SECOND,
                             "Deep",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 throw new StackOverflowError();
                             });
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
@@ -929,7 +961,8 @@ class VarlinkTest {
             server.serving(SECOND, SECOND_IDL)
                     .method(
                             "Boom",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 throw new IllegalStateException("deliberate");
                             });
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
@@ -973,7 +1006,8 @@ class VarlinkTest {
                     new java.util.concurrent.CountDownLatch(1);
             server.method(
                     "Watch",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         replies.more(Map.of("first", Boolean.TRUE));
                         try {
                             while (replies.open()) {
@@ -1001,7 +1035,8 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Watch",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         for (int i = 0; i < 3; i++) {
                             replies.more(Map.of("open", replies.open()));
                         }
@@ -1028,7 +1063,8 @@ class VarlinkTest {
                     new java.util.concurrent.CountDownLatch(1);
             server.method(
                     "Watch",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         replies.more(Map.of("first", Boolean.TRUE));
                         try {
                             while (replies.open()) {
@@ -1068,7 +1104,8 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Watch",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         while (replies.open()) {
                             replies.more(Map.of("now", "open"));
                             try {
@@ -1113,7 +1150,8 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Where",
-                    (parameters, replies) ->
+                    Allowed.OWNER,
+                    (caller, parameters, replies) ->
                             replies.last(Map.of("virtual", Thread.currentThread().isVirtual())));
             Thread.ofPlatform().daemon().start(server);
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
@@ -1130,7 +1168,8 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Count",
-                    (parameters, replies) ->
+                    Allowed.OWNER,
+                    (caller, parameters, replies) ->
                             replies.last(Map.of("n", Long.valueOf(9_007_199_254_740_993L))));
 
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
@@ -1150,7 +1189,9 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Size",
-                    (parameters, replies) -> replies.last(Map.of("n", Integer.valueOf(1024))));
+                    Allowed.OWNER,
+                    (caller, parameters, replies) ->
+                            replies.last(Map.of("n", Integer.valueOf(1024))));
 
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                 final Map<String, Object> reply = client.call(INTERFACE + ".Size", Map.of());
@@ -1166,7 +1207,8 @@ class VarlinkTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Echo",
-                    (parameters, replies) ->
+                    Allowed.OWNER,
+                    (caller, parameters, replies) ->
                             replies.last(Map.of("text", String.valueOf(parameters.get("n")))));
 
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {

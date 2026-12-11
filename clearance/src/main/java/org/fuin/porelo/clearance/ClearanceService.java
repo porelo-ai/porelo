@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.Caller;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -69,7 +70,8 @@ public class ClearanceService implements AutoCloseable {
 
         server.method(
                 "Report",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     final String destination = String.valueOf(parameters.get("destination"));
                     final String protocol = String.valueOf(parameters.get("protocol"));
                     final Integer given =
@@ -98,7 +100,8 @@ public class ClearanceService implements AutoCloseable {
 
         server.method(
                 "Subscribe",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     if (!replies.streaming()) {
                         // Answering a non-streaming Subscribe with one event would look like it
                         // worked and then deliver nothing ever again.
@@ -132,7 +135,8 @@ public class ClearanceService implements AutoCloseable {
 
         server.method(
                 "Verdict",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     final String key = String.valueOf(parameters.get("key"));
                     final boolean allow = Boolean.TRUE.equals(parameters.get("allow"));
                     hub.decide(
@@ -235,6 +239,16 @@ public class ClearanceService implements AutoCloseable {
      */
     public Path socketPath() {
         return server.socketPath();
+    }
+
+    /**
+     * Returns the server its methods are registered on, for a test that reads which callers each
+     * one answers.
+     *
+     * @return The server.
+     */
+    VarlinkServer varlink() {
+        return server;
     }
 
     /**

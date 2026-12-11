@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.adapter.ServiceContract;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -43,7 +44,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "Account",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "account");
                     final ReviewAccount account =
                             answering(() -> reader.account(access(parameters)));
@@ -53,7 +55,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "SignIn",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "sign-in");
                     final String api = text(parameters.get("api"));
                     final Object client = parameters.get("clientId");
@@ -71,7 +74,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "PullRequest",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     final String url = required(parameters, "url");
                     replies.last(
                             answering(() -> reader.pullRequest(access(parameters), url)).asMap());
@@ -80,7 +84,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "PullRequestOf",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     final ForgeAccess access = access(parameters);
                     final String upstream = upstream(parameters, access);
                     final String branch = required(parameters, "branch");
@@ -97,7 +102,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "Comments",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     final String url = required(parameters, "url");
                     final Object cursor = parameters.get("cursor");
                     final ConversationPage page =
@@ -120,7 +126,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "OpenPullRequest",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "open");
                     final ForgeAccess access = access(parameters);
                     final String upstream = upstream(parameters, access);
@@ -147,7 +154,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "Post",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     if (!(parameters.get("opens") instanceof Boolean opens)) {
                         throw new VarlinkException(
                                 "org.varlink.service.InvalidParameter",
@@ -171,7 +179,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "Resolve",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "thread-resolve");
                     final String url = required(parameters, "url");
                     final String thread = required(parameters, "thread");
@@ -186,7 +195,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "Approve",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "approve");
                     final String url = required(parameters, "url");
                     final String head = required(parameters, "head");
@@ -201,7 +211,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "Merge",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "merge");
                     final String url = required(parameters, "url");
                     final String head = required(parameters, "head");
@@ -214,7 +225,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "PullRequests",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "list");
                     final ForgeAccess access = accessAt(parameters);
                     final String upstream = upstream(parameters, access);
@@ -256,7 +268,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "Close",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "close");
                     final ForgeAccess access = accessAt(parameters);
                     final String url = required(parameters, "url");
@@ -273,7 +286,8 @@ final class ReviewMethods {
         server.method(
                 ReviewProtocol.INTERFACE,
                 "Fork",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "fork");
                     final ForgeAccess access = accessAt(parameters);
                     final String upstream = upstream(parameters, access);

@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.adapter.ServiceContract;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -43,7 +44,8 @@ final class AdminMethods {
         server.method(
                 IFACE,
                 "DeployKeys",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "deploy-keys");
                     final ForgeAccess access = accessAt(parameters);
                     final String repository = required(parameters, "repository");
@@ -67,7 +69,8 @@ final class AdminMethods {
         server.method(
                 IFACE,
                 "AddDeployKey",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "deploy-keys");
                     final ForgeAccess access = accessAt(parameters);
                     final String repository = required(parameters, "repository");
@@ -90,7 +93,8 @@ final class AdminMethods {
         server.method(
                 IFACE,
                 "RemoveDeployKey",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "deploy-keys");
                     final ForgeAccess access = accessAt(parameters);
                     final String repository = required(parameters, "repository");
@@ -108,7 +112,8 @@ final class AdminMethods {
         server.method(
                 IFACE,
                 "CreateRepository",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     serving(description, "repository-create");
                     final ForgeAccess access = accessAt(parameters);
                     final String organization = required(parameters, "organization");

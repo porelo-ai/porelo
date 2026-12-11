@@ -47,7 +47,7 @@ class VarlinkCallerGoneTest {
 
     /** Waits for the release, and says whether it was told to stop meanwhile. */
     private VarlinkServer.Method blocking() {
-        return (parameters, replies) -> {
+        return (caller, parameters, replies) -> {
             entered.countDown();
             try {
                 release.await();
@@ -77,7 +77,7 @@ class VarlinkCallerGoneTest {
 
         // A review nobody waits for any more went on reading git to its end.
         try (VarlinkServer server = server(dir)) {
-            server.methodEndingWithItsCaller("Slow", blocking());
+            server.methodEndingWithItsCaller("Slow", Allowed.OWNER, blocking());
             try (SocketChannel raw = call(server.socketPath(), "Slow")) {
                 assertThat(entered.await(5, TimeUnit.SECONDS)).as("the call runs").isTrue();
             }
@@ -106,8 +106,11 @@ class VarlinkCallerGoneTest {
             throws Exception {
 
         try (VarlinkServer server = server(dir)) {
-            server.methodEndingWithItsCaller("Slow", blocking());
-            server.method("Ping", (parameters, replies) -> replies.last(Map.of("pong", true)));
+            server.methodEndingWithItsCaller("Slow", Allowed.OWNER, blocking());
+            server.method(
+                    "Ping",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("pong", true)));
             try (SocketChannel raw = call(server.socketPath(), "Slow")) {
                 assertThat(entered.await(5, TimeUnit.SECONDS)).as("the call runs").isTrue();
                 // The next call, sent while the first runs, is read and kept, never lost.
@@ -141,7 +144,8 @@ class VarlinkCallerGoneTest {
         try (VarlinkServer server = server(dir)) {
             server.methodEndingWithItsCaller(
                     "Quick",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         replies.last(Map.of("done", Boolean.TRUE));
                         try {
                             release.await(2, TimeUnit.SECONDS);
@@ -176,7 +180,8 @@ class VarlinkCallerGoneTest {
         try (VarlinkServer server = server(dir)) {
             server.methodEndingWithItsCaller(
                     "Count",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         readers.add(
                                 Thread.getAllStackTraces().keySet().stream()
                                         .filter(t -> t.getName().equals("varlink-caller-watch"))
@@ -211,7 +216,8 @@ class VarlinkCallerGoneTest {
         try (VarlinkServer server = server(dir)) {
             server.method(
                     "Slow",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         entered.countDown();
                         try {
                             release.await();
@@ -253,7 +259,7 @@ class VarlinkCallerGoneTest {
 
         try (VarlinkServer server = server(dir)) {
             server.serving(SECOND, "interface " + SECOND + "\n")
-                    .methodEndingWithItsCaller(SECOND, "Slow", blocking());
+                    .methodEndingWithItsCaller(SECOND, "Slow", Allowed.OWNER, blocking());
             try (SocketChannel raw = callFull(server.socketPath(), SECOND + ".Slow")) {
                 assertThat(entered.await(5, TimeUnit.SECONDS)).as("the call runs").isTrue();
             }
@@ -274,7 +280,8 @@ class VarlinkCallerGoneTest {
                     .method(
                             SECOND,
                             "Slow",
-                            (parameters, replies) -> {
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
                                 entered.countDown();
                                 try {
                                     release.await();

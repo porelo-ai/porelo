@@ -101,7 +101,7 @@ class VarlinkServerCallerTest {
     }
 
     @Test
-    void theOwnerReachesAMethodRegisteredWithoutAllowedAndTheServiceItself() throws Exception {
+    void theOwnerReachesAnOwnersMethodAndTheServiceItself() throws Exception {
         try (VarlinkServer server = served(bound(OWNER))) {
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                 assertThat(client.call(INTERFACE + ".Read", Map.of())).containsEntry("by", "Read");
@@ -255,20 +255,25 @@ class VarlinkServerCallerTest {
     }
 
     @Test
-    void aServerRequiringAllowedRefusesEveryRegistrationWithoutOne() {
+    void everyServerRefusesEveryRegistrationWithoutAllowed() {
         try (VarlinkServer server =
                 new VarlinkServer(dir.resolve("r.sock"), INTERFACE, bound(OWNER))
-                        .serving(FURTHER, "interface " + FURTHER + "\n")
-                        .requiringAllowed()) {
-            final VarlinkServer.Method method = (parameters, replies) -> replies.last(Map.of());
-            assertThatThrownBy(() -> server.method("A", method))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> server.method(FURTHER, "A", method))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> server.methodEndingWithItsCaller("A", method))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> server.methodEndingWithItsCaller(FURTHER, "A", method))
-                    .isInstanceOf(IllegalStateException.class);
+                        .serving(FURTHER, "interface " + FURTHER + "\n")) {
+            final VarlinkServer.Method method =
+                    (caller, parameters, replies) -> replies.last(Map.of());
+            final Allowed none = null;
+            assertThatThrownBy(() -> server.method("A", none, method))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(INTERFACE + ".A");
+            assertThatThrownBy(() -> server.method(FURTHER, "A", none, method))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(FURTHER + ".A");
+            assertThatThrownBy(() -> server.methodEndingWithItsCaller("A", none, method))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(INTERFACE + ".A");
+            assertThatThrownBy(() -> server.methodEndingWithItsCaller(FURTHER, "A", none, method))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(FURTHER + ".A");
             assertThat(server.methodNames()).noneMatch(name -> name.endsWith(".A"));
 
             server.method("B", Allowed.OWNER, method)
@@ -285,8 +290,9 @@ class VarlinkServerCallerTest {
         try (VarlinkServer server =
                 new VarlinkServer(dir.resolve("a.sock"), INTERFACE, bound(OWNER))
                         .serving(FURTHER, "interface " + FURTHER + "\n")) {
-            final VarlinkServer.Method method = (parameters, replies) -> replies.last(Map.of());
-            server.method("Plain", method)
+            final VarlinkServer.Method method =
+                    (caller, parameters, replies) -> replies.last(Map.of());
+            server.method("Plain", Allowed.OWNER, method)
                     .method("Tasks", Allowed.TASK, method)
                     .methodEndingWithItsCaller("Either", Allowed.OWNER_OR_TASK, method)
                     .method(FURTHER, "Owners", Allowed.OWNER, method);
@@ -306,19 +312,24 @@ class VarlinkServerCallerTest {
         try (VarlinkServer server =
                 new VarlinkServer(dir.resolve("d.sock"), INTERFACE, bound(OWNER))
                         .serving(FURTHER, "interface " + FURTHER + "\n")) {
-            final VarlinkServer.Method method = (parameters, replies) -> replies.last(Map.of());
+            final VarlinkServer.Method method =
+                    (caller, parameters, replies) -> replies.last(Map.of());
             server.method("Once", Allowed.OWNER, method)
                     .method(FURTHER, "Once", Allowed.OWNER, method);
 
             assertThatThrownBy(() -> server.method("Once", Allowed.OWNER_OR_TASK, method))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining(INTERFACE + ".Once");
-            assertThatThrownBy(() -> server.methodEndingWithItsCaller("Once", method))
+            assertThatThrownBy(
+                            () -> server.methodEndingWithItsCaller("Once", Allowed.OWNER, method))
                     .isInstanceOf(IllegalStateException.class);
             assertThatThrownBy(
                             () -> server.method(INTERFACE, "Once", Allowed.OWNER_OR_TASK, method))
                     .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> server.methodEndingWithItsCaller(FURTHER, "Once", method))
+            assertThatThrownBy(
+                            () ->
+                                    server.methodEndingWithItsCaller(
+                                            FURTHER, "Once", Allowed.OWNER, method))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining(FURTHER + ".Once");
             assertThat(server.allowedOf(INTERFACE + ".Once")).contains(Allowed.OWNER);
@@ -337,7 +348,7 @@ class VarlinkServerCallerTest {
                                         ? new Caller.Task("uc", String.valueOf(given.get("who")))
                                         : new Caller.Unknown("no call"));
         final List<String> seen = new CopyOnWriteArrayList<>();
-        final VarlinkServer.CallerMethod telling =
+        final VarlinkServer.Method telling =
                 (caller, parameters, replies) -> {
                     seen.add(caller + " " + parameters.get("who"));
                     replies.last(Map.of());
@@ -373,80 +384,74 @@ class VarlinkServerCallerTest {
     }
 
     @Test
-    void eachRegistrationSaysWhetherItIsHandedItsCaller() {
+    void aServerBuiltWithoutASourceHandsEachCallTheOwnerNamedAsItsDirectoryIs() throws Exception {
+        final Path socket = dir.resolve("own").resolve("o.sock");
+        final List<Caller> seen = new CopyOnWriteArrayList<>();
         try (VarlinkServer server =
-                new VarlinkServer(dir.resolve("f.sock"), INTERFACE, bound(OWNER))
-                        .serving(FURTHER, "interface " + FURTHER + "\n")) {
-            final VarlinkServer.Method plain = (parameters, replies) -> replies.last(Map.of());
-            final VarlinkServer.CallerMethod told =
-                    (caller, parameters, replies) -> replies.last(Map.of());
-            server.method("Two", plain)
-                    .method("TwoAllowed", Allowed.OWNER, plain)
-                    .methodEndingWithItsCaller(FURTHER, "TwoWatched", Allowed.OWNER, plain)
-                    .method("Told", Allowed.OWNER, told)
-                    .method(FURTHER, "ToldNamed", Allowed.OWNER, told)
-                    .methodEndingWithItsCaller("ToldWatched", Allowed.OWNER, told)
-                    .methodEndingWithItsCaller(FURTHER, "ToldNamedWatched", Allowed.OWNER, told);
-
-            for (final String name :
-                    List.of(
-                            INTERFACE + ".Two",
-                            INTERFACE + ".TwoAllowed",
-                            FURTHER + ".TwoWatched")) {
-                assertThat(server.takesItsCaller(name)).as(name).contains(false);
+                new VarlinkServer(socket, INTERFACE)
+                        .method(
+                                "Who",
+                                Allowed.OWNER,
+                                (caller, parameters, replies) -> {
+                                    seen.add(caller);
+                                    replies.last(Map.of());
+                                })) {
+            Thread.ofPlatform().daemon().start(server);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                client.call(INTERFACE + ".Who", Map.of());
+                client.call(INTERFACE + ".Who", Map.of());
             }
-            for (final String name :
-                    List.of(
-                            INTERFACE + ".Told",
-                            FURTHER + ".ToldNamed",
-                            INTERFACE + ".ToldWatched",
-                            FURTHER + ".ToldNamedWatched",
-                            "org.varlink.service.GetInfo",
-                            "org.varlink.service.GetInterfaceDescription")) {
-                assertThat(server.takesItsCaller(name)).as(name).contains(true);
-            }
-            assertThat(server.takesItsCaller(INTERFACE + ".Missing")).isEmpty();
+            final Caller owner =
+                    new Caller.Owner(
+                            java.nio.file.Files.getOwner(
+                                            socket.getParent(),
+                                            java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                                    .getName());
+            assertThat(seen).as("both calls of one connection").containsExactly(owner, owner);
         }
     }
 
     @Test
-    void aServerRequiringItsCallerRefusesEveryRegistrationNotHandedIt() {
+    void aForeignPeerOfAServerBuiltWithoutASourceGetsNotOneByteAndNoMethodRuns() throws Exception {
         try (VarlinkServer server =
-                new VarlinkServer(dir.resolve("q.sock"), INTERFACE, bound(OWNER))
-                        .serving(FURTHER, "interface " + FURTHER + "\n")
-                        .requiringItsCaller()) {
-            final VarlinkServer.Method plain = (parameters, replies) -> replies.last(Map.of());
-            final VarlinkServer.CallerMethod told =
-                    (caller, parameters, replies) -> replies.last(Map.of());
-            assertThatThrownBy(() -> server.method("A", plain))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("not handed its caller");
-            assertThatThrownBy(() -> server.method("A", Allowed.OWNER, plain))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> server.method(FURTHER, "A", plain))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> server.method(FURTHER, "A", Allowed.OWNER, plain))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> server.methodEndingWithItsCaller("A", plain))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> server.methodEndingWithItsCaller("A", Allowed.OWNER, plain))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> server.methodEndingWithItsCaller(FURTHER, "A", plain))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(
-                            () ->
-                                    server.methodEndingWithItsCaller(
-                                            FURTHER, "A", Allowed.OWNER, plain))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThat(server.methodNames()).noneMatch(name -> name.endsWith(".A"));
-
-            server.method("B", Allowed.OWNER, told)
-                    .method(FURTHER, "B", Allowed.TASK, told)
-                    .methodEndingWithItsCaller("C", Allowed.OWNER_OR_TASK, told)
-                    .methodEndingWithItsCaller(FURTHER, "C", Allowed.OWNER, told);
-            assertThat(server.methodNames())
-                    .contains(INTERFACE + ".B", FURTHER + ".B", INTERFACE + ".C", FURTHER + ".C");
+                new VarlinkServer(
+                                dir.resolve("p.sock"),
+                                INTERFACE,
+                                channel -> new VarlinkServer.Peer(2000, 123, false))
+                        .method("Who", Allowed.OWNER, answering("Who"))) {
+            Thread.ofPlatform().daemon().start(server);
+            try (SocketChannel channel = connected(server.socketPath())) {
+                send(channel, INTERFACE + ".Who");
+                assertThat(bytesUntilEnd(channel)).isZero();
+            }
         }
+        assertThat(ran).isEmpty();
+    }
+
+    @Test
+    void anOwnerTheSystemHoldsNoLoginForIsHandedToTheMethodByItsNumber() throws Exception {
+        // As the JDK names a directory's owner whose uid the account database does not hold.
+        final java.nio.file.attribute.UserPrincipal unnamed = () -> "3999999";
+        final List<Caller> seen = new CopyOnWriteArrayList<>();
+        try (VarlinkServer server =
+                new VarlinkServer(
+                                dir.resolve("n.sock"),
+                                INTERFACE,
+                                channel -> new VarlinkServer.Peer(-1, -1, true),
+                                directory -> unnamed)
+                        .method(
+                                "Who",
+                                Allowed.OWNER,
+                                (caller, parameters, replies) -> {
+                                    seen.add(caller);
+                                    replies.last(Map.of());
+                                })) {
+            Thread.ofPlatform().daemon().start(server);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                client.call(INTERFACE + ".Who", Map.of());
+            }
+        }
+        assertThat(seen).containsExactly(new Caller.Owner("3999999"));
     }
 
     @Test
@@ -467,11 +472,11 @@ class VarlinkServerCallerTest {
         final VarlinkServer server =
                 new VarlinkServer(dir.resolve("c.sock"), INTERFACE, source)
                         .serving(FURTHER, "interface " + FURTHER + "\n");
-        server.method("Read", answering("Read"))
+        server.method("Read", Allowed.OWNER, answering("Read"))
                 .method("Owners", Allowed.OWNER, answering("Owners"))
                 .method("Tasks", Allowed.TASK, answering("Tasks"))
                 .method("Either", Allowed.OWNER_OR_TASK, answering("Either"))
-                .methodEndingWithItsCaller("Watched", answering("Watched"))
+                .methodEndingWithItsCaller("Watched", Allowed.OWNER, answering("Watched"))
                 .methodEndingWithItsCaller(
                         "WatchedOwners", Allowed.OWNER, answering("WatchedOwners"))
                 .method(FURTHER, "Further", Allowed.OWNER, answering("Further"))
@@ -482,7 +487,7 @@ class VarlinkServerCallerTest {
     }
 
     private VarlinkServer.Method answering(final String name) {
-        return (parameters, replies) -> {
+        return (caller, parameters, replies) -> {
             ran.add(name);
             replies.last(Map.of("by", name));
         };

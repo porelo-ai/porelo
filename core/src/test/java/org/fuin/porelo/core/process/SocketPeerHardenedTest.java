@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.core.hardening.ProcessHardening;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.Caller;
 import org.fuin.porelo.wire.varlink.PeerCallerSource;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
@@ -48,7 +49,10 @@ class SocketPeerHardenedTest {
                                 "org.example.Hardened",
                                 SocketPeer::read)) {
             for (final VarlinkServer server : java.util.List.of(named, legacy)) {
-                server.method("Read", (parameters, replies) -> replies.last(Map.of("read", true)));
+                server.method(
+                        "Read",
+                        Allowed.OWNER,
+                        (caller, parameters, replies) -> replies.last(Map.of("read", true)));
                 Thread.ofPlatform().daemon().start(server);
                 try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                     assertThat(client.call("org.example.Hardened.Read", Map.of()))

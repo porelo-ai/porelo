@@ -20,8 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Holds where a caller is told apart: a socket's peer is read in a few named places, no daemon or
- * command class reads one to compare its user id and let a call through, and the daemon's methods
- * name the callers they answer.
+ * command class reads one to compare its user id and let a call through, the daemon's methods name
+ * the callers they answer, and no registration anywhere hands its handler less than its caller.
  *
  * <p>Source scans, over the code with its comments taken out: a comment may name what it explains.
  * Each list of known files only shrinks: a file not named fails, and a named one that no longer
@@ -79,11 +79,11 @@ class CallerScanTest {
             Pattern.compile(
                     "\\s*(?:org\\.fuin\\.porelo\\.wire\\.varlink\\.)?Allowed\\s*\\.\\s*[A-Z_]+\\s*");
 
-    /** The method that is not handed its caller, named: in a helper's type, a cast or an import. */
-    private static final Pattern WITHOUT_CALLER_NAMED =
-            Pattern.compile("\\bVarlinkServer\\s*\\.\\s*Method\\b");
+    /** A string literal, a text block first. */
+    private static final Pattern STRINGS =
+            Pattern.compile("(?s)\"\"\".*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"");
 
-    /** A handler of two parameters, the form that is not handed its caller. */
+    /** A handler of two parameters, a form that is not handed its caller. */
     private static final Pattern TWO_PARAMETERS =
             Pattern.compile("^\\s*\\(\\s*\\w+\\s*,\\s*\\w+\\s*\\)\\s*->");
 
@@ -118,24 +118,19 @@ class CallerScanTest {
     }
 
     @Test
-    void noDaemonClassRegistersOrNamesAMethodNotHandedItsCaller() {
+    void noRegistrationInTheRepositoryHandsItsHandlerLessThanItsCaller() {
         final Path root = RepositoryFiles.root();
 
         assertThat(registrations(root, false))
                 .as("the scan sees the daemon's registrations")
                 .containsKey("TaskStartMethods.java");
         assertThat(withoutCaller(root))
-                .as("daemon files that register or name a method not handed its caller")
+                .as("files, main or test, that register a handler of two parameters")
                 .isEmpty();
     }
 
     @Test
-    void aPlantedHelperTakingAMethodOrATwoParameterHandlerIsFound(@TempDir final Path root) {
-        plant(
-                root,
-                DAEMON + "PlantedHelper.java",
-                "class PlantedHelper { static Object wrapped(org.fuin.porelo.wire.varlink"
-                        + ".VarlinkServer.Method method) { return method; } }\n");
+    void aPlantedTwoParameterHandlerIsFoundInMainAndTestCodeOfAnyModule(@TempDir final Path root) {
         plant(
                 root,
                 DAEMON + "PlantedMethods.java",
@@ -145,13 +140,27 @@ class CallerScanTest {
                         + " (parameters, replies) -> replies.last()); } }\n");
         plant(
                 root,
+                "builds/api" + MAIN + "org/fuin/porelo/build/api/PlantedServer.java",
+                "class PlantedServer { void register(VarlinkServer server) {"
+                        + " server.methodEndingWithItsCaller(\"Build1\", \"Head\","
+                        + " Allowed.OWNER, (p, r) -> r.last(java.util.Map.of())); } }\n");
+        plant(
+                root,
+                "wire/src/test/java/org/fuin/porelo/wire/varlink/PlantedTest.java",
+                "class PlantedTest { void serve(VarlinkServer server) {"
+                        + " server.method(\"Read\", Allowed.OWNER, (parameters, replies) -> {}); }"
+                        + " }\n");
+        plant(
+                root,
                 "apps/app-task" + MAIN + "org/fuin/porelo/app/task/Elsewhere.java",
-                "class Elsewhere { VarlinkServer.Method kept; }\n");
+                "class Elsewhere { void told(VarlinkServer server) { server.method(\"Told\","
+                        + " Allowed.OWNER, (caller, parameters, replies) -> {}); } }\n");
 
         assertThat(withoutCaller(root))
                 .containsExactly(
-                        DAEMON + "PlantedHelper.java: names it",
-                        DAEMON + "PlantedMethods.java: registers one");
+                        "builds/api" + MAIN + "org/fuin/porelo/build/api/PlantedServer.java",
+                        DAEMON + "PlantedMethods.java",
+                        "wire/src/test/java/org/fuin/porelo/wire/varlink/PlantedTest.java");
     }
 
     @Test
@@ -304,25 +313,19 @@ class CallerScanTest {
     }
 
     /**
-     * Every daemon main source file that names the method not handed its caller, or registers a
-     * handler of two parameters, each with what it does.
+     * Every source file of the repository, main or test, that registers a two-parameter handler.
      */
     private static List<String> withoutCaller(final Path root) {
         final List<String> found = new ArrayList<>();
         for (final Path file : javaFiles(root)) {
             final String name = name(root, file);
-            if (!name.startsWith("daemon" + MAIN)) {
-                continue;
-            }
-            final String code = code(source(file));
-            if (WITHOUT_CALLER_NAMED.matcher(code).find()) {
-                found.add(name + ": names it");
-            }
+            // A string's text is no registration: a test may hold one as its planted input.
+            final String code = STRINGS.matcher(code(source(file))).replaceAll("\"\"");
             final Matcher call = REGISTRATION.matcher(code);
             while (call.find()) {
                 final List<String> arguments = arguments(code, call.end());
                 if (TWO_PARAMETERS.matcher(arguments.getLast()).find()) {
-                    found.add(name + ": registers one");
+                    found.add(name);
                     break;
                 }
             }
