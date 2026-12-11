@@ -4,16 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.net.BindException;
 import java.net.ConnectException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.time.Duration;
 import java.util.Set;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 
 /**
  * The probe's listener against real sockets on this host's loopback: it counts what arrives once it
- * is shown up, and its port refuses a connection once it is closed.
+ * is shown up, and its own socket is closed once it is.
  */
 class ProbeListenerTest {
 
@@ -62,14 +65,33 @@ class ProbeListenerTest {
     }
 
     @Test
-    void afterCloseThePortRefusesAConnection() throws Exception {
-        final int port;
-        try (ProbeListener listener = ProbeListener.open("127.0.0.1", Set.of())) {
+    void afterCloseItsSocketIsClosed() throws Exception {
+        final ProbeListener listener = ProbeListener.open("127.0.0.1", Set.of());
+        try {
             assertThat(listener.shownUp(PATIENCE)).isTrue();
-            port = listener.port();
+            assertThat(listener.isClosed()).as("open while it listens").isFalse();
+        } finally {
+            listener.close();
         }
 
-        assertThatThrownBy(() -> connect(port)).isInstanceOf(ConnectException.class);
+        assertThat(listener.isClosed()).isTrue();
+    }
+
+    @Test
+    void aFreedPortTakenByAnotherSocketMisleadsAConnectButNotTheClosedListener() throws Exception {
+        // On a loaded host another process may bind the port a closed listener freed: a connect
+        // to it then reaches that process, though the listener's own socket is closed.
+        final Freed freed = strangerOnAPortAListenerFreed();
+        final ProbeListener listener = freed.listener();
+        try (ServerSocket stranger = freed.stranger()) {
+            assertThatThrownBy(
+                            () ->
+                                    assertThatThrownBy(() -> connect(listener.port()))
+                                            .isInstanceOf(ConnectException.class))
+                    .as("a check by connecting takes the stranger for the listener")
+                    .isInstanceOf(AssertionError.class);
+            assertThat(listener.isClosed()).as("its own socket still tells").isTrue();
+        }
     }
 
     @Test
@@ -81,17 +103,18 @@ class ProbeListenerTest {
     }
 
     @Test
-    void afterAnInterruptThePortStillRefusesOnceItIsClosed() throws Exception {
-        final int port;
+    void afterAnInterruptItsSocketIsStillClosed() throws Exception {
+        final ProbeListener listener;
         Thread.currentThread().interrupt();
-        try (ProbeListener listener = ProbeListener.open("127.0.0.1", Set.of())) {
-            port = listener.port();
+        try {
+            listener = ProbeListener.open("127.0.0.1", Set.of());
+            listener.close();
         } finally {
             // The close kept the interrupt for whoever asked; taken back so the test runs on.
             assertThat(Thread.interrupted()).as("the interrupt is kept").isTrue();
         }
 
-        assertThatThrownBy(() -> connect(port)).isInstanceOf(ConnectException.class);
+        assertThat(listener.isClosed()).isTrue();
     }
 
     private static void connect(final int port) throws IOException {
@@ -100,10 +123,42 @@ class ProbeListenerTest {
         }
     }
 
-    private static void awaitArrival(final ProbeListener listener) throws InterruptedException {
-        final long until = System.nanoTime() + PATIENCE.toNanos();
-        while (listener.arrivals().isEmpty() && System.nanoTime() < until) {
-            Thread.sleep(10);
+    /** Waits, within a bound, until the listener saw a connection arrive. */
+    private static void awaitArrival(final ProbeListener listener) {
+        final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (listener.arrivals().isEmpty()) {
+            if (System.nanoTime() - until > 0) {
+                throw new AssertionError("the listener saw no connection arrive within 10 s");
+            }
+            LockSupport.parkNanos(Duration.ofMillis(5).toNanos());
         }
     }
+
+    /**
+     * Opens, shows up and closes a listener and binds the port it freed, again when another process
+     * took that port first.
+     */
+    private static Freed strangerOnAPortAListenerFreed() throws IOException {
+        BindException taken = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            final ProbeListener listener = ProbeListener.open("127.0.0.1", Set.of());
+            assertThat(listener.shownUp(PATIENCE)).isTrue();
+            listener.close();
+            final ServerSocket stranger = new ServerSocket();
+            try {
+                stranger.setReuseAddress(true);
+                stranger.bind(new InetSocketAddress("127.0.0.1", listener.port()));
+                return new Freed(listener, stranger);
+            } catch (BindException ex) {
+                stranger.close();
+                taken = ex;
+            }
+        }
+        throw new AssertionError(
+                "a socket could not bind the port a listener freed on 127.0.0.1 in 3 attempts",
+                taken);
+    }
+
+    /** A closed listener and the socket that bound the port it freed. */
+    private record Freed(ProbeListener listener, ServerSocket stranger) {}
 }

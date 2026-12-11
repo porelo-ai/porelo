@@ -1,12 +1,15 @@
 package org.fuin.porelo.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.BindException;
 import java.net.ConnectException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,7 +17,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.junit.jupiter.api.Test;
@@ -66,6 +71,9 @@ class NetworkProbeTest {
 
     private final List<String> v6Arrivals = new ArrayList<>();
 
+    /** Every listener of Porelo's own a probe opened, as the probe got it. */
+    private final List<ProbeListener> kept = new ArrayList<>();
+
     @Test
     void anAnswerWhoseEveryCheckHeldHolds() {
         assertThat(probe(answering(0, HOLDING))).isEqualTo(new ProbeResult.Holds());
@@ -99,11 +107,12 @@ class NetworkProbeTest {
         final NetworkProbe probe =
                 new NetworkProbe(
                         (container, command, output, deadline) -> {
-                            order.add("exec");
+                            order.add("exec, closed " + kept.get(0).isClosed());
                             return write(output, 0, HOLDING);
                         },
                         name -> true,
-                        Duration.ofSeconds(5));
+                        Duration.ofSeconds(5),
+                        this::keep);
 
         probe.probe(
                 "porelo-uc-1",
@@ -113,8 +122,8 @@ class NetworkProbeTest {
                     listenedOn.set(listeners.get(0).port());
                 });
 
-        assertThat(order).containsExactly("told example.org 1", "exec");
-        assertRefused(listenedOn.get());
+        assertThat(order).containsExactly("told example.org 1", "exec, closed false");
+        assertClosed(kept);
     }
 
     @Test
@@ -138,7 +147,7 @@ class NetworkProbeTest {
                 probe(
                         (container, command, output, deadline) -> {
                             connect(Integer.parseInt(command.get(9)));
-                            awaitQuietly();
+                            awaitArrival();
                             return write(output, 0, HOLDING);
                         });
 
@@ -171,7 +180,7 @@ class NetworkProbeTest {
                 .isInstanceOfSatisfying(
                         ProbeResult.Unreadable.class,
                         unreadable -> assertThat(unreadable.why()).contains("did not end within"));
-        assertRefused(listenedOn.get());
+        assertClosed(kept);
     }
 
     @Test
@@ -205,7 +214,7 @@ class NetworkProbeTest {
                                     throw new ContainerException("no such container");
                                 }))
                 .isInstanceOf(ProbeResult.Unreadable.class);
-        assertRefused(listenedOn.get());
+        assertClosed(kept);
     }
 
     @Test
@@ -223,7 +232,7 @@ class NetworkProbeTest {
         } finally {
             Thread.interrupted();
         }
-        assertRefused(listenedOn.get());
+        assertClosed(kept);
     }
 
     @Test
@@ -593,6 +602,35 @@ class NetworkProbeTest {
     }
 
     @Test
+    void aFreedPortTakenByAnotherSocketMisleadsAConnectButNotTheListenerTheProbeClosed()
+            throws Exception {
+        // On a loaded host another process may bind the port the probe just freed: a connect
+        // to it then reaches that process, though the probe closed its own listener.
+        try (ServerSocket stranger = strangerOnAPortAProbeFreed()) {
+            final int port = stranger.getLocalPort();
+
+            assertThatThrownBy(
+                            () ->
+                                    assertThatThrownBy(() -> connect(port))
+                                            .isInstanceOf(UncheckedIOException.class)
+                                            .hasCauseInstanceOf(ConnectException.class))
+                    .as("a check by connecting takes the stranger for the probe's listener")
+                    .isInstanceOf(AssertionError.class);
+            assertClosed(kept);
+        }
+
+        final ProbeListener open = ProbeListener.open("127.0.0.1", Set.of());
+        try {
+            assertThatThrownBy(() -> assertClosed(List.of(open)))
+                    .as("a listener still open is told from a closed one")
+                    .isInstanceOf(AssertionError.class);
+        } finally {
+            open.close();
+        }
+        assertThatCode(() -> assertClosed(List.of(open))).doesNotThrowAnyException();
+    }
+
+    @Test
     void theScriptIsShellAPosixShellParses() throws Exception {
         // Parsed only, never run: '-n' reads the script and executes nothing.
         final Process check =
@@ -626,11 +664,44 @@ class NetworkProbeTest {
                             return exec.run(container, command, output, deadline);
                         },
                         name -> true,
-                        Duration.ofSeconds(5))
+                        Duration.ofSeconds(5),
+                        this::keep)
                 .probe(
                         "porelo-uc-1",
                         TARGET,
                         (listeners, canary) -> listenedOn.set(listeners.get(0).port()));
+    }
+
+    /**
+     * Runs a probe that holds and binds the port its listener freed, again when another process
+     * took that port first.
+     */
+    private ServerSocket strangerOnAPortAProbeFreed() throws IOException {
+        BindException taken = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            kept.clear();
+            probe(answering(0, HOLDING));
+            final ServerSocket stranger = new ServerSocket();
+            try {
+                stranger.setReuseAddress(true);
+                stranger.bind(new InetSocketAddress("127.0.0.1", listenedOn.get()));
+                return stranger;
+            } catch (BindException ex) {
+                stranger.close();
+                taken = ex;
+            }
+        }
+        throw new AssertionError(
+                "a socket could not bind the port a listener freed on 127.0.0.1 in 3 attempts",
+                taken);
+    }
+
+    /** Opens a listener of Porelo's own, as the probe does, and keeps it to see it closed. */
+    private NetworkProbe.Listener keep(final String bind, final Set<Integer> avoided)
+            throws IOException {
+        final ProbeListener listener = ProbeListener.open(bind, avoided);
+        kept.add(listener);
+        return listener;
     }
 
     private static NetworkProbe.Exec answering(final int exit, final List<String> lines) {
@@ -654,23 +725,23 @@ class NetworkProbeTest {
         }
     }
 
-    private static void awaitQuietly() {
-        try {
-            Thread.sleep(200);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
+    /** Waits, within a bound, until a listener the probe opened saw a connection arrive. */
+    private void awaitArrival() {
+        final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (kept.stream().allMatch(listener -> listener.arrivals().isEmpty())) {
+            if (System.nanoTime() - until > 0) {
+                throw new AssertionError("no listener saw the connection arrive within 10 s");
+            }
+            LockSupport.parkNanos(Duration.ofMillis(5).toNanos());
         }
     }
 
-    private static void assertRefused(final int port) {
-        assertThat(port).as("a listener was opened").isPositive();
-        assertThatThrownBy(
-                        () -> {
-                            try (Socket socket = new Socket()) {
-                                socket.connect(new InetSocketAddress("127.0.0.1", port), 1000);
-                            }
-                        })
-                .isInstanceOf(ConnectException.class);
+    /** Holds that a listener was opened and that the socket of each given one is closed. */
+    private static void assertClosed(final List<ProbeListener> listeners) {
+        assertThat(listeners).as("a listener was opened").isNotEmpty();
+        assertThat(listeners)
+                .as("every listener the probe opened was closed")
+                .allMatch(ProbeListener::isClosed);
     }
 
     /** A listener that is up and saw what it is given. */

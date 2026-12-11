@@ -142,6 +142,16 @@ final class ProbeListener implements NetworkProbe.Listener {
         }
     }
 
+    /**
+     * Returns whether it stopped listening, read off its own socket: its port, once freed, may be
+     * bound by another process, so a connection to it proves nothing either way.
+     *
+     * @return Whether its socket is closed.
+     */
+    boolean isClosed() {
+        return server.isClosed();
+    }
+
     /** Stops listening; the port refuses a connection once this returns. */
     @Override
     public void close() {
