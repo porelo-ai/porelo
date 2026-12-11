@@ -92,6 +92,9 @@ type Prompt (
   # carrying "allow", "deny" or "timeout", and that is the only way an interface learns that a
   # prompt ran out: nothing will ask about it again, so a question that simply stops arriving is
   # indistinguishable from one still waiting for its operator.
+  #
+  # "withdrawn" ends a question without deciding it: a withdrawal of the destination's name came
+  # first, so an allow for it applied nothing. Its next retry is asked about again.
   verdict: ?string,
   # How many events were dropped since the previous one on this stream, because it was read more
   # slowly than they arrived. Absent when none were.

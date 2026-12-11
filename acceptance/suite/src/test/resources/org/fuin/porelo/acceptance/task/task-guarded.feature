@@ -184,6 +184,9 @@ Feature: A task in a guarded project, from its image to what it hands back
             else
               echo "the firewall could not be read"
             fi
+            # The records of what was withdrawn go with it, so nothing later reads them as still allowed.
+            awk -F '\t' '$1 == "pypi.org"' {state}/granted-addresses | grep -q . \
+                && echo "the address is still recorded" || echo "the address record is gone"
             """
         Then it exits zero
         And its output contains "before: does not resolve"
@@ -193,6 +196,7 @@ Feature: A task in a guarded project, from its image to what it hands back
         And its output contains "after a dry run: resolves"
         And its output contains "narrowed: does not resolve"
         And its output contains "the address is out of the firewall"
+        And its output contains "the address record is gone"
         # What narrowing leaves alone, said out loud, because somebody will assume otherwise.
         And its output contains "runs to its end"
 

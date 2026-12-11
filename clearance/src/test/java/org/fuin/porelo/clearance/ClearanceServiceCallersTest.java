@@ -15,7 +15,11 @@ class ClearanceServiceCallersTest {
     @Test
     void everyMethodIsTheOwners(@TempDir final Path dir) {
         final ClearanceHub hub =
-                new ClearanceHub("uc", "shell", request -> Verdict.DENY, (address, name) -> {});
+                new ClearanceHub(
+                        "uc",
+                        "shell",
+                        request -> Verdict.DENY,
+                        (address, name, sequence) -> ClearanceHub.AllowResult.APPLIED);
         try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
             final List<String> own =
                     service.varlink().methodNames().stream()

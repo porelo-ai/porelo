@@ -36,6 +36,344 @@ class ShieldWatchEnforcementTest {
     private final RecordingEnforcement enforcement = new RecordingEnforcement(Path.of("states"));
 
     @Test
+    void aGrantedAllowWaitingOnWithdrawalAppliesNothing() throws Exception {
+        org.fuin.porelo.wire.GrantedNames.add(dir, "example.test");
+        final LiveEnforcement block = new LiveEnforcement(enforcement);
+        final ShieldWatchCommand command = allowanceCommand().enforcedBy(block);
+        try (HeldGrants held = new HeldGrants(dir)) {
+            final java.util.concurrent.CountDownLatch started =
+                    new java.util.concurrent.CountDownLatch(1);
+            final CompletableFuture<org.fuin.porelo.clearance.ClearanceHub.AllowResult> answer =
+                    CompletableFuture.supplyAsync(
+                            () -> {
+                                started.countDown();
+                                return command.applyAllowance(
+                                        "198.51.100.7",
+                                        "api.example.test",
+                                        org.fuin.porelo.clearance.ClearanceHub.GRANTED);
+                            });
+            assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> answer.get(200, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
+            held.change("withdraw");
+            held.release();
+
+            assertThat(answer.get(10, TimeUnit.SECONDS))
+                    .isEqualTo(org.fuin.porelo.clearance.ClearanceHub.AllowResult.WITHDRAWN);
+        }
+        assertThat(enforcement.calls).isEmpty();
+        assertThat(block.live()).isEmpty();
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.all(dir)).isEmpty();
+    }
+
+    @Test
+    void anAnswerForANeverGrantedNameStillAppliesAndIsRecorded() throws Exception {
+        final ShieldWatchCommand command = allowanceCommand();
+        final long raised = command.grantSequence();
+
+        assertThat(command.applyAllowance("198.51.100.7", "new.test", raised))
+                .isEqualTo(org.fuin.porelo.clearance.ClearanceHub.AllowResult.APPLIED);
+        assertThat(enforcement.calls)
+                .containsExactly("enforced " + CONTAINER, "allow 198.51.100.7");
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(dir, "new.test"))
+                .containsExactly("198.51.100.7");
+    }
+
+    @Test
+    void aWithdrawalAfterTheQuestionDropsTheAnswerAndWidenSupersedesIt() throws Exception {
+        final ShieldWatchCommand command = allowanceCommand();
+        org.fuin.porelo.wire.GrantedNames.add(dir, "example.test");
+        final long raised = command.grantSequence();
+        org.fuin.porelo.app.base.FileLocks.holdingInside(
+                dir.resolve(org.fuin.porelo.wire.GrantedNames.LOCK),
+                () -> {
+                    org.fuin.porelo.wire.GrantedNames.withdraw(dir, "example.test");
+                    org.fuin.porelo.wire.GrantedNames.remove(dir, "example.test");
+                    return null;
+                });
+
+        assertThat(command.applyAllowance("198.51.100.7", "api.example.test", raised))
+                .isEqualTo(org.fuin.porelo.clearance.ClearanceHub.AllowResult.WITHDRAWN);
+        assertThat(enforcement.calls).isEmpty();
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.all(dir)).isEmpty();
+
+        org.fuin.porelo.app.base.FileLocks.holdingInside(
+                dir.resolve(org.fuin.porelo.wire.GrantedNames.LOCK),
+                () -> {
+                    org.fuin.porelo.wire.GrantedNames.add(dir, "example.test");
+                    org.fuin.porelo.wire.GrantedNames.supersede(dir, "example.test");
+                    return null;
+                });
+        assertThat(command.applyAllowance("198.51.100.7", "api.example.test", raised))
+                .isEqualTo(org.fuin.porelo.clearance.ClearanceHub.AllowResult.APPLIED);
+        assertThat(enforcement.calls).contains("allow 198.51.100.7");
+    }
+
+    @Test
+    void anAnswerForASubdomainGrantedOnItsOwnIsAppliedAfterItsParentIsWithdrawn() throws Exception {
+        final ShieldWatchCommand command = allowanceCommand();
+        org.fuin.porelo.wire.GrantedNames.add(dir, "api.example.test");
+        org.fuin.porelo.wire.GrantedNames.add(dir, "example.test");
+        final long raised = command.grantSequence();
+        org.fuin.porelo.app.base.FileLocks.holdingInside(
+                dir.resolve(org.fuin.porelo.wire.GrantedNames.LOCK),
+                () -> {
+                    org.fuin.porelo.wire.GrantedNames.withdraw(dir, "example.test");
+                    org.fuin.porelo.wire.GrantedNames.remove(dir, "example.test");
+                    return null;
+                });
+
+        assertThat(command.applyAllowance("198.51.100.7", "api.example.test", raised))
+                .as("the subdomain is still granted, so the person's answer stands")
+                .isEqualTo(org.fuin.porelo.clearance.ClearanceHub.AllowResult.APPLIED);
+        assertThat(enforcement.calls).contains("allow 198.51.100.7");
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(dir, "api.example.test"))
+                .containsExactly("198.51.100.7");
+    }
+
+    @Test
+    void aWithdrawalRecordedBeforeGrantRemovalStillDropsAnOlderAnswer() throws Exception {
+        final ShieldWatchCommand command = allowanceCommand();
+        org.fuin.porelo.wire.GrantedNames.add(dir, "example.test");
+        final long raised = command.grantSequence();
+        org.fuin.porelo.app.base.FileLocks.holdingInside(
+                dir.resolve(org.fuin.porelo.wire.GrantedNames.LOCK),
+                () -> {
+                    org.fuin.porelo.wire.GrantedNames.withdraw(dir, "example.test");
+                    return null;
+                });
+
+        assertThat(org.fuin.porelo.wire.GrantedNames.covers(dir, "api.example.test")).isTrue();
+        assertThat(command.applyAllowance("198.51.100.7", "api.example.test", raised))
+                .isEqualTo(org.fuin.porelo.clearance.ClearanceHub.AllowResult.WITHDRAWN);
+        assertThat(enforcement.calls).isEmpty();
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.all(dir)).isEmpty();
+    }
+
+    @Test
+    void aResumeNeverOpensAgainAnAddressOfAGrantWithdrawnMeanwhile() throws Exception {
+        org.fuin.porelo.wire.GrantedNames.add(dir, "example.test");
+        org.fuin.porelo.wire.GrantedNames.add(dir, "kept.test");
+        final org.fuin.porelo.clearance.ClearanceJournal journal =
+                new org.fuin.porelo.clearance.ClearanceJournal(dir.resolve("journal.jsonl"));
+        final org.fuin.porelo.clearance.Blocked withdrawn =
+                new org.fuin.porelo.clearance.Blocked(
+                        "198.51.100.7",
+                        443,
+                        "tcp",
+                        "api.example.test:443 (198.51.100.7)",
+                        "api.example.test");
+        final org.fuin.porelo.clearance.Blocked kept =
+                new org.fuin.porelo.clearance.Blocked(
+                        "198.51.100.8", 443, "tcp", "kept.test:443 (198.51.100.8)", "kept.test");
+        final org.fuin.porelo.clearance.ClearanceHub running =
+                journaledHub(allowanceCommand(), journal);
+        assertThat(running.handle(withdrawn)).isEqualTo(org.fuin.porelo.clearance.Verdict.ALLOW);
+        assertThat(running.handle(kept)).isEqualTo(org.fuin.porelo.clearance.Verdict.ALLOW);
+        // A person's own answer, for an address no grant names.
+        assertThat(
+                        running.decide(
+                                "tcp/198.51.100.9/443",
+                                "198.51.100.9",
+                                org.fuin.porelo.clearance.Verdict.ALLOW,
+                                null))
+                .isEqualTo(org.fuin.porelo.clearance.Verdict.ALLOW);
+        assertThat(enforcement.calls)
+                .contains("allow 198.51.100.7", "allow 198.51.100.8", "allow 198.51.100.9");
+
+        // Narrowed while the task is down, as the daemon's narrow records it.
+        org.fuin.porelo.app.base.FileLocks.holdingInside(
+                dir.resolve(org.fuin.porelo.wire.GrantedNames.LOCK),
+                () -> {
+                    org.fuin.porelo.wire.GrantedNames.withdraw(dir, "example.test");
+                    org.fuin.porelo.wire.GrantedAddresses.removeCovered(
+                            dir, "example.test", List.of("kept.test"));
+                    org.fuin.porelo.wire.GrantedNames.remove(dir, "example.test");
+                    return null;
+                });
+        enforcement.calls.clear();
+
+        final org.fuin.porelo.clearance.ClearanceHub resumed =
+                journaledHub(allowanceCommand(), journal);
+        resumed.restore(journal.read());
+
+        assertThat(enforcement.calls)
+                .as("the withdrawn grant's address is not applied again")
+                .doesNotContain("allow 198.51.100.7")
+                .as("a grant still in force and a person's answer are, as before")
+                .contains("allow 198.51.100.8", "allow 198.51.100.9");
+        assertThat(resumed.decisions())
+                .doesNotContainKey(withdrawn.key())
+                .containsEntry(kept.key(), org.fuin.porelo.clearance.Verdict.ALLOW);
+        assertThat(
+                        org.fuin.porelo.wire.GrantedAddresses.all(dir).stream()
+                                .map(pair -> pair[0] + " " + pair[1])
+                                .toList())
+                .as("nothing recorded for the withdrawn name, nothing twice for the kept one")
+                .containsExactly("kept.test 198.51.100.8");
+    }
+
+    /** A hub as a watcher builds it: grants read live, every decision journaled. */
+    private org.fuin.porelo.clearance.ClearanceHub journaledHub(
+            final ShieldWatchCommand command,
+            final org.fuin.porelo.clearance.ClearanceJournal journal) {
+        final org.fuin.porelo.clearance.ClearanceHub hub =
+                new org.fuin.porelo.clearance.ClearanceHub(
+                        "uc",
+                        "shell-1",
+                        request -> org.fuin.porelo.clearance.Verdict.DENY,
+                        command::applyAllowance);
+        hub.questionSequence(command::grantSequence);
+        hub.granted(name -> org.fuin.porelo.wire.GrantedNames.covers(dir, name));
+        hub.onDecision(journal::record);
+        return hub;
+    }
+
+    @Test
+    void anAllowNeverRecreatesARemovedStateDirectory() throws Exception {
+        final Path state = Files.createDirectories(dir.resolve("removed"));
+        final ShieldWatchCommand command = allowanceCommand(state);
+        Files.delete(state);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                command.applyAllowance(
+                                        "198.51.100.7",
+                                        "example.test",
+                                        org.fuin.porelo.clearance.ClearanceHub.GRANTED))
+                .isInstanceOf(java.io.UncheckedIOException.class);
+        assertThat(state).doesNotExist();
+        assertThat(enforcement.calls).isEmpty();
+    }
+
+    private ShieldWatchCommand allowanceCommand() {
+        return allowanceCommand(dir);
+    }
+
+    /** A watcher whose task's state directory, where its socket lies, is the one given. */
+    private ShieldWatchCommand allowanceCommand(Path state) {
+        final ShieldWatchCommand command = new ShieldWatchCommand().enforcedBy(enforcement);
+        final CommandLine line = new CommandLine(command);
+        line.setOut(new PrintWriter(new StringWriter()));
+        line.setErr(new PrintWriter(new StringWriter()));
+        line.parseArgs(
+                "--project",
+                "uc",
+                "--pid",
+                Long.toString(ProcessHandle.current().pid()),
+                "--pid-started",
+                ProcessHandle.current().info().startInstant().orElseThrow().toString(),
+                "--container",
+                CONTAINER,
+                "--socket",
+                state.resolve("clearance.sock").toString());
+        return command;
+    }
+
+    /** Holds the actual process lock until the test releases it, with bounded pipe reads. */
+    static final class HeldGrants implements AutoCloseable {
+        private final Process process;
+        private final java.io.BufferedReader output;
+        private final java.io.PrintWriter input;
+        private boolean released;
+
+        HeldGrants(Path state) throws Exception {
+            process =
+                    new ProcessBuilder(
+                                    Path.of(System.getProperty("java.home"), "bin", "java")
+                                            .toString(),
+                                    "-Xmx1g",
+                                    "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"),
+                                    "-cp",
+                                    System.getProperty(
+                                            "surefire.test.class.path",
+                                            System.getProperty("java.class.path")),
+                                    GrantWriter.class.getName(),
+                                    state.toString())
+                            .redirectError(state.resolve("grant-writer.log").toFile())
+                            .start();
+            output = process.inputReader();
+            input = new java.io.PrintWriter(process.outputWriter(), true);
+            try {
+                expect("locked");
+            } catch (Exception | AssertionError ex) {
+                process.destroyForcibly();
+                process.waitFor(10, TimeUnit.SECONDS);
+                throw ex;
+            }
+        }
+
+        void change(String action) throws Exception {
+            input.println(action);
+            expect("changed");
+        }
+
+        void release() {
+            input.println("release");
+            released = true;
+        }
+
+        private void expect(String line) throws Exception {
+            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!output.ready() && process.isAlive() && System.nanoTime() < until) {
+                Thread.sleep(5);
+            }
+            assertThat(output.ready()).as("child sends " + line).isTrue();
+            assertThat(output.readLine()).isEqualTo(line);
+        }
+
+        @Override
+        public void close() throws Exception {
+            try {
+                if (!released) {
+                    release();
+                }
+                assertThat(process.waitFor(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(process.exitValue()).isZero();
+            } finally {
+                process.destroyForcibly();
+                process.waitFor(10, TimeUnit.SECONDS);
+                input.close();
+                output.close();
+            }
+        }
+    }
+
+    /** Separate JVM writer, serialized with both watcher allows and daemon withdrawals. */
+    public static final class GrantWriter {
+        public static void main(String[] args) throws Exception {
+            final Path state = Path.of(args[0]);
+            final java.io.BufferedReader input =
+                    new java.io.BufferedReader(new java.io.InputStreamReader(System.in));
+            org.fuin.porelo.app.base.FileLocks.holdingInside(
+                    state.resolve(org.fuin.porelo.wire.GrantedNames.LOCK),
+                    () -> {
+                        System.out.println("locked");
+                        System.out.flush();
+                        final String action = input.readLine();
+                        if ("withdraw".equals(action)) {
+                            org.fuin.porelo.wire.GrantedNames.withdraw(state, "example.test");
+                            org.fuin.porelo.wire.GrantedNames.remove(state, "example.test");
+                        } else if ("record".equals(action)) {
+                            org.fuin.porelo.wire.GrantedAddresses.add(
+                                    state, "api.example.test", "203.0.113.8");
+                        } else if ("release".equals(action)) {
+                            return null;
+                        } else {
+                            throw new java.io.IOException("missing grant action");
+                        }
+                        System.out.println("changed");
+                        System.out.flush();
+                        if (!"release".equals(input.readLine())) {
+                            throw new java.io.IOException("missing lock release");
+                        }
+                        return null;
+                    });
+        }
+    }
+
+    @Test
     void theProbesOwnConnectionIsNeverAllowedAndAnotherIsThroughTheHandle() throws Exception {
         ProbeWindows.add(
                 dir,

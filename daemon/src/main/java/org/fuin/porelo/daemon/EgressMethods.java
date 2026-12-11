@@ -420,7 +420,19 @@ final class EgressMethods {
                                     flag(parameters, "allow"),
                                     "by",
                                     ClearanceService.by(caller)));
-            replies.last(Map.of("ok", Boolean.TRUE.equals(answer.get("ok"))));
+            final boolean ok = Boolean.TRUE.equals(answer.get("ok"));
+            // The watcher's own words for an answer it did not take, a withdrawal of the name
+            // among them: dropped, an interface could only say "not taken" without why. One line,
+            // escaped, since a client shows it as it stands.
+            final Object error = answer.get("error");
+            replies.last(
+                    ok || !(error instanceof String reason) || reason.isBlank()
+                            ? Map.of("ok", ok)
+                            : Map.of(
+                                    "ok",
+                                    Boolean.FALSE,
+                                    "reason",
+                                    org.fuin.porelo.app.base.TerminalText.line(reason.strip())));
         }
     }
 }

@@ -67,6 +67,9 @@ public class ClearanceService implements AutoCloseable {
         // that ran out from one still on screen, and the one that ran out is the one that needs
         // showing: nothing will ask again.
         hub.onDecision(decision -> broadcast(decision.event()));
+        // An allow a withdrawal overtook ends its question too: told as the same event shape, so a
+        // client takes it off screen, and never journaled, as nothing was decided.
+        hub.onWithdrawn(decision -> broadcast(decision.event()));
 
         server.method(
                 "Report",
@@ -91,10 +94,13 @@ public class ClearanceService implements AutoCloseable {
                     if (!hub.settled(key) && !hub.neverAsked(destination)) {
                         event.put("key", key);
                     }
-                    broadcast(event);
                     final String shown = port == 0 ? destination : destination + ":" + port;
-                    final Verdict verdict =
-                            hub.handle(new Blocked(destination, port, protocol, shown));
+                    final Blocked blocked = new Blocked(destination, port, protocol, shown);
+                    if (!hub.settled(key) && !hub.neverAsked(destination)) {
+                        hub.prepare(blocked);
+                    }
+                    broadcast(event);
+                    final Verdict verdict = hub.handle(blocked);
                     replies.last(Map.of("verdict", verdict.name().toLowerCase()));
                 });
 
@@ -139,12 +145,16 @@ public class ClearanceService implements AutoCloseable {
                 (caller, parameters, replies) -> {
                     final String key = String.valueOf(parameters.get("key"));
                     final boolean allow = Boolean.TRUE.equals(parameters.get("allow"));
-                    hub.decide(
-                            key,
-                            String.valueOf(parameters.get("address")),
-                            allow ? Verdict.ALLOW : Verdict.DENY,
-                            caller(parameters.get("by")));
-                    replies.last(Map.of("ok", Boolean.TRUE));
+                    final Verdict applied =
+                            hub.decide(
+                                    key,
+                                    String.valueOf(parameters.get("address")),
+                                    allow ? Verdict.ALLOW : Verdict.DENY,
+                                    caller(parameters.get("by")));
+                    replies.last(
+                            applied == Verdict.WITHDRAWN
+                                    ? Map.of("ok", Boolean.FALSE, "error", "the name was withdrawn")
+                                    : Map.of("ok", Boolean.TRUE));
                 });
     }
 

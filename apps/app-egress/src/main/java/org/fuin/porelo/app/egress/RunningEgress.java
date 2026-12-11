@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -232,9 +233,32 @@ public final class RunningEgress {
                         name.strip()
                                 + " is refused for this task"
                                 + (covering.equals(name.strip()) ? "" : ", under " + covering)
-                                + " - by its agent, its project or its repository, and a widening does not take that back");
+                                + " - by its agent, its project or its repository, and a widening"
+                                + " does not take that back");
             }
         }
+        try {
+            if (dryRun) {
+                return widen(task, container, state, names, scope, true);
+            }
+            return FileLocks.holdingInside(
+                    state.resolve(GrantedNames.LOCK),
+                    () -> widen(task, container, state, names, scope, false));
+        } catch (IOException ex) {
+            return Effect.refused(
+                    Outcome.FAILED, "cannot widen " + container + ": " + ex.getMessage());
+        }
+    }
+
+    /** Checks, resolves and adds grants under the task's grant lock, superseding withdrawals. */
+    private Effect widen(
+            TaskInventory.Task task,
+            String container,
+            Path state,
+            List<String> names,
+            Scope scope,
+            boolean dryRun)
+            throws IOException {
         final List<String> wanted = new ArrayList<>();
         names.stream()
                 .map(String::strip)
@@ -247,6 +271,12 @@ public final class RunningEgress {
                             }
                         });
         if (wanted.isEmpty()) {
+            if (!dryRun) {
+                for (final String name : names) {
+                    GrantedNames.supersede(state, name.strip());
+                }
+                new TaskState(context).save(container);
+            }
             return new Effect(Outcome.NO_CHANGE, List.of(), false, null);
         }
         if (dryRun) {
@@ -257,6 +287,9 @@ public final class RunningEgress {
             resolve(state, wanted);
             for (final String name : wanted) {
                 GrantedNames.add(state, name);
+            }
+            for (final String name : names) {
+                GrantedNames.supersede(state, name.strip());
             }
             // Kept across a reboot as it is across a stop: the grant is the run's until the task
             // goes.
@@ -340,7 +373,15 @@ public final class RunningEgress {
      * <p>The addresses come from what was recorded when each grant was applied, never from
      * resolving the name again here. Re-resolving was rejected for a measured reason: a CDN, GeoDNS
      * or plain round-robin answers Porelo and the container differently, and the addresses that
-     * differ are exactly the ones a withdrawal would leave open.
+     * differ are exactly the ones a withdrawal would leave open. They are those of every name the
+     * grant covers, its subdomains among them, as the watcher let them through under it - except a
+     * subdomain granted on its own that stays granted, and an address also recorded under a name a
+     * remaining grant covers.
+     *
+     * <p>Under the task's grant lock from reading the grants to saving the task's state, which the
+     * watcher's every allow takes too: an allow of the name lands wholly before the withdrawal,
+     * which then takes it out, or wholly after it, which then finds the withdrawal and applies
+     * nothing.
      *
      * @param given The task, by the name 'porelo task list' shows or by its container's.
      * @param names Names to take back.
@@ -368,6 +409,27 @@ public final class RunningEgress {
         // answers NO_CHANGE by itself. Taking a grant away can never widen anything, which is the
         // only thing a class exists to prevent.
         final Path state = context.paths().tasks().containerState(container);
+        try {
+            if (dryRun) {
+                return narrow(task, container, state, names, scope, true);
+            }
+            return FileLocks.holdingInside(
+                    state.resolve(GrantedNames.LOCK),
+                    () -> narrow(task, container, state, names, scope, false));
+        } catch (IOException ex) {
+            return Withdrawal.refused(
+                    Outcome.FAILED, "cannot narrow " + container + ": " + ex.getMessage());
+        }
+    }
+
+    /** Reads the grants, withdraws from the firewall, removes the records and saves, all locked. */
+    private Withdrawal narrow(
+            TaskInventory.Task task,
+            String container,
+            Path state,
+            List<String> names,
+            Scope scope,
+            boolean dryRun) {
         final List<String> granted = GrantedNames.all(state);
         final List<String> wanted = new ArrayList<>();
         names.stream()
@@ -384,9 +446,17 @@ public final class RunningEgress {
             return new Withdrawal(Outcome.NO_CHANGE, List.of(), 0, false, null);
         }
 
-        final List<String> addresses = new ArrayList<>();
+        // Every name the withdrawn grant covers, its subdomains among them, since the watcher let
+        // them through under it - but not a subdomain granted on its own that stays granted, nor
+        // an address also recorded under a name a remaining grant covers: both are still granted.
+        // Each address once: a parent and its subdomain withdrawn together cover the same records,
+        // and the firewall refuses to take out what is not there.
+        final List<String> remaining =
+                granted.stream().filter(grant -> !wanted.contains(grant)).toList();
+        final Set<String> addresses = new LinkedHashSet<>();
         for (final String name : wanted) {
-            addresses.addAll(org.fuin.porelo.wire.GrantedAddresses.forName(state, name));
+            addresses.addAll(
+                    org.fuin.porelo.wire.GrantedAddresses.forCovered(state, name, remaining));
         }
         if (dryRun) {
             return new Withdrawal(Outcome.PREVIEWED, wanted, addresses.size(), false, null);
@@ -399,10 +469,13 @@ public final class RunningEgress {
                 new java.util.LinkedHashMap<>();
         try {
             block = enforcement.enforced(container);
+            final Set<String> assigned = new LinkedHashSet<>();
             for (final String name : wanted) {
                 destinations.put(
                         name,
-                        org.fuin.porelo.wire.GrantedAddresses.forName(state, name).stream()
+                        org.fuin.porelo.wire.GrantedAddresses.forCovered(state, name, remaining)
+                                .stream()
+                                .filter(assigned::add)
                                 .map(org.fuin.porelo.shield.Destination::host)
                                 .toList());
             }
@@ -441,8 +514,13 @@ public final class RunningEgress {
         try {
             if (!withdrawn.isEmpty()) {
                 unresolve(state, withdrawn);
+                // A name the firewall refused stays granted, and keeps the records it covers.
+                final List<String> stays =
+                        granted.stream().filter(grant -> !withdrawn.contains(grant)).toList();
                 for (final String name : withdrawn) {
+                    GrantedNames.withdraw(state, name);
                     GrantedNames.remove(state, name);
+                    org.fuin.porelo.wire.GrantedAddresses.removeCovered(state, name, stays);
                 }
                 new TaskState(context).save(container);
             }
@@ -723,7 +801,8 @@ public final class RunningEgress {
                                         new IOException(
                                                 "the resolver named in "
                                                         + pidFile
-                                                        + " is not running any more, so it cannot be told"));
+                                                        + " is not running any more, so it cannot"
+                                                        + " be told"));
         context.runner()
                 .runOrFail(
                         org.fuin.porelo.core.process.Command.of(

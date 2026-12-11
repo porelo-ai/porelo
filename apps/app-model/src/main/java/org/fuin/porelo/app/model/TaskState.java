@@ -73,7 +73,9 @@ public final class TaskState {
                     "ruleset.nft",
                     "sidecar.json",
                     "granted",
-                    "granted-addresses");
+                    "granted-addresses",
+                    org.fuin.porelo.wire.GrantedNames.SEQUENCE,
+                    org.fuin.porelo.wire.GrantedNames.WITHDRAWALS);
 
     /**
      * The environment entry of the gate helper that is a secret, and is kept in the vault instead.

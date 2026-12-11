@@ -33,7 +33,35 @@ public class ClearanceHub {
 
     private final ClearancePrompt prompt;
 
-    private final java.util.function.BiConsumer<String, String> allow;
+    /** An allow was applied, or a withdrawal overtook its grant or question. */
+    public enum AllowResult {
+        APPLIED,
+        WITHDRAWN
+    }
+
+    /** The allow follows a live grant rather than a person's answer. */
+    public static final long GRANTED = -1;
+
+    /** Applies under the task's grant lock, before any ALLOW is remembered or announced. */
+    @FunctionalInterface
+    public interface Allow {
+        /**
+         * @param address The address to allow.
+         * @param name Its resolved name, or null for a bare address or a replayed answer of a
+         *     person.
+         * @param raised The question's grant sequence, or {@link #GRANTED} for a live grant.
+         * @return Whether it took effect or was withdrawn.
+         */
+        AllowResult apply(String address, @Nullable String name, long raised);
+    }
+
+    private final Allow allow;
+
+    private java.util.function.LongSupplier sequence = () -> 0;
+
+    private final Map<String, Long> raised = new ConcurrentHashMap<>();
+
+    private final List<Consumer<Decision>> withdrawals = new CopyOnWriteArrayList<>();
 
     private final Map<String, Verdict> decided = new ConcurrentHashMap<>();
 
@@ -96,15 +124,59 @@ public class ClearanceHub {
      * @param prompt How the operator is asked.
      * @param allow Called with the address when the answer is yes.
      */
-    public ClearanceHub(
-            String project,
-            String task,
-            ClearancePrompt prompt,
-            java.util.function.BiConsumer<String, String> allow) {
+    public ClearanceHub(String project, String task, ClearancePrompt prompt, Allow allow) {
         this.project = project;
         this.task = task;
         this.prompt = prompt;
         this.allow = allow;
+    }
+
+    /**
+     * Reads the per-task sequence under the grant lock before publishing a question.
+     *
+     * @param sequence The locked sequence reader.
+     */
+    public void questionSequence(java.util.function.LongSupplier sequence) {
+        this.sequence = sequence;
+    }
+
+    /**
+     * Registers something to be told when a withdrawal of a name overtook an allow, so a client
+     * takes the question off screen.
+     *
+     * <p>Apart from {@link #onDecision}: nothing was decided, so nothing reaches the journal and a
+     * restore never replays it. The destination is asked about again when it comes back.
+     *
+     * @param listener Told about each allow a withdrawal overtook, as {@link Verdict#WITHDRAWN}
+     *     from {@link Decision#WITHDRAWAL}.
+     */
+    public void onWithdrawn(Consumer<Decision> listener) {
+        withdrawals.add(listener);
+    }
+
+    /** Forgets everything about a destination whose allow a withdrawal overtook, under the lock. */
+    private Verdict withdrawn(Blocked blocked) {
+        final String key = blocked.key();
+        decided.remove(key);
+        answered.remove(key);
+        asking.remove(key);
+        raised.remove(key);
+        final Decision overtaken =
+                new Decision(
+                        Instant.now(),
+                        project,
+                        task,
+                        key,
+                        blocked.destination(),
+                        blocked.port(),
+                        blocked.protocol(),
+                        blocked.shown(),
+                        Verdict.WITHDRAWN,
+                        Decision.WITHDRAWAL,
+                        null);
+        withdrawals.forEach(listener -> listener.accept(overtaken));
+        answers.notifyAll();
+        return Verdict.WITHDRAWN;
     }
 
     /**
@@ -201,6 +273,19 @@ public class ClearanceHub {
     }
 
     /**
+     * Records a question's name and sequence before publishing it to clients, which can answer
+     * before {@link #handle} starts waiting for a prompt.
+     *
+     * @param blocked The connection about to be published.
+     */
+    public void prepare(Blocked blocked) {
+        synchronized (answers) {
+            seen.putIfAbsent(blocked.key(), blocked);
+            raised.computeIfAbsent(blocked.key(), ignored -> sequence.getAsLong());
+        }
+    }
+
+    /**
      * Handles one blocked connection.
      *
      * @param blocked What the firewall stopped.
@@ -211,11 +296,13 @@ public class ClearanceHub {
         final String key = blocked.key();
         // The check and the write are one step under the hub's lock, with the firewall and the
         // journal: apart, a client's deny landed between them and a grant wrote over it.
+        final long questionRaised;
         synchronized (answers) {
             final Verdict without = withoutAsking(blocked);
             if (without != null) {
                 return without;
             }
+            questionRaised = raised.getOrDefault(key, 0L);
         }
 
         // Asked outside the lock: a person takes seconds, and a client answers meanwhile.
@@ -245,17 +332,23 @@ public class ClearanceHub {
             // came last, and stands.
             // A client's answer while it waited stands against the notification's too: a person's
             // answer is final, the first one.
+            // A withdrawal that overtook this question while it was asked ended it already.
+            final Long current = raised.get(key);
+            if (current == null || current != questionRaised) {
+                return decided.getOrDefault(key, Verdict.WITHDRAWN);
+            }
             if (!asking.remove(key) && (verdict == Verdict.TIMEOUT || answered.contains(key))) {
                 return decided.getOrDefault(key, Verdict.DENY);
+            }
+            if (verdict.allows()
+                    && allow.apply(blocked.destination(), blocked.name(), questionRaised)
+                            == AllowResult.WITHDRAWN) {
+                return withdrawn(blocked);
             }
             if (verdict != Verdict.TIMEOUT) {
                 answered.add(key);
             }
             decided.put(key, verdict);
-
-            if (verdict.allows()) {
-                allow.accept(blocked.destination(), blocked.name());
-            }
             // A real answer is the person's who clicked it; one that ran out is nobody's.
             announce(
                     blocked,
@@ -300,15 +393,19 @@ public class ClearanceHub {
             // held for a client ends now.
             asking.remove(key);
             answers.notifyAll();
+            if (allow.apply(blocked.destination(), blocked.name(), GRANTED)
+                    == AllowResult.WITHDRAWN) {
+                return withdrawn(blocked);
+            }
             decided.put(key, Verdict.ALLOW);
             seen.put(key, blocked);
-            allow.accept(blocked.destination(), blocked.name());
             announce(blocked, Verdict.ALLOW, Decision.GRANTED);
             return Verdict.ALLOW;
         }
 
         // Recorded before asking, so a burst of retries arriving while the notification is on
         // screen does not produce a second notification.
+        prepare(blocked);
         decided.put(key, Verdict.DENY);
         seen.put(key, blocked);
         if (questions.incrementAndGet() > MAX_QUESTIONS) {
@@ -350,8 +447,10 @@ public class ClearanceHub {
      * @param by Who answered, as the connection that brought the answer established them, or {@code
      *     null} when none did; named only with the decision it makes, never with an answer that
      *     comes too late to decide anything.
+     * @return The verdict in force, or {@link Verdict#WITHDRAWN} when a withdrawal of the name
+     *     overtook the answer, which then decided nothing.
      */
-    public void decide(String key, String address, Verdict verdict, @Nullable Caller by) {
+    public Verdict decide(String key, String address, Verdict verdict, @Nullable Caller by) {
         // Whole under the lock a held question waits on: woken before the verdict was in, it read
         // the stand-in deny and wrote that over the person's allow.
         synchronized (answers) {
@@ -364,23 +463,26 @@ public class ClearanceHub {
                     if (decided.put(key, Verdict.DENY) == null) {
                         announce(blocked, Verdict.DENY, Decision.HOST);
                     }
-                    return;
+                    return Verdict.DENY;
                 }
                 if (answered.contains(key)) {
                     // A person answered already: DENY then ALLOW opened the firewall, and ALLOW
                     // then DENY left it open while the hub said deny. The first answer stands.
-                    return;
+                    return decided.getOrDefault(key, Verdict.DENY);
+                }
+                final Verdict previous = decided.get(key);
+                if (verdict.allows()
+                        && (previous == null || !previous.allows())
+                        && allow.apply(address, blocked.name(), raised.getOrDefault(key, 0L))
+                                == AllowResult.WITHDRAWN) {
+                    return withdrawn(blocked);
                 }
                 if (verdict != Verdict.TIMEOUT) {
                     answered.add(key);
                 }
-                final Verdict previous = decided.put(key, verdict);
-                if (verdict.allows() && (previous == null || !previous.allows())) {
-                    // No name here: a verdict from a client names an address, and the name it was
-                    // reached by is not part of that call.
-                    allow.accept(address, null);
-                }
+                decided.put(key, verdict);
                 announce(blocked, verdict, Decision.CLIENT, by);
+                return verdict;
             } finally {
                 answers.notifyAll();
             }
@@ -396,6 +498,11 @@ public class ClearanceHub {
      * the operator cleared last time are no longer in it: remembering them would leave the hub
      * answering allow for a destination the firewall still drops, which is the worst of the three
      * possible states because nothing asks again.
+     *
+     * <p><strong>An allow that followed a grant is applied again only while a grant covers its
+     * name.</strong> It is replayed with the name it was journaled with, so a grant withdrawn while
+     * the task was stopped opens nothing on its resume; the destination is asked about again. A
+     * person's answer is replayed as it was given.
      *
      * <p>Nothing is announced. These decisions are already in the journal, and writing them again
      * on every resume would make the record grow with the number of restarts rather than with the
@@ -414,13 +521,33 @@ public class ClearanceHub {
     }
 
     private void restoreUnderLock(java.util.Collection<Decision> last) {
+        if (last.isEmpty()) {
+            return;
+        }
+        // A restored question was raised by an earlier watcher at a sequence nobody kept. Taken as
+        // raised now: a client's later allow of a restored deny or timeout is then measured against
+        // withdrawals after the resume, not refused for one older than the question itself.
+        final long resumed = sequence.getAsLong();
         for (final Decision decision : last) {
             if (neverAsked(decision.destination())) {
                 // Allowed by an older watcher that did not know the host; never again.
                 decided.put(decision.key(), Verdict.DENY);
                 continue;
             }
+            // One that followed a grant is replayed with its name, so a grant withdrawn since is
+            // not opened again by a resume; a person's answer is replayed as it was given.
+            if (decision.verdict().allows()
+                    && allow.apply(
+                                    decision.destination(),
+                                    Decision.GRANTED.equals(decision.source())
+                                            ? decision.name()
+                                            : null,
+                                    GRANTED)
+                            == AllowResult.WITHDRAWN) {
+                continue;
+            }
             decided.put(decision.key(), decision.verdict());
+            raised.putIfAbsent(decision.key(), resumed);
             if (decision.verdict() != Verdict.TIMEOUT
                     && (Decision.PROMPT.equals(decision.source())
                             || Decision.CLIENT.equals(decision.source()))) {
@@ -432,12 +559,8 @@ public class ClearanceHub {
                             decision.destination(),
                             decision.port(),
                             decision.protocol(),
-                            decision.shown()));
-            if (decision.verdict().allows()) {
-                // Replayed after a restart. The name is not in the journal, and it does not need to
-                // be: what was recorded at grant time is already on disk.
-                allow.accept(decision.destination(), null);
-            }
+                            decision.shown(),
+                            decision.name()));
         }
     }
 
@@ -458,7 +581,8 @@ public class ClearanceHub {
                         blocked.shown(),
                         verdict,
                         source,
-                        by);
+                        by,
+                        blocked.name());
         listeners.forEach(listener -> listener.accept(decision));
     }
 

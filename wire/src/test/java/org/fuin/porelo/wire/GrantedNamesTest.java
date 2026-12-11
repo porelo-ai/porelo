@@ -5,11 +5,99 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Tests for {@link GrantedNames}, the record of what somebody let a running task reach. */
 class GrantedNamesTest {
+
+    @Test
+    void withdrawalsOrderQuestionsAndCoverSubdomainsUntilTheSameNameIsWidened(@TempDir Path dir)
+            throws IOException {
+        final long question = GrantedNames.sequence(dir);
+        GrantedNames.withdraw(dir, "example.test");
+        assertThat(GrantedNames.sequence(dir)).isGreaterThan(question);
+        assertThat(GrantedNames.withdrawnAfter(dir, "api.example.test", question)).isTrue();
+        assertThat(GrantedNames.withdrawnAfter(dir, "notexample.test", question)).isFalse();
+        assertThat(GrantedNames.withdrawnAfter(dir, "example.test", GrantedNames.sequence(dir)))
+                .isFalse();
+        GrantedNames.supersede(dir, "example.test");
+        assertThat(GrantedNames.withdrawnAfter(dir, "api.example.test", question)).isFalse();
+        assertThat(GrantedNames.sequence(dir)).isGreaterThan(question);
+    }
+
+    @Test
+    void coveredAddressesAreRemovedWithoutRemovingUnrelatedRecords(@TempDir Path dir)
+            throws IOException {
+        GrantedAddresses.add(dir, "example.test", "192.0.2.1");
+        GrantedAddresses.add(dir, "API.Example.Test", "192.0.2.2");
+        GrantedAddresses.add(dir, "notexample.test", "192.0.2.3");
+        assertThat(GrantedAddresses.forCovered(dir, "example.test", List.of()))
+                .containsExactly("192.0.2.1", "192.0.2.2");
+        GrantedAddresses.removeCovered(dir, "example.test", List.of());
+        assertThat(GrantedAddresses.forCovered(dir, "example.test", List.of())).isEmpty();
+        assertThat(GrantedAddresses.forName(dir, "notexample.test")).containsExactly("192.0.2.3");
+    }
+
+    @Test
+    void aWithdrawalLeavesWhatARemainingGrantCovers(@TempDir Path dir) throws IOException {
+        GrantedAddresses.add(dir, "example.test", "192.0.2.1");
+        GrantedAddresses.add(dir, "api.example.test", "192.0.2.2");
+        GrantedAddresses.add(dir, "cdn.example.test", "192.0.2.3");
+        GrantedAddresses.add(dir, "example.test", "192.0.2.4");
+        GrantedAddresses.add(dir, "other.test", "192.0.2.4");
+        final List<String> remaining = List.of("api.example.test", "other.test");
+
+        assertThat(GrantedAddresses.forCovered(dir, "example.test", remaining))
+                .as("neither the granted subdomain's address nor one another grant still covers")
+                .containsExactly("192.0.2.1", "192.0.2.3");
+        GrantedAddresses.removeCovered(dir, "example.test", remaining);
+        assertThat(GrantedAddresses.forName(dir, "example.test")).isEmpty();
+        assertThat(GrantedAddresses.forName(dir, "cdn.example.test")).isEmpty();
+        assertThat(GrantedAddresses.forName(dir, "api.example.test")).containsExactly("192.0.2.2");
+        assertThat(GrantedAddresses.forName(dir, "other.test")).containsExactly("192.0.2.4");
+    }
+
+    @Test
+    void aParentsWithdrawalDoesNotWithdrawASubdomainStillGranted(@TempDir Path dir)
+            throws IOException {
+        GrantedNames.add(dir, "api.example.test");
+        GrantedNames.add(dir, "example.test");
+        final long question = GrantedNames.sequence(dir);
+        GrantedNames.withdraw(dir, "example.test");
+        GrantedNames.remove(dir, "example.test");
+
+        assertThat(GrantedNames.withdrawnAfter(dir, "api.example.test", question)).isFalse();
+        assertThat(GrantedNames.withdrawnAfter(dir, "cdn.example.test", question)).isTrue();
+    }
+
+    @Test
+    void rewritesReplaceTheFileInsteadOfTruncatingIt(@TempDir Path dir) throws IOException {
+        // Truncated and written in place, a crash between the two left an empty file: every grant
+        // or every address record gone. Replaced through a sibling, the file is a new one.
+        GrantedNames.add(dir, "example.test");
+        GrantedNames.add(dir, "other.test");
+        GrantedAddresses.add(dir, "example.test", "192.0.2.1");
+        GrantedAddresses.add(dir, "other.test", "192.0.2.2");
+        final Object names = fileKey(dir.resolve(GrantedNames.FILE));
+        final Object addresses = fileKey(dir.resolve(GrantedAddresses.FILE));
+
+        GrantedNames.remove(dir, "example.test");
+        GrantedAddresses.removeCovered(dir, "example.test", List.of("other.test"));
+
+        assertThat(fileKey(dir.resolve(GrantedNames.FILE))).isNotEqualTo(names);
+        assertThat(fileKey(dir.resolve(GrantedAddresses.FILE))).isNotEqualTo(addresses);
+        assertThat(GrantedNames.all(dir)).containsExactly("other.test");
+        assertThat(GrantedAddresses.forName(dir, "other.test")).containsExactly("192.0.2.2");
+        assertThat(GrantedAddresses.forName(dir, "example.test")).isEmpty();
+    }
+
+    private static Object fileKey(Path file) throws IOException {
+        return java.util.Objects.requireNonNull(
+                Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class)
+                        .fileKey());
+    }
 
     @Test
     void remembersWhatWasGranted(@TempDir Path dir) throws IOException {

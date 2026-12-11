@@ -68,6 +68,10 @@ public class ClearanceJournal {
         line.put("shown", decision.shown());
         line.put("verdict", decision.verdict().name().toLowerCase(java.util.Locale.ROOT));
         line.put("source", decision.source());
+        final String name = decision.name();
+        if (name != null) {
+            line.put("name", name);
+        }
         try {
             if (!Files.exists(file)) {
                 if (file.getParent() != null) {
@@ -149,7 +153,8 @@ public class ClearanceJournal {
                     String.valueOf(fields.get("shown")),
                     Verdict.valueOf(verdict.toUpperCase(java.util.Locale.ROOT)),
                     String.valueOf(fields.get("source")),
-                    null);
+                    null,
+                    fields.get("name") instanceof String name && !name.isBlank() ? name : null);
         } catch (RuntimeException ex) {
             return null;
         }

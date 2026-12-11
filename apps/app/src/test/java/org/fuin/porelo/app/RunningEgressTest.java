@@ -304,12 +304,12 @@ class RunningEgressTest {
     }
 
     @Test
-    void withdrawingAParentLeavesASubdomainGrantedSeparately(@TempDir Path dir) throws IOException {
+    void withdrawingAParentKeepsTheAddressesAndRecordsOfASubdomainGrantedOnItsOwn(@TempDir Path dir)
+            throws IOException {
 
-        // A grant for example.test COVERS api.example.test when deciding what to let through - that
-        // is what GrantedNames.covers does. A withdrawal must not inherit that: api was granted in
-        // its own right here, is still granted, and its address must stay in the firewall. Matching
-        // by suffix would take it out and the container would lose a host nobody withdrew.
+        // The withdrawal covers the parent's subdomain addresses, but a subdomain granted on its
+        // own stays granted: its address stays open and recorded, so a later withdrawal of it
+        // still finds it.
         final PoreloContext context = context(dir);
         final Path state = task("porelo-uc-shell-1", "guarded");
         // The subdomain FIRST. The other order is not a scenario at all: once example.test is
@@ -329,15 +329,19 @@ class RunningEgressTest {
 
         final RunningEgress.Withdrawal taken = narrow(context, "example.test");
 
-        assertThat(taken.addresses()).as("only the parent's own address").isEqualTo(1);
+        assertThat(taken.addresses()).as("the parent's only").isEqualTo(1);
         assertThat(runner.lines())
                 .anyMatch(line -> line.contains("delete element") && line.contains("203.0.113.7"));
         assertThat(runner.lines())
-                .as("the subdomain's address stays")
-                .noneMatch(line -> line.contains("203.0.113.9"));
+                .as("the still granted subdomain's address stays open")
+                .noneMatch(line -> line.contains("delete element") && line.contains("203.0.113.9"));
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(state, "example.test")).isEmpty();
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(state, "api.example.test"))
+                .as("and stays recorded")
+                .containsExactly("203.0.113.9");
         assertThat(org.fuin.porelo.wire.GrantedNames.all(state))
                 .as("and the subdomain is still granted")
-                .contains("api.example.test");
+                .containsExactly("api.example.test");
     }
 
     @Test

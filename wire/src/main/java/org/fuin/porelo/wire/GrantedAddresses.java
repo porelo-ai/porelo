@@ -6,9 +6,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Which address a task was let through to, and the name it was reached by.
@@ -20,8 +23,9 @@ import java.util.Set;
  * CDN, GeoDNS or plain round-robin answers Porelo and the container differently, and the addresses
  * that differ are precisely the ones a withdrawal would leave open.
  *
- * <p>Append-only, beside the granted names, in the task's own state directory. It outlives a
- * watcher restart, which matters because a replayed decision carries no name.
+ * <p>Kept beside the granted names in the task's own state directory. Writes and removals share
+ * {@link GrantedNames#LOCK} with grant changes and firewall writes. A successful withdrawal removes
+ * its covered records so they describe only addresses that may still be allowed.
  */
 public final class GrantedAddresses {
 
@@ -52,11 +56,6 @@ public final class GrantedAddresses {
     /**
      * Returns every address recorded for one name.
      *
-     * <p>Exact, never by suffix. A grant for {@code example.com} covers {@code api.example.com}
-     * when deciding what to let through - that is what {@link GrantedNames} does - but a withdrawal
-     * must not remove an address that was let through under a different name, which may still be
-     * granted.
-     *
      * @param stateDirectory Where the task keeps its files.
      * @param name Host name.
      * @return Addresses, without duplicates, in the order they were recorded.
@@ -70,6 +69,66 @@ public final class GrantedAddresses {
             }
         }
         return List.copyOf(found);
+    }
+
+    /**
+     * Returns the addresses a withdrawal of a grant takes out of the firewall: those recorded under
+     * the grant or any of its subdomains, except an address also recorded under a name a remaining
+     * grant covers, which stays reachable under that grant.
+     *
+     * @param stateDirectory The task's state directory.
+     * @param grant The withdrawn grant.
+     * @param remaining The grants that stay; a granted subdomain of the withdrawn one among them.
+     * @return Distinct addresses in their recorded order.
+     */
+    public static List<String> forCovered(
+            Path stateDirectory, String grant, Collection<String> remaining) {
+        final List<String[]> pairs = all(stateDirectory);
+        final Predicate<String> kept = GrantedNames.coveredByAny(remaining);
+        final Set<String> stillGranted = new HashSet<>();
+        for (final String[] pair : pairs) {
+            if (kept.test(pair[0])) {
+                stillGranted.add(pair[1]);
+            }
+        }
+        final Predicate<String> withdrawn = GrantedNames.coveredBy(grant);
+        final Set<String> found = new LinkedHashSet<>();
+        for (final String[] pair : pairs) {
+            if (withdrawn.test(pair[0]) && !stillGranted.contains(pair[1])) {
+                found.add(pair[1]);
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    /**
+     * Removes the records of the grant and its subdomains once their addresses are out of the
+     * firewall, under {@link GrantedNames#LOCK}; a record of a name a remaining grant covers stays.
+     *
+     * <p>Replaced whole: a crash leaves the records as they were or as they are meant to be, never
+     * none, since a record lost is an address no withdrawal takes out.
+     *
+     * @param stateDirectory The task's state directory.
+     * @param grant The withdrawn grant.
+     * @param remaining The grants that stay.
+     * @throws IOException The records could not be rewritten.
+     */
+    public static void removeCovered(
+            Path stateDirectory, String grant, Collection<String> remaining) throws IOException {
+        final Path file = stateDirectory.resolve(FILE);
+        if (!Files.exists(file)) {
+            return;
+        }
+        final Predicate<String> withdrawn = GrantedNames.coveredBy(grant);
+        final Predicate<String> kept = GrantedNames.coveredByAny(remaining);
+        final StringBuilder content = new StringBuilder();
+        for (final String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            final String name = line.split("\t", 2)[0];
+            if (!withdrawn.test(name) || kept.test(name)) {
+                content.append(line).append(System.lineSeparator());
+            }
+        }
+        GrantedNames.replace(file, content.toString());
     }
 
     /**

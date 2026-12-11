@@ -3006,7 +3006,10 @@ class PoreloDaemonTest {
                         "uc",
                         "shell",
                         request -> Verdict.TIMEOUT,
-                        (address, name) -> decided.add(address));
+                        (address, name, sequence) -> {
+                            decided.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
 
         try (ClearanceService watcher =
                 new ClearanceService(state.resolve("clearance.sock"), hub)) {
@@ -3083,6 +3086,64 @@ class PoreloDaemonTest {
                             waitFor(() -> decided.contains("pypi.org"));
 
                             reader.interrupt();
+                        }
+                    });
+        }
+    }
+
+    @Test
+    void anAnswerTheWatcherDidNotTakeCarriesItsReason(@TempDir Path dir) throws Exception {
+
+        // The daemon passed on only "ok": an interface whose allow a withdrawal of the name
+        // overtook could say that nothing happened, never why.
+        runner.answering("ps", "porelo-uc-shell-1\tUp 4 minutes\n");
+        final Path state = dir.resolve("run/porelo/porelo-uc-shell-1");
+        Files.createDirectories(state);
+        final ClearanceHub hub =
+                new ClearanceHub(
+                        "uc",
+                        "shell",
+                        request -> Verdict.TIMEOUT,
+                        (address, name, sequence) -> ClearanceHub.AllowResult.WITHDRAWN);
+
+        try (ClearanceService watcher =
+                new ClearanceService(state.resolve("clearance.sock"), hub)) {
+            watcher.start();
+            serving(
+                    dir,
+                    socket -> {
+                        try (VarlinkClient client = new VarlinkClient(socket)) {
+                            final Map<String, Object> refused =
+                                    client.call(
+                                            PoreloDaemon.INTERFACE + ".Decide",
+                                            Map.of(
+                                                    "task",
+                                                    "porelo-uc-shell-1",
+                                                    "key",
+                                                    "tcp/192.0.2.1/443",
+                                                    "address",
+                                                    "192.0.2.1",
+                                                    "allow",
+                                                    true));
+                            assertThat(refused).containsEntry("ok", false);
+                            assertThat(String.valueOf(refused.get("reason")))
+                                    .isEqualTo("the name was withdrawn");
+
+                            // A deny is taken: no reason then.
+                            assertThat(
+                                            client.call(
+                                                    PoreloDaemon.INTERFACE + ".Decide",
+                                                    Map.of(
+                                                            "task",
+                                                            "porelo-uc-shell-1",
+                                                            "key",
+                                                            "tcp/192.0.2.2/443",
+                                                            "address",
+                                                            "192.0.2.2",
+                                                            "allow",
+                                                            false)))
+                                    .containsEntry("ok", true)
+                                    .doesNotContainKey("reason");
                         }
                     });
         }

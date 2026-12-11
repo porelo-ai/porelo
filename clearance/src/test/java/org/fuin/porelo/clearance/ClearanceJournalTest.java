@@ -74,6 +74,36 @@ class ClearanceJournalTest {
     }
 
     @Test
+    void keepsTheNameADestinationWasResolvedToAndOnlyWhenThereIsOne(@TempDir Path dir)
+            throws IOException {
+
+        // What a restore asks a grant about: without it, an allow that followed a grant came
+        // back on a resume even after the grant was withdrawn.
+        final ClearanceJournal journal = new ClearanceJournal(dir.resolve("uc-shell.jsonl"));
+        final Decision bare = decision("1.1.1.1", Verdict.ALLOW, Decision.PROMPT);
+        final Decision granted =
+                new Decision(
+                        bare.at(),
+                        "uc",
+                        "shell",
+                        "tcp/192.0.2.1/443",
+                        "192.0.2.1",
+                        443,
+                        "tcp",
+                        "docs.example.test:443 (192.0.2.1)",
+                        Verdict.ALLOW,
+                        Decision.GRANTED,
+                        null,
+                        "docs.example.test");
+
+        journal.record(bare);
+        journal.record(granted);
+
+        assertThat(journal.read()).containsExactly(bare, granted);
+        assertThat(Files.readAllLines(journal.file()).getFirst()).doesNotContain("\"name\"");
+    }
+
+    @Test
     void readsNothingFromATaskThatWasNeverAsked(@TempDir Path dir) {
 
         // Not an error: most tasks reach only what their project declared.

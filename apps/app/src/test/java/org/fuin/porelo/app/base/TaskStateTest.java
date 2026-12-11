@@ -26,6 +26,23 @@ import org.junit.jupiter.api.io.TempDir;
 class TaskStateTest {
 
     @Test
+    void grantSequenceAndWithdrawalsSurviveSavingAndRestoringTheTask() throws IOException {
+        final PoreloContext context = context();
+        final Path runtime = runningTask(context);
+        org.fuin.porelo.wire.GrantedNames.withdraw(runtime, "example.test");
+        final long sequence = org.fuin.porelo.wire.GrantedNames.sequence(runtime);
+        final TaskState state = new TaskState(context);
+        state.save(TASK);
+        deleteTree(runtime);
+
+        state.restore(TASK);
+
+        assertThat(org.fuin.porelo.wire.GrantedNames.sequence(runtime)).isEqualTo(sequence);
+        assertThat(org.fuin.porelo.wire.GrantedNames.withdrawnAfter(runtime, "api.example.test", 0))
+                .isTrue();
+    }
+
+    @Test
     void aCanceledKnownReservationReleasesItsOwnScopesWithoutAContainerId() throws Exception {
         // An explicit cancellation must not keep its credential scopes alive indefinitely.
         final PoreloContext context = context().asking(shown -> "fixture-passphrase".toCharArray());

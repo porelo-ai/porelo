@@ -427,6 +427,21 @@ name granted live is still dropped, and the agent's retry goes through. A live g
 verdict nobody gave - a question that ran out, one past the limit, or one still on screen - and
 gives way to a person's answer.
 
+Withdrawing a live grant takes the recorded addresses of that name and its subdomains out of the
+firewall and removes those address records; established connections run to their end. A subdomain
+granted on its own stays granted with its addresses, and an address also recorded under a name
+another grant covers stays open. Widening,
+withdrawing and every allow of the watcher share one lock per task, so an allow lands wholly before
+a withdrawal, which then takes it out, or wholly after it. An allow after the withdrawal - one that
+follows the grant, or a person's answer to a question raised before the withdrawal - applies
+nothing: no Allow is decided or journaled, a resume never replays it, the interface sees the
+question end as `withdrawn`, and the destination is asked about again. The journal keeps the name
+an allow that followed a grant was made for, and a resume opens its address again only while a
+grant still covers that name. A person's own Allow is replayed on resume as it was given, without
+a check against the grants. The order is a counter kept in the task's state, never the clock.
+Widening the same name again supersedes its withdrawal. The lock is never held while a person is
+asked.
+
 ### What happens when it cannot be started
 
 - **The container starts anyway, degraded.** The packet filter still drops by default.

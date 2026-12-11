@@ -215,6 +215,134 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
         return destination;
     }
 
+    /**
+     * Reads the grant sequence a question is raised at, under the task's grant lock, which is
+     * released again before the question is put: never held across a person's answer.
+     *
+     * @return The task's grant sequence now.
+     * @throws java.io.UncheckedIOException The lock or the sequence could not be read.
+     */
+    long grantSequence() {
+        final Path state = socketDirectory();
+        try {
+            return underGrantLock(state, () -> org.fuin.porelo.wire.GrantedNames.sequence(state));
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException("cannot read the task's grant sequence", ex);
+        }
+    }
+
+    /** How long a wait on the task's grant lock may take before it is said. */
+    private static final Duration SLOW_GRANT_LOCK = Duration.ofSeconds(3);
+
+    /**
+     * Runs something under the task's grant lock, never making its state directory again, and says
+     * a wait on it that took longer than {@link #SLOW_GRANT_LOCK}: the hub's other questions wait
+     * behind it while the daemon's withdrawal runs its firewall calls.
+     *
+     * @param <T> What it answers.
+     * @param state The task's state directory.
+     * @param locked What runs under the lock.
+     * @return Its answer.
+     * @throws IOException Locking, reading or writing failed.
+     */
+    private <T> T underGrantLock(Path state, org.fuin.porelo.app.base.FileLocks.Locked<T> locked)
+            throws IOException {
+        final long waiting = System.nanoTime();
+        return org.fuin.porelo.app.base.FileLocks.holdingInside(
+                state.resolve(org.fuin.porelo.wire.GrantedNames.LOCK),
+                () -> {
+                    final Duration waited = Duration.ofNanos(System.nanoTime() - waiting);
+                    if (waited.compareTo(SLOW_GRANT_LOCK) > 0) {
+                        final PrintWriter err = spec.commandLine().getErr();
+                        err.println(
+                                "porelo: waited "
+                                        + waited.toSeconds()
+                                        + " s for the task's grant lock");
+                        err.flush();
+                    }
+                    return locked.run();
+                });
+    }
+
+    /**
+     * Applies an allow and records it under the task's grant lock, which the daemon's widen and
+     * narrow hold too: a withdrawal of the name comes wholly before it or wholly after it.
+     *
+     * <p>An allow with a name is checked again first. One that follows a grant needs the grant
+     * still there; one that follows a person's answer needs no withdrawal covering the name after
+     * the question was raised. Either kind refused applies and records nothing. An allow without a
+     * name, and one for a name never granted, is applied as it always was.
+     *
+     * @param address The address to allow.
+     * @param name The name it was resolved from, or {@code null}.
+     * @param raised The grant sequence the question was raised at, or {@link ClearanceHub#GRANTED}.
+     * @return Whether it was applied or a withdrawal overtook it.
+     * @throws java.io.UncheckedIOException The lock or the grant records could not be read, the
+     *     task's state directory among them; nothing was applied.
+     */
+    ClearanceHub.AllowResult applyAllowance(String address, @Nullable String name, long raised) {
+        final Path state = socketDirectory();
+        try {
+            return underGrantLock(
+                    state,
+                    () -> {
+                        if (name != null
+                                && (raised == ClearanceHub.GRANTED
+                                        ? !org.fuin.porelo.wire.GrantedNames.covers(state, name)
+                                        : org.fuin.porelo.wire.GrantedNames.withdrawnAfter(
+                                                state, name, raised))) {
+                            return ClearanceHub.AllowResult.WITHDRAWN;
+                        }
+                        final PrintWriter out = spec.commandLine().getOut();
+                        final PrintWriter err = spec.commandLine().getErr();
+                        try {
+                            final String allowed = allow(address).address();
+                            // Written down at the one moment both are known. Resolving the name
+                            // again later to find out what to withdraw was rejected: a CDN, GeoDNS
+                            // or plain round-robin answers Porelo and the container differently,
+                            // and the addresses that differ are exactly the ones left open.
+                            // Once per pair: a resume replays the allow, and the record would
+                            // otherwise grow with every restart.
+                            if (name != null
+                                    && !org.fuin.porelo.wire.GrantedAddresses.forName(state, name)
+                                            .contains(allowed)) {
+                                try {
+                                    org.fuin.porelo.wire.GrantedAddresses.add(state, name, allowed);
+                                } catch (IOException ex) {
+                                    // NOT the same failure as the allow not taking effect: the
+                                    // host IS open. What is lost is the pair a withdrawal needs.
+                                    err.println(
+                                            "porelo: allowed "
+                                                    + address
+                                                    + " but could not record that it is "
+                                                    + name
+                                                    + ": "
+                                                    + ex.getMessage()
+                                                    + " - withdrawing "
+                                                    + name
+                                                    + " will not remove it");
+                                    err.flush();
+                                }
+                            }
+                            out.println("allowed   " + address);
+                            out.flush();
+                        } catch (RuntimeException ex) {
+                            // Never silent: an allow that did not take effect leaves the person
+                            // believing they unblocked something they did not.
+                            err.println(
+                                    "porelo: DECIDED ALLOW BUT COULD NOT APPLY IT for "
+                                            + address
+                                            + ": "
+                                            + ex.getMessage());
+                            err.flush();
+                        }
+                        return ClearanceHub.AllowResult.APPLIED;
+                    });
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException("cannot apply and record the task's allow", ex);
+        }
+    }
+
     @Override
     public Integer call() {
 
@@ -270,54 +398,19 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                                     throw ex;
                                 }
                             },
-                            (address, name) -> {
-                                try {
-                                    final String allowed = allow(address).address();
-                                    // Written down at the one moment both are known. Resolving the
-                                    // name again later to find out what to withdraw was rejected: a
-                                    // CDN, GeoDNS or plain round-robin answers Porelo and the
-                                    // container differently, and the addresses that differ are
-                                    // exactly the ones that would be left open.
-                                    if (name != null) {
-                                        try {
-                                            org.fuin.porelo.wire.GrantedAddresses.add(
-                                                    socketDirectory(), name, allowed);
-                                        } catch (java.io.IOException ex) {
-                                            // NOT the same failure as the allow not taking effect,
-                                            // and it must not borrow that sentence: the host IS
-                                            // open. What is lost is the pair a later withdrawal
-                                            // would need, so the withdrawal will say it could not
-                                            // find the address rather than silently leaving it
-                                            // open.
-                                            err.println(
-                                                    "porelo: allowed "
-                                                            + address
-                                                            + " but could not"
-                                                            + " record that it is "
-                                                            + name
-                                                            + ": "
-                                                            + ex.getMessage()
-                                                            + " - withdrawing "
-                                                            + name
-                                                            + " will not remove it");
-                                            err.flush();
-                                        }
-                                    }
-                                    out.println("allowed   " + address);
-                                } catch (RuntimeException ex) {
-                                    // Never silent. A verdict of allow that did not take effect
-                                    // leaves the operator believing they unblocked something they
-                                    // did not, and the agent failing for a reason the log says was
-                                    // resolved.
-                                    err.println(
-                                            "porelo: DECIDED ALLOW BUT COULD NOT APPLY IT for "
-                                                    + address
-                                                    + ": "
-                                                    + ex.getMessage());
-                                    err.flush();
-                                }
-                                out.flush();
-                            });
+                            this::applyAllowance);
+            hub.questionSequence(this::grantSequence);
+            // Nothing decided, so not journaled; said here, and its question ends with a fresh
+            // deadline the next time it is asked.
+            hub.onWithdrawn(
+                    overtaken -> {
+                        deadlines.remove(overtaken.key());
+                        out.println(
+                                "withdrawn "
+                                        + overtaken.shown()
+                                        + "  its name was withdrawn first, so nothing was allowed");
+                        out.flush();
+                    });
 
             // So the task can say it is waiting for a person: written when the question is put and
             // removed when it ends, the prompt and any hold after it, which is the work's own
@@ -500,6 +593,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                 return hub.handle(blocked);
             }
 
+            hub.prepare(blocked);
             final java.util.Map<String, Object> prompt = new java.util.LinkedHashMap<>();
             prompt.put("key", blocked.key());
             prompt.put("destination", destination);
@@ -544,6 +638,10 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             service.publish(prompt);
 
             return hub.handle(blocked);
+        } catch (java.io.UncheckedIOException ex) {
+            // The task's grant lock or records cannot be read, its state directory gone among
+            // them: no allow can be ordered against a withdrawal, so this watcher ends, loudly.
+            throw ex;
         } catch (RuntimeException ex) {
             // A line the reader could not have produced is not worth stopping for; a partially
             // written last line is normal when following a file that is still being appended to.

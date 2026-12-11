@@ -140,6 +140,14 @@ Allow it only if you expected that host. A prompt is asked once per destination 
 answer, or the silence, is journaled. Silence refuses: a prompt nobody answers within 60 seconds is a Deny, and the
 destination stays blocked for the run unless a person allows it later from the interface while the task runs.
 
+A withdrawal of a live name grant also covers its subdomains, except one granted on its own, which stays granted
+with its addresses. An Allow that a withdrawal of its name overtakes,
+granted or answered by a person, applies nothing and is never journaled or replayed: the interface sees its question
+end as `withdrawn`, an answer from a client is told it applied nothing and why, and the destination is asked about
+again when it comes back. A resumed task opens an address that followed a grant again only while a grant still
+covers its name; a person's own Allow comes back as it was given. A later widening of the same name supersedes the
+withdrawal.
+
 ### Host and link-local addresses
 
 **This host, as the task reaches it, is never asked about**, nor is any other IPv4 link-local address, such as a

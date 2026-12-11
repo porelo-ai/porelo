@@ -31,9 +31,119 @@ class ClearanceHubTest {
                             asked.incrementAndGet();
                             return answer;
                         },
-                        (address, name) -> allowed.add(address));
+                        (address, name, sequence) -> {
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
         hub.onDecision(announced::add);
         return hub;
+    }
+
+    @Test
+    void anAnswerOvertakingHandleStillUsesThePublishedQuestionsNameAndSequence() {
+        final java.util.concurrent.atomic.AtomicLong sequence =
+                new java.util.concurrent.atomic.AtomicLong(7);
+        final ClearanceHub hub =
+                new ClearanceHub(
+                        "uc",
+                        "shell",
+                        request -> Verdict.ALLOW,
+                        (address, name, raised) -> {
+                            assertThat(name).isEqualTo(DOCS.name());
+                            assertThat(raised).isEqualTo(7);
+                            return ClearanceHub.AllowResult.WITHDRAWN;
+                        });
+        hub.questionSequence(sequence::get);
+        hub.prepare(DOCS);
+        sequence.set(8);
+
+        assertThat(hub.decide(DOCS.key(), DOCS.destination(), Verdict.ALLOW, null))
+                .isEqualTo(Verdict.WITHDRAWN);
+        assertThat(hub.decisions()).isEmpty();
+    }
+
+    @Test
+    void aWithdrawnAllowIsNeitherDecidedNorJournaledOrReplayed(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        final ClearanceJournal journal = new ClearanceJournal(dir.resolve("journal.jsonl"));
+        final ClearanceHub hub =
+                new ClearanceHub(
+                        "uc",
+                        "shell",
+                        request -> Verdict.ALLOW,
+                        (address, name, sequence) -> ClearanceHub.AllowResult.WITHDRAWN);
+        hub.onDecision(journal::record);
+        final List<Decision> overtaken = new java.util.concurrent.CopyOnWriteArrayList<>();
+        hub.onWithdrawn(overtaken::add);
+
+        assertThat(hub.handle(DOCS)).isEqualTo(Verdict.WITHDRAWN);
+        assertThat(hub.decisions()).doesNotContainKey(DOCS.key());
+        assertThat(journal.read()).isEmpty();
+        assertThat(overtaken)
+                .as("its question is ended for clients, as nothing decided")
+                .singleElement()
+                .satisfies(
+                        each -> {
+                            assertThat(each.key()).isEqualTo(DOCS.key());
+                            assertThat(each.verdict()).isEqualTo(Verdict.WITHDRAWN);
+                            assertThat(each.source()).isEqualTo(Decision.WITHDRAWAL);
+                        });
+        final ClearanceHub restored = hub(Verdict.DENY);
+        restored.restore(journal.read());
+        assertThat(allowed).isEmpty();
+    }
+
+    @Test
+    void aWithdrawnGrantedAllowIsNotAnnouncedAndCanBeAskedAgain() {
+        final java.util.concurrent.atomic.AtomicBoolean granted =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        final ClearanceHub hub =
+                new ClearanceHub(
+                        "uc",
+                        "shell",
+                        request -> {
+                            asked.incrementAndGet();
+                            return Verdict.DENY;
+                        },
+                        (address, name, sequence) -> {
+                            assertThat(sequence).isEqualTo(ClearanceHub.GRANTED);
+                            granted.set(false);
+                            return ClearanceHub.AllowResult.WITHDRAWN;
+                        });
+        hub.granted(name -> granted.get());
+        hub.onDecision(announced::add);
+
+        assertThat(hub.handle(DOCS)).isEqualTo(Verdict.WITHDRAWN);
+        assertThat(hub.decisions()).isEmpty();
+        assertThat(announced).isEmpty();
+        assertThat(hub.handle(DOCS)).isEqualTo(Verdict.DENY);
+        assertThat(asked).hasValue(1);
+    }
+
+    @Test
+    void aClientAnswerUsesTheNameAndSequenceOfTheQuestionAndReportsWithdrawal() {
+        final java.util.concurrent.atomic.AtomicLong sequence =
+                new java.util.concurrent.atomic.AtomicLong(7);
+        final ClearanceHub hub =
+                new ClearanceHub(
+                        "uc",
+                        "shell",
+                        request -> Verdict.TIMEOUT,
+                        (address, name, raised) -> {
+                            assertThat(name).isEqualTo(DOCS.name());
+                            assertThat(raised).isEqualTo(7);
+                            return ClearanceHub.AllowResult.WITHDRAWN;
+                        });
+        hub.questionSequence(sequence::get);
+        hub.onDecision(announced::add);
+        hub.handle(DOCS);
+        announced.clear();
+        sequence.set(8);
+
+        assertThat(hub.decide(DOCS.key(), DOCS.destination(), Verdict.ALLOW, null))
+                .isEqualTo(Verdict.WITHDRAWN);
+        assertThat(hub.decisions()).doesNotContainKey(DOCS.key());
+        assertThat(announced).isEmpty();
     }
 
     @Test
@@ -150,7 +260,10 @@ class ClearanceHubTest {
                             holder[0].handle(ONE_ONE_ONE_ONE);
                             return Verdict.ALLOW;
                         },
-                        (address, name) -> allowed.add(address));
+                        (address, name, sequence) -> {
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
 
         holder[0].handle(ONE_ONE_ONE_ONE);
 
@@ -372,6 +485,112 @@ class ClearanceHubTest {
         assertThat(allowed).containsExactly("1.1.1.1");
     }
 
+    @Test
+    void aRestoredAllowOfAGrantAsksWhetherItsNameIsStillGrantedAndOpensNothingOnceWithdrawn() {
+
+        // A resumed watcher replayed a granted allow with no name, so the callback could not ask
+        // whether the grant still stood: a grant withdrawn while the task was down came back open.
+        final List<String> names = new ArrayList<>();
+        final ClearanceHub hub =
+                new ClearanceHub(
+                        "uc",
+                        "shell",
+                        request -> Verdict.DENY,
+                        (address, name, raised) -> {
+                            names.add(String.valueOf(name));
+                            assertThat(raised).isEqualTo(ClearanceHub.GRANTED);
+                            if ("docs.withdrawn.test".equals(name)) {
+                                return ClearanceHub.AllowResult.WITHDRAWN;
+                            }
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
+        hub.onDecision(announced::add);
+        final Blocked withdrawn =
+                new Blocked("192.0.2.1", 443, "tcp", "192.0.2.1:443", "docs.withdrawn.test");
+        final Blocked kept =
+                new Blocked("192.0.2.2", 443, "tcp", "192.0.2.2:443", "docs.kept.test");
+        final Blocked answered =
+                new Blocked("192.0.2.3", 443, "tcp", "192.0.2.3:443", "docs.withdrawn.test");
+
+        hub.restore(
+                List.of(
+                        named(withdrawn, Decision.GRANTED),
+                        named(kept, Decision.GRANTED),
+                        named(answered, Decision.CLIENT)));
+
+        assertThat(names)
+                .as("a granted allow is replayed with its name, a person's answer as it was given")
+                .containsExactly("docs.withdrawn.test", "docs.kept.test", "null");
+        assertThat(allowed)
+                .as("the withdrawn grant's address is not opened again")
+                .containsExactly("192.0.2.2", "192.0.2.3");
+        assertThat(hub.decisions())
+                .doesNotContainKey(withdrawn.key())
+                .containsEntry(kept.key(), Verdict.ALLOW)
+                .containsEntry(answered.key(), Verdict.ALLOW);
+        assertThat(announced).as("a restore records nothing").isEmpty();
+    }
+
+    @Test
+    void aClientsAllowOfARestoredQuestionIsMeasuredFromTheResumeNotFromZero() {
+
+        // A restored deny or timeout had no sequence: the allow that answered it later went out
+        // raised at 0 and was refused for any withdrawal older than the resume.
+        final List<Long> raisedAt = new ArrayList<>();
+        final ClearanceHub hub =
+                new ClearanceHub(
+                        "uc",
+                        "shell",
+                        request -> Verdict.DENY,
+                        (address, name, raised) -> {
+                            raisedAt.add(raised);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
+        hub.questionSequence(() -> 5);
+        hub.restore(List.of(decision(DOCS, Verdict.TIMEOUT)));
+
+        assertThat(hub.decide(DOCS.key(), DOCS.destination(), Verdict.ALLOW, null))
+                .isEqualTo(Verdict.ALLOW);
+        assertThat(raisedAt).containsExactly(5L);
+    }
+
+    @Test
+    void anAllowThatFollowedAGrantIsRecordedWithItsName() {
+
+        final ClearanceHub hub = hub(Verdict.DENY);
+        hub.granted("docs.example.test"::equals);
+        final Blocked blocked =
+                new Blocked("192.0.2.4", 443, "tcp", "192.0.2.4:443", "docs.example.test");
+
+        assertThat(hub.handle(blocked)).isEqualTo(Verdict.ALLOW);
+
+        assertThat(announced)
+                .singleElement()
+                .satisfies(
+                        decision -> {
+                            assertThat(decision.source()).isEqualTo(Decision.GRANTED);
+                            assertThat(decision.name()).isEqualTo("docs.example.test");
+                            assertThat(decision.event()).doesNotContainKey("name");
+                        });
+    }
+
+    private static Decision named(Blocked blocked, String source) {
+        return new Decision(
+                Instant.parse("2026-09-07T10:15:30Z"),
+                "uc",
+                "shell",
+                blocked.key(),
+                blocked.destination(),
+                blocked.port(),
+                blocked.protocol(),
+                blocked.shown(),
+                Verdict.ALLOW,
+                source,
+                null,
+                blocked.name());
+    }
+
     private static Decision decision(Blocked blocked, Verdict verdict) {
         return new Decision(
                 Instant.parse("2026-09-07T10:15:30Z"),
@@ -402,7 +621,10 @@ class ClearanceHubTest {
                             holder[0].decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW, null);
                             return Verdict.TIMEOUT;
                         },
-                        (address, name) -> allowed.add(address));
+                        (address, name, sequence) -> {
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
         holder[0].onDecision(announced::add);
 
         assertThat(holder[0].handle(ONE_ONE_ONE_ONE)).isEqualTo(Verdict.ALLOW);
@@ -439,7 +661,10 @@ class ClearanceHubTest {
                         request -> {
                             throw new ClearanceException("no notification service");
                         },
-                        (address, name) -> allowed.add(address));
+                        (address, name, sequence) -> {
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
         hub.onDecision(announced::add);
         hub.holdFor(java.time.Duration.ofSeconds(10));
         hub.onAsking(waiting::add, () -> waiting.add("answered"));
@@ -469,7 +694,10 @@ class ClearanceHubTest {
                         request -> {
                             throw new ClearanceException("no notification service");
                         },
-                        (address, name) -> allowed.add(address));
+                        (address, name, sequence) -> {
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
         hub.onDecision(announced::add);
         hub.holdFor(java.time.Duration.ofMillis(200));
 
@@ -528,7 +756,10 @@ class ClearanceHubTest {
                             meanwhile.add(holder[0].handle(DOCS));
                             return Verdict.TIMEOUT;
                         },
-                        (address, name) -> allowed.add(address));
+                        (address, name, sequence) -> {
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
 
         assertThat(holder[0].handle(DOCS)).isEqualTo(Verdict.ALLOW);
         assertThat(meanwhile).containsExactly(Verdict.ALLOW);
@@ -619,7 +850,10 @@ class ClearanceHubTest {
                             grantFile.set(true);
                             return Verdict.TIMEOUT;
                         },
-                        (address, name) -> allowed.add(address));
+                        (address, name, sequence) -> {
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
         hub.onDecision(announced::add);
         hub.granted(name -> grantFile.get() && "docs.example.test".equals(name));
 
@@ -660,7 +894,10 @@ class ClearanceHubTest {
                             holder[0].decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.DENY, null);
                             return Verdict.ALLOW;
                         },
-                        (address, name) -> allowed.add(address));
+                        (address, name, sequence) -> {
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
         holder[0].onDecision(announced::add);
 
         assertThat(holder[0].handle(ONE_ONE_ONE_ONE)).isEqualTo(Verdict.DENY);
@@ -685,7 +922,10 @@ class ClearanceHubTest {
                             }
                             throw new ClearanceException("no notification service");
                         },
-                        (address, name) -> allowed.add(address));
+                        (address, name, sequence) -> {
+                            allowed.add(address);
+                            return ClearanceHub.AllowResult.APPLIED;
+                        });
         hub.holdFor(java.time.Duration.ofMillis(600));
 
         final long started = System.nanoTime();
