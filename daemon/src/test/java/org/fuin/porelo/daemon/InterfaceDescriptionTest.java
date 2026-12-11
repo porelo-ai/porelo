@@ -1196,6 +1196,10 @@ class InterfaceDescriptionTest {
             signature.add(org.fuin.porelo.app.vault.AgentSignInRuns.class);
             arguments.add(org.fuin.porelo.app.vault.AgentSignInRuns.of(context));
         }
+        if ("Agent".equals(area)) {
+            signature.add(org.fuin.porelo.app.agents.KnownAgents.class);
+            arguments.add(new org.fuin.porelo.app.agents.KnownAgents(context));
+        }
         // The areas that keep readings release them on the server's sweep.
         final ReadingSweep sweep = new ReadingSweep(java.time.Duration.ofMinutes(1));
         try {

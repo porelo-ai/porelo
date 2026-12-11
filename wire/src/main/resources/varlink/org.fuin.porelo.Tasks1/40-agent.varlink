@@ -15,9 +15,12 @@ type Agent (
   from: string,
   # The services its describe names, each with its contract, version and functions.
   services: []AdapterServiceDescribed,
-  # What the agent finds of itself on this machine, asked each time Agents is called, and presence
-  # only: SIGNED_IN, NOT_SIGNED_IN or CANNOT_SAY, which an agent built before it can be asked
-  # answers and is never not signed in.
+  # What the agent finds of itself on this machine, and presence only: SIGNED_IN, NOT_SIGNED_IN or
+  # CANNOT_SAY, which an agent built before it can be asked answers and is never not signed in. It
+  # and the fields after it are as the reading before this call found them: the daemon reads them
+  # when the agent's program is new or changed and again in the background after an answer, at
+  # most once in 10 seconds (under the polling factor), so a sign-in shows within about 10 seconds
+  # and one call.
   found: string,
   # The provider it was found signed in to, or "".
   foundProvider: string,
@@ -112,7 +115,11 @@ type ShadowedAgent (
   usedInstead: string
 )
 
-# Agent binaries installed on this machine.
+# Agent binaries installed on this machine. An agent is started only when its program is new or
+# changed (path, size, modification time, inode or mode), so an unchanged machine is answered in
+# milliseconds. One that would not start for a lasting reason is asked again only once its program
+# changed; one that timed out or failed to start is asked again by the next call. A second program
+# saying a name another has already is in 'failures'.
 # x-mcp: false the person's installed agents and their sign-ins
 method Agents() -> (
   # One entry per agent NAME, never two: they are held by name, so a name appears once whatever

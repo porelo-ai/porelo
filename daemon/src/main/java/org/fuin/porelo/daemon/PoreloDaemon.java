@@ -236,12 +236,62 @@ public final class PoreloDaemon {
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews) {
+        return serving(supplied, socket, peers, caller, suppliedSignIns, sweep, reviews, null);
+    }
+
+    /**
+     * Serves the methods with the agents given, which a test or the daemon's start fills.
+     *
+     * @param supplied Where podman and the paths come from.
+     * @param socket Where to bind.
+     * @param known The agents the server knows between its calls.
+     * @return The server, not yet running.
+     */
+    static VarlinkServer servingKnown(
+            PoreloContext supplied, Path socket, org.fuin.porelo.app.agents.KnownAgents known) {
+        return serving(
+                supplied,
+                socket,
+                org.fuin.porelo.core.process.SocketPeer::read,
+                null,
+                null,
+                new ReadingSweep(supplied.limits().polling(ReadingSweep.EVERY)),
+                null,
+                known);
+    }
+
+    /**
+     * Serves the methods as {@link #serving(PoreloContext, Path, VarlinkServer.PeerReader,
+     * org.fuin.porelo.wire.varlink.Caller.Owner, org.fuin.porelo.app.vault.AgentSignInRuns,
+     * ReadingSweep, ReviewParts)} does, with the agents given.
+     *
+     * @param supplied Where podman and the paths come from.
+     * @param socket Where to bind.
+     * @param peers The kernel peer check.
+     * @param caller The owner, read once at the daemon's start, or {@code null} for the socket
+     *     directory's owner.
+     * @param suppliedSignIns The sign-in registry, or {@code null} for the context's own.
+     * @param sweep What releases the kept readings once their keep time has passed.
+     * @param reviews The review's parts, or {@code null} for a set of this server's own.
+     * @param known The agents the server knows between its calls, or {@code null} for its own,
+     *     which its first call fills.
+     * @return The server, not yet running.
+     */
+    static VarlinkServer serving(
+            PoreloContext supplied,
+            Path socket,
+            VarlinkServer.PeerReader peers,
+            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner caller,
+            org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
+            ReadingSweep sweep,
+            @Nullable ReviewParts reviews,
+            org.fuin.porelo.app.agents.@Nullable KnownAgents known) {
         // A server that cannot be made, its socket taken or a method that fails to register,
         // leaves no sweep on the shared timer for the life of the process; an Error neither.
         boolean served = false;
         try {
             final VarlinkServer server =
-                    made(supplied, socket, peers, caller, suppliedSignIns, sweep, reviews);
+                    made(supplied, socket, peers, caller, suppliedSignIns, sweep, reviews, known);
             served = true;
             return server;
         } finally {
@@ -258,7 +308,8 @@ public final class PoreloDaemon {
             org.fuin.porelo.wire.varlink.Caller.@Nullable Owner caller,
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
-            @Nullable ReviewParts reviews) {
+            @Nullable ReviewParts reviews,
+            org.fuin.porelo.app.agents.@Nullable KnownAgents known) {
         final PoreloContext context =
                 supplied.hostVault() instanceof org.fuin.porelo.app.base.HostVaultOwner
                         ? supplied
@@ -307,7 +358,8 @@ public final class PoreloDaemon {
                 reviews == null
                         ? ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns())
                         : reviews,
-                caller != null ? caller : directoryOwner(socket));
+                caller != null ? caller : directoryOwner(socket),
+                known == null ? new org.fuin.porelo.app.agents.KnownAgents(context) : known);
         return server;
     }
 
@@ -342,6 +394,44 @@ public final class PoreloDaemon {
             ReadingSweep sweep,
             ReviewParts reviews,
             org.fuin.porelo.wire.varlink.Caller.@Nullable Owner bringingBack) {
+        // A task's socket answers no Agents call, so its own is never filled.
+        register(
+                server,
+                context,
+                inventory,
+                control,
+                signIns,
+                sweep,
+                reviews,
+                bringingBack,
+                new org.fuin.porelo.app.agents.KnownAgents(context));
+    }
+
+    /**
+     * Registers every area's methods, as {@link #register(VarlinkServer, PoreloContext,
+     * TaskInventory, TaskControl, org.fuin.porelo.app.vault.AgentSignInRuns, ReadingSweep,
+     * ReviewParts, org.fuin.porelo.wire.varlink.Caller.Owner)} does, with the agents given.
+     *
+     * @param server Where.
+     * @param context The machine.
+     * @param inventory The one task inventory.
+     * @param control The one task control.
+     * @param signIns The daemon's one sign-in registry.
+     * @param sweep What releases this server's kept readings once their keep time has passed.
+     * @param reviews The daemon's one set of the review's parts.
+     * @param bringingBack The person, on the person's server; {@code null} on a task's own socket.
+     * @param known The agents the server knows between its calls.
+     */
+    static void register(
+            VarlinkServer server,
+            PoreloContext context,
+            TaskInventory inventory,
+            TaskControl control,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
+            ReadingSweep sweep,
+            ReviewParts reviews,
+            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner bringingBack,
+            org.fuin.porelo.app.agents.KnownAgents known) {
         // Each area registers its own methods, from its own file.
         TaskMethods.register(
                 server, context, inventory, control, signIns, sweep, reviews, bringingBack);
@@ -357,7 +447,7 @@ public final class PoreloDaemon {
                 sweep,
                 org.fuin.porelo.app.gate.CommentIntake.Parts.of(context),
                 reviews);
-        AgentMethods.register(server, context, inventory, control, signIns);
+        AgentMethods.register(server, context, inventory, control, signIns, known);
         MessagingMethods.register(server, context, inventory, control, sweep);
         MachineMethods.register(server, context, inventory, control);
         EventMethods.register(server, context, inventory, control);
@@ -1060,7 +1150,15 @@ public final class PoreloDaemon {
         final Path socket = owned.paths().daemonSocket();
         final org.fuin.porelo.app.vault.AgentSignInRuns signIns =
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(owned);
-        try (VarlinkServer server =
+        // Closed last: it is the first resource, so no reading outlives the sockets.
+        try (org.fuin.porelo.app.agents.KnownAgents known =
+                        new org.fuin.porelo.app.agents.KnownAgents(
+                                owned,
+                                line -> {
+                                    System.err.println("porelod: " + line);
+                                    System.err.flush();
+                                });
+                VarlinkServer server =
                         serving(
                                 owned,
                                 socket,
@@ -1068,7 +1166,8 @@ public final class PoreloDaemon {
                                 caller,
                                 signIns,
                                 new ReadingSweep(owned.limits().polling(ReadingSweep.EVERY)),
-                                watches.reviews());
+                                watches.reviews(),
+                                known);
                 McpTaskSockets taskSockets =
                         new McpTaskSockets(owned, signIns, watches.reviews())) {
             // A task's start asks for its MCP socket through this; nothing else installs one.
@@ -1079,6 +1178,9 @@ public final class PoreloDaemon {
             // this one unlinked: each gets it back at the same path, or is ended.
             reopenTaskSockets(taskSockets, System.out);
             closeOnSignal(taskSockets, server);
+            // Started here and not in serving(), as nothing in a test should start agents by
+            // existing: the first Agents call finds them known.
+            known.fill();
             final boolean noticing = startBackgroundWork(owned, watches);
             // An update replaces this binary and starts nothing: this notices, and has the
             // account's own manager restart the daemon on the new one.

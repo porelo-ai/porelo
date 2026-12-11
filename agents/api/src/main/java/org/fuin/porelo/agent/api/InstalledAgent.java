@@ -270,10 +270,14 @@ public class InstalledAgent implements AutoCloseable {
             // cause, which would print it unmade in a stack trace. A timeout says nothing of its.
             final String said = AdapterWords.shown(String.valueOf(ex.getMessage()));
             if (ex instanceof AgentException) {
+                // A timeout keeps its cause, which carries no word of the program's: a caller tells
+                // a refusal that may pass from one that lasts by it.
                 throw ex.getCause()
                                 instanceof org.fuin.porelo.wire.varlink.VarlinkTimeoutException late
                         ? new AgentException(said, late)
-                        : new AgentException(said);
+                        : ex.getCause() instanceof java.util.concurrent.TimeoutException late
+                                ? new AgentException(said, late)
+                                : new AgentException(said);
             }
             throw new AgentException(executable + " failed to start: " + said);
         }
@@ -412,7 +416,8 @@ public class InstalledAgent implements AutoCloseable {
                             + (said.isEmpty() ? "" : ", saying: " + said));
         }
         throw new AgentException(
-                executable + " did not become ready within " + seconds(readyDeadline));
+                executable + " did not become ready within " + seconds(readyDeadline),
+                new java.util.concurrent.TimeoutException("not ready"));
     }
 
     /**

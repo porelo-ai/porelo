@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentModels;
+import org.fuin.porelo.app.agents.KnownAgents;
 import org.fuin.porelo.app.agents.ModelLists;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
@@ -42,6 +43,7 @@ final class AgentMethods {
      * @param inventory The daemon's one task inventory.
      * @param control The daemon's one task control.
      * @param signIns The daemon's one sign-in registry.
+     * @param known The agents this server knows between its calls.
      */
     @SuppressWarnings("unused")
     static void register(
@@ -49,7 +51,8 @@ final class AgentMethods {
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control,
-            org.fuin.porelo.app.vault.AgentSignInRuns signIns) {
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
+            KnownAgents known) {
 
         // The same rows 'porelo providers' prints, from the same class.
         server.method(
@@ -73,7 +76,7 @@ final class AgentMethods {
         server.method(
                 "Agents",
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleAgents(context, parameters, replies));
+                (caller, parameters, replies) -> handleAgents(context, known, parameters, replies));
 
         // One per agent on the machine, kept for the daemon's life so a wait after a sign-in
         // ended hears how it ended.
@@ -81,7 +84,7 @@ final class AgentMethods {
                 "AgentSignIns",
                 Allowed.OWNER,
                 (caller, parameters, replies) ->
-                        handleAgentSignIns(context, signIns, parameters, replies));
+                        handleAgentSignIns(context, known, signIns, parameters, replies));
 
         server.method(
                 "AgentSignInStart",
@@ -115,97 +118,92 @@ final class AgentMethods {
     /** Answers {@code Agents}. */
     private static void handleAgents(
             PoreloContext context,
+            KnownAgents known,
             java.util.Map<String, Object> parameters,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        // Each agent is a process this starts and handshakes with, so it is closed
-        // again: leaving them running would leak one per call.
-        try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
-            final List<Map<String, Object>> found =
-                    agents.all().stream()
-                            .map(
-                                    agent -> {
-                                        final Map<String, Object> entry =
-                                                entry(
-                                                        agent.name(),
-                                                        agent.definition(),
-                                                        agent.executable());
-                                        entry.put(
-                                                "services",
-                                                org.fuin.porelo.wire.AdapterWords.shownAll(
-                                                        agent.description()
-                                                                .asMap()
-                                                                .get("services")));
-                                        found(
-                                                entry,
-                                                org.fuin.porelo.app.agents.AgentChoice.found(
-                                                        context, agent));
-                                        return entry;
-                                    })
-                            .toList();
-            // Which copy of a shadowed name runs is a rule, and it lives in
-            // AgentDirectory with the scan that implements it. Reported separately
-            // because a shadowed binary is never started and so has no agent entry to
-            // carry a flag. Two ways a binary ends up installed and never run, and one
-            // list: an earlier location holds the same FILE NAME, or another binary
-            // claimed the same DECLARED NAME first. Different causes, identical
-            // consequence, and an interface has one thing to say about both - so they
-            // are not split into two fields nobody asked for.
-            final Map<Path, Path> never =
-                    new LinkedHashMap<>(context.paths().agents().agentDirectory().shadowedBy());
-            never.putAll(agents.ignored());
-            final List<Map<String, Object>> hidden =
-                    never.entrySet().stream()
-                            .map(
-                                    pair -> {
-                                        final Map<String, Object> row = new LinkedHashMap<>();
-                                        row.put("path", pair.getKey().toString());
-                                        row.put("usedInstead", pair.getValue().toString());
-                                        return row;
-                                    })
-                            .toList();
-            // What could not be asked matters as much as what could: an agent that
-            // fails to describe itself is installed and unusable, and silence would
-            // read as absent.
-            replies.last(
-                    Map.of("agents", found, "failures", agents.failures(), "shadowed", hidden));
-        }
+        // Only an agent whose program is new or changed is started; the rest are answered as they
+        // were, with what they found of themselves at the reading before.
+        final KnownAgents.Snapshot agents = known.current();
+        final List<Map<String, Object>> found =
+                agents.agents().stream()
+                        .map(
+                                agent -> {
+                                    final Map<String, Object> entry =
+                                            entry(
+                                                    agent.name(),
+                                                    agent.definition(),
+                                                    agent.executable());
+                                    entry.put(
+                                            "services",
+                                            org.fuin.porelo.wire.AdapterWords.shownAll(
+                                                    agent.description().asMap().get("services")));
+                                    found(entry, agent.found());
+                                    return entry;
+                                })
+                        .toList();
+        // Which copy of a shadowed name runs is a rule, and it lives in AgentDirectory with the
+        // scan that implements it. Reported separately because a shadowed binary is never started
+        // and so has no agent entry to carry a flag. Two ways a binary ends up installed and never
+        // run, and one list: an earlier location holds the same FILE NAME, or another binary
+        // claimed the same DECLARED NAME first. Different causes, identical consequence, and an
+        // interface has one thing to say about both - so they are not split into two fields
+        // nobody asked for.
+        final List<Map<String, Object>> hidden =
+                agents.shadowed().entrySet().stream()
+                        .map(
+                                pair -> {
+                                    final Map<String, Object> row = new LinkedHashMap<>();
+                                    row.put("path", pair.getKey().toString());
+                                    row.put("usedInstead", pair.getValue().toString());
+                                    return row;
+                                })
+                        .toList();
+        // Once this answer is made and before it is sent, so a sign-in since shows by the next
+        // call without this one waiting for it.
+        known.readAgain();
+        // What could not be asked matters as much as what could: an agent that fails to describe
+        // itself is installed and unusable, and silence would read as absent.
+        replies.last(
+                Map.of(
+                        "agents",
+                        found,
+                        "failures",
+                        Map.copyOf(agents.failures()),
+                        "shadowed",
+                        hidden));
     }
 
     /** Answers {@code AgentSignIns}. */
     private static void handleAgentSignIns(
             PoreloContext context,
+            KnownAgents known,
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             java.util.Map<String, Object> parameters,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
-            // Read once: each read of a passphrase vault is a key derivation.
-            final var stored = org.fuin.porelo.app.base.ProviderViews.readable(context);
-            final var providers = context.providers();
-            final List<Map<String, Object>> rows =
-                    agents.all().stream()
-                            .map(
-                                    agent -> {
-                                        final Map<String, Object> row = new LinkedHashMap<>();
-                                        row.put("agent", agent.name());
-                                        row.put(
-                                                "state",
-                                                org.fuin.porelo.app.vault.AgentSignInRuns.state(
-                                                                providers,
-                                                                agent.definition(),
-                                                                stored)
-                                                        .name());
-                                        signIns.running(agent.name())
-                                                .ifPresent(
-                                                        container -> row.put("running", container));
-                                        return row;
-                                    })
-                            .toList();
-            replies.last(Map.of("signIns", rows));
-        }
+        // Read once: each read of a passphrase vault is a key derivation.
+        final var stored = org.fuin.porelo.app.base.ProviderViews.readable(context);
+        final var providers = context.providers();
+        final List<Map<String, Object>> rows =
+                known.current().agents().stream()
+                        .map(
+                                agent -> {
+                                    final Map<String, Object> row = new LinkedHashMap<>();
+                                    row.put("agent", agent.name());
+                                    row.put(
+                                            "state",
+                                            org.fuin.porelo.app.vault.AgentSignInRuns.state(
+                                                            providers, agent.definition(), stored)
+                                                    .name());
+                                    signIns.running(agent.name())
+                                            .ifPresent(container -> row.put("running", container));
+                                    return row;
+                                })
+                        .toList();
+        replies.last(Map.of("signIns", rows));
     }
 
     /** Answers {@code AgentSignInStart}. */

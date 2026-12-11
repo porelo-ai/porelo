@@ -57,7 +57,14 @@ public class InstalledAgents implements AutoCloseable {
             try {
                 final InstalledAgent agent =
                         new InstalledAgent(executable, socketDirectory, limits);
-                agents.put(agent.name(), agent);
+                final InstalledAgent winner = agents.putIfAbsent(agent.name(), agent);
+                if (winner != null) {
+                    // What a program says in its handshake is its own, whatever its directory is
+                    // named: the first to say a name has it, and this one is closed again.
+                    agent.close();
+                    failures.put(
+                            found.name(), nameTaken(executable, agent.name(), winner.executable()));
+                }
             } catch (AgentException ex) {
                 failures.put(found.name(), ex.getMessage());
             }
@@ -73,6 +80,18 @@ public class InstalledAgents implements AutoCloseable {
                                 ignored.put(hidden, winner);
                             }
                         });
+    }
+
+    /**
+     * Says why a program is not used for a name another one already has.
+     *
+     * @param executable The program.
+     * @param name The name it says it has.
+     * @param winner The program that has it, found first.
+     * @return The refusal, as {@link #failures()} holds it.
+     */
+    public static String nameTaken(final Path executable, final String name, final Path winner) {
+        return executable + " is the agent '" + name + "', which " + winner + " is already";
     }
 
     /**

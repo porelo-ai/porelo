@@ -4,6 +4,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.Finding;
 import org.fuin.porelo.agent.api.InstalledAgent;
@@ -12,6 +16,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.app.base.SelectedProvider;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -133,30 +138,57 @@ public final class AgentChoice {
      * @return What it found.
      */
     public static Found found(final PoreloContext context, final InstalledAgent agent) {
+        return found(context, agent, vaultOnce(context));
+    }
+
+    /**
+     * Asks one agent what it finds of itself, the vault read as given.
+     *
+     * @param context The machine.
+     * @param agent The agent.
+     * @param stored What the vault holds, as {@link #vaultOnce} reads it for several agents.
+     * @return What it found.
+     */
+    public static Found found(
+            final PoreloContext context,
+            final InstalledAgent agent,
+            final Supplier<Optional<Map<String, VaultEntry>>> stored) {
+        return found(context, agent.name(), agent.definition(), agent::find, stored);
+    }
+
+    /**
+     * Asks one agent what it finds of itself, without its process when it declares no directory of
+     * its own: {@code find} is then never called.
+     *
+     * @param context The machine.
+     * @param name The agent's name.
+     * @param definition What it declares.
+     * @param find Its {@code find}, given its directory.
+     * @param stored What the vault holds, as {@link #vaultOnce} reads it for several agents.
+     * @return What it found.
+     */
+    public static Found found(
+            final PoreloContext context,
+            final String name,
+            final AgentDefinition definition,
+            final Function<Path, List<Finding>> find,
+            final Supplier<Optional<Map<String, VaultEntry>>> stored) {
         final List<String> paths = new ArrayList<>();
-        final String command = onPath(context, agent.definition().binary());
+        final String command = onPath(context, definition.binary());
         if (command != null) {
             paths.add(command);
         }
-        final String declared = agent.definition().configDirectory();
+        final String declared = definition.configDirectory();
         if (declared == null) {
             return new Found(
-                    agent.name(),
-                    Finding.SignedIn.CANNOT_SAY,
-                    false,
-                    null,
-                    null,
-                    null,
-                    paths,
-                    null,
-                    false);
+                    name, Finding.SignedIn.CANNOT_SAY, false, null, null, null, paths, null, false);
         }
         final List<Finding> findings;
         try {
-            findings = agent.find(expanded(context, declared));
+            findings = find.apply(expanded(context, declared));
         } catch (RuntimeException ex) {
             return new Found(
-                    agent.name(),
+                    name,
                     Finding.SignedIn.CANNOT_SAY,
                     false,
                     null,
@@ -165,7 +197,7 @@ public final class AgentChoice {
                     paths,
                     ex instanceof org.fuin.porelo.wire.adapter.FunctionNotSupported
                             ? ex.getMessage()
-                            : "'" + agent.name() + "' failed to say what it finds of itself",
+                            : "'" + name + "' failed to say what it finds of itself",
                     false);
         }
         for (final Finding finding : findings) {
@@ -173,23 +205,57 @@ public final class AgentChoice {
                 paths.add(finding.path());
             }
         }
-        return read(context, agent, findings, paths);
+        return read(context, name, definition, findings, paths, stored);
+    }
+
+    /**
+     * Returns what the vault holds, read at most once however often it is asked: each read of a
+     * passphrase vault is a key derivation. A failed read fails each ask the same way.
+     *
+     * @param context The machine.
+     * @return What the vault holds, empty while it is shut, read on the first ask.
+     */
+    public static Supplier<Optional<Map<String, VaultEntry>>> vaultOnce(
+            final PoreloContext context) {
+        return new Supplier<>() {
+
+            private @Nullable Optional<Map<String, VaultEntry>> read;
+
+            private @Nullable RuntimeException failed;
+
+            @Override
+            public synchronized Optional<Map<String, VaultEntry>> get() {
+                if (read == null && failed == null) {
+                    try {
+                        read = ProviderViews.readable(context);
+                    } catch (RuntimeException ex) {
+                        failed = ex;
+                    }
+                }
+                if (failed != null) {
+                    throw failed;
+                }
+                return java.util.Objects.requireNonNull(read, "read once it did not fail");
+            }
+        };
     }
 
     private static Found read(
             final PoreloContext context,
-            final InstalledAgent agent,
+            final String name,
+            final AgentDefinition definition,
             final List<Finding> findings,
-            final List<String> paths) {
+            final List<String> paths,
+            final Supplier<Optional<Map<String, VaultEntry>>> stored) {
         final List<Finding> signedIn =
                 findings.stream()
                         .filter(finding -> finding.signedIn() == Finding.SignedIn.SIGNED_IN)
                         .toList();
         if (signedIn.isEmpty()) {
-            final ByVault vault = byVault(context, agent.definition());
+            final ByVault vault = byVault(context, definition, stored);
             if (vault.held()) {
                 return new Found(
-                        agent.name(),
+                        name,
                         Finding.SignedIn.SIGNED_IN,
                         false,
                         vault.provider(),
@@ -207,7 +273,7 @@ public final class AgentChoice {
                                                     finding.signedIn()
                                                             == Finding.SignedIn.CANNOT_SAY);
             return new Found(
-                    agent.name(),
+                    name,
                     cannotSay ? Finding.SignedIn.CANNOT_SAY : Finding.SignedIn.NOT_SIGNED_IN,
                     false,
                     null,
@@ -217,12 +283,11 @@ public final class AgentChoice {
                     null,
                     false);
         }
-        final var drivable = SelectedProvider.drivable(context.providers(), agent.definition());
+        final var drivable = SelectedProvider.drivable(context.providers(), definition);
         // What the person already imported comes first: found first, the start would be refused for
         // a sign-in they did not choose, while the vault holds the one they did. A locked vault
         // holds nothing here, and the order below decides as before.
-        final java.util.Map<String, ?> held =
-                ProviderViews.readable(context).orElseGet(java.util.Map::of);
+        final java.util.Map<String, ?> held = stored.get().orElseGet(java.util.Map::of);
         final Finding first =
                 signedIn.stream()
                         .filter(
@@ -247,7 +312,7 @@ public final class AgentChoice {
                         ? first.provider()
                         : null;
         return new Found(
-                agent.name(),
+                name,
                 Finding.SignedIn.SIGNED_IN,
                 Boolean.TRUE.equals(first.importable()),
                 provider,
@@ -268,7 +333,10 @@ public final class AgentChoice {
      */
     private record ByVault(boolean held, @Nullable String provider, boolean shut) {}
 
-    private static ByVault byVault(final PoreloContext context, final AgentDefinition definition) {
+    private static ByVault byVault(
+            final PoreloContext context,
+            final AgentDefinition definition,
+            final Supplier<Optional<Map<String, VaultEntry>>> stored) {
         final java.util.Map<String, org.fuin.porelo.agent.api.ProviderDefinition> providers =
                 context.providers();
         // The provider a start takes by default first, then every other it can drive.
@@ -286,18 +354,18 @@ public final class AgentChoice {
             // Every start is refused whatever the vault holds, so it decides nothing.
             return new ByVault(false, null, false);
         }
-        java.util.Optional<java.util.Map<String, org.fuin.porelo.vault.VaultEntry>> stored;
+        Optional<Map<String, VaultEntry>> held;
         try {
-            stored = ProviderViews.readable(context);
+            held = stored.get();
         } catch (RuntimeException ex) {
             // A vault that fails to read cannot say, and the agent list must still answer.
-            stored = java.util.Optional.empty();
+            held = Optional.empty();
         }
-        if (stored.isEmpty()) {
+        if (held.isEmpty()) {
             return new ByVault(false, null, true);
         }
         for (final SelectedProvider.Choice choice : usable) {
-            if (AgentSignIns.holds(stored.get(), definition.name(), choice)) {
+            if (AgentSignIns.holds(held.get(), definition.name(), choice)) {
                 return new ByVault(true, choice.wanted(), false);
             }
         }
@@ -643,8 +711,9 @@ public final class AgentChoice {
             return new Choice(null, null, "no agent is installed", source, List.of());
         }
         final List<Found> found = new ArrayList<>();
+        final Supplier<Optional<Map<String, VaultEntry>>> stored = vaultOnce(context);
         agents.all().stream()
-                .map(agent -> found(context, agent))
+                .map(agent -> found(context, agent, stored))
                 .sorted(
                         java.util.Comparator.comparing(
                                 one -> one.state() != Finding.SignedIn.SIGNED_IN))

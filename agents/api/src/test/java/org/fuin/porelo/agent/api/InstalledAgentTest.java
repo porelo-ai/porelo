@@ -166,7 +166,9 @@ class InstalledAgentTest {
                                         dir.resolve("run"),
                                         org.fuin.porelo.wire.LimitFactors.parse("machines=0.1")))
                 .isInstanceOf(AgentException.class)
-                .hasMessageContaining("did not become ready within 1 seconds");
+                .hasMessageContaining("did not become ready within 1 seconds")
+                // What tells a refusal that may pass from one that lasts.
+                .hasCauseInstanceOf(java.util.concurrent.TimeoutException.class);
         assertThat(java.time.Duration.between(started, java.time.Instant.now()))
                 .isLessThan(java.time.Duration.ofSeconds(6));
     }
