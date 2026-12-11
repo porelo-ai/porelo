@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.messaging.BounceDelivery;
+import org.fuin.porelo.app.messaging.MessageDispatch;
 import org.fuin.porelo.app.messaging.MessageRecord;
 import org.fuin.porelo.app.messaging.MessageRelease;
 import org.fuin.porelo.app.messaging.PersonNote;
@@ -17,6 +18,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Test for {@link MessageRelease}. */
 class MessageReleaseTest {
+
+    /** The account's owner, who decides about a held message. */
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
 
     private final MessageRelease release = new MessageRelease();
 
@@ -35,7 +40,7 @@ class MessageReleaseTest {
         final Mailbox mailbox = held(dir, "m-9.json", "{\"messageId\":\"m-9\"}");
         mailbox.delete(org.fuin.porelo.wire.LimitFactors.DEFAULT);
 
-        final MessageRelease.Result result = release.decide(mailbox, "m-9", false);
+        final MessageRelease.Result result = release.decide(mailbox, "m-9", false, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NO_SUCH_MESSAGE);
         assertThat(mailbox.root()).as("no mailbox made again").doesNotExist();
@@ -46,7 +51,7 @@ class MessageReleaseTest {
             throws IOException {
         final Mailbox mailbox = held(dir, "m-1.json", "{\"messageId\":\"m-1\"}");
 
-        final MessageRelease.Result result = release.decide(mailbox, "m-1", false);
+        final MessageRelease.Result result = release.decide(mailbox, "m-1", false, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.RELEASED);
         assertThat(result.id()).isEqualTo("m-1");
@@ -57,11 +62,204 @@ class MessageReleaseTest {
         assertThat(mailbox.hold().resolve("m-1.json")).doesNotExist();
     }
 
+    /** The record's lines of one event, as written. */
+    private static java.util.List<java.util.Map<?, ?>> lines(
+            final Mailbox mailbox, final String event) throws IOException {
+        return Files.readAllLines(mailbox.record().resolve(MessageRecord.FILE)).stream()
+                .map(org.fuin.porelo.wire.Json::parse)
+                .<java.util.Map<?, ?>>map(line -> (java.util.Map<?, ?>) line)
+                .filter(line -> event.equals(line.get("event")))
+                .toList();
+    }
+
+    @Test
+    void a_release_out_names_who_released_it_before_a_pass_can_send_it(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = held(dir, "m-1.json", "{\"messageId\":\"m-1\"}");
+
+        release.decide(mailbox, "m-1", false, PERSON);
+
+        assertThat(lines(mailbox, MessageRecord.RELEASED))
+                .singleElement()
+                .satisfies(
+                        line -> {
+                            assertThat(line.get("by")).isEqualTo("person");
+                            assertThat(line.get("direction")).isEqualTo(MessageRecord.OUT);
+                            assertThat(line.get("message")).isEqualTo("m-1.json");
+                        });
+        assertThat(new MessageRecord(mailbox).firstBrokenLine()).isZero();
+    }
+
+    @Test
+    void a_release_in_names_who_let_it_in_to_this_task(@TempDir final Path dir) throws IOException {
+        final Mailbox mailbox = held(dir, "m-4.json", "{\"messageId\":\"m-4\"}");
+        new MessageRecord(mailbox)
+                .append(MessageRecord.HELD, "m-4.json", "m-4", "", "held", MessageRecord.IN);
+
+        final MessageRelease.Result result = release.decide(mailbox, "m-4", false, PERSON);
+
+        assertThat(result.detail()).isEqualTo(MessageRelease.INWARD);
+        assertThat(lines(mailbox, MessageRecord.RELEASED))
+                .singleElement()
+                .satisfies(
+                        line -> {
+                            assertThat(line.get("by")).isEqualTo("person");
+                            assertThat(line.get("direction")).isEqualTo(MessageRecord.IN);
+                        });
+    }
+
+    @Test
+    void a_refusal_names_who_refused_it(@TempDir final Path dir) throws IOException {
+        final Mailbox mailbox = held(dir, "m-5.json", "{\"messageId\":\"m-5\"}");
+
+        release.decide(mailbox, "m-5", true, PERSON);
+
+        assertThat(lines(mailbox, MessageRecord.REFUSED))
+                .singleElement()
+                .extracting(line -> line.get("by"))
+                .isEqualTo("person");
+    }
+
+    @Test
+    void a_refusal_cut_short_before_its_move_stays_final(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = held(dir, "m-6.json", "{\"messageId\":\"m-6\"}");
+        // What stands where the message would go makes the move fail after the record.
+        Files.createDirectories(mailbox.rejected().resolve("m-6.json").resolve("in-the-way"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> release.decide(mailbox, "m-6", true, PERSON))
+                .isInstanceOf(IOException.class);
+        assertThat(mailbox.hold().resolve("m-6.json")).as("it never moved").exists();
+        assertThat(lines(mailbox, MessageRecord.REFUSED))
+                .as("the refusal was recorded before the move")
+                .singleElement()
+                .extracting(line -> line.get("by"))
+                .isEqualTo("person");
+
+        final MessageRelease.Result again = release.decide(mailbox, "m-6", false, PERSON);
+
+        assertThat(again.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
+        assertThat(again.code()).isEqualTo(MessageRelease.NotDeliverable.REFUSED_BEFORE);
+        assertThat(mailbox.accepted().resolve("m-6.json")).as("never let out").doesNotExist();
+        assertThat(mailbox.hold().resolve("m-6.json")).exists();
+    }
+
+    /** Every event of the record, in order. */
+    private static java.util.List<Object> events(final Mailbox mailbox) throws IOException {
+        return Files.readAllLines(mailbox.record().resolve(MessageRecord.FILE)).stream()
+                .map(org.fuin.porelo.wire.Json::parse)
+                .<Object>map(line -> ((java.util.Map<?, ?>) line).get("event"))
+                .toList();
+    }
+
+    /** The answers waiting for the sender, written whole. */
+    private static long answers(final Mailbox mailbox) throws IOException {
+        try (java.util.stream.Stream<Path> files = Files.list(mailbox.feedback())) {
+            return files.filter(file -> !file.getFileName().toString().startsWith(".")).count();
+        }
+    }
+
+    @Test
+    void an_interrupted_refusal_is_finished_by_the_next_with_no_second_answer_or_line(
+            @TempDir final Path dir) throws IOException {
+        final Mailbox mailbox = held(dir, "m-6.json", "{\"messageId\":\"m-6\"}");
+        final Path inTheWay = mailbox.rejected().resolve("m-6.json");
+        Files.createDirectories(inTheWay.resolve("in-the-way"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> release.decide(mailbox, "m-6", true, PERSON))
+                .isInstanceOf(IOException.class);
+        Files.delete(inTheWay.resolve("in-the-way"));
+        Files.delete(inTheWay);
+
+        final MessageRelease.Result finished = release.decide(mailbox, "m-6", true, PERSON);
+
+        assertThat(finished.outcome()).isEqualTo(MessageRelease.Outcome.REFUSED);
+        assertThat(mailbox.rejected().resolve("m-6.json")).isRegularFile();
+        assertThat(mailbox.hold().resolve("m-6.json")).doesNotExist();
+        assertThat(answers(mailbox)).as("the sender was told once").isEqualTo(1);
+        assertThat(lines(mailbox, MessageRecord.REFUSED)).as("one refusal, one line").hasSize(1);
+    }
+
+    @Test
+    void a_refusal_recorded_before_its_answer_is_finished_with_the_answer(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = held(dir, "m-9.json", "{\"messageId\":\"m-9\"}");
+        new MessageRecord(mailbox)
+                .append(
+                        MessageRecord.REFUSED,
+                        "m-9.json",
+                        "m-9",
+                        "",
+                        "a person refused to send it",
+                        "",
+                        "",
+                        PERSON);
+
+        final MessageRelease.Result finished = release.decide(mailbox, "m-9", true, PERSON);
+
+        assertThat(finished.outcome()).isEqualTo(MessageRelease.Outcome.REFUSED);
+        assertThat(mailbox.rejected().resolve("m-9.json")).isRegularFile();
+        assertThat(mailbox.rejected().resolve("m-9.json.sig")).as("with its signature").exists();
+        assertThat(answers(mailbox)).as("its missing answer written").isEqualTo(1);
+        assertThat(lines(mailbox, MessageRecord.REFUSED)).hasSize(1);
+    }
+
+    @Test
+    void a_new_message_under_a_refused_messages_name_is_held_not_refused(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = held(dir, "m-10.json", "{\"messageId\":\"new\"}");
+        new MessageRecord(mailbox)
+                .append(
+                        MessageRecord.REFUSED,
+                        "m-10.json",
+                        "old",
+                        "",
+                        "a person refused to send it",
+                        "",
+                        "",
+                        PERSON);
+
+        assertThat(release.decide(mailbox, "m-10.json", false, PERSON).outcome())
+                .as("held, so a person may release it")
+                .isEqualTo(MessageRelease.Outcome.RELEASED);
+        assertThat(mailbox.accepted().resolve("m-10.json")).exists();
+    }
+
+    @Test
+    void a_release_whose_move_fails_records_that_it_failed_and_leaves_the_message_held(
+            @TempDir final Path dir) throws IOException {
+        final Mailbox mailbox = held(dir, "m-7.json", "{\"messageId\":\"m-7\"}");
+        final Path inTheWay = mailbox.accepted().resolve("m-7.json");
+        Files.createDirectories(inTheWay.resolve("in-the-way"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> release.decide(mailbox, "m-7", false, PERSON))
+                .isInstanceOf(IOException.class);
+
+        assertThat(events(mailbox))
+                .as("the release, then that it did not happen")
+                .containsExactly(MessageRecord.RELEASED, MessageRecord.FAILED);
+        assertThat(lines(mailbox, MessageRecord.FAILED))
+                .singleElement()
+                .satisfies(
+                        line -> {
+                            assertThat(line.get("by")).isEqualTo("person");
+                            assertThat(line.get("message")).isEqualTo("m-7.json");
+                        });
+        assertThat(new MessageRecord(mailbox).firstBrokenLine()).isZero();
+        assertThat(mailbox.hold().resolve("m-7.json")).as("still held").isRegularFile();
+        assertThat(mailbox.hold().resolve("m-7.json.sig")).as("its signature too").exists();
+        assertThat(mailbox.accepted().resolve("m-7.json" + MessageDispatch.RELEASED_SUFFIX))
+                .as("no release marker left for a later file of that name")
+                .doesNotExist();
+    }
+
     @Test
     void a_refused_message_is_kept_and_its_sender_told(@TempDir final Path dir) throws IOException {
         final Mailbox mailbox = held(dir, "m-2.json", "{\"messageId\":\"m-2\"}");
 
-        final MessageRelease.Result result = release.decide(mailbox, "m-2.json", true);
+        final MessageRelease.Result result = release.decide(mailbox, "m-2.json", true, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.REFUSED);
         assertThat(mailbox.rejected().resolve("m-2.json")).exists();
@@ -75,7 +273,9 @@ class MessageReleaseTest {
             throws IOException {
         final Mailbox mailbox = held(dir, "m-3.json", "{\"messageId\":\"m-3\"}");
 
-        new MessageRelease().because("  it names the customer  ").decide(mailbox, "m-3", true);
+        new MessageRelease()
+                .because("  it names the customer  ")
+                .decide(mailbox, "m-3", true, PERSON);
         new BounceDelivery().deliver(mailbox);
 
         final String told = Files.readString(Files.list(mailbox.inboxNew()).toList().get(0));
@@ -184,7 +384,7 @@ class MessageReleaseTest {
     void says_so_when_nothing_held_is_called_that(@TempDir final Path dir) throws IOException {
         final Mailbox mailbox = held(dir, "m-3.json", "{\"messageId\":\"m-3\"}");
 
-        assertThat(release.decide(mailbox, "m-9", false).outcome())
+        assertThat(release.decide(mailbox, "m-9", false, PERSON).outcome())
                 .isEqualTo(MessageRelease.Outcome.NO_SUCH_MESSAGE);
     }
 
@@ -193,7 +393,7 @@ class MessageReleaseTest {
         final Mailbox mailbox = held(dir, "m-4.json", "{\"messageId\":\"m-4\"}");
         Files.writeString(mailbox.hold().resolve("m-4-again.json"), "{\"messageId\":\"m-4\"}");
 
-        assertThat(release.decide(mailbox, "m-4", false).outcome())
+        assertThat(release.decide(mailbox, "m-4", false, PERSON).outcome())
                 .isEqualTo(MessageRelease.Outcome.AMBIGUOUS);
         assertThat(mailbox.accepted()).as("nothing was moved on a guess").isEmptyDirectory();
     }
@@ -214,7 +414,7 @@ class MessageReleaseTest {
                         "it is signed by a key no" + " peer is allowed to use",
                         MessageRecord.IN);
 
-        final MessageRelease.Result result = release.decide(mailbox, "m-7", false);
+        final MessageRelease.Result result = release.decide(mailbox, "m-7", false, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.RELEASED);
         assertThat(result.detail()).isEqualTo(MessageRelease.INWARD);
@@ -241,7 +441,7 @@ class MessageReleaseTest {
         final MessageRelease.Result result =
                 new MessageRelease()
                         .enrolledIn(java.util.Set.of())
-                        .decide(mailbox, "m-1", false, mail);
+                        .decide(mailbox, "m-1", false, mail, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         assertThat(result.code()).isEqualTo(MessageRelease.NotDeliverable.NOT_IN_CONVERSATION);
@@ -253,7 +453,7 @@ class MessageReleaseTest {
         assertThat(
                         new MessageRelease()
                                 .enrolledIn(java.util.Set.of("chat"))
-                                .decide(mailbox, "m-1", false, mail)
+                                .decide(mailbox, "m-1", false, mail, PERSON)
                                 .outcome())
                 .isEqualTo(MessageRelease.Outcome.RELEASED);
     }
@@ -284,11 +484,12 @@ class MessageReleaseTest {
     void a_message_a_person_refused_for_good_says_so_by_its_code(@TempDir final Path dir)
             throws IOException {
         final Mailbox mailbox = held(dir, "m-1.json", "{\"messageId\":\"m-1\"}");
-        assertThat(release.decide(mailbox, "m-1", true).code())
+        assertThat(release.decide(mailbox, "m-1", true, PERSON).code())
                 .as("a refusal carries none")
                 .isNull();
 
-        final MessageRelease.Result result = release.decide(mailbox, "m-1", false, REVIEWER);
+        final MessageRelease.Result result =
+                release.decide(mailbox, "m-1", false, REVIEWER, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         assertThat(result.code()).isEqualTo(MessageRelease.NotDeliverable.REFUSED_BEFORE);
@@ -303,7 +504,7 @@ class MessageReleaseTest {
         Files.write(mailbox.error().resolve("broken.json"), new byte[] {(byte) 0xff, 'x'});
 
         final MessageRelease.Result result =
-                release.decide(mailbox, "broken.json", false, REVIEWER);
+                release.decide(mailbox, "broken.json", false, REVIEWER, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         assertThat(result.code()).isEqualTo(MessageRelease.NotDeliverable.UNCHECKED);
@@ -314,7 +515,8 @@ class MessageReleaseTest {
             throws IOException {
         final Mailbox mailbox = refused(dir, "{\"messageId\":\"m-1\"}", true);
 
-        final MessageRelease.Result result = release.decide(mailbox, "m-1", false, REVIEWER);
+        final MessageRelease.Result result =
+                release.decide(mailbox, "m-1", false, REVIEWER, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         assertThat(result.code()).isEqualTo(MessageRelease.NotDeliverable.NO_ADDRESSEE);
@@ -327,7 +529,8 @@ class MessageReleaseTest {
         final Mailbox mailbox =
                 refused(dir, "{\"messageId\":\"m-1\",\"metadata\":{\"to\":\"mallory\"}}", true);
 
-        final MessageRelease.Result result = release.decide(mailbox, "m-1", false, REVIEWER);
+        final MessageRelease.Result result =
+                release.decide(mailbox, "m-1", false, REVIEWER, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         assertThat(result.code()).isEqualTo(MessageRelease.NotDeliverable.PEER_NOT_ALLOWED);
@@ -341,7 +544,8 @@ class MessageReleaseTest {
         final Mailbox mailbox =
                 refused(dir, "{\"messageId\":\"m-1\",\"metadata\":{\"to\":\"reviewer\"}}", false);
 
-        final MessageRelease.Result result = release.decide(mailbox, "m-1", false, REVIEWER);
+        final MessageRelease.Result result =
+                release.decide(mailbox, "m-1", false, REVIEWER, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         assertThat(result.code()).isEqualTo(MessageRelease.NotDeliverable.SIGNATURE_MISSING);
@@ -353,9 +557,10 @@ class MessageReleaseTest {
                 refused(dir, "{\"messageId\":\"m-1\",\"metadata\":{\"to\":\"reviewer\"}}", true);
         Files.writeString(mailbox.hold().resolve("m-2.json"), "{\"messageId\":\"m-2\"}");
 
-        final MessageRelease.Result despite = release.decide(mailbox, "m-1", false, REVIEWER);
-        final MessageRelease.Result released = release.decide(mailbox, "m-2", false);
-        final MessageRelease.Result none = release.decide(mailbox, "m-9", false);
+        final MessageRelease.Result despite =
+                release.decide(mailbox, "m-1", false, REVIEWER, PERSON);
+        final MessageRelease.Result released = release.decide(mailbox, "m-2", false, PERSON);
+        final MessageRelease.Result none = release.decide(mailbox, "m-9", false, PERSON);
 
         assertThat(despite.outcome()).isEqualTo(MessageRelease.Outcome.DELIVERED_DESPITE_FILTER);
         assertThat(released.outcome()).isEqualTo(MessageRelease.Outcome.RELEASED);

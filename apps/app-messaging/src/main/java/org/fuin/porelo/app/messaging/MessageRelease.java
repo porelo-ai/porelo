@@ -14,6 +14,7 @@ import org.fuin.porelo.app.base.MessageFile;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectNames;
+import org.fuin.porelo.wire.varlink.Caller;
 
 /**
  * Lets a person send a held message on its way, or refuse it for good.
@@ -212,12 +213,14 @@ public final class MessageRelease {
      * @param mailbox The task's mailbox.
      * @param id The message id, or the file name; a person reads both off {@code talk held}.
      * @param refuse {@code true} to refuse it for good, {@code false} to let it go.
+     * @param by Who decided, as the record names them.
      * @return What happened.
      * @throws IOException Reading or moving failed.
      */
-    public Result decide(final Mailbox mailbox, final String id, final boolean refuse)
+    public Result decide(
+            final Mailbox mailbox, final String id, final boolean refuse, final Caller by)
             throws IOException {
-        return decide(mailbox, id, refuse, org.fuin.porelo.core.project.Mail.none());
+        return decide(mailbox, id, refuse, org.fuin.porelo.core.project.Mail.none(), by);
     }
 
     /**
@@ -235,6 +238,7 @@ public final class MessageRelease {
      * @param id The message id, or the file name.
      * @param refuse {@code true} to refuse it for good, {@code false} to let it go.
      * @param mail The project's peers, which say where a refused message would be delivered.
+     * @param by Who decided, as the record names them in every line the decision writes.
      * @return What happened.
      * @throws IOException Reading or moving failed.
      */
@@ -242,7 +246,8 @@ public final class MessageRelease {
             final Mailbox mailbox,
             final String id,
             final boolean refuse,
-            final org.fuin.porelo.core.project.Mail mail)
+            final org.fuin.porelo.core.project.Mail mail,
+            final Caller by)
             throws IOException {
         // Under the pass's lock: a release moved a file a pass was moving at the same time.
         // Inside the mailbox, whose directory the lock never makes: nothing is held for a task
@@ -250,7 +255,7 @@ public final class MessageRelease {
         try {
             return FileLocks.holdingInside(
                     mailbox.root().resolve(MessagePass.PASS_LOCK),
-                    () -> decideHeld(mailbox, id, refuse, mail));
+                    () -> decideHeld(mailbox, id, refuse, mail, by));
         } catch (final java.nio.file.NoSuchFileException ex) {
             if (!mailbox.gone()) {
                 throw ex;
@@ -263,7 +268,8 @@ public final class MessageRelease {
             final Mailbox mailbox,
             final String id,
             final boolean refuse,
-            final org.fuin.porelo.core.project.Mail mail)
+            final org.fuin.porelo.core.project.Mail mail,
+            final Caller by)
             throws IOException {
         final List<MessageLookup.Found> known = MessageLookup.find(mailbox, id);
         if (known.size() != 1) {
@@ -276,7 +282,7 @@ public final class MessageRelease {
             case HELD -> {
                 final String outside = refuse ? null : outside(mailbox, one.file(), mail);
                 yield outside == null
-                        ? held(mailbox, one.file(), refuse)
+                        ? held(mailbox, one.file(), refuse, by)
                         : new Result(
                                 Outcome.NOT_DELIVERABLE,
                                 file,
@@ -285,14 +291,18 @@ public final class MessageRelease {
                                 NotDeliverable.NOT_IN_CONVERSATION);
             }
             case REFUSED_BY_FILTER, REFUSED_BY_PORELO ->
-                    refuse ? refusedAgain(mailbox, one.file()) : despite(mailbox, one.file(), mail);
+                    refuse
+                            ? refusedAgain(mailbox, one.file(), by)
+                            : despite(mailbox, one.file(), mail, by);
             case REFUSED_BY_PERSON ->
-                    new Result(
-                            Outcome.NOT_DELIVERABLE,
-                            file,
-                            MessageFile.id(one.file()),
-                            "a person refused it for good, and the sender was told",
-                            NotDeliverable.REFUSED_BEFORE);
+                    refuse && mailbox.hold().equals(one.file().getParent())
+                            ? finishRefusal(mailbox, one.file())
+                            : new Result(
+                                    Outcome.NOT_DELIVERABLE,
+                                    file,
+                                    MessageFile.id(one.file()),
+                                    "a person refused it for good, and the sender was told",
+                                    NotDeliverable.REFUSED_BEFORE);
             case UNCHECKED ->
                     new Result(
                             Outcome.NOT_DELIVERABLE,
@@ -303,7 +313,8 @@ public final class MessageRelease {
         };
     }
 
-    private Result refusedAgain(final Mailbox mailbox, final Path refused) throws IOException {
+    private Result refusedAgain(final Mailbox mailbox, final Path refused, final Caller by)
+            throws IOException {
         // It stays where it is; what changes is that a person has now decided, and that is final.
         final String id = MessageFile.id(refused);
         final MessageRecord record = new MessageRecord(mailbox);
@@ -314,7 +325,8 @@ public final class MessageRelease {
                 "",
                 "a person refused it after reading it",
                 "",
-                record.markOf(refused.getFileName().toString()));
+                record.markOf(refused.getFileName().toString()),
+                by);
         if (reason != null) {
             // The filter told the sender when it refused; a person who says why is worth telling
             // again.
@@ -329,7 +341,10 @@ public final class MessageRelease {
     }
 
     private Result despite(
-            final Mailbox mailbox, final Path refused, final org.fuin.porelo.core.project.Mail mail)
+            final Mailbox mailbox,
+            final Path refused,
+            final org.fuin.porelo.core.project.Mail mail,
+            final Caller by)
             throws IOException {
         final String name = refused.getFileName().toString();
         final String id = MessageFile.id(refused);
@@ -372,15 +387,9 @@ public final class MessageRelease {
                     "its signature is not beside it",
                     NotDeliverable.SIGNATURE_MISSING);
         }
-        final Path active = mailbox.queueActive(peer.transport());
-        mailbox.ensure(active);
-        Files.writeString(
-                active.resolve(name + MessageDispatch.DESTINATION_SUFFIX),
-                peer.destination(),
-                java.nio.charset.StandardCharsets.UTF_8);
-        Files.move(signature, active.resolve(name + ".sig"), StandardCopyOption.REPLACE_EXISTING);
-        Files.move(refused, active.resolve(name), StandardCopyOption.REPLACE_EXISTING);
-        // With the verdict kept for it: the live stream reads each line alone.
+        // Recorded, with who decided, before it reaches the transport's queue: nothing a person
+        // let out is ever sent unrecorded. With the verdict kept for it: the live stream reads
+        // each line alone.
         final MessageRecord record = new MessageRecord(mailbox);
         record.append(
                 MessageRecord.OVERRIDDEN,
@@ -389,7 +398,33 @@ public final class MessageRelease {
                 peer.name(),
                 "the filter refused it and a person delivered it after reading it",
                 "",
-                record.markOf(name));
+                record.markOf(name),
+                by);
+        final Path active = mailbox.queueActive(peer.transport());
+        final Path destination = active.resolve(name + MessageDispatch.DESTINATION_SUFFIX);
+        final Path queuedSignature = active.resolve(name + ".sig");
+        try {
+            mailbox.ensure(active);
+            Files.writeString(
+                    destination, peer.destination(), java.nio.charset.StandardCharsets.UTF_8);
+            Files.move(signature, queuedSignature, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(refused, active.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+        } catch (final IOException | RuntimeException ex) {
+            // Nothing half-queued stays behind, and the record says the delivery it named did not
+            // happen.
+            Files.deleteIfExists(destination);
+            putBack(queuedSignature, signature, refused);
+            failed(
+                    record,
+                    name,
+                    id,
+                    peer.name(),
+                    "the delivery failed; the message stays where it was",
+                    "",
+                    by,
+                    ex);
+            throw ex;
+        }
         return new Result(Outcome.DELIVERED_DESPITE_FILTER, name, id);
     }
 
@@ -474,55 +509,169 @@ public final class MessageRelease {
         }
     }
 
-    private Result held(final Mailbox mailbox, final Path held, final boolean refuse)
+    /**
+     * Finishes a refusal that was recorded but never moved: the sender's answer, if none was
+     * written, and the move to {@code rejected/}. The refusal's line is there already; no second
+     * one is written.
+     */
+    private Result finishRefusal(final Mailbox mailbox, final Path held) throws IOException {
+        final String name = held.getFileName().toString();
+        final String messageId = MessageFile.id(held);
+        mailbox.ensure(mailbox.rejected());
+        if (MessageLookup.poreloAnswer(mailbox, messageId).isEmpty()) {
+            new HostBounce().write(mailbox, held, refusedBy("a person refused to send it"), true);
+        }
+        // An interrupted refusal may have moved the signature already: it is kept where it went.
+        final Path signature = mailbox.hold().resolve(name + ".sig");
+        if (Files.isRegularFile(signature)) {
+            Files.move(
+                    signature,
+                    mailbox.rejected().resolve(name + ".sig"),
+                    StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.move(held, mailbox.rejected().resolve(name), StandardCopyOption.REPLACE_EXISTING);
+        return new Result(Outcome.REFUSED, name, messageId);
+    }
+
+    /** Moves a signature back beside its message, when it went ahead and the message did not. */
+    private static void putBack(final Path moved, final Path original, final Path message) {
+        try {
+            if (Files.isRegularFile(message)
+                    && Files.isRegularFile(moved)
+                    && !Files.exists(original)) {
+                Files.move(moved, original);
+            }
+        } catch (final IOException | RuntimeException ignored) {
+            // Best effort: the failure being reported is the move of the message itself.
+        }
+    }
+
+    /**
+     * Records that what the line before named did not happen, keeping the original failure as the
+     * one thrown.
+     */
+    private static void failed(
+            final MessageRecord record,
+            final String name,
+            final String id,
+            final String peer,
+            final String detail,
+            final String direction,
+            final Caller by,
+            final Exception failure) {
+        try {
+            record.append(
+                    MessageRecord.FAILED,
+                    name,
+                    id,
+                    peer,
+                    detail,
+                    direction,
+                    record.markOf(name),
+                    by);
+        } catch (final IOException | RuntimeException ex) {
+            failure.addSuppressed(ex);
+        }
+    }
+
+    private Result held(
+            final Mailbox mailbox, final Path held, final boolean refuse, final Caller by)
             throws IOException {
         final String name = held.getFileName().toString();
         final String messageId = MessageFile.id(held);
         final Path signature = mailbox.hold().resolve(name + ".sig");
+        final MessageRecord record = new MessageRecord(mailbox);
         if (!refuse && MessageRecord.IN.equals(direction(mailbox, name))) {
             // Held on its way IN: released, it goes to this task, never out - it was turning
             // outgoing and held again as "this project may not address" its own task (found on
             // 2026-09-30). Back into inbound, so the next pass delivers it and checks it as it
             // checks every arrival: a message held for its signature is held again unless its
             // sender's key is trusted.
-            signatureBeside(signature, mailbox.inbound().resolve(name + ".sig"));
-            Files.move(held, mailbox.inbound().resolve(name), StandardCopyOption.REPLACE_EXISTING);
+            // Recorded first, under the pass's lock: no pass delivers it before the record names
+            // who let it in.
+            record.append(
+                    MessageRecord.RELEASED,
+                    name,
+                    messageId,
+                    "",
+                    "a person released it to this task",
+                    MessageRecord.IN,
+                    record.markOf(name),
+                    by);
+            final Path inboundSignature = mailbox.inbound().resolve(name + ".sig");
+            try {
+                signatureBeside(signature, inboundSignature);
+                Files.move(
+                        held, mailbox.inbound().resolve(name), StandardCopyOption.REPLACE_EXISTING);
+            } catch (final IOException | RuntimeException ex) {
+                putBack(inboundSignature, signature, held);
+                failed(
+                        record,
+                        name,
+                        messageId,
+                        "",
+                        "the release failed; the message stays where it was",
+                        MessageRecord.IN,
+                        by,
+                        ex);
+                throw ex;
+            }
             return new Result(Outcome.RELEASED, name, messageId, INWARD);
         }
         final Path target = refuse ? mailbox.rejected() : mailbox.accepted();
         mailbox.ensure(target);
+        // Recorded before anything moves: a refusal is final from this line on, wherever the
+        // message lies after an interruption - in 'hold/' a lookup reads it as refused by a person,
+        // as it does in 'rejected/' - and a release is named before a pass can send it. With the
+        // verdict it was held with: the live stream reads each line alone, and a refused unsigned
+        // message is still an unsigned one.
+        record.append(
+                refuse ? MessageRecord.REFUSED : MessageRecord.RELEASED,
+                name,
+                messageId,
+                "",
+                refuse ? "a person refused to send it" : "a person released it to be sent",
+                refuse ? "" : MessageRecord.OUT,
+                record.markOf(name),
+                by);
         if (refuse) {
             // Written before the message moves: an answer that exists for a message still in 'hold'
             // is a repeat at worst, and a message gone with no answer is a sender left waiting.
             new HostBounce().write(mailbox, held, refusedBy("a person refused to send it"), true);
         }
-        // The signature travels with it. It was made over these exact bytes on the way in, and
-        // re-signing on release would put the host's name on a decision a person made.
-        signatureBeside(signature, target.resolve(name + ".sig"));
-        if (!refuse) {
-            // A person released this message: the next pass sends it whatever the peer's mode or
-            // hold says - asking that mode again held it again, for ever (found on 2026-09-30). A
-            // peer set to refuse still refuses: that is a decision about the peer, and it is final.
-            Files.writeString(
-                    target.resolve(name + MessageDispatch.RELEASED_SUFFIX),
-                    "",
-                    java.nio.charset.StandardCharsets.UTF_8);
-        }
-        Files.move(held, target.resolve(name), StandardCopyOption.REPLACE_EXISTING);
-        if (refuse) {
-            // Recorded, so the refusal stays a person's and final: in 'rejected/' it lies beside
-            // what the filter refused, which a person may still deliver.
-            // With the verdict it was held with: the live stream reads each line alone, and a
-            // refused unsigned message is still an unsigned one.
-            final MessageRecord record = new MessageRecord(mailbox);
-            record.append(
-                    MessageRecord.REFUSED,
-                    name,
-                    messageId,
-                    "",
-                    "a person refused to send it",
-                    "",
-                    record.markOf(name));
+        final Path targetSignature = target.resolve(name + ".sig");
+        final Path marker = target.resolve(name + MessageDispatch.RELEASED_SUFFIX);
+        try {
+            // The signature travels with it. It was made over these exact bytes on the way in, and
+            // re-signing on release would put the host's name on a decision a person made.
+            signatureBeside(signature, targetSignature);
+            if (!refuse) {
+                // A person released this message: the next pass sends it whatever the peer's mode
+                // or hold says - asking that mode again held it again, for ever (found on
+                // 2026-09-30). A peer set to refuse still refuses: that is a decision about the
+                // peer, and it is final.
+                Files.writeString(marker, "", java.nio.charset.StandardCharsets.UTF_8);
+            }
+            // In 'rejected/' a refused one lies beside what the filter refused, which a person may
+            // still deliver; its record keeps it final.
+            Files.move(held, target.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+        } catch (final IOException | RuntimeException ex) {
+            if (!refuse) {
+                // A marker left behind would release a later message of that name unasked.
+                Files.deleteIfExists(marker);
+                putBack(targetSignature, signature, held);
+                failed(
+                        record,
+                        name,
+                        messageId,
+                        "",
+                        "the release failed; the message stays where it was",
+                        MessageRecord.OUT,
+                        by,
+                        ex);
+            }
+            // A refusal stays recorded: the next refusal finishes it.
+            throw ex;
         }
         return new Result(refuse ? Outcome.REFUSED : Outcome.RELEASED, name, messageId);
     }

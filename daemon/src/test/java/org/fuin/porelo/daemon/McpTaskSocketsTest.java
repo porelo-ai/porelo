@@ -619,6 +619,19 @@ class McpTaskSocketsTest {
     }
 
     @Test
+    void releaseAsTheDaemonRegistersItNamingItsCallersIsHeldToTheFile() throws IOException {
+        // Release names its callers; on a task's socket it is still asked of the file first.
+        final Path socket = opened(HEAD + SECTION);
+
+        refused(
+                socket,
+                "Release",
+                Map.of("task", LEAD, "id", "m-1", "refuse", true),
+                "org.varlink.service.MethodNotFound",
+                Map.of("method", PoreloDaemon.INTERFACE + ".Release"));
+    }
+
+    @Test
     void aMethodNotAllowedIsNotFoundWhileAnAllowedOneAnswers() throws IOException {
         final Path socket = opened(HEAD + SECTION);
 

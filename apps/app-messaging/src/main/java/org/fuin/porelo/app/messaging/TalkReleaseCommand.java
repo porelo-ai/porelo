@@ -3,6 +3,7 @@ package org.fuin.porelo.app.messaging;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -79,7 +80,12 @@ public class TalkReleaseCommand implements Callable<Integer>, PoreloFactory.Cont
                         .because(said)
                         .enrolledIn(MessageRelease.enrolled(context, container))
                         .reading(ReadingTasks.readsAnothersWork(context, container))
-                        .decide(mailbox, id, refuse, MessageRelease.peersOf(context, container));
+                        .decide(
+                                mailbox,
+                                id,
+                                refuse,
+                                MessageRelease.peersOf(context, container),
+                                AccountOwner.current());
         return switch (result.outcome()) {
             case RELEASED -> {
                 out.println(

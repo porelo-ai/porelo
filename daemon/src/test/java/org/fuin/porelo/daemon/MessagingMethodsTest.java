@@ -29,6 +29,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** Holds conversation revocation and its distinct refusals at the daemon boundary. */
 class MessagingMethodsTest {
 
+    /** The account's owner, who decides about a held message. */
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+
     @TempDir Path dir;
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
@@ -106,7 +110,7 @@ class MessagingMethodsTest {
                         org.fuin.porelo.app.messaging.MessageRecord.OUT,
                         org.fuin.porelo.app.model.TrustMark.UNSIGNED);
 
-        new org.fuin.porelo.app.messaging.MessageRelease().decide(mailbox, "m-1", true);
+        new org.fuin.porelo.app.messaging.MessageRelease().decide(mailbox, "m-1", true, PERSON);
 
         final java.util.List<Map<String, Object>> lines =
                 new org.fuin.porelo.app.messaging.MessageRecord(mailbox).entries();

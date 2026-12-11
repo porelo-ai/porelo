@@ -33,6 +33,10 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ReadingTaskDispatchTest {
 
+    /** The account's owner, who decides about a held message. */
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+
     private static final String CONTAINER = "porelo-p-t";
 
     private static final TaskIdentity T =
@@ -231,7 +235,7 @@ class ReadingTaskDispatchTest {
         assertThat(
                         new MessageRelease()
                                 .reading(true)
-                                .decide(mailbox, "m-1", false, peers)
+                                .decide(mailbox, "m-1", false, peers, PERSON)
                                 .outcome())
                 .as("a person released it")
                 .isEqualTo(MessageRelease.Outcome.RELEASED);
@@ -331,7 +335,7 @@ class ReadingTaskDispatchTest {
                 mailbox.rejected().resolve("m-1.json.sig"), "-----BEGIN SSH SIGNATURE-----");
 
         final MessageRelease.Result result =
-                new MessageRelease().reading(true).decide(mailbox, "m-1", false, peers);
+                new MessageRelease().reading(true).decide(mailbox, "m-1", false, peers, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         assertThat(result.detail()).contains("readsAnothersWork");

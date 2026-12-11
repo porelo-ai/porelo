@@ -20,6 +20,124 @@ class MessageRecordTest {
         return mailbox;
     }
 
+    /** Two lines as a record wrote them before fields were hashed by name: no schema, no caller. */
+    private static final String OLD_LINES =
+            "{\"at\":\"2026-11-01T10:00:00Z\",\"event\":\"held\",\"message\":\"m-1.json\","
+                    + "\"id\":\"m-1\",\"peer\":\"\",\"detail\":\"it arrived without a signature\","
+                    + "\"direction\":\"in\",\"mark\":\"unsigned\",\"previous\":\"\","
+                    + "\"hash\":\"3ec6372b9dbf868ed83e379fa23ad961b688672f82006b36c57c2c687a7d6eae\"}\n"
+                    + "{\"at\":\"2026-11-01T10:00:01Z\",\"event\":\"taken\",\"message\":\"m-2.json\","
+                    + "\"id\":\"\",\"peer\":\"\",\"detail\":\"\","
+                    + "\"previous\":\"3ec6372b9dbf868ed83e379fa23ad961b688672f82006b36c57c2c687a7d6eae\","
+                    + "\"hash\":\"5d30f23842bc8c0ef2e139de0dc3577d7b6f7d24682328753c5d93af95e7707d\"}\n";
+
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+
+    private static Path file(final Mailbox mailbox) {
+        return mailbox.record().resolve(MessageRecord.FILE);
+    }
+
+    private static java.util.Map<?, ?> line(final Mailbox mailbox, final int number)
+            throws IOException {
+        return (java.util.Map<?, ?>)
+                org.fuin.porelo.wire.Json.parse(Files.readAllLines(file(mailbox)).get(number - 1));
+    }
+
+    @Test
+    void a_decisions_line_names_who_made_it_and_the_record_holds(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = mailbox(dir);
+        final MessageRecord record = new MessageRecord(mailbox);
+
+        record.append(MessageRecord.HELD, "m-1.json", "m-1", "", "held", MessageRecord.OUT, "");
+        record.append(
+                MessageRecord.RELEASED,
+                "m-1.json",
+                "m-1",
+                "",
+                "released",
+                MessageRecord.OUT,
+                "",
+                PERSON);
+
+        assertThat(line(mailbox, 1).containsKey("by")).as("nobody decided a hold").isFalse();
+        assertThat(line(mailbox, 2).get("by")).isEqualTo("person");
+        assertThat(line(mailbox, 2).get("schema"))
+                .as("the encoding it was hashed with")
+                .isNotNull();
+        assertThat(record.firstBrokenLine()).isZero();
+    }
+
+    @Test
+    void a_record_written_before_callers_were_named_still_holds_and_goes_on(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = mailbox(dir);
+        Files.writeString(file(mailbox), OLD_LINES, StandardCharsets.UTF_8);
+        final MessageRecord record = new MessageRecord(mailbox);
+
+        assertThat(record.firstBrokenLine()).as("the old lines alone").isZero();
+
+        record.append(
+                MessageRecord.REFUSED, "m-1.json", "m-1", "", "refused", "", "unsigned", PERSON);
+
+        assertThat(record.firstBrokenLine()).as("old and new together").isZero();
+    }
+
+    @Test
+    void a_caller_moved_into_another_optional_field_breaks_the_chain(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = mailbox(dir);
+        final MessageRecord record = new MessageRecord(mailbox);
+        record.append(MessageRecord.TAKEN, "m-0.json", "", "");
+        record.append(MessageRecord.REFUSED, "m-1.json", "m-1", "", "refused", "", "", PERSON);
+
+        Files.writeString(
+                file(mailbox),
+                Files.readString(file(mailbox)).replace("\"by\":\"person\"", "\"mark\":\"person\""),
+                StandardCharsets.UTF_8);
+
+        assertThat(Files.readString(file(mailbox))).contains("\"mark\":\"person\"");
+        assertThat(record.firstBrokenLine()).isEqualTo(2);
+    }
+
+    @Test
+    void a_caller_taken_out_or_a_line_read_as_old_breaks_the_chain(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = mailbox(dir);
+        final MessageRecord record = new MessageRecord(mailbox);
+        record.append(MessageRecord.REFUSED, "m-1.json", "m-1", "", "refused", "", "", PERSON);
+        final String written = Files.readString(file(mailbox));
+
+        Files.writeString(
+                file(mailbox), written.replace("\"by\":\"person\",", ""), StandardCharsets.UTF_8);
+        assertThat(record.firstBrokenLine()).as("the caller taken out").isEqualTo(1);
+
+        Files.writeString(
+                file(mailbox),
+                written.replaceAll(",?\"schema\":[0-9]+", ""),
+                StandardCharsets.UTF_8);
+        assertThat(Files.readString(file(mailbox))).doesNotContain("schema");
+        assertThat(record.firstBrokenLine()).as("the schema taken out").isEqualTo(1);
+    }
+
+    @Test
+    void a_line_of_a_schema_this_reader_does_not_know_breaks_the_chain(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = mailbox(dir);
+        final MessageRecord record = new MessageRecord(mailbox);
+        record.append(MessageRecord.REFUSED, "m-1.json", "m-1", "", "refused", "", "", PERSON);
+        final String written = Files.readString(file(mailbox));
+        assertThat(written).contains("\"schema\":2");
+
+        Files.writeString(
+                file(mailbox),
+                written.replace("\"schema\":2", "\"schema\":3"),
+                StandardCharsets.UTF_8);
+
+        assertThat(record.firstBrokenLine()).isEqualTo(1);
+    }
+
     @Test
     void an_empty_record_holds_together(@TempDir final Path dir) throws IOException {
         assertThat(new MessageRecord(mailbox(dir)).firstBrokenLine()).isZero();

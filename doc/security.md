@@ -475,10 +475,28 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
 
 - **A decision names who made it** in the line's `by` field: an approval, a rejection, a clearance mode changed, a
   client's answer to a clearance question, a push arriving at a task's gate, and a task's comment or reply sent
-  without a hold. The account's owner is named by its login, a task as `task <project>/<container>`. A question
-  nobody answered, one settled without asking, and an answer at the desktop notification name nobody. The hash
+  without a hold. The account's owner is named by its login, a task as `task <project>/<container>`, and an owner
+  whose login cannot be read as `unknown`. An answer at the desktop notification is the owner's; a question nobody
+  answered and one settled without asking name nobody. A client's answer reaches the task's watcher through the
+  daemon, which names the caller its own socket established; the watcher records that name as it comes, since only
+  the account reaches the watcher's owner-only socket. The hash
   covers the field, so taking it out of a line, or adding one, breaks the chain there; a line written without one
   keeps its hash. `porelo events` and `Events` do not show it: it is read in the file.
+
+- **A held message's release or refusal names who decided it** in its line of the task's message record, the
+  same way: `porelo talk release`, `--refuse` included, and the daemon's `Release` name the account's owner. A
+  release is recorded, in either direction, before any pass can deliver the message, and a refusal before the
+  message moves: one still in `hold/` after an interruption is refused all the same, and the next refusal finishes
+  it, with the sender's answer if none was written and no second line. A refusal is matched by the message's file
+  name and id together, so a later message under a refused one's name is held, not refused. When moving a
+  released or delivered message fails, a `failed` line follows its decision and the message stays where it was.
+  Such a line carries `"schema": 2` and its hash covers every field by name, so moving the name into another field
+  breaks the chain; lines written before carry no schema and keep their hash, and a schema this version does not
+  know breaks it. `porelo talk verify` checks both.
+
+- **Where a caller is told apart is held by source scans**: a socket's peer credentials are read only in the
+  varlink server, the core's peer reader and two named host services; no daemon or command class reads a peer to
+  compare its account; and no daemon method is registered without naming the callers it answers.
 
 - **Each line carries the hash of the one before**, so a line changed in place breaks the chain from there on.
 

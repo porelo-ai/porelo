@@ -12,10 +12,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.HashChain;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.varlink.Caller;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What happened to every message, as a log whose lines are chained.
@@ -65,14 +68,33 @@ public final class MessageRecord {
     /** A person refused it for good. Recorded so a refusal by a person stays final. */
     public static final String REFUSED = "refused";
 
+    /**
+     * A person released it from where it was held, inward or outward; written before it can be
+     * delivered, naming who released it.
+     */
+    public static final String RELEASED = "released";
+
     /** A person delivered it after reading it, although the filter had refused it. */
     public static final String OVERRIDDEN = "overridden";
+
+    /**
+     * What the line before it recorded as released or delivered did not happen: moving the message
+     * failed, and it stays where it was.
+     */
+    public static final String FAILED = "failed";
 
     /** What a task sent was read where it went, as the transport's {@code receipt} says. */
     public static final String READ = "read";
 
     /** A file in the inbox that Porelo did not deliver, named once and never read. */
     public static final String PLANTED = "planted";
+
+    /**
+     * The encoding every line is written with now: each field is hashed under its name, so no field
+     * can stand in for another, and a line carries this as {@code schema}. A line without it was
+     * written before, and verifies with the encoding it was written with.
+     */
+    static final int SCHEMA = 2;
 
     private final Mailbox mailbox;
 
@@ -167,6 +189,34 @@ public final class MessageRecord {
             final String direction,
             final String mark)
             throws IOException {
+        append(event, message, id, peer, detail, direction, mark, null);
+    }
+
+    /**
+     * Appends one line that also names who decided what it records.
+     *
+     * @param event One of the constants here.
+     * @param message The message's file name.
+     * @param id Its message id, or "" when nothing could be read.
+     * @param peer The peer it was going to or came from, or "".
+     * @param detail Why, for the events that have a why. "" otherwise.
+     * @param direction {@link #OUT} or {@link #IN}, or "" when that is not this line's to say.
+     * @param mark {@code unsigned}, {@code unverified} or "".
+     * @param by Who decided it, as the event log names a caller, or {@code null} for a line nobody
+     *     decided.
+     * @throws IOException Writing failed.
+     */
+    public void append(
+            final String event,
+            final String message,
+            final String id,
+            final String peer,
+            final String detail,
+            final String direction,
+            final String mark,
+            final @Nullable Caller by)
+            throws IOException {
+        final String named = by == null ? "" : EventLog.by(by);
         // Read and written under one lock: the daemon's pass and a command at the terminal wrote at
         // once, both read the same last hash, and the record then said it had been changed when
         // nobody had.
@@ -177,7 +227,7 @@ public final class MessageRecord {
         FileLocks.holdingInside(
                 file.resolveSibling(".record.lock"),
                 () -> {
-                    appendHeld(event, message, id, peer, detail, direction, mark);
+                    appendHeld(event, message, id, peer, detail, direction, mark, named);
                     return Boolean.TRUE;
                 });
     }
@@ -189,7 +239,8 @@ public final class MessageRecord {
             final String peer,
             final String detail,
             final String direction,
-            final String mark)
+            final String mark,
+            final String by)
             throws IOException {
         final String previous = lastHash();
         final Map<String, Object> line = new LinkedHashMap<>();
@@ -205,8 +256,14 @@ public final class MessageRecord {
         if (!mark.isEmpty()) {
             line.put("mark", mark);
         }
+        if (!by.isEmpty()) {
+            line.put("by", by);
+        }
+        line.put("schema", SCHEMA);
         line.put("previous", previous);
-        line.put("hash", hash(previous, event, message, id, peer, detail, direction, mark));
+        line.put(
+                "hash",
+                named(previous, List.of(event, message, id, peer, detail, direction, mark, by)));
         Files.writeString(
                 file,
                 Json.write(line) + System.lineSeparator(),
@@ -319,16 +376,40 @@ public final class MessageRecord {
         int number = 0;
         for (final Map<String, Object> line : lines()) {
             number++;
-            final String expected =
-                    hash(
-                            previous,
-                            String.valueOf(line.get("event")),
-                            String.valueOf(line.get("message")),
-                            String.valueOf(line.get("id")),
-                            String.valueOf(line.get("peer")),
-                            String.valueOf(line.get("detail")),
-                            line.get("direction") instanceof String direction ? direction : "",
-                            line.get("mark") instanceof String mark ? mark : "");
+            final Object schema = line.get("schema");
+            final String direction = line.get("direction") instanceof String text ? text : "";
+            final String mark = line.get("mark") instanceof String text ? text : "";
+            final String expected;
+            if (schema == null) {
+                // Written before fields were hashed by name, and never with a caller.
+                expected =
+                        line.containsKey("by")
+                                ? ""
+                                : hash(
+                                        previous,
+                                        String.valueOf(line.get("event")),
+                                        String.valueOf(line.get("message")),
+                                        String.valueOf(line.get("id")),
+                                        String.valueOf(line.get("peer")),
+                                        String.valueOf(line.get("detail")),
+                                        direction,
+                                        mark);
+            } else if (schema instanceof Number version && version.longValue() == SCHEMA) {
+                expected =
+                        named(
+                                previous,
+                                List.of(
+                                        String.valueOf(line.get("event")),
+                                        String.valueOf(line.get("message")),
+                                        String.valueOf(line.get("id")),
+                                        String.valueOf(line.get("peer")),
+                                        String.valueOf(line.get("detail")),
+                                        direction,
+                                        mark,
+                                        line.get("by") instanceof String by ? by : ""));
+            } else {
+                return number;
+            }
             if (!expected.equals(String.valueOf(line.get("hash")))
                     || !previous.equals(String.valueOf(line.get("previous")))) {
                 return number;
@@ -401,6 +482,23 @@ public final class MessageRecord {
     private String lastHash() throws IOException {
         final List<Map<String, Object>> lines = lines();
         return lines.isEmpty() ? "" : String.valueOf(lines.get(lines.size() - 1).get("hash"));
+    }
+
+    /** The names {@link #named} hashes the values under, in their order. */
+    private static final List<String> NAMES =
+            List.of("event", "message", "id", "peer", "detail", "direction", "mark", "by");
+
+    /**
+     * The hash of a line of {@link #SCHEMA}: the schema and every field under its name, empty or
+     * not, so a value can never be read as another field's.
+     */
+    private static String named(final String previous, final List<String> values) {
+        final List<String> fields = new ArrayList<>(List.of("schema", String.valueOf(SCHEMA)));
+        for (int i = 0; i < NAMES.size(); i++) {
+            fields.add(NAMES.get(i));
+            fields.add(values.get(i));
+        }
+        return HashChain.link(previous, fields);
     }
 
     private String hash(

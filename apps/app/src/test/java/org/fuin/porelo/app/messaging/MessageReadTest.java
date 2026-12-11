@@ -12,6 +12,10 @@ import org.junit.jupiter.api.io.TempDir;
 /** Test for {@link MessageRead}. */
 class MessageReadTest {
 
+    /** The account's owner, who decides about a held message. */
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+
     private static final String MESSAGE =
             """
             {"messageId":"m-1","role":"ROLE_AGENT","contextId":"c-1",
@@ -300,7 +304,7 @@ class MessageReadTest {
                                         "reviewer", "local:reviewer-box", "vouched")));
 
         final MessageRelease.Result result =
-                new MessageRelease().decide(mailbox, "m-1", false, mail);
+                new MessageRelease().decide(mailbox, "m-1", false, mail, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.DELIVERED_DESPITE_FILTER);
         // Never through 'accepted/', which means the filter passed it.
@@ -324,14 +328,17 @@ class MessageReadTest {
                         java.util.List.of(
                                 new org.fuin.porelo.core.project.Mail.Peer(
                                         "reviewer", "local:reviewer-box", "vouched")));
-        assertThat(new MessageRelease().decide(mailbox, "m-1", true, mail).outcome())
+        assertThat(new MessageRelease().decide(mailbox, "m-1", true, mail, PERSON).outcome())
                 .isEqualTo(MessageRelease.Outcome.REFUSED);
         Files.createDirectories(mailbox.error());
         Files.write(mailbox.error().resolve("broken.json"), new byte[] {(byte) 0xff, 'x'});
 
-        assertThat(new MessageRelease().decide(mailbox, "m-1", false, mail).outcome())
+        assertThat(new MessageRelease().decide(mailbox, "m-1", false, mail, PERSON).outcome())
                 .isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
-        assertThat(new MessageRelease().decide(mailbox, "broken.json", false, mail).outcome())
+        assertThat(
+                        new MessageRelease()
+                                .decide(mailbox, "broken.json", false, mail, PERSON)
+                                .outcome())
                 .isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         // Both still readable, as text: the unchecked one even though it is not UTF-8.
         assertThat(new MessageRead().read(mailbox, "m-1").standing())
@@ -354,7 +361,7 @@ class MessageReadTest {
                                         "reviewer", "local:reviewer-box", "vouched")));
 
         final MessageRelease.Result result =
-                new MessageRelease().decide(mailbox, "m-1", false, mail);
+                new MessageRelease().decide(mailbox, "m-1", false, mail, PERSON);
 
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         assertThat(result.detail()).contains("signature");

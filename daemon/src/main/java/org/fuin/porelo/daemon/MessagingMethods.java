@@ -163,7 +163,12 @@ final class MessagingMethods {
         server.method(
                 "Release",
                 Allowed.OWNER,
-                (parameters, replies) -> handleRelease(context, parameters, replies));
+                (parameters, replies) ->
+                        handleRelease(
+                                context,
+                                parameters,
+                                replies,
+                                org.fuin.porelo.app.base.AccountOwner.current()));
 
         // A person grants an authorization once, in a browser somewhere else. The stream says
         // "needed" with the link, then how it ended: no client polls a consent flow, so no question
@@ -419,11 +424,12 @@ final class MessagingMethods {
         replies.last(Map.of("messages", messages));
     }
 
-    /** Answers {@code Release}. */
+    /** Answers {@code Release}, recording the decision as the account's owner's. */
     private static void handleRelease(
             PoreloContext context,
             java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
+            org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
 
         final org.fuin.porelo.app.messaging.MessageRelease.Result result =
@@ -440,7 +446,8 @@ final class MessagingMethods {
                                 text(parameters, "id"),
                                 flag(parameters, "refuse"),
                                 org.fuin.porelo.app.messaging.MessageRelease.peersOf(
-                                        context, text(parameters, "task")));
+                                        context, text(parameters, "task")),
+                                caller);
         final Map<String, Object> reply = new java.util.LinkedHashMap<>();
         reply.put("outcome", result.outcome().name());
         reply.put("message", result.message());

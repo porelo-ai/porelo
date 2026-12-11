@@ -26,6 +26,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 /** Test for {@link MessageDispatch}. */
 class MessageDispatchTest {
 
+    /** The account's owner, who decides about a held message. */
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+
     /** A dispatch told that no task here reads another task's work. */
     private static MessageDispatch atOwnWork(
             final ReviewReplies replies,
@@ -975,7 +979,7 @@ class MessageDispatchTest {
 
         dispatch.dispatch(mailbox, mail, undecided(mailbox));
         final MessageRelease.Result released =
-                new MessageRelease().decide(mailbox, "m-20.json", false);
+                new MessageRelease().decide(mailbox, "m-20.json", false, PERSON);
         dispatch.dispatch(mailbox, mail, undecided(mailbox));
 
         assertThat(released.outcome())

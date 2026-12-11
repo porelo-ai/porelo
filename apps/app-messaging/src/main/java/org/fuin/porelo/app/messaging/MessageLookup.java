@@ -92,13 +92,20 @@ public final class MessageLookup {
      */
     public static List<Found> all(final Mailbox mailbox) throws IOException {
         final List<Found> found = new ArrayList<>();
-        for (final Path held : messages(mailbox.hold())) {
-            found.add(new Found(held, Standing.HELD));
-        }
         final java.util.Set<String> refusedByPerson = refusedByPerson(mailbox);
+        for (final Path held : messages(mailbox.hold())) {
+            // A person's refusal is recorded before the message moves: one still here after an
+            // interruption is refused all the same, never held again for a release.
+            found.add(
+                    new Found(
+                            held,
+                            refusedByPerson.contains(refusal(held))
+                                    ? Standing.REFUSED_BY_PERSON
+                                    : Standing.HELD));
+        }
         for (final Path refused : messages(mailbox.rejected())) {
             final Standing standing;
-            if (refusedByPerson.contains(refused.getFileName().toString())) {
+            if (refusedByPerson.contains(refusal(refused))) {
                 standing = Standing.REFUSED_BY_PERSON;
             } else if (!answer(mailbox, idOf(refused), true).isEmpty()) {
                 standing = Standing.REFUSED_BY_PORELO;
@@ -308,14 +315,30 @@ public final class MessageLookup {
         }
     }
 
+    /**
+     * Every message a person refused, by file name and message id together: a later message that
+     * takes a refused one's file name is not refused with it.
+     */
     private static java.util.Set<String> refusedByPerson(final Mailbox mailbox) throws IOException {
-        final java.util.Set<String> names = new java.util.HashSet<>();
+        final java.util.Set<String> refusals = new java.util.HashSet<>();
         for (final Map<String, Object> line : new MessageRecord(mailbox).entries()) {
             if (MessageRecord.REFUSED.equals(line.get("event"))) {
-                names.add(String.valueOf(line.get("message")));
+                refusals.add(
+                        refusal(
+                                String.valueOf(line.get("message")),
+                                line.get("id") instanceof String id ? id : ""));
             }
         }
-        return names;
+        return refusals;
+    }
+
+    private static String refusal(final Path message) {
+        return refusal(message.getFileName().toString(), idOf(message));
+    }
+
+    private static String refusal(final String name, final String id) {
+        // A file name never holds a line break.
+        return name + "\n" + id;
     }
 
     private static boolean answers(final Path message, final String id) throws IOException {

@@ -44,6 +44,10 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class SenderMarkWiringTest {
 
+    /** The account's owner, who decides about a held message. */
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+
     /** A pass told that no task here reads another task's work. */
     private static MessagePass atOwnWork(
             final org.fuin.porelo.core.process.CommandRunner runner,
@@ -550,7 +554,7 @@ class SenderMarkWiringTest {
                         org.fuin.porelo.wire.LimitFactors.DEFAULT)
                 .run(mailbox, new Mail(List.of()), KEYLESS, PeerKeys.NONE, moderation());
 
-        new MessageRelease().decide(mailbox, "m-1", true);
+        new MessageRelease().decide(mailbox, "m-1", true, PERSON);
 
         assertThat(lines(mailbox, "m-1.json", MessageRecord.REFUSED))
                 .singleElement()
