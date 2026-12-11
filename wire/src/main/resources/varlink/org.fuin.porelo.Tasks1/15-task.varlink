@@ -404,6 +404,9 @@ type Task (
   # the task again continues it, and says so. "" when none is recorded: the next start is a fresh
   # session. An identifier, not a credential; gone when the task is removed.
   session: string,
+  # Whether the task's last start, an unattended run's or an attached one's, continued a recorded
+  # session: false for a fresh one, an agent that names no session, or a task not started since.
+  sessionContinued: bool,
   # What this task was given beyond its agent's own credential, from the project and its run: a vault
   # entry's name to the destination it is for. Names only, never a token.
   credentials: [string]string,
@@ -1200,6 +1203,11 @@ method Start(
   # reached; givenRefused names it.
   # "organization_refused" (64, 65, 66, 69, 70 or 78): the organization's project refused the start;
   # the output names the organization's word.
+  # The command line's start also ends with these four, which this method never answers:
+  # "task_not_chosen" (75): the checkout already has tasks of the project and nobody said which to go into.
+  # "host_answer_unreadable" (69): a start on a host did not answer one started or refusal object alone.
+  # "host_not_certified" (65): the host asked for a certificate this machine does not give.
+  # "host_key_mismatch" (77): the host showed another ssh host key than the organization's card of it pins.
   # A client shows a word it does not know by itself; this list may grow.
   reason: ?string,
   # The name of the given file a screened start was refused for, on the final reply of a start whose reason is

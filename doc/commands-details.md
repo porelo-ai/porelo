@@ -376,7 +376,24 @@ ever be started in such a task: an attach, a prompt or an inbox run that would s
 With `--detach --json`, standard output holds one JSON object once the task stands, `{"task": CONTAINER, "commit": the
 frozen head, "mode": "SHELL", "noAgent": true}` (CONTAINER as `porelo task list` shows it, which `porelo task
 attach`, `stop` and `remove` take as given), and what the start says goes to standard error; `--json` is refused
-without `--detach`.
+without `--detach`, and with `--restarted` or `--dry-run`, which make no task, as wrong use (64).
+
+#### JSON start answer
+
+Every detached start under `--json` answers exactly one object on standard output, and nothing else goes there. A
+started task: `task` (the container), `commit` ("" unless frozen at another task's work), `mode`, `noAgent` and
+`sidecar` (the path of the task's `sidecar.json`, which the printed `sidecar` line names); a task brought back
+answers the same. A refused start: `refused` (the refusal's name), `exit` (the code the command exits with, the
+same as without `--json`; an organization's refusal keeps its own code), `detail` (its lines, without the
+`porelo: ` prefix; with none of its own, the last block of `porelo:` lines said since the last blank line, at
+most 50) and, for `AGENT_REFUSED` of a start that named `--provider`, `provider`; for `COMMAND_FAILED`, an agent's
+run that ended otherwise than well while its task stands, `task` names that task. Besides the names a
+refusal prints, `TASK_NOT_CHOSEN` (75, a checkout with tasks and none chosen), `HOST_UNREACHABLE` (69),
+`HOST_NOT_CERTIFIED` (65), `HOST_KEY_MISMATCH` (77) and `HOST_ANSWER_UNREADABLE` (69) name a start on a host
+refused here. On a host (`--host LOGIN@HOST --detach --json`) the host's one object is passed on unchanged with
+the host's exit code when the two agree: a started object with exit 0, a refusal object with a non-zero exit equal
+to its `exit`. A host that answers anything else, more lines, none, or an object its exit code contradicts, is
+`HOST_ANSWER_UNREADABLE`, its `detail` naming the host's exit code, and the host's lines go to standard error.
 
 A refusal is printed by its name: exit code 64 for what was typed (a right or
 place of another shape, a pull request for a task without a gate), and for a
@@ -792,6 +809,31 @@ null.
 A task started with `--result` adds `result`, what was taken of its file as `Tasks1.List` says it: `name`,
 `state` and `bytes`, without the content, which `Tasks1.Result` answers. An absent task's answer leaves these fields
 out, as before.
+
+After those, and after `afterRestart`, `afterRestartWhy`, `endedAt` and `resumedAt`, a task's answer carries every
+field of the daemon's Task row that `task list --json` gives under `tasks`, under the same name and with the same
+value; the row's `name` (the container, which `container` says) and `short` (which `task` says) are left out. Of
+the fields status said before, `model`, `modelLabel`, `modelFrom`, `project` and `repository` stay null where the
+row says "" for a task with none. Among
+them are what the printed page shows:
+
+| Field | Type | Present | Printed line |
+|---|---|---|---|
+| `activity` | enum name: `DONE`, `DEAD`, `WAITING`, `WORKING`, `IDLE`, `AT_REST`, `ENDED`, `UNKNOWN` | always | `activity`, in lower case |
+| `screen` | enum name: `WAITING`, `NOT_WAITING`, `UNDECLARED`, `UNSEEN`, ... | always | `screen` |
+| `screenWaitingFor` | string, "" when none | always | what it waits for |
+| `screenUnproven` | boolean | always | |
+| `lastMessage` | string, "" when none | always | `last said` |
+| `session` | string, "" when none | always | `session` |
+| `sessionContinued` | boolean | always | the start's `session   continuing <id>` |
+| `agentEnded` | object: `at`, `finished`, `error`, `source`, `status`, `unpushed`, `answer`, and `result` when there is one | once a run ended | how the agent's run ended |
+| `securityClass` | string, "" when none | always | `class` |
+| `branch`, `forgeBranch` | string, "" when none | always | `branch`, `forge` |
+
+`sessionContinued` is true when the task's last start, an unattended run's or an attached one's, continued a
+recorded session, and false for a fresh one or an agent that names no session. `ended`, `result`, `effort` and
+`buildsCredential` are present only where there is one. JSON escapes control characters; `lastMessage` and `prompt`
+are the agent's and the person's own text, unshortened.
 
 ### Token usage
 
@@ -1988,7 +2030,7 @@ A task's mailbox. Each command names the task by its container name.
 | Command | What it does |
 |---|---|
 | `porelo talk peers --project=NAME` | Lists the peers a project's tasks may address. For `default`, which talks to nobody, it is refused (78), naming a project repository as the way, as the daemon's `SetUpMessages`, `JoinMessages`, `RemoveMessageMember`, `AdmitMachine` and `DismissMachine` refuse it before any transport runs (`ConversationRefused`, code 78). |
-| `porelo talk held TASK` | Lists messages waiting for a person: held, refused by the filter, refused by Porelo's own review check, or unsendable, each with the `mark` it was held with (`unsigned`, `unverified`), never the message's own word. |
+| `porelo talk held TASK [--json]` | Lists messages waiting for a person: held, refused by the filter, refused by Porelo's own review check, or unsendable, each with the `mark` it was held with (`unsigned`, `unverified`), never the message's own word. `--json` answers one array, an entry per message with `message` (the file, which `talk read` takes), `standing` (`held`, `refused-by-filter`, ...), `id`, `role`, `peer`, `kind`, `at`, `reason`, `direction` (`out`, `in` or "") and `mark`, all strings, "" where not known, never the text; nothing held is `[]`, exit 0; a task without a mailbox exits 1 with nothing on standard output. |
 | `porelo talk read TASK ID` | Shows one such message in full, with control and format characters written out. Its `mark` line, and the `from` line after the role the message claims, carry this host's verdict, so an unsigned message never reads as simply from a person. |
 | `porelo talk release TASK ID [--refuse] [--reason]` | Releases it for the next pass, or delivers it despite the filter’s refusal. `--refuse` refuses it for good and tells the sender. |
 | `porelo talk hold TASK PEER [--release] [-p PROJECT]` | Holds a peer's messages for every task of the project, or releases them. How closely a peer is watched is set in [`project.yml`](project-file.md) (`mail.rules`), not here. |
@@ -2049,7 +2091,7 @@ porelo project list [--json]
 porelo project show PROJECT [--json]
 porelo project remove NAME [--dry-run] [--force] [--json]
 porelo project clear NAME [--yes] [--dry-run] [--force]
-porelo project default [list | add ADDRESS [--name=NAME] | remove NAME]
+porelo project default [list [--json] | add ADDRESS [--name=NAME] | remove NAME]
 porelo project secret-known PROJECT PATH:LINE [--repository NAME] [--from BRANCH]
 ```
 
@@ -2202,6 +2244,11 @@ not have.
 `porelo project default remove NAME` refuses the same way, naming the tasks of `default` on it, changes
 nothing and exits 70 while they work on it; for a name `default` does not have it exits 64, wrong use, and names
 what `default` holds.
+
+`porelo project default list --json` answers one array, one entry per repository of `default` in the order they are
+held: `name`, `upstream` (as the printed list shows it), `usable` (false for an entry no task can use) and
+`claimedBy` (the words naming the place that already claims the upstream, or null). An empty `default` answers `[]`,
+exit 0, the hint on standard error; `--json` with `add` or `remove` exits 64.
 
 ### Tools proposals
 
@@ -2359,7 +2406,7 @@ Use `project show` for current review. 77 when the vault is shut and may hold th
 
 `porelo project show PROJECT [--json] [--refresh]`
 
-Answers a project for its members, `not-allowed` for anyone else, or one registered on this machine alone or `default`, from Porelo's settings, its organization fields `null`. Before a project repository is filed, `repositories` has `state` `not-opened` with `names` empty. A stale organization read has `state` `cannot-say` with `names` empty. With a filed repository and a fresh read, `repositories` adds `file_signer`, the login of the admin whose signature makes the file read, `null` while it stands refused: an interface warns before removing, locking or demoting that person, as the file then stands refused until another admin runs `project sign`. `repositories.review` and each of `repositories.names[].review` say the effective setting, `required` or `optional`; an omitted project review is `optional`.
+Answers a project for its members, `not-allowed` for anyone else, or one registered on this machine alone or `default`, from Porelo's settings, its organization fields `null`. Before a project repository is filed, `repositories` has `state` `not-opened` with `names` empty. A stale organization read has `state` `cannot-say` with `names` empty. Every answer carries `repositories.own`, the name of the project's own repository, null for `default`, which has none. With a filed repository and a fresh read, `repositories` adds `file_signer`, the login of the admin whose signature makes the file read, `null` while it stands refused: an interface warns before removing, locking or demoting that person, as the file then stands refused until another admin runs `project sign`. `repositories.review` and each of `repositories.names[].review` say the effective setting, `required` or `optional`; an omitted project review is `optional`.
 
 For an organization project with fewer than two unlocked admins, each `required` review gains `review_waits: "no second admin"` beside it, and the text says in one line, for the whole project or naming the repositories concerned, that this setting cannot be met, so no merge there can be approved, with the `project review` command that changes it.
 

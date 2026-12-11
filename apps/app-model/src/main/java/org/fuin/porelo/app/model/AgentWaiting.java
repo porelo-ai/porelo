@@ -132,6 +132,7 @@ public final class AgentWaiting {
      *     for none.
      * @param session The session its agent was running, recorded so the next start continues it; ""
      *     when none is - and then the next start begins a fresh one.
+     * @param sessionContinued Whether its last start continued a recorded session.
      * @param turn Whether its attached agent rests at its prompt or works.
      */
     public record Derived(
@@ -142,12 +143,21 @@ public final class AgentWaiting {
             Asked asked,
             String askedFrom,
             String session,
+            boolean sessionContinued,
             Turn turn) {
 
         /** What a task nothing could be read about carries. */
         public static final Derived NOTHING =
                 new Derived(
-                        Screen.UNSEEN, "", false, "", Asked.CANNOT_SAY, "", "", Turn.CANNOT_SAY);
+                        Screen.UNSEEN,
+                        "",
+                        false,
+                        "",
+                        Asked.CANNOT_SAY,
+                        "",
+                        "",
+                        false,
+                        Turn.CANNOT_SAY);
     }
 
     /** Waits between two looks at a screen. */
@@ -334,6 +344,7 @@ public final class AgentWaiting {
                 Asked.CANNOT_SAY,
                 "",
                 new TaskSession(context).recorded(container).orElse(""),
+                new TaskSession(context).continued(container),
                 turn(screen, declared, atRest));
     }
 

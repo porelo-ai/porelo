@@ -1,6 +1,10 @@
 package org.fuin.porelo.app.project;
 
 import java.io.PrintWriter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -29,6 +33,13 @@ import picocli.CommandLine.Spec;
                 "Lists the repositories of the project 'default', adds one by address, or takes one out.")
 public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
+    /** What an empty 'default' says: on standard output in print, on standard error with --json. */
+    private static final String EMPTY =
+            "'"
+                    + DefaultProject.NAME
+                    + "' has no repository yet: start a task in a checkout, or"
+                    + " 'porelo project default add <address>'";
+
     @Parameters(
             index = "0",
             arity = "0..1",
@@ -49,6 +60,13 @@ public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.C
             description = "With add: what to call it. Default: after its" + " address.")
     private @Nullable String name;
 
+    @Option(
+            names = "--json",
+            description =
+                    "With list: prints one JSON array, an entry per repository with its name,"
+                            + " upstream, whether a task can use it and what already claims it.")
+    private boolean json;
+
     @Spec private CommandSpec spec;
 
     private PoreloContext context = PoreloContext.UNSET;
@@ -63,14 +81,18 @@ public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.C
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
         final DefaultProject project = new DefaultProject(context);
+        if (json && !"list".equals(action)) {
+            err.println("porelo: --json goes with list only");
+            err.flush();
+            return 64;
+        }
         switch (action) {
             case "list" -> {
+                if (json) {
+                    return listJson(project, out, err);
+                }
                 if (project.entries().isEmpty()) {
-                    out.println(
-                            "'"
-                                    + DefaultProject.NAME
-                                    + "' has no repository yet: start a task in a checkout, or"
-                                    + " 'porelo project default add <address>'");
+                    out.println(EMPTY);
                 }
                 for (final DefaultProject.Entry entry : project.entries()) {
                     if (!project.usableEntries().contains(entry)) {
@@ -195,5 +217,32 @@ public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.C
                 return 64;
             }
         }
+    }
+
+    /** The list as one array, its fields the facts the printed lines give a person. */
+    private int listJson(
+            final DefaultProject project, final PrintWriter out, final PrintWriter err) {
+        final List<DefaultProject.Entry> entries = project.entries();
+        if (entries.isEmpty()) {
+            err.println(EMPTY);
+            err.flush();
+        }
+        final List<DefaultProject.Entry> usable = project.usableEntries();
+        final List<Map<String, @Nullable Object>> rows = new ArrayList<>();
+        for (final DefaultProject.Entry entry : entries) {
+            final boolean fits = usable.contains(entry);
+            // As the printed list: an entry no task can use is claimed by nothing it names.
+            final WorkOrigin.Choice claimed =
+                    fits ? WorkOrigin.placedNaming(context, entry.upstream()) : null;
+            final Map<String, @Nullable Object> row = new LinkedHashMap<>();
+            row.put("name", entry.name());
+            row.put("upstream", entry.upstream());
+            row.put("usable", fits);
+            row.put("claimedBy", claimed == null ? null : claimed.said());
+            rows.add(row);
+        }
+        out.println(org.fuin.porelo.wire.Json.write(rows));
+        out.flush();
+        return 0;
     }
 }

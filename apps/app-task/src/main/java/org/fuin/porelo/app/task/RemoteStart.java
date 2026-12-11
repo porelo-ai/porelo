@@ -190,6 +190,9 @@ final class RemoteStart {
     private final org.fuin.porelo.wire.LimitFactors limits;
     private final Duration validity;
 
+    /** The one answer under {@code --json}, or {@code null} when the host's output is shown. */
+    private @Nullable StartAnswer answer;
+
     /**
      * Constructor for a host no organization pins, the person's settings at their defaults.
      *
@@ -226,6 +229,18 @@ final class RemoteStart {
         this.pin = pin;
         this.validity = validity;
         this.limits = limits;
+    }
+
+    /**
+     * Has a start under {@code --json} answer one object: the host's own, when its standard output
+     * held that one line alone, else a refusal of this machine's.
+     *
+     * @param answering The answer, or {@code null} to show the host's output as it comes.
+     * @return This start.
+     */
+    RemoteStart answering(final @Nullable StartAnswer answering) {
+        this.answer = answering;
+        return this;
     }
 
     /**
@@ -309,6 +324,9 @@ final class RemoteStart {
                                     }
                                 });
         boolean refused = false;
+        final List<String> notCertified = new ArrayList<>();
+        // Under --json: the host's lines kept, at most two, since a second one makes it unreadable.
+        final List<String> kept = new ArrayList<>(2);
         final Writer answer =
                 new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8);
         try (BufferedReader lines =
@@ -318,8 +336,18 @@ final class RemoteStart {
             String line;
             while ((line = line(lines)) != null) {
                 if (asked >= most || !line.startsWith(REQUEST)) {
-                    out.println(printable(line));
-                    out.flush();
+                    if (this.answer == null) {
+                        out.println(printable(line));
+                        out.flush();
+                    } else if (kept.size() < 2) {
+                        kept.add(line);
+                    } else {
+                        // Beyond what is read for the answer: shown to the person as it comes.
+                        synchronized (err) {
+                            err.println(printable(line));
+                            err.flush();
+                        }
+                    }
                     continue;
                 }
                 // Asked as often as the start allows: a request that does not read is refused,
@@ -330,8 +358,10 @@ final class RemoteStart {
                     certificate = certify(request(line), project, task, until);
                 } catch (TaskCertification.Refused ex) {
                     refused = true;
+                    final String said = "porelo: not certified: " + ex.getMessage();
+                    notCertified.add(said);
                     synchronized (err) {
-                        err.println("porelo: not certified: " + ex.getMessage());
+                        err.println(said);
                         err.flush();
                     }
                 }
@@ -353,24 +383,65 @@ final class RemoteStart {
             final int code = process.waitFor();
             errors.join();
             if (pin != null && code == 255 && verificationFailed.get()) {
+                final String said =
+                        "porelo: "
+                                + pin.host()
+                                + " showed another ssh host key than the one your"
+                                + " organization's card of it pins; nothing was trusted and"
+                                + " nothing started. Tell its admins: "
+                                + String.join(", ", pin.admins());
                 synchronized (err) {
-                    err.println(
-                            "porelo: "
-                                    + pin.host()
-                                    + " showed another ssh host key than the one your"
-                                    + " organization's card of it pins; nothing was trusted and"
-                                    + " nothing started. Tell its admins: "
-                                    + String.join(", ", pin.admins()));
+                    err.println(said);
                     err.flush();
                 }
-                return PIN_MISMATCH;
+                return answered(StartRefusal.HOST_KEY_MISMATCH, PIN_MISMATCH, List.of(said));
             }
-            return refused ? 65 : code;
+            if (refused) {
+                return answered(StartRefusal.HOST_NOT_CERTIFIED, 65, notCertified);
+            }
+            return this.answer == null ? code : passedOn(kept, code, err);
         } catch (InterruptedException ex) {
             process.destroy();
             Thread.currentThread().interrupt();
             return 130;
         }
+    }
+
+    /** Answers a refusal of this machine's under {@code --json}; without it, nothing. */
+    private int answered(final StartRefusal reason, final int exit, final List<String> lines) {
+        if (answer != null) {
+            answer.refused(reason, exit, lines);
+        }
+        return exit;
+    }
+
+    /**
+     * Passes on the host's answer under {@code --json}, with its exit code, when its standard
+     * output held one started or refusal object alone and the object agrees with the code - a
+     * started one with 0, a refusal with the non-zero code it names; anything else - more lines, a
+     * line cut, no object - is shown to the person and refused as {@link
+     * StartRefusal#HOST_ANSWER_UNREADABLE}.
+     */
+    private int passedOn(final List<String> kept, final int code, final PrintWriter err) {
+        final StartAnswer answering = java.util.Objects.requireNonNull(answer);
+        if (kept.size() == 1 && StartAnswer.agrees(kept.getFirst(), code)) {
+            answering.passed(kept.getFirst());
+            return code;
+        }
+        final String said =
+                "porelo: the host's start answered no one JSON object alone, so what it did"
+                        + " cannot be told; it exited with "
+                        + code;
+        synchronized (err) {
+            kept.forEach(line -> err.println(printable(line)));
+            err.println(said);
+            err.flush();
+        }
+        answering.refused(
+                StartRefusal.HOST_ANSWER_UNREADABLE,
+                StartRefusal.HOST_ANSWER_UNREADABLE.exitCode(),
+                List.of(said));
+        return StartRefusal.HOST_ANSWER_UNREADABLE.exitCode();
     }
 
     /**

@@ -49,6 +49,7 @@ class TaskRowsTest {
                                 AgentWaiting.Asked.ASKED,
                                 "declared",
                                 "session-1",
+                                true,
                                 AgentWaiting.Turn.CANNOT_SAY))
                 .credentials(Map.of("forge", "example.org"))
                 .grants(

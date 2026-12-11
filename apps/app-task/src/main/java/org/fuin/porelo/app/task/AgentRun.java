@@ -255,6 +255,15 @@ final class AgentRun {
                                         : selected.definition().sessionIds() == null
                                                 ? "a fresh one - this agent does not say how to continue one"
                                                 : "a fresh one")));
+        try {
+            sessions.recordStarted(container, continuing);
+        } catch (java.io.UncheckedIOException ex) {
+            TaskLaunch.warn(
+                    notices,
+                    StartLines.PREFIX
+                            + "could not record whether this run continued a session: "
+                            + ex.getMessage());
+        }
         notices.flush();
 
         final java.util.function.Consumer<String> following = this.runLines;

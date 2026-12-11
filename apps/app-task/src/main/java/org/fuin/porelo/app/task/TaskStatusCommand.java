@@ -527,6 +527,16 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
             final TaskResult.Taken result = task.result();
             if (result != null) report.put("result", result.asMap());
             afterRestart(report, task);
+            // Then every field of the daemon's Task row not named above, under the row's name
+            // and with its value, so status and list never say one fact twice or differently. Its
+            // 'name' is the container, which 'container' says, and 'short' is 'task' again.
+            task.asMap()
+                    .forEach(
+                            (field, value) -> {
+                                if (!ROW_FIELDS_LEFT_OUT.contains(field)) {
+                                    report.putIfAbsent(field, value);
+                                }
+                            });
         }
         // Left out when there is none, so what a program reads of an absent task stays as it was.
         final var usage = new TaskUsage(context).read(name);
@@ -559,6 +569,10 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
             report.put("endedAt", null);
         }
     }
+
+    /** The Task row's fields status leaves out, since another of its fields says each. */
+    private static final java.util.Set<String> ROW_FIELDS_LEFT_OUT =
+            java.util.Set.of("name", "short");
 
     private static @org.jspecify.annotations.Nullable String blankToNull(
             final @org.jspecify.annotations.Nullable String value) {

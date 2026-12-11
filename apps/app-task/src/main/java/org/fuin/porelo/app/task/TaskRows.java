@@ -83,6 +83,7 @@ final class TaskRows {
                                         AgentWaiting.Asked.CANNOT_SAY),
                                 text(row, "askedFrom"),
                                 text(row, "session"),
+                                flag(row, "sessionContinued"),
                                 // The row carries its activity already worked out; the turn
                                 // it came from is not on the wire.
                                 AgentWaiting.Turn.CANNOT_SAY))

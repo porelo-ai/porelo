@@ -51,6 +51,7 @@ class TaskInventoryTaskTest {
                                 AgentWaiting.Asked.CANNOT_SAY,
                                 "from",
                                 "s1",
+                                true,
                                 AgentWaiting.Turn.CANNOT_SAY))
                 .credentials(Map.of("k", "forge.example"))
                 .grants(Map.of("g", Map.of("a", "b")))
@@ -307,6 +308,7 @@ class TaskInventoryTaskTest {
                                 AgentWaiting.Asked.CANNOT_SAY,
                                 "from",
                                 "s1",
+                                true,
                                 AgentWaiting.Turn.CANNOT_SAY));
         assertThat(full.credentials()).as("credentials").isEqualTo(Map.of("k", "forge.example"));
         assertThat(full.grants()).as("grants").isEqualTo(Map.of("g", Map.of("a", "b")));
@@ -418,6 +420,7 @@ class TaskInventoryTaskTest {
                         AgentWaiting.Asked.CANNOT_SAY,
                         "from",
                         "s1",
+                        true,
                         AgentWaiting.Turn.CANNOT_SAY));
         reversed.commit("abc123");
         reversed.repository("backend");

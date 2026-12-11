@@ -368,6 +368,40 @@ class RemoteStartTest {
     }
 
     @Test
+    void underJsonAnotherKeyThanTheOrganizationPinsIsAnsweredAsThisMachinesRefusal()
+            throws Exception {
+        final Path ssh = dir.resolve("mismatch.sh");
+        Files.writeString(ssh, "#!/bin/sh\necho 'Host key verification failed.' >&2\nexit 255\n");
+        ssh.toFile().setExecutable(true);
+        final StringWriter out = new StringWriter();
+
+        final int code =
+                new RemoteStart(
+                                List.of(ssh.toString()),
+                                socket,
+                                new OrganizationHostPin.Pin(
+                                        "build",
+                                        "build.example.org",
+                                        22,
+                                        "ssh-ed25519 AAAA",
+                                        List.of("ada")),
+                                TaskCertification.DEFAULT_VALIDITY,
+                                org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        .answering(new StartAnswer(new PrintWriter(out), null))
+                        .run(
+                                List.of("task", "start", "fix"),
+                                "uc",
+                                "fix",
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(new StringWriter()));
+
+        assertThat(code).isEqualTo(RemoteStart.PIN_MISMATCH);
+        assertThat(out.toString())
+                .startsWith("{\"refused\":\"HOST_KEY_MISMATCH\",\"exit\":77,\"detail\":[\"build")
+                .contains("another ssh host key");
+    }
+
+    @Test
     void anUnpinnedHostsVerificationFailureStaysSshsOwn() throws Exception {
         final Path ssh = dir.resolve("unknown.sh");
         Files.writeString(ssh, "#!/bin/sh\necho 'Host key verification failed.' >&2\nexit 255\n");
@@ -541,6 +575,131 @@ class RemoteStartTest {
         Files.writeString(script, body.toString());
         script.toFile().setExecutable(true);
         return script;
+    }
+
+    /** A host that asks once, then prints the lines given and exits with the code given. */
+    private Path answeringHost(String request, int exit, String... lines) throws Exception {
+        final Path script = dir.resolve("answering-host.sh");
+        final StringBuilder body =
+                new StringBuilder("#!/bin/sh\nprintf '%s\\n' '")
+                        .append(request)
+                        .append("'\nIFS= read -r answer\n");
+        for (final String line : lines) {
+            body.append("printf '%s\\n' '").append(line).append("'\n");
+        }
+        body.append("exit ").append(exit).append('\n');
+        Files.writeString(script, body.toString());
+        script.toFile().setExecutable(true);
+        return script;
+    }
+
+    /** Runs a start on a host under --json; standard output first, then the exit code. */
+    private String underJson(Path host, StringWriter err) throws Exception {
+        final StringWriter out = new StringWriter();
+        final StringWriter shown = new StringWriter();
+        final int code =
+                new RemoteStart(List.of(host.toString()), socket)
+                        .answering(new StartAnswer(new PrintWriter(out), null))
+                        .run(
+                                List.of("task", "start", "fix"),
+                                "uc",
+                                "fix",
+                                new PrintWriter(shown),
+                                new PrintWriter(err));
+        assertThat(shown.toString()).as("nothing of the host's is shown as output").isEmpty();
+        return out + "exit " + code;
+    }
+
+    @Test
+    void underJsonTheHostsOneObjectIsPassedOnUnchangedWithItsExitCode() throws Exception {
+        final String request = principalLine("task:uc:fix", Instant.now().plusSeconds(3600));
+        final String started =
+                "{\"task\":\"porelo-uc_fix\",\"commit\":\"\",\"mode\":\"AGENT\","
+                        + "\"noAgent\":false,\"sidecar\":\"/s/sidecar.json\"}";
+        final String refused =
+                "{\"refused\":\"AGENT_REFUSED\",\"exit\":2,\"detail\":[\"no\"],"
+                        + "\"provider\":\"elsewhere\"}";
+
+        assertThat(underJson(answeringHost(request, 0, started), new StringWriter()))
+                .isEqualTo(started + System.lineSeparator() + "exit 0");
+        assertThat(underJson(answeringHost(request, 2, refused), new StringWriter()))
+                .isEqualTo(refused + System.lineSeparator() + "exit 2");
+    }
+
+    @Test
+    void underJsonAnObjectThatDisagreesWithTheHostsExitIsAnsweredUnreadable() throws Exception {
+        final String request = principalLine("task:uc:fix", Instant.now().plusSeconds(3600));
+        final String started =
+                "{\"task\":\"porelo-uc_fix\",\"commit\":\"\",\"mode\":\"AGENT\","
+                        + "\"noAgent\":false,\"sidecar\":\"/s/sidecar.json\"}";
+
+        for (final Object[] each :
+                List.of(
+                        new Object[] {started, 1},
+                        new Object[] {
+                            "{\"refused\":\"WRONG_USE\",\"exit\":0,\"detail\":[\"x\"]}", 0
+                        },
+                        new Object[] {
+                            "{\"refused\":\"WRONG_USE\",\"exit\":64,\"detail\":[\"x\"]}", 3
+                        })) {
+            final String line = (String) each[0];
+            final int exit = (Integer) each[1];
+
+            final String answered =
+                    underJson(answeringHost(request, exit, line), new StringWriter());
+
+            assertThat(answered)
+                    .as("%s with the host's exit %d", line, exit)
+                    .startsWith("{\"refused\":\"HOST_ANSWER_UNREADABLE\",\"exit\":69,")
+                    .contains("exited with " + exit)
+                    .endsWith("exit 69");
+        }
+    }
+
+    @Test
+    void underJsonAHostThatPrintsMoreThanItsObjectIsAnsweredUnreadable() throws Exception {
+        final String request = principalLine("task:uc:fix", Instant.now().plusSeconds(3600));
+        final String started =
+                "{\"task\":\"porelo-uc_fix\",\"commit\":\"\",\"mode\":\"AGENT\","
+                        + "\"noAgent\":false,\"sidecar\":\"/s/sidecar.json\"}";
+        final StringWriter err = new StringWriter();
+
+        for (final String[] lines :
+                List.of(
+                        new String[] {"building image", started},
+                        new String[] {started, "done"},
+                        new String[] {started.substring(0, 20)},
+                        new String[] {})) {
+            final String answered = underJson(answeringHost(request, 3, lines), err);
+            assertThat(answered).as(String.join("|", lines)).endsWith("exit 69");
+            final Object answer =
+                    org.fuin.porelo.wire.Json.parseExact(
+                            answered.substring(0, answered.lastIndexOf("exit")).strip());
+            assertThat(answer)
+                    .as(String.join("|", lines))
+                    .isInstanceOf(java.util.Map.class)
+                    .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                    .containsEntry("refused", "HOST_ANSWER_UNREADABLE")
+                    .containsEntry("exit", 69L);
+            assertThat(String.valueOf(((java.util.Map<?, ?>) answer).get("detail")))
+                    .as("names the host's exit code")
+                    .contains("exited with 3");
+        }
+        assertThat(err.toString())
+                .as("the host's lines are shown to the person")
+                .contains("building image");
+    }
+
+    @Test
+    void underJsonARequestNotCertifiedHereIsAnsweredAsThisMachinesRefusal() throws Exception {
+        final String request = principalLine("task:uc:other", Instant.now().plusSeconds(3600));
+        final String refused =
+                "{\"refused\":\"CERTIFICATION_REFUSED\",\"exit\":65,\"detail\":[\"x\"]}";
+
+        final String answered = underJson(answeringHost(request, 65, refused), new StringWriter());
+
+        assertThat(answered).startsWith("{\"refused\":\"HOST_NOT_CERTIFIED\",\"exit\":65,");
+        assertThat(answered).contains("not certified: the host asked for").endsWith("exit 65");
     }
 
     private Path host(String request) throws Exception {

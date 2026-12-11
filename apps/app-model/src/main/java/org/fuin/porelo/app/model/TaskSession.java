@@ -36,6 +36,9 @@ public final class TaskSession {
     /** Where an attended task's opening text waits in its state for its session's first start. */
     static final String OPENING = "opening";
 
+    /** Where the session the task's last start continued is kept in its state, "" for none. */
+    static final String CONTINUED = "session-continued";
+
     private final PoreloContext context;
 
     /**
@@ -95,6 +98,64 @@ public final class TaskSession {
     }
 
     /**
+     * Records whether a start of the task's agent continued a session, so a program can ask it
+     * after the start's own line is gone.
+     *
+     * @param container The task's container.
+     * @param continued The session the start continued, or {@code null} for a fresh one.
+     */
+    public void recordStarted(String container, @Nullable String continued) {
+        final Path file = startFile(container);
+        try {
+            Directories.create(file.getParent());
+            // Written on every start, a fresh one too, so an earlier start's answer never stands
+            // for this one.
+            final Path written =
+                    Files.writeString(
+                            file.resolveSibling(file.getFileName() + ".new"),
+                            (continued != null && SessionIds.isId(continued) ? continued : "")
+                                    + "\n",
+                            StandardCharsets.UTF_8);
+            Files.move(
+                    written,
+                    file,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException ex) {
+            // An earlier start's answer must not stand for this one, which could not say its own.
+            try {
+                Files.deleteIfExists(file);
+            } catch (IOException gone) {
+                ex.addSuppressed(gone);
+            }
+            throw new UncheckedIOException("could not record the start of " + container, ex);
+        }
+    }
+
+    /**
+     * Says whether the task's last start continued a session.
+     *
+     * @param container The task's container.
+     * @return {@code true} when it did; {@code false} for a fresh one or none recorded.
+     */
+    public boolean continued(String container) {
+        final Path file = startFile(container);
+        try {
+            return Files.isRegularFile(file)
+                    && SessionIds.isId(Files.readString(file, StandardCharsets.UTF_8).strip());
+        } catch (IOException ex) {
+            // Unreadable says nothing was continued, as a missing record does.
+            return false;
+        }
+    }
+
+    private Path startFile(String container) {
+        // In the task's own state, not beside the session records: that folder is read for the
+        // names of tasks, and the task's state goes with the task.
+        return context.paths().tasks().containerState(container).resolve(CONTINUED);
+    }
+
+    /**
      * Forgets a task's session, as removing the task does.
      *
      * @param container The task's container.
@@ -102,6 +163,7 @@ public final class TaskSession {
     public void forget(String container) {
         try {
             Files.deleteIfExists(file(container));
+            Files.deleteIfExists(startFile(container));
         } catch (IOException ex) {
             throw new UncheckedIOException("could not forget the session of " + container, ex);
         }
@@ -414,6 +476,14 @@ public final class TaskSession {
                                                 profile.effort())));
         if (opening != null) {
             out.println("opening   its prompt, as the session's first turn");
+        }
+        try {
+            recordStarted(container, id);
+        } catch (UncheckedIOException ex) {
+            // Only a program's later question depends on it; the start goes on.
+            out.println(
+                    "porelo: could not record whether this start continued a session: "
+                            + ex.getMessage());
         }
         out.println(
                 "session   "

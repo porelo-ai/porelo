@@ -192,13 +192,14 @@ public class ProjectShowCommand extends OrgReading {
                                                 member.locked()))
                         .toList());
         if (!held.filed()) {
-            answer.put("repositories", repositories("not-opened", List.of()));
+            answer.put("repositories", repositories("not-opened", project, List.of()));
             answer.put("lent", Map.of());
             return answer;
         }
         // Keys read earlier may be of someone removed since: they judge nothing fresh.
         if (reading.stale()) {
-            final Map<String, @Nullable Object> unread = repositories("cannot-say", List.of());
+            final Map<String, @Nullable Object> unread =
+                    repositories("cannot-say", project, List.of());
             unread.put(
                     "why",
                     "the organization's state is the last one kept here ("
@@ -221,7 +222,9 @@ public class ProjectShowCommand extends OrgReading {
                         keys);
         final Project file = read.project();
         final List<Map<String, @Nullable Object>> names = file == null ? List.of() : names(file);
-        final Map<String, @Nullable Object> repositories = repositories(read.state(), names);
+        final Map<String, @Nullable Object> repositories =
+                repositories(
+                        read.state(), file == null ? project : file.ownRepository().name(), names);
         repositories.put("review", file == null ? null : file.review());
         if (!ProjectRepositoryCommand.hasSecondAdmin(members)) {
             reviewWait(repositories);
@@ -271,7 +274,12 @@ public class ProjectShowCommand extends OrgReading {
         answer.put("address", null);
         answer.put("me", null);
         answer.put("members", List.of());
-        final Map<String, @Nullable Object> repositories = repositories("read", names(read));
+        // 'default' has no own repository: its file is written from the repositories added here.
+        final Map<String, @Nullable Object> repositories =
+                repositories(
+                        "read",
+                        DefaultProject.is(project) ? null : read.ownRepository().name(),
+                        names(read));
         repositories.put("review", read.review());
         answer.put("repositories", repositories);
         answer.put("lent", lent(read, machine));
@@ -349,11 +357,23 @@ public class ProjectShowCommand extends OrgReading {
         return row;
     }
 
+    /**
+     * The repositories' part of an answer.
+     *
+     * @param state Whether the file was read.
+     * @param own The project's own repository, named like the project, or {@code null} for a
+     *     project that has none.
+     * @param names The repositories its file names.
+     * @return The part, in the order a program reads it.
+     */
     private static Map<String, @Nullable Object> repositories(
-            final String state, final List<Map<String, @Nullable Object>> names) {
+            final String state,
+            final @Nullable String own,
+            final List<Map<String, @Nullable Object>> names) {
         final Map<String, @Nullable Object> repositories = new LinkedHashMap<>();
         repositories.put("state", state);
         repositories.put("revision", null);
+        repositories.put("own", own);
         repositories.put("names", names);
         return repositories;
     }

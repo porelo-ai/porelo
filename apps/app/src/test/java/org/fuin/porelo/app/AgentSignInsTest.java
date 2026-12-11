@@ -25,6 +25,20 @@ class AgentSignInsTest {
 
     private static final String SECRET = "not-a-real-key-0123456789";
 
+    /** What every row carries, whatever its provider. */
+    private static final String[] DECLARED = {
+        "name",
+        "found_by",
+        "flow",
+        "defaultProvider",
+        "commits",
+        "trailer",
+        "allowedDomains",
+        "refusedDomains",
+        "resume",
+        "subagents"
+    };
+
     private static Map<String, ProviderDefinition> providers() {
         return new ProviderDirectory(List.of(FIXTURES)).all();
     }
@@ -177,7 +191,8 @@ class AgentSignInsTest {
 
         assertThat(rows(report).get(0))
                 .as("a start would have to choose a provider first")
-                .containsOnlyKeys("name", "found_by", "flow");
+                .containsOnlyKeys(DECLARED)
+                .containsEntry("defaultProvider", null);
     }
 
     @Test
@@ -237,7 +252,10 @@ class AgentSignInsTest {
                         true,
                         Optional.of(Map.of()));
 
-        assertThat(rows(report).get(0)).containsOnlyKeys("name", "found_by", "flow");
+        assertThat(rows(report).get(0))
+                .as("what the definition declares, without an entry to sign in under")
+                .containsOnlyKeys(DECLARED)
+                .containsEntry("defaultProvider", "nowhere");
     }
 
     @Test
@@ -278,5 +296,71 @@ class AgentSignInsTest {
                 .as("the printed report")
                 .contains("\"signed_in\":true")
                 .doesNotContain(SECRET);
+    }
+
+    @Test
+    void everyRowCarriesWhatTheDefinitionDeclaresUnderItsOwnNames() {
+        final Map<String, Object> report =
+                AgentSignIns.report(
+                        List.of(
+                                agent(
+                                        "declared",
+                                        """
+                                provider:
+                                  default: provider-a
+                                  dialect: dialect-a
+                                  endpoint: url
+                                allowed_domains:
+                                  - api.example.com
+                                  - auth.example.com
+                                refused_domains:
+                                  - telemetry.example.com
+                                commit_trailer:
+                                  arguments: ["/usr/local/bin/example-trailer", "--lines"]
+                                session:
+                                  supports_resume: true
+                                  resume_flag: "--resume"
+                                subagents: count
+                                """),
+                                agent("plain", "")),
+                        providers(),
+                        false,
+                        Optional.empty());
+
+        final Map<String, Object> declared = rows(report).get(0);
+        assertThat(declared)
+                .as("the executable is found_by, never a second field")
+                .containsEntry("found_by", "/usr/share/porelo/agents.d/declared")
+                .doesNotContainKey("executable")
+                .containsEntry("defaultProvider", "provider-a")
+                .containsEntry("commits", Map.of("name", "Example", "email", "noreply@example.com"))
+                .containsEntry("trailer", List.of("/usr/local/bin/example-trailer", "--lines"))
+                .containsEntry("allowedDomains", List.of("api.example.com", "auth.example.com"))
+                .containsEntry("refusedDomains", List.of("telemetry.example.com"))
+                .containsEntry("resume", true)
+                .containsEntry("subagents", "COUNT");
+        final Map<String, Object> plain = rows(report).get(1);
+        assertThat(plain)
+                .as("an agent declaring none of them: no provider, no trailer, no resume")
+                .containsEntry("defaultProvider", null)
+                .containsEntry("trailer", null)
+                .containsEntry("allowedDomains", List.of())
+                .containsEntry("refusedDomains", List.of())
+                .containsEntry("resume", false)
+                .containsEntry("subagents", "OFF");
+        assertThat(org.fuin.porelo.wire.Json.write(report))
+                .as("a null field is written, not left out")
+                .contains("\"defaultProvider\":null")
+                .contains("\"trailer\":null");
+    }
+
+    @Test
+    void noAgentInstalledAnswersAnEmptyListInTheSameEnvelope() {
+        final Map<String, Object> report =
+                AgentSignIns.report(List.of(), providers(), false, Optional.empty());
+
+        assertThat(report).containsOnlyKeys("vault", "agents").containsEntry("agents", List.of());
+        assertThat(org.fuin.porelo.wire.Json.write(report))
+                .isEqualTo("{\"vault\":\"none\",\"agents\":[]}");
     }
 }

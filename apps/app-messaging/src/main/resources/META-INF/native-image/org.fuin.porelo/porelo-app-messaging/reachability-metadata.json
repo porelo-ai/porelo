@@ -59,6 +59,9 @@
           "name": "container"
         },
         {
+          "name": "json"
+        },
+        {
           "name": "spec"
         }
       ],

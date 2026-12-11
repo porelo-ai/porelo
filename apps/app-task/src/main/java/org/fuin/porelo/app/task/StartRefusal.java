@@ -216,7 +216,28 @@ public enum StartRefusal {
      * A given file could not be screened: the message filter could not judge it or could not be
      * reached, so the start is refused before anything is made.
      */
-    GIVEN_UNSCREENED(69);
+    GIVEN_UNSCREENED(69),
+
+    /**
+     * The checkout already has tasks of the project and nobody said which to go into, so nothing
+     * was started; each is named, to be started or attached by name.
+     */
+    TASK_NOT_CHOSEN(75),
+
+    /**
+     * A start on a host under {@code --json} did not answer one started or refusal object alone, so
+     * what it did cannot be told; its line names the host's exit code.
+     */
+    HOST_ANSWER_UNREADABLE(69),
+
+    /** The host asked for a certificate this machine does not give, so nothing was certified. */
+    HOST_NOT_CERTIFIED(65),
+
+    /**
+     * The host showed another ssh host key than the organization's card of it pins; nothing was
+     * trusted and nothing started.
+     */
+    HOST_KEY_MISMATCH(77);
 
     private final int exitCode;
 

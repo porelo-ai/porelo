@@ -2,7 +2,9 @@ package org.fuin.porelo.app.messaging;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -11,6 +13,7 @@ import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.TaskTarget;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
@@ -30,6 +33,13 @@ public class TalkHeldCommand implements Callable<Integer>, PoreloFactory.Context
 
     @Parameters(index = "0", paramLabel = "<task>", description = "Container name of the task.")
     private String container;
+
+    @Option(
+            names = "--json",
+            description =
+                    "Prints one JSON array, an entry per message with where it stands and why,"
+                            + " never what it says.")
+    private boolean json;
 
     @Spec private CommandSpec spec;
 
@@ -52,6 +62,13 @@ public class TalkHeldCommand implements Callable<Integer>, PoreloFactory.Context
             return 1;
         }
         final List<MessageRead.Held> listed = new MessageRead().list(mailbox);
+        if (json) {
+            out.println(
+                    org.fuin.porelo.wire.Json.write(
+                            listed.stream().map(TalkHeldCommand::entry).toList()));
+            out.flush();
+            return 0;
+        }
         if (listed.isEmpty()) {
             out.println("nothing held");
         }
@@ -71,5 +88,21 @@ public class TalkHeldCommand implements Callable<Integer>, PoreloFactory.Context
         }
         out.flush();
         return 0;
+    }
+
+    /** One held message as a program reads it: every field but its text. */
+    private static Map<String, Object> entry(final MessageRead.Held held) {
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("message", held.message());
+        entry.put("standing", held.standing());
+        entry.put("id", held.id());
+        entry.put("role", held.role());
+        entry.put("peer", held.peer());
+        entry.put("kind", held.kind());
+        entry.put("at", held.at());
+        entry.put("reason", held.reason());
+        entry.put("direction", held.direction());
+        entry.put("mark", held.mark());
+        return entry;
     }
 }

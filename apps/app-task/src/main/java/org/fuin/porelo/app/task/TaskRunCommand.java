@@ -431,7 +431,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             names = "--certify-stdin",
             hidden = true,
             description =
-                    "Asks for the task's certificate on standard output and reads it from standard input.")
+                    "Asks for the task's certificate on standard output and reads it from standard"
+                            + " input. Under --json its request lines share standard output with"
+                            + " the one answer, ahead of it; a start on a host reads them there.")
     private boolean certifyStdin;
 
     @Option(
@@ -462,8 +464,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     @Option(
             names = "--json",
             description =
-                    "Once the task stands, prints one JSON object: task, commit, mode and noAgent."
-                            + " Only with --detach.")
+                    "Prints one JSON object on standard output: once the task stands task, commit,"
+                            + " mode, noAgent and sidecar; for a refused start refused, exit, detail"
+                            + " and, for AGENT_REFUSED, provider. Only with --detach.")
     private boolean json;
 
     @Option(
@@ -485,6 +488,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     /** Told why each start this command refuses itself is refused, once it has said so. */
     private java.util.function.Consumer<StartRefusal> refusals = reason -> {};
 
+    /** The one answer under {@code --json}, made once for every try of the start. */
+    private @Nullable StartAnswer jsonAnswer;
+
     @Spec private CommandSpec spec;
 
     /** Whether a person is at a terminal; a test says so, since it has none. */
@@ -494,6 +500,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      * Where a start with no project named looks; a test has no directory of its own to stand in.
      */
     Path standing = Path.of(".");
+
+    /** Takes an organization's project anew before a start; a test refuses it. */
+    java.util.function.Function<PoreloContext, TaskStarting> starting = TaskStarting::of;
+
+    /** Reads the organization whose card may pin a host; a test answers it. */
+    OrganizationHostPin.Reader organization = OrganizationHostPin.ORGANIZATION;
 
     /** Who asks a build-tool plugin what a repository needs. */
     EcosystemDetector detector = EcosystemDetector.INSTALLED;
@@ -670,7 +682,75 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         answer.put("commit", pin == null ? "" : pin.head());
         answer.put("mode", mode().name());
         answer.put("noAgent", noAgent);
+        // The file the printed sidecar line names, in the task's state folder.
+        answer.put(
+                "sidecar",
+                context.paths()
+                        .tasks()
+                        .containerState(container)
+                        .resolve("sidecar.json")
+                        .toString());
         return answer;
+    }
+
+    /**
+     * The one answer under {@code --json}, or {@code null} without it.
+     *
+     * @return The answer, the same for every try of the start.
+     */
+    private @Nullable StartAnswer jsonAnswer() {
+        if (!json) {
+            return null;
+        }
+        if (jsonAnswer == null) {
+            jsonAnswer = new StartAnswer(spec.commandLine().getOut(), providerName);
+        }
+        return jsonAnswer;
+    }
+
+    /**
+     * Where a line for a person goes: standard output, or under {@code --json} standard error,
+     * since standard output holds the one answer alone.
+     */
+    private PrintWriter said() {
+        return json ? spec.commandLine().getErr() : spec.commandLine().getOut();
+    }
+
+    /**
+     * Answers, under {@code --json}, an agent's run that ended otherwise than well as a failed
+     * command, unless its refusal was answered already; without it, nothing.
+     *
+     * @param container The task's container, which stands.
+     * @param code The run's exit code, answered as it is.
+     * @return {@code code}.
+     */
+    int ranUnderJson(final String container, final int code) {
+        final StartAnswer answering = jsonAnswer();
+        if (answering != null
+                && !answering.given()
+                && code == StartRefusal.COMMAND_FAILED.exitCode()) {
+            answering.ranBadly(
+                    container,
+                    code,
+                    java.util.List.of("the agent's run ended otherwise than well"));
+            lastRefusal = StartRefusal.COMMAND_FAILED;
+        }
+        return code;
+    }
+
+    /**
+     * Answers a started task under {@code --json}; without it, nothing.
+     *
+     * @param container The task's container.
+     * @param code The start's exit code, answered as it is.
+     * @return {@code code}.
+     */
+    private int answeredStarted(final String container, final int code) {
+        final StartAnswer answering = jsonAnswer();
+        if (answering != null && code == 0) {
+            answering.started(started(container));
+        }
+        return code;
     }
 
     /**
@@ -789,38 +869,37 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     private int onHost(final PrintWriter out, final PrintWriter err) {
         final String refused = hostRefusal();
         if (refused != null) {
-            err.println("porelo: " + refused);
-            err.flush();
             // --host is this command's own option; the start never sees it.
-            return 64;
+            return refused(err, StartRefusal.WRONG_USE, refused);
         }
         final java.nio.file.Path agent = RemoteStart.agent(context);
         if (agent == null) {
-            err.println(
-                    "porelo: --host certifies the task's key with your agent: run it on your own"
+            // --host is this command's own option; the start never sees it.
+            return refused(
+                    err,
+                    StartRefusal.WRONG_USE,
+                    "--host certifies the task's key with your agent: run it on your own"
                             + " computer, where your card's key is in your ssh-agent; none is"
                             + " running here");
-            err.flush();
-            // --host is this command's own option; the start never sees it.
-            return 64;
         }
         final java.util.List<String> arguments = hostArguments(spec);
         final String destination = java.util.Objects.requireNonNull(host);
         final OrganizationHostPin.@Nullable Pin pin;
         try {
-            pin =
-                    OrganizationHostPin.choose(
-                            destination, OrganizationHostPin.ORGANIZATION.read(context));
+            pin = OrganizationHostPin.choose(destination, organization.read(context));
         } catch (OrganizationHostPin.Refused ex) {
-            err.println("porelo: " + ex.getMessage());
-            err.flush();
-            return ex.code();
+            // The organization's card of the host refuses it, with its own code.
+            return refused(
+                    err,
+                    StartRefusal.ORGANIZATION_REFUSED,
+                    ex.code(),
+                    String.valueOf(ex.getMessage()));
         } catch (java.io.IOException ex) {
-            err.println(
-                    "porelo: your organization could not be read; check it with porelo org --json");
-            err.flush();
             // --host runs on another machine; the start never sees it.
-            return 69;
+            return refused(
+                    err,
+                    StartRefusal.ORGANIZATION_REFUSED,
+                    "your organization could not be read; check it with porelo org --json");
         }
         try (RemoteStart.Connection connection =
                 RemoteStart.connection(context, destination, pin)) {
@@ -830,12 +909,14 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             pin,
                             TaskCertification.validity(context),
                             context.limits())
+                    .answering(jsonAnswer())
                     .run(arguments, java.util.Objects.requireNonNull(projectName), task, out, err);
         } catch (java.io.IOException ex) {
-            err.println("porelo: could not reach " + host + ": " + ex.getMessage());
-            err.flush();
             // --host runs on another machine; the start never sees it.
-            return 69;
+            return refused(
+                    err,
+                    StartRefusal.HOST_UNREACHABLE,
+                    "could not reach " + host + ": " + ex.getMessage());
         }
     }
 
@@ -894,8 +975,38 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         return started(this::startOnceOrRefused, context.limits());
     }
 
-    /** One start, a run that could not begin at its pull request refusing it. */
+    /**
+     * One start, a run that could not begin at its pull request refusing it. Under {@code --json} a
+     * start that ended otherwise than well without its answer is answered by the refusal it said
+     * last, or as a start that failed.
+     */
     private int startOnceOrRefused() {
+        return oneTry(this::startOnceOrSaid);
+    }
+
+    /**
+     * Runs one try of the start and answers it under {@code --json} as {@link #startOnceOrRefused}
+     * says.
+     *
+     * @param start The try.
+     * @return Its exit code.
+     */
+    int oneTry(final java.util.function.IntSupplier start) {
+        // A try is answered by its own refusal, never by one an earlier try said.
+        lastRefusal = null;
+        final int code = start.getAsInt();
+        final StartAnswer answering = jsonAnswer();
+        if (answering != null && code != 0 && code != TaskLaunch.RETRY && !answering.given()) {
+            new PrintedNotices(spec.commandLine().getErr(), spec.commandLine().getErr(), answering)
+                    .refused(lastRefusal == null ? StartRefusal.START_FAILED : lastRefusal, code);
+        }
+        return code;
+    }
+
+    /** The reason of the last refusal this command said or was told, for its answer. */
+    @Nullable StartRefusal lastRefusal;
+
+    private int startOnceOrSaid() {
         try {
             return startOnce();
         } catch (NoAgent noAgent) {
@@ -945,7 +1056,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         final TaskNames.Chosen chosen = TaskNames.choose(context, project, repository);
         // Once: a start the person answered with another way runs this again for the same name.
         if (chosen.note() != null && !chosen.note().equals(nameNoteSaid)) {
-            spec.commandLine().getOut().println(chosen.note());
+            said().println(chosen.note());
             nameNoteSaid = chosen.note();
         }
         return chosen.name();
@@ -970,12 +1081,58 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             final StartRefusal reason,
             final @Nullable String detail,
             final boolean nothingCreated) {
-        new PrintedNotices(err, err)
+        new PrintedNotices(err, err, jsonAnswer())
                 .ended(
                         new StartResult.Refused(
                                 reason, java.util.List.of(String.valueOf(detail)), nothingCreated));
+        lastRefusal = reason;
         refusals.accept(reason);
         return reason.exitCode();
+    }
+
+    /**
+     * Says a refusal whose exit code is not its reason's own, as an organization's refusal carries
+     * the organization's code: printed as {@link #refused(PrintWriter, StartRefusal, String)}
+     * prints it, and answered under {@code --json} with that code.
+     *
+     * @param err Where it goes.
+     * @param reason Why.
+     * @param exit The exit code.
+     * @param detail What a person is told, without Porelo's prefix.
+     * @return {@code exit}.
+     */
+    private int refused(
+            final PrintWriter err, final StartRefusal reason, final int exit, final String detail) {
+        final java.util.List<String> lines =
+                StartLines.lines(new StartResult.Refused(reason, java.util.List.of(detail), false));
+        lines.forEach(err::println);
+        err.flush();
+        final StartAnswer answering = jsonAnswer();
+        if (answering != null) {
+            answering.refused(reason, exit, lines);
+        }
+        lastRefusal = reason;
+        refusals.accept(reason);
+        return exit;
+    }
+
+    /**
+     * Answers, under {@code --json}, a refusal this command said in words of its own or not at all;
+     * without it, nothing is added to what was said.
+     *
+     * @param reason Why.
+     * @param exit The exit code.
+     * @param lines What a person was told, or a line that names it where nothing was said.
+     * @return {@code exit}.
+     */
+    private int answeredRefusal(
+            final StartRefusal reason, final int exit, final java.util.List<String> lines) {
+        final StartAnswer answering = jsonAnswer();
+        if (answering != null) {
+            answering.refused(reason, exit, lines);
+        }
+        lastRefusal = reason;
+        return exit;
     }
 
     /** The reason of a start's parts-and-place refusal, by the exit code it carries. */
@@ -1013,8 +1170,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         // A start the launch refused, at its container's gate too, is told by its reason as one
         // this command refuses itself: its code alone does not tell one reason from another.
         if (result instanceof StartResult.Refused refusal) {
+            lastRefusal = refusal.reason();
             refusals.accept(refusal.reason());
         } else if (result instanceof StartResult.Failed failure) {
+            lastRefusal = failure.reason();
             refusals.accept(failure.reason());
         }
         final int code = result.exitCode();
@@ -1096,7 +1255,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      */
     private int nothingStarted(final java.util.List<TaskTarget.CheckoutTask> started) {
         final PrintWriter err = spec.commandLine().getErr();
-        err.println(
+        final java.util.List<String> lines = new java.util.ArrayList<>();
+        lines.add(
                 "porelo: nothing started: this checkout has "
                         + (started.size() == 1 ? "a task" : "tasks")
                         + " already; go into "
@@ -1104,13 +1264,15 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         + " by name, or give a new name to start another:");
         started.forEach(
                 each ->
-                        err.println(
+                        lines.add(
                                 "  porelo task "
                                         + (each.running() ? "attach " : "start ")
                                         + each.task()));
+        lines.forEach(err::println);
         err.flush();
         // The command's own answer to its own question about this checkout's tasks.
-        return 75;
+        return answeredRefusal(
+                StartRefusal.TASK_NOT_CHOSEN, StartRefusal.TASK_NOT_CHOSEN.exitCode(), lines);
     }
 
     /**
@@ -1254,7 +1416,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         // standard error, where a person still reads it.
         final PrintWriter out = json ? err : answer;
         // What the start says goes through one printer, whichever part of it says it.
-        final PrintedNotices notices = new PrintedNotices(out, err);
+        final PrintedNotices notices = new PrintedNotices(out, err, jsonAnswer());
         // The checks up to the first question to the person stay here, though the start makes some
         // of them too: it runs only after the questions, and a refused option must not be answered
         // by one, nor by a project taken or a name written first.
@@ -1264,6 +1426,15 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     err,
                     StartRefusal.WRONG_USE,
                     "--json answers a detached start only; add --detach");
+        }
+        if (json && (restarted || dryRun)) {
+            // --json answers one task that stands; neither of these makes one.
+            return refused(
+                    err,
+                    StartRefusal.WRONG_USE,
+                    "--json answers the start of one task, which "
+                            + (restarted ? "--restarted" : "--dry-run")
+                            + " makes none of; leave it out");
         }
         final java.util.Optional<String> badShort =
                 org.fuin.porelo.core.project.ShortName.refusal(shortName);
@@ -1442,9 +1613,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     // without its project named.
                     projectName = existing.project();
                     task = new TaskIdentities(context).taskOf(existing.name(), projectName);
-                    spec.commandLine()
-                            .getOut()
-                            .println(
+                    said().println(
                                     "project        "
                                             + projectName
                                             + " - that of the task "
@@ -1469,7 +1638,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     if (repository == null && !allRepositories) {
                         repository = choice.repository();
                     }
-                    spec.commandLine().getOut().println("project        " + choice.said());
+                    said().println("project        " + choice.said());
                 }
             }
             // A name, not a path: which project a task belongs to must not depend on which
@@ -1478,19 +1647,20 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             // project
             // reads it anew.
             try {
-                TaskStarting.of(context).take(projectName);
+                starting.apply(context).take(projectName);
             } catch (final ProjectTaking.Refused ex) {
-                err.println("porelo: " + ex.reason() + ": " + ex.getMessage());
-                err.flush();
-                return ex.code();
+                // The organization's refusal, with the organization's own code.
+                return refused(
+                        err,
+                        StartRefusal.ORGANIZATION_REFUSED,
+                        ex.code(),
+                        ex.reason() + ": " + ex.getMessage());
             }
             projectFile = ProjectSource.require(context, projectName);
             if (allRepositories && !spec.commandLine().getParseResult().hasMatchedPositional(0)) {
                 // Named for what it reads, or the next free name: never a task on one of them.
                 task = named(projectName, TaskLaunch.ALL_REPOSITORIES_TASK);
-                spec.commandLine()
-                        .getOut()
-                        .println(
+                said().println(
                                 "task           "
                                         + task
                                         + " - reads every repository; give a name to choose another");
@@ -1524,8 +1694,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                     new Offer(Offer.Asker.terminal(), noInput, yes, err));
                     if (repository == null) {
                         // The person's answer to a question the start never asks: nothing chosen,
-                        // ended as the checkout-task question ends when nothing is picked.
-                        return StartRefusal.WRONG_USE.exitCode();
+                        // ended as the checkout-task question ends when nothing is picked. What the
+                        // question said stays all a person reads; a program is told it in a line.
+                        return answeredRefusal(
+                                StartRefusal.WRONG_USE,
+                                StartRefusal.WRONG_USE.exitCode(),
+                                java.util.List.of("no repository chosen, so nothing was started"));
                     }
                 }
             }
@@ -1574,25 +1748,19 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     }
                     if (taken.isPresent()) {
                         task = taken.get().task();
-                        spec.commandLine()
-                                .getOut()
-                                .println(
+                        said().println(
                                         "task           "
                                                 + task
                                                 + " - the one started from this checkout, as"
                                                 + " chosen");
                     } else {
                         task = named(projectName, repository);
-                        spec.commandLine()
-                                .getOut()
-                                .println("task           " + task + " - a new one, as chosen");
+                        said().println("task           " + task + " - a new one, as chosen");
                     }
                 } else {
                     task = named(projectName, repository);
                     if (certifiedAhead == null || certifiedAhead.isEmpty()) {
-                        spec.commandLine()
-                                .getOut()
-                                .println(
+                        said().println(
                                         "task           "
                                                 + task
                                                 + " - named after its repository; give a name to choose another");
@@ -1804,7 +1972,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     new java.io.BufferedReader(
                             new java.io.InputStreamReader(
                                     System.in, java.nio.charset.StandardCharsets.UTF_8)),
-                    out);
+                    // Its request is a line the person's machine answers, on standard output
+                    // under --json too, where a host start reads it.
+                    answer);
         }
         final TaskLaunch launch =
                 new TaskLaunch(
@@ -1837,16 +2007,26 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 return intoRunning(existing.container(), existing.project(), out, err);
             }
             if (existing.code() != 0) {
+                // Its refusal was said as notices before it ended; under --json it is answered.
+                if (existing.reason() != null) {
+                    lastRefusal = existing.reason();
+                    notices.refused(existing.reason(), existing.code());
+                }
                 return existing.code();
             }
             if (prompt != null) {
                 // Brought back with a prompt: run it, continuing the conversation where the agent
                 // can.
-                return runEnded(
-                        launch.runAgentInExisting(
+                return answeredStarted(
+                        existing.container(),
+                        ranUnderJson(
                                 existing.container(),
-                                (agent, container) -> render(agent, container, out, err),
-                                notices));
+                                runEnded(
+                                        launch.runAgentInExisting(
+                                                existing.container(),
+                                                (agent, container) ->
+                                                        render(agent, container, out, err),
+                                                notices))));
             }
             // Found up with its run ended, an unattended task given no prompt runs from its inbox
             // as a detached start does: nobody goes into it.
@@ -1854,13 +2034,18 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 if (launch.continuesFromInbox(existing.container())) {
                     // Unattended and started again with no prompt: its session goes on with what
                     // waits in its inbox, not with its first prompt, which would redo the task.
-                    return runEnded(
-                            launch.runAgentFromInbox(
+                    return answeredStarted(
+                            existing.container(),
+                            ranUnderJson(
                                     existing.container(),
-                                    (agent, container) -> render(agent, container, out, err),
-                                    notices));
+                                    runEnded(
+                                            launch.runAgentFromInbox(
+                                                    existing.container(),
+                                                    (agent, container) ->
+                                                            render(agent, container, out, err),
+                                                    notices))));
                 }
-                return existing.code();
+                return answeredStarted(existing.container(), existing.code());
             }
             // An agent task whose session is gone starts its agent again, continuing where it can.
             final String agent;
@@ -1925,7 +2110,13 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                 // kept at its run's end, or removed with its log under --rm.
                                 final int ended =
                                         launch.promptEnded(running.container(), code, notices);
-                                return ended == 0 ? 0 : StartRefusal.COMMAND_FAILED.exitCode();
+                                return answeredStarted(
+                                        running.container(),
+                                        ranUnderJson(
+                                                running.container(),
+                                                ended == 0
+                                                        ? 0
+                                                        : StartRefusal.COMMAND_FAILED.exitCode()));
                             }
 
                             if (detach) {
@@ -1933,11 +2124,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                 // path impossible to drive from a script or a test. This is the
                                 // seam for both.
                                 if (json) {
-                                    answer.println(
-                                            org.fuin.porelo.wire.Json.write(
-                                                    started(running.container())));
-                                    answer.flush();
-                                    return 0;
+                                    return answeredStarted(running.container(), 0);
                                 }
                                 out.println("attached  no");
                                 out.flush();

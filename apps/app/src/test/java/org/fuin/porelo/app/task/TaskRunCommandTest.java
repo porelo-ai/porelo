@@ -1906,6 +1906,9 @@ public class TaskRunCommandTest {
         runner.answering("ps", String.join("\n", complete) + "\n");
     }
 
+    /** What a test sets on the start command before it runs; nothing by default. */
+    private java.util.function.Consumer<TaskRunCommand> startSet = start -> {};
+
     /** What the message filter says of a given file, where a test sets it; accepts everything. */
     private GivenScreen.Filter givenFilter = (peer, text) -> java.util.Optional.empty();
 
@@ -1917,6 +1920,13 @@ public class TaskRunCommandTest {
                         cmd.getSubcommands().get("task").getSubcommands().get("start").getCommand())
                 .refusingTo(refusedWith::add)
                 .screeningGivenBy(givenFilter);
+        startSet.accept(
+                (TaskRunCommand)
+                        cmd.getSubcommands()
+                                .get("task")
+                                .getSubcommands()
+                                .get("start")
+                                .getCommand());
         final RunPlace checked = checkedPlace;
         if (checked != null) {
             // The forge's reading of a place is measured by the check's own tests.
@@ -13234,6 +13244,471 @@ public class TaskRunCommandTest {
                 .startsWith("{\"task\":\"porelo-")
                 .doesNotContain("\n")
                 .contains("\"mode\":\"SHELL\"", "\"noAgent\":true");
+    }
+
+    /** The one JSON object a start answered on standard output, failing when there is more. */
+    private java.util.Map<?, ?> jsonAnswer() {
+        final String answered = out.toString();
+        assertThat(answered.lines().toList())
+                .as("one line alone on standard output; error: %s", err)
+                .hasSize(1);
+        return (java.util.Map<?, ?>) org.fuin.porelo.wire.Json.parseExact(answered.strip());
+    }
+
+    /** Checks a refusal object: its name, its exit code and its first line without the prefix. */
+    private void refusalAnswered(
+            final StartRefusal reason, final int code, final int exit, final String firstLine) {
+        assertThat(code).as("the exit code without --json: %s", err).isEqualTo(exit);
+        final java.util.Map<?, ?> answer = jsonAnswer();
+        assertThat(answer.get("refused")).as("refused").isEqualTo(reason.name());
+        assertThat(answer.get("exit")).as("exit").isEqualTo((long) exit);
+        assertThat(answer.get("detail")).as("detail").isInstanceOf(List.class);
+        final List<?> detail = (List<?>) answer.get("detail");
+        assertThat(detail).as("detail").isNotEmpty();
+        assertThat(String.valueOf(detail.getFirst()))
+                .as("detail, without the prefix")
+                .startsWith(firstLine);
+        assertThat(err.toString())
+                .as("the person still reads the refusal")
+                .contains("porelo: " + firstLine);
+    }
+
+    @Test
+    void aDetachedJsonAnswerNamesTheSidecarFileThePrintedLineNames(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = countingContext(dir);
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--no-gate",
+                        "--no-agent",
+                        "--detach",
+                        "--json");
+
+        assertThat(code).as("started: %s", err).isZero();
+        final java.util.Map<?, ?> answer = jsonAnswer();
+        final String container = String.valueOf(answer.get("task"));
+        final String sidecar =
+                context.paths()
+                        .tasks()
+                        .containerState(container)
+                        .resolve("sidecar.json")
+                        .toString();
+        assertThat(answer.get("sidecar")).as("sidecar").isEqualTo(sidecar);
+        assertThat(err.toString())
+                .as("the printed line, on standard error under --json, names the same")
+                .contains("sidecar   " + sidecar);
+    }
+
+    @Test
+    void aRefusedDetachedStartUnderJsonAnswersOneRefusalObjectAlone(@TempDir Path dir)
+            throws IOException {
+        final int code =
+                execute(
+                        context(dir, true),
+                        "task",
+                        "start",
+                        "--no-agent",
+                        "--agent=stub",
+                        "--detach",
+                        "--json",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        refusalAnswered(StartRefusal.WRONG_USE, code, 64, "--no-agent starts no agent");
+        assertThat(jsonAnswer().containsKey("provider"))
+                .as("provider only for AGENT_REFUSED")
+                .isFalse();
+    }
+
+    @Test
+    void theOptionsCheckRefusesUnderJsonWithTheSameObject(@TempDir Path dir) throws IOException {
+        final int code =
+                execute(
+                        context(dir, true),
+                        "task",
+                        "start",
+                        "--no-agent",
+                        "--json",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        refusalAnswered(
+                StartRefusal.WRONG_USE,
+                code,
+                64,
+                "--json answers a detached start only; add --detach");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--restarted", "--dry-run"})
+    void jsonIsRefusedWithAStartThatMakesNoTask(String option, @TempDir Path dir)
+            throws IOException {
+        final int code =
+                execute(
+                        context(dir, true),
+                        "task",
+                        "start",
+                        "--no-agent",
+                        "--detach",
+                        "--json",
+                        option);
+
+        refusalAnswered(
+                StartRefusal.WRONG_USE, code, 64, "--json answers the start of one task, which");
+    }
+
+    @Test
+    void aModelTheLaunchRefusesIsAnsweredAsAgentRefusedWithoutAProvider(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = modelContext(dir, true);
+
+        final int code =
+                echoingStart(context, dir, MINIMAL, "--model=two words", "--detach", "--json");
+
+        assertThat(code).as("refused: %s", err).isEqualTo(2);
+        final java.util.Map<?, ?> answer = jsonAnswer();
+        assertThat(answer.get("refused")).as("refused").isEqualTo("AGENT_REFUSED");
+        assertThat(answer.get("exit")).as("exit").isEqualTo(2L);
+        assertThat((List<?>) answer.get("detail")).as("detail").isNotEmpty();
+        assertThat(answer.containsKey("provider")).as("no provider named").isFalse();
+    }
+
+    @Test
+    void aProviderTheAgentRefusesIsAnsweredNamingIt(@TempDir Path dir) throws IOException {
+        final PoreloContext context = modelContext(dir, true);
+        final Path definition = context.paths().xdg().data().resolve("adapters/preview.yaml");
+        Files.writeString(
+                definition,
+                Files.readString(definition)
+                        .replace("dialect: preview", "dialect: native\n  knows: [preview]"));
+        Files.writeString(
+                context.paths().xdg().data().resolve("providers/elsewhere.yaml"),
+                """
+                name: elsewhere
+                upstream: https://provider.example.org
+                dialects: { preview: "" }
+                """);
+
+        final int code =
+                echoingStart(
+                        context, dir, MINIMAL, "--provider", "elsewhere", "--detach", "--json");
+
+        assertThat(code).as("refused: %s", err).isEqualTo(2);
+        final java.util.Map<?, ?> answer = jsonAnswer();
+        assertThat(answer.get("refused")).as("refused").isEqualTo("AGENT_REFUSED");
+        assertThat(answer.get("exit")).as("exit").isEqualTo(2L);
+        assertThat(answer.get("provider")).as("provider").isEqualTo("elsewhere");
+    }
+
+    @Test
+    void anOrganizationsRefusalToTakeTheProjectIsAnsweredWithItsOwnCode(@TempDir Path dir)
+            throws IOException {
+        startSet =
+                start ->
+                        start.starting =
+                                context ->
+                                        new TaskStarting(
+                                                new TaskStarting.Parts() {
+                                                    @Override
+                                                    public void take(final String project)
+                                                            throws ProjectTaking.Refused {
+                                                        throw new ProjectTaking.Refused(
+                                                                78,
+                                                                "no-conversation",
+                                                                "uc is not started: no conversation");
+                                                    }
+
+                                                    @Override
+                                                    public String unknownHost(
+                                                            final Path projectFile,
+                                                            final String repository,
+                                                            final String upstream) {
+                                                        return null;
+                                                    }
+
+                                                    @Override
+                                                    public String undeclared(
+                                                            final Path projectFile,
+                                                            final java.util.Map<String, String>
+                                                                    credentials) {
+                                                        return null;
+                                                    }
+                                                });
+
+        final int code =
+                execute(
+                        context(dir, true),
+                        "task",
+                        "start",
+                        "--no-agent",
+                        "--detach",
+                        "--json",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        refusalAnswered(
+                StartRefusal.ORGANIZATION_REFUSED,
+                code,
+                78,
+                "no-conversation: uc is not started: no conversation");
+    }
+
+    @Test
+    void aCheckoutTaskNobodyChoseIsAnsweredUnderJson(@TempDir Path dir) throws IOException {
+        firstStartOrigin = null;
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+        firstStartAt(context(dir, true), checkout, true, "y", "--attach", "shell", "--detach");
+        out.getBuffer().setLength(0);
+        err.getBuffer().setLength(0);
+        runner.answering("ps", SHOP_TASK);
+
+        final int code =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        false,
+                        "y",
+                        "--attach",
+                        "shell",
+                        "--detach",
+                        "--json");
+
+        refusalAnswered(
+                StartRefusal.TASK_NOT_CHOSEN,
+                code,
+                75,
+                "nothing started: this checkout has a task already");
+        assertThat(String.valueOf(jsonAnswer().get("detail")))
+                .as("detail names the way in")
+                .contains("  porelo task start shop");
+    }
+
+    /** A start on a host under --json, with an agent named, as the person's own machine has. */
+    private int onAHostAnswering(Path dir, String... args) throws IOException {
+        final PoreloContext context =
+                context(
+                        dir,
+                        false,
+                        name ->
+                                "SSH_AUTH_SOCK".equals(name)
+                                        ? dir.resolve("agent.sock").toString()
+                                        : null);
+        final CommandLine cmd = PoreloCli.commandLine(context);
+        startSet.accept(
+                (TaskRunCommand)
+                        cmd.getSubcommands()
+                                .get("task")
+                                .getSubcommands()
+                                .get("start")
+                                .getCommand());
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+        final List<String> all = new ArrayList<>(List.of("task", "start"));
+        all.addAll(List.of(args));
+        return cmd.execute(all.toArray(new String[0]));
+    }
+
+    @Test
+    void aHostStartRefusedHereIsAnsweredUnderJson(@TempDir Path dir) throws IOException {
+        final int code =
+                onAHostAnswering(
+                        dir,
+                        "fix",
+                        "-p",
+                        "uc",
+                        "--host=a@h",
+                        "--set",
+                        "TOKEN",
+                        "--detach",
+                        "--json");
+
+        refusalAnswered(StartRefusal.WRONG_USE, code, 64, "--host takes --set NAME=VALUE only");
+        assertThat(runner.lines()).as("nothing ran").isEmpty();
+    }
+
+    @Test
+    void aHostStartWithoutAnAgentIsAnsweredUnderJson(@TempDir Path dir) throws IOException {
+        final CommandLine cmd = PoreloCli.commandLine(context(dir, false));
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+
+        final int code =
+                cmd.execute("task", "start", "fix", "-p", "uc", "--host=a@h", "--detach", "--json");
+
+        refusalAnswered(
+                StartRefusal.WRONG_USE,
+                code,
+                64,
+                "--host certifies the task's key with your agent");
+    }
+
+    @Test
+    void aHostTheOrganizationRefusesIsAnsweredWithItsCode(@TempDir Path dir) throws IOException {
+        startSet =
+                start ->
+                        start.organization =
+                                context -> {
+                                    throw new OrganizationHostPin.Refused(
+                                            65, "your organization lists more than one host");
+                                };
+
+        final int code =
+                onAHostAnswering(dir, "fix", "-p", "uc", "--host=a@h", "--detach", "--json");
+
+        refusalAnswered(
+                StartRefusal.ORGANIZATION_REFUSED,
+                code,
+                65,
+                "your organization lists more than one host");
+    }
+
+    @Test
+    void anOrganizationThatCannotBeReadForAHostIsAnsweredUnderJson(@TempDir Path dir)
+            throws IOException {
+        startSet =
+                start ->
+                        start.organization =
+                                context -> {
+                                    throw new IOException("unreadable");
+                                };
+
+        final int code =
+                onAHostAnswering(dir, "fix", "-p", "uc", "--host=a@h", "--detach", "--json");
+
+        refusalAnswered(
+                StartRefusal.ORGANIZATION_REFUSED, code, 69, "your organization could not be read");
+    }
+
+    /** The start command of a command line parsed with the arguments given. */
+    private TaskRunCommand parsedStart(Path dir, String... args) throws IOException {
+        final CommandLine cmd = PoreloCli.commandLine(context(dir, true));
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+        final List<String> all = new ArrayList<>(List.of("task", "start"));
+        all.addAll(List.of(args));
+        cmd.parseArgs(all.toArray(new String[0]));
+        return (TaskRunCommand)
+                cmd.getSubcommands().get("task").getSubcommands().get("start").getCommand();
+    }
+
+    @Test
+    void aTryUnderJsonIsNeverAnsweredWithTheRefusalOfAnEarlierTry(@TempDir Path dir)
+            throws IOException {
+        final TaskRunCommand start = parsedStart(dir, "--detach", "--json");
+
+        start.oneTry(
+                () -> {
+                    start.lastRefusal = StartRefusal.NAME_TAKEN;
+                    return TaskLaunch.RETRY;
+                });
+        final int code = start.oneTry(() -> StartRefusal.START_FAILED.exitCode());
+
+        assertThat(code).isEqualTo(70);
+        assertThat(jsonAnswer().get("refused"))
+                .as("refused, by this try alone")
+                .isEqualTo("START_FAILED");
+    }
+
+    @Test
+    void aRunThatEndedBadlyUnderJsonNamesTheTaskThatStands(@TempDir Path dir) throws IOException {
+        final TaskRunCommand start = parsedStart(dir, "--detach", "--json");
+
+        final int code =
+                start.ranUnderJson("porelo-uc_fix", StartRefusal.COMMAND_FAILED.exitCode());
+
+        assertThat(code).isEqualTo(70);
+        final java.util.Map<?, ?> answer = jsonAnswer();
+        assertThat(answer.get("refused")).as("refused").isEqualTo("COMMAND_FAILED");
+        assertThat(answer.get("task")).as("task").isEqualTo("porelo-uc_fix");
+    }
+
+    @Test
+    void theHiddenCertifyStdinOptionSaysItsRequestsShareStandardOutputUnderJson(@TempDir Path dir)
+            throws IOException {
+        final String said =
+                String.join(
+                        " ",
+                        PoreloCli.commandLine(context(dir, true))
+                                .getSubcommands()
+                                .get("task")
+                                .getSubcommands()
+                                .get("start")
+                                .getCommandSpec()
+                                .findOption("--certify-stdin")
+                                .description());
+
+        assertThat(said).contains("--json").contains("standard output");
+    }
+
+    @Test
+    void aCertifyStdinStartUnderJsonPutsItsRequestAheadOfItsAnswerOnStandardOutput(
+            @TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir, true);
+        final Path program = context.paths().hostProgram();
+        Files.createDirectories(program.getParent());
+        Files.writeString(program, "#!/bin/sh\nexit 0\n");
+        Files.setPosixFilePermissions(
+                program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final Path person = dir.resolve("person");
+        assertThat(
+                        new ProcessBuilder(
+                                        "ssh-keygen",
+                                        "-q",
+                                        "-t",
+                                        "ed25519",
+                                        "-N",
+                                        "",
+                                        "-f",
+                                        person.toString())
+                                .start()
+                                .waitFor())
+                .isZero();
+        final String[] key = Files.readString(dir.resolve("person.pub")).strip().split(" ");
+        org.fuin.porelo.app.PlacedFixture.place(
+                context,
+                "uc",
+                MINIMAL,
+                org.fuin.porelo.app.PlacedFixture.key("alice", key[0] + " " + key[1]));
+        final String project = "uc";
+        final java.io.InputStream standardInput = System.in;
+        // The person's machine answers with no certificate: the start is refused after it asked.
+        System.setIn(
+                new java.io.ByteArrayInputStream(
+                        "\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        final int code;
+        try {
+            code =
+                    execute(
+                            context,
+                            "task",
+                            "start",
+                            "shell",
+                            "-p",
+                            project,
+                            "--attach",
+                            "shell",
+                            "--certify-stdin",
+                            "--detach",
+                            "--json");
+        } finally {
+            System.setIn(standardInput);
+        }
+
+        final List<String> lines = out.toString().lines().toList();
+        assertThat(lines)
+                .as("the request, then the one answer: exit %d, error %s", code, err)
+                .hasSize(2);
+        assertThat(lines.getFirst())
+                .as("the request RemoteStart reads")
+                .startsWith("{\"certify\":");
+        assertThat(lines.getLast()).as("the answer").startsWith("{\"refused\":");
+        assertThat(code).isNotZero();
     }
 
     @Test

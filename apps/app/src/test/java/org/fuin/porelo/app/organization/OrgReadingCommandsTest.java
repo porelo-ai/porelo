@@ -1164,6 +1164,42 @@ class OrgReadingCommandsTest {
     }
 
     @Test
+    void everyAnswerNamesTheProjectsOwnRepositoryAndDefaultHasNone() throws Exception {
+        opened();
+        projectFile =
+                new ProjectFile.Read(
+                        ProjectFile.READ,
+                        "b".repeat(40),
+                        org.fuin.porelo.core.project.ProjectReader.read(
+                                new java.io.StringReader(
+                                        LOCAL_PROJECT.replace("mine", "demo")
+                                                + "\nrepositories:\n  app:\n    upstream: git@forge.example:acme/app.git\n"),
+                                "test"),
+                        null);
+        assertThat(run("project", "show", "demo", "--json")).as("show: %s", err).isZero();
+        assertThat(field(answer().get("repositories"), "own"))
+                .as("the organization's answer names the project's own repository")
+                .isEqualTo("demo");
+
+        final Path file = dir.resolve("mine.yml");
+        Files.writeString(file, LOCAL_PROJECT);
+        new ProjectRegistry(context().paths().projects().projectRegistry()).remember("mine", file);
+        assertThat(run("project", "show", "mine", "--json")).as("what it said: %s", err).isZero();
+        assertThat(field(answer().get("repositories"), "own"))
+                .as("the machine's own answer names the project's own repository")
+                .isEqualTo("mine");
+
+        assertThat(run("project", "show", DefaultProject.NAME, "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+        assertThat(
+                        new java.util.LinkedHashMap<Object, Object>(
+                                (Map<?, ?>) answer().get("repositories")))
+                .as("'default' has no own repository: own is there, null")
+                .containsEntry("own", null);
+    }
+
+    @Test
     void requiredReviewSaysItWaitsForASecondUnlockedAdmin() throws Exception {
         // Harm: a required review looks achievable while no other admin can approve it.
         opened();

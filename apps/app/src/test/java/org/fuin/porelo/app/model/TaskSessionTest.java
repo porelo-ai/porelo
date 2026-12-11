@@ -175,6 +175,36 @@ class TaskSessionTest {
     }
 
     @Test
+    void whetherTheLastStartContinuedASessionIsKeptUntilTheNextStartOrTheTaskIsRemoved() {
+        // A program asks this after the start's own line is gone; a start that began afresh
+        // must say false even where an earlier one continued.
+        final TaskSession sessions = new TaskSession(context());
+
+        assertThat(sessions.continued(TASK)).as("nothing started yet").isFalse();
+        sessions.recordStarted(TASK, "s-1");
+        assertThat(sessions.continued(TASK)).as("the start continued s-1").isTrue();
+        sessions.recordStarted(TASK, null);
+        assertThat(sessions.continued(TASK)).as("the next start began afresh").isFalse();
+        sessions.recordStarted(TASK, "s-2");
+        sessions.forget(TASK);
+        assertThat(sessions.continued(TASK)).as("removed with the task").isFalse();
+    }
+
+    @Test
+    void aStartWhoseAnswerCannotBeWrittenLeavesNoEarlierStartsAnswerStanding() throws IOException {
+        // An earlier start's 'continued' must not stand for a start that could not say its own.
+        final PoreloContext context = context();
+        final TaskSession sessions = new TaskSession(context);
+        sessions.recordStarted(TASK, "s-1");
+        Files.createDirectories(
+                context.paths().tasks().containerState(TASK).resolve("session-continued.new"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> sessions.recordStarted(TASK, null))
+                .isInstanceOf(java.io.UncheckedIOException.class);
+        assertThat(sessions.continued(TASK)).as("the earlier start's answer is gone").isFalse();
+    }
+
+    @Test
     void theIdAnUnattendedRunNamedIsReadFromItsRecords() throws IOException {
         final Path log =
                 Files.writeString(

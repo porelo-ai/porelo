@@ -474,7 +474,7 @@ Here TASK is the container name shown by `porelo task list`.
 | Command | What you get |
 |---|---|
 | `porelo talk peers --project=NAME` | Lists peers the project’s tasks can address. |
-| `porelo talk held TASK` | Lists held or unsendable messages. |
+| `porelo talk held TASK [--json]` | Lists held or unsendable messages. |
 | `porelo talk read TASK ID` | Shows a held message in full. |
 | `porelo talk release TASK ID [--refuse] [--reason]` | Releases or refuses a held message. |
 | `porelo talk hold TASK PEER [--release] [-p PROJECT]` | Holds or releases a peer’s messages. |
@@ -532,7 +532,7 @@ porelo project list [--json]
 porelo project show PROJECT [--json]
 porelo project remove NAME [--dry-run] [--force] [--json]
 porelo project clear NAME [--yes] [--dry-run] [--force]
-porelo project default [list | add ADDRESS [--name=NAME] | remove NAME]
+porelo project default [list [--json] | add ADDRESS [--name=NAME] | remove NAME]
 porelo project secret-known PROJECT PATH:LINE [--repository NAME] [--from BRANCH]
 ```
 

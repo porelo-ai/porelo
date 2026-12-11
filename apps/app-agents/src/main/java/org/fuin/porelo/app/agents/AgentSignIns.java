@@ -6,10 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.agent.api.AgentDefinition;
+import org.fuin.porelo.agent.api.AgentProvider;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.app.base.CredentialHeaders;
 import org.fuin.porelo.app.base.SelectedProvider;
 import org.fuin.porelo.vault.VaultEntry;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Which installed agents the vault holds a credential for, in a form a program reads.
@@ -33,7 +35,7 @@ public final class AgentSignIns {
      * One installed agent as the report needs it.
      *
      * @param definition What it describes itself as.
-     * @param foundBy The description file that named it, or its executable when none did.
+     * @param foundBy Its executable, the path {@code agents} prints in its FROM column.
      */
     public record Found(AgentDefinition definition, Path foundBy) {}
 
@@ -51,6 +53,9 @@ public final class AgentSignIns {
      * refused whatever the vault holds. A sign-in lacking a setting its provider sends beside the
      * token is not signed in. Each row carries {@code flow} with the declared sign-in spelling, or
      * an empty string when undeclared, so the interface can show its hint before a sign-in starts.
+     * Every row also carries what its definition declares, as {@code agents --verbose} prints it:
+     * {@code defaultProvider}, {@code commits}, {@code trailer}, {@code allowedDomains}, {@code
+     * refusedDomains}, {@code resume} and {@code subagents}; {@code found_by} is its executable.
      *
      * @param agents The installed agents, in the order they are listed.
      * @param providers The providers this machine declares.
@@ -65,7 +70,7 @@ public final class AgentSignIns {
             Optional<Map<String, VaultEntry>> readable) {
         final String vault = !vaultExists ? NONE : readable.isPresent() ? OPEN : SHUT;
         final Map<String, VaultEntry> stored = readable.orElseGet(Map::of);
-        final List<Map<String, Object>> rows =
+        final List<Map<String, @Nullable Object>> rows =
                 agents.stream()
                         .map(found -> row(found, providers, stored, vault.equals(OPEN)))
                         .toList();
@@ -75,16 +80,29 @@ public final class AgentSignIns {
         return report;
     }
 
-    private static Map<String, Object> row(
+    private static Map<String, @Nullable Object> row(
             Found found,
             Map<String, ProviderDefinition> providers,
             Map<String, VaultEntry> stored,
             boolean open) {
         final AgentDefinition agent = found.definition();
-        final Map<String, Object> row = new LinkedHashMap<>();
+        final Map<String, @Nullable Object> row = new LinkedHashMap<>();
         row.put("name", agent.name());
         row.put("found_by", found.foundBy().toString());
         row.put("flow", agent.loginFlow() == null ? "" : agent.loginFlow().value());
+        // What the definition declares, as agents --verbose prints it: given whatever the vault
+        // holds or whether the provider can be used. found_by is the executable.
+        final AgentProvider provider = agent.provider();
+        row.put("defaultProvider", provider == null ? null : provider.defaultProvider());
+        final Map<String, Object> commits = new LinkedHashMap<>();
+        commits.put("name", agent.gitIdentity().name());
+        commits.put("email", agent.gitIdentity().email());
+        row.put("commits", commits);
+        row.put("trailer", agent.commitTrailerArguments());
+        row.put("allowedDomains", agent.allowedDomains());
+        row.put("refusedDomains", agent.refusedDomains());
+        row.put("resume", agent.supportsResume());
+        row.put("subagents", agent.subagents().name());
         final SelectedProvider.Choice choice = SelectedProvider.consider(providers, agent, null);
         if (choice.refusal() != null) {
             // A start is refused whatever the vault holds, so a sign-in would change nothing.

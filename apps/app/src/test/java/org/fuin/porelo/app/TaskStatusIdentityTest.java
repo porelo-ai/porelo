@@ -79,6 +79,136 @@ class TaskStatusIdentityTest {
                 .isEqualTo("porelo-uc-shell-1");
     }
 
+    /** What the printed page shows that a program reads, each under the Task row's own name. */
+    private static final java.util.List<String> PAGE_FIELDS =
+            java.util.List.of(
+                    "activity",
+                    "screen",
+                    "screenWaitingFor",
+                    "screenUnproven",
+                    "lastMessage",
+                    "session",
+                    "sessionContinued",
+                    "securityClass",
+                    "branch",
+                    "forgeBranch");
+
+    @Test
+    void statusJsonCarriesWhatThePrintedPageSaysAndAgreesWithTheListOnEveryRowField(
+            @TempDir Path dir) throws Exception {
+        // A program that had to cut these from the printed page breaks on every change of its
+        // wording; and two answers about one task that differ leave it to guess which is true.
+        final var runner = new FakeCommandRunner();
+        runner.answering("ps", "porelo-uc-shell-1\tExited (0)\t\t\tuc\n");
+        final var context = context(runner, dir);
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        "example",
+                        TaskMode.UNATTENDED,
+                        "fix it",
+                        null,
+                        "2026-09-07T10:00:00Z",
+                        "prompt",
+                        null,
+                        "provider-a",
+                        "model-a",
+                        null,
+                        0,
+                        null,
+                        "project",
+                        "Model A",
+                        "shell")
+                .writeTo(
+                        Files.createDirectories(
+                                context.paths().tasks().containerState("porelo-uc-shell-1")));
+        new org.fuin.porelo.app.model.TaskSession(context)
+                .recordStarted("porelo-uc-shell-1", "s-1");
+        final var cli = PoreloCli.commandLine(context);
+        final var status = new StringWriter();
+        cli.setOut(new PrintWriter(status));
+        assertThat(cli.execute("task", "status", "porelo-uc-shell-1", "--json")).isZero();
+        final var report = (Map<?, ?>) Json.parse(status.toString());
+
+        for (final String field : PAGE_FIELDS) {
+            assertThat(report.containsKey(field))
+                    .as("task status --json carries " + field)
+                    .isTrue();
+        }
+        assertThat(report.get("activity")).as("the enum's name").isEqualTo("DEAD");
+        assertThat(report.get("sessionContinued"))
+                .as("its last start continued s-1")
+                .isEqualTo(true);
+        assertThat(report.containsKey("short")).as("the short name is 'task' alone").isFalse();
+        assertThat(report.get("container")).isEqualTo("porelo-uc-shell-1");
+
+        final var list = new StringWriter();
+        cli.setOut(new PrintWriter(list));
+        assertThat(cli.execute("task", "list", "--json")).isZero();
+        final var rows = (java.util.List<?>) ((Map<?, ?>) Json.parse(list.toString())).get("tasks");
+        final var row =
+                rows.stream()
+                        .map(each -> (Map<?, ?>) each)
+                        .filter(each -> "porelo-uc-shell-1".equals(each.get("name")))
+                        .findFirst()
+                        .orElseThrow();
+        for (final Object field : report.keySet()) {
+            if (!row.containsKey(field) || SAID_AS_NULL_IN_STATUS.contains(field)) {
+                continue;
+            }
+            assertThat(report.get(field))
+                    .as("status and list agree on " + field)
+                    .isEqualTo(row.get(field));
+        }
+        assertThat(report.keySet().stream().map(String::valueOf).toList())
+                .as("the row's fields status carries")
+                .containsAll(SHARED_WITH_THE_LIST);
+    }
+
+    /**
+     * The fields status has said since before the row's were added, null where the row says "" for
+     * a task with none: kept as they were for the readers of status.
+     */
+    private static final java.util.Set<String> SAID_AS_NULL_IN_STATUS =
+            java.util.Set.of("model", "modelLabel", "modelFrom", "project", "repository");
+
+    /** The Task row's fields status carries under the same name and value as the list's row. */
+    private static final java.util.List<String> SHARED_WITH_THE_LIST =
+            java.util.List.of(
+                    "securityClass",
+                    "state",
+                    "running",
+                    "activity",
+                    "branch",
+                    "forgeBranch",
+                    "screen",
+                    "screenWaitingFor",
+                    "screenUnproven",
+                    "lastMessage",
+                    "session",
+                    "sessionContinued",
+                    "task",
+                    "agent",
+                    "mode",
+                    "label",
+                    "display",
+                    "certified",
+                    "verified");
+
+    private static PoreloContext context(final FakeCommandRunner runner, final Path dir) {
+        final var xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    default -> null;
+                                },
+                        dir);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+    }
+
     @Test
     void statusJsonSaysWhatWasTakenOfTheFileATaskHandsBack(@TempDir Path dir) throws Exception {
         // A program asking a task's status read no result, though List and Result carry it.

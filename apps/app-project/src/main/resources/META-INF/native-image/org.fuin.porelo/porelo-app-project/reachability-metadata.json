@@ -94,6 +94,9 @@
           "name": "argument"
         },
         {
+          "name": "json"
+        },
+        {
           "name": "name"
         },
         {

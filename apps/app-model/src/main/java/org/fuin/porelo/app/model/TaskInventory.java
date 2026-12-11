@@ -319,6 +319,9 @@ public final class TaskInventory {
             // The session the next start continues, so an interface can say so before it is
             // pressed.
             map.put("session", derived.session());
+            // Whether the last start continued it, which the start's own line said and nothing
+            // after it could ask.
+            map.put("sessionContinued", derived.sessionContinued());
             // What it was given beyond its agent's own credential, by name and destination - never
             // a token.
             map.put("credentials", credentials);
