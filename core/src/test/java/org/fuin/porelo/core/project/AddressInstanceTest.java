@@ -82,4 +82,101 @@ class AddressInstanceTest {
                                 .found())
                 .isFalse();
     }
+
+    private static final List<AdapterDescription> LOOPBACK =
+            List.of(
+                    adapter(
+                            "loopback-forge",
+                            "https://<host>/",
+                            "http://127.0.0.1:<port>/",
+                            "http://[::1]:<port>/",
+                            "http://localhost:<port>/"),
+                    adapter("other", "http://<host>/"));
+
+    @Test
+    void aFormForAnyPortOfANamedHostTakesTheAddresssOwnPortAndIsChosenBeforeAnyHost() {
+        final AddressInstance.Found found =
+                AddressInstance.of(LOOPBACK, "http://127.0.0.1:3001/acme/tool");
+
+        assertThat(found.adapter()).isEqualTo("loopback-forge");
+        assertThat(found.address()).isEqualTo("http://127.0.0.1:3001/");
+        assertThat(found.path()).isEqualTo("acme/tool");
+        assertThat(AddressInstance.of(LOOPBACK, "http://[::1]:3001/o/r").address())
+                .isEqualTo("http://[::1]:3001/");
+        assertThat(AddressInstance.of(LOOPBACK, "http://localhost/o/r").address())
+                .isEqualTo("http://localhost/");
+    }
+
+    // Harm: a form for any port of a loopback host would declare a plain-http forge anywhere.
+    @Test
+    void aFormForAnyPortCoversNoOtherHost() {
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        List.of(adapter("loopback-forge", "http://127.0.0.1:<port>/")),
+                        "http://forge.example:3001/acme/tool");
+
+        assertThat(found.found()).isFalse();
+        assertThat(found.candidates()).isEmpty();
+    }
+
+    @Test
+    void aFormForAnyHostAndAnyPortCoversNothing() {
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        List.of(adapter("loopback-forge", "http://<host>:<port>/")),
+                        "http://forge.example:3001/acme/tool");
+
+        assertThat(found.found()).isFalse();
+        assertThat(found.candidates()).isEmpty();
+    }
+
+    // An ssh address has no web port, so the instance's own address cannot be told from it.
+    @Test
+    void aFormForAnyPortDoesNotCoverAnSshAddress() {
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        List.of(adapter("loopback-forge", "http://127.0.0.1:<port>/")),
+                        "ssh://git@127.0.0.1:2222/acme/tool.git");
+
+        assertThat(found.found()).isFalse();
+    }
+
+    @Test
+    void anyPortStandsOnlyRightAfterTheHost() {
+        final List<AdapterDescription> misplaced =
+                List.of(
+                        adapter("in-path", "http://127.0.0.1/x:<port>/"),
+                        adapter("twice", "http://127.0.0.1:<port>/x:<port>/"));
+
+        assertThat(AddressInstance.of(misplaced, "http://127.0.0.1/x/o/r").found()).isFalse();
+        assertThat(AddressInstance.of(misplaced, "http://127.0.0.1:3001/x:3001/o/r").found())
+                .isFalse();
+    }
+
+    @Test
+    void aFormForAnyPortOverHttpDoesNotCoverAnHttpsAddress() {
+        assertThat(
+                        AddressInstance.of(
+                                        List.of(
+                                                adapter(
+                                                        "loopback-forge",
+                                                        "http://127.0.0.1:<port>/")),
+                                        "https://127.0.0.1:3001/o/r")
+                                .found())
+                .isFalse();
+    }
+
+    // A form for any port and one for a single port of the same host stand alike: refused by name.
+    @Test
+    void aFormForAnyPortAndOneForItsPortOfTheSameHostAreRefusedByName() {
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        List.of(
+                                adapter("one", "http://127.0.0.1:3001/"),
+                                adapter("any", "http://127.0.0.1:<port>/")),
+                        "http://127.0.0.1:3001/o/r");
+
+        assertThat(found.ambiguous()).isTrue();
+        assertThat(found.candidates()).containsExactly("any", "one");
+    }
 }

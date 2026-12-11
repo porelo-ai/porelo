@@ -312,7 +312,15 @@ public final class ForgeFactsView {
      */
     public static @Nullable String hostOf(final String address) {
         try {
-            final String host = URI.create(address).getHost();
+            // A form for any port of its host still names that host.
+            final String host =
+                    URI.create(
+                                    address.replace(
+                                            ":"
+                                                    + org.fuin.porelo.core.project.AddressInstance
+                                                            .ANY_PORT,
+                                            ""))
+                            .getHost();
             return host == null ? null : host.toLowerCase(Locale.ROOT);
         } catch (IllegalArgumentException ex) {
             return null;

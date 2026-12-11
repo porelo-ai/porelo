@@ -39,7 +39,10 @@ public static void main(String[] arguments) {
   directory; the details are in [ecosystem adapters](ecosystem-adapters.md#installing-an-adapter). The same directory serves every service the
   adapter offers), the services it offers with every function it serves
   of each and the credential kinds each takes, and the address forms under which its instances host git (each
-  ending in `/`, `https://<host>/` standing for an instance's own host). The types are `AdapterDescription` and
+  ending in `/`, `https://<host>/` standing for an instance's own host, and `http://127.0.0.1:<port>/` for any
+  port of the one host it names, `<port>` right after the host, chosen before a form for any host and standing
+  alike with one for a single port of that host, so two such adapters are refused by name; such a form covers no
+  ssh address, and one with both covers nothing). The types are `AdapterDescription` and
   `ServiceContract` in `porelo-wire`; `ForgeContracts` names the review and build contracts.
 - `BuildMain` answers `describe` with that describe as JSON, and `serve <socket>` with the varlink interface
   `org.fuin.porelo.Adapter1` (its `Describe`) beside each service it names: `org.fuin.porelo.Build3` and, for an

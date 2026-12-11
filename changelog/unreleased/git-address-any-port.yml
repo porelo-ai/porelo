@@ -1,0 +1,2 @@
+title: An adapter's git address form can stand for any port of the host it names, as `http://127.0.0.1:<port>/` for a forge on the machine's own loopback
+type: added

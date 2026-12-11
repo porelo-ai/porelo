@@ -176,4 +176,23 @@ class ForgeFactsViewTest {
                 .as("read once, then kept, so no adapter is started again for each call")
                 .isSameAs(ForgeFactsView.reused(context));
     }
+
+    // Harm: a loopback forge's facts would be read from the first adapter for any host.
+    @Test
+    void aFormForAnyPortOfItsHostNamesThatHost() {
+        final ForgeFactsView loopback =
+                ForgeFactsView.of(
+                        List.of(
+                                new AdapterDescription(
+                                        "anyhost", List.of(), List.of("https://<host>/")),
+                                new AdapterDescription(
+                                                "loop",
+                                                List.of(),
+                                                List.of("http://127.0.0.1:<port>/"))
+                                        .withFacts(FACTS)));
+
+        assertThat(ForgeFactsView.hostOf("http://127.0.0.1:<port>/")).isEqualTo("127.0.0.1");
+        assertThat(loopback.keyPage("http://127.0.0.1:3001/"))
+                .contains("http://127.0.0.1:3001/settings/keys");
+    }
 }

@@ -16,11 +16,19 @@ import org.jspecify.annotations.Nullable;
  * <p>A form naming a host ({@code https://forge.example/}) is chosen before one standing for any
  * host ({@code https://<host>/}); two forms of the same standing that cover one address are refused
  * by name, never chosen between. An address no form covers belongs to no instance.
+ *
+ * <p>A form may stand for any port of one named host ({@code http://127.0.0.1:<port>/}), as a forge
+ * on the machine's own loopback is written: it names its host, so it is chosen before a form for
+ * any host. It covers no ssh address, which carries no web port, and a form for any host and any
+ * port covers nothing, since it would declare every listener anywhere an instance.
  */
 public final class AddressInstance {
 
     /** The part of a git address form that stands for an instance's own host. */
     public static final String ANY_HOST = "<host>";
+
+    /** The part of a git address form, right after its named host, that stands for any port. */
+    public static final String ANY_PORT = "<port>";
 
     private AddressInstance() {
         throw new UnsupportedOperationException("Utility");
@@ -114,7 +122,18 @@ public final class AddressInstance {
                 "ssh".equalsIgnoreCase(uri.getScheme()) || uri.getPort() < 0
                         ? host
                         : host + ":" + uri.getPort();
-        final @Nullable URI formUri = normalized(form.replace(ANY_HOST, own));
+        final String portFree;
+        if (form.contains(ANY_PORT)) {
+            if (form.contains(ANY_HOST)
+                    || "ssh".equalsIgnoreCase(uri.getScheme())
+                    || !portRightAfterHost(form)) {
+                return null;
+            }
+            portFree = form.replace(":" + ANY_PORT, uri.getPort() < 0 ? "" : ":" + uri.getPort());
+        } else {
+            portFree = form;
+        }
+        final @Nullable URI formUri = normalized(portFree.replace(ANY_HOST, own));
         if (formUri == null || formUri.getHost() == null) {
             return null;
         }
@@ -139,6 +158,16 @@ public final class AddressInstance {
                 formScheme + "://" + formUri.getRawAuthority().toLowerCase(Locale.ROOT) + "/";
         final String below = path.substring(1);
         return new Match(adapter, address, below);
+    }
+
+    /** Says whether a form holds "<port>" once, right after its host and before its path. */
+    private static boolean portRightAfterHost(final String form) {
+        final int at = form.indexOf(":" + ANY_PORT);
+        final int authority = form.indexOf("://");
+        final int path = authority < 0 ? -1 : form.indexOf('/', authority + 3);
+        return at > authority
+                && form.indexOf(ANY_PORT) == form.lastIndexOf(ANY_PORT)
+                && path == at + 1 + ANY_PORT.length();
     }
 
     private static @Nullable URI normalized(final String address) {
