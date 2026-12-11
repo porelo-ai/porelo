@@ -1210,6 +1210,9 @@ public final class MachineReadiness {
      */
     java.util.List<Probe> reported() {
         final java.util.List<Probe> all = new java.util.ArrayList<>(machine());
+        // The proof beside the parts: the nft and nsenter checks above name a missing program,
+        // this one shows whether a task's block holds with what is here.
+        all.add(new NetworkBlockProof(context).probe());
         all.add(privateFiles(new LooseFiles(context.paths().xdg())));
         all.add(
                 forges(

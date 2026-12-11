@@ -8,7 +8,10 @@ Feature: A task starts only after a probe from inside shows its network block ho
     the refusal leaves no container and no open port behind.
 
     Scenario: a task whose egress a later hook opened is refused, removed, and leaves no port open
-        Given a project called "blockopen" of class "guarded" with a file in it
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "blockopen" of class "guarded" with a file in it
         # A hook of the test's own, sorted after Porelo's firewall hook and matched to this project's
         # tasks alone, accepts every outgoing packet: the enforcement the probe must catch failing.
         # The trap removes the hook and its directory however the script ends.
@@ -35,7 +38,7 @@ Feature: A task starts only after a probe from inside shows its network block ho
             cat "$dir/err.txt"
             port=$(grep -o '169\.254\.1\.2:[0-9][0-9]*' "$dir/err.txt" | head -n 1 | cut -d: -f2)
             [ -n "$port" ] && echo "the line names the port the probe reached"
-            ss -Hltn "sport = :$port" | grep -q . && echo "the probe's port is still open" || echo "no port is left open"
+            { [ -n "$port" ] && ss -Hltn "sport = :$port" | grep -q .; } && echo "the probe's port is still open" || echo "no port is left open"
             podman ps -a --format '{{.Names}}' | grep -q '^porelo-blockopen_' && echo "a container was left" || echo "no container was left"
             """
         Then its output contains "the hook that opens egress is in place"
@@ -54,3 +57,23 @@ Feature: A task starts only after a probe from inside shows its network block ho
             """
         Then its output contains "the hook is gone"
         And its output contains "its directory is gone"
+
+    Scenario: doctor proves the block on a throwaway task and leaves none behind
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "doctorproof" of class "guarded" with a file in it
+        # Doctor probes in a task image already built here; a task started first builds one.
+        When a task called "image" is started in "doctorproof" for the "stub" agent and left running
+        And a script runs:
+            """
+            porelo doctor | grep -E '^network block '
+            podman ps -a --format '{{.Names}}' | grep -q '^porelo-doctor-' && echo "a throwaway task was left" || echo "no throwaway task was left"
+            # Its helpers - conmon, the supervisor hook's processes, its resolver - name it or its files.
+            ps -u "$(id -u)" -o args= | grep -q '[p]orelo-doctor-' && echo "a helper of the throwaway task was left" || echo "no helper of the throwaway task was left"
+            ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo" 2>/dev/null | grep -q '^porelo-doctor-' && echo "its files were left" || echo "no files of it were left"
+            """
+        Then its output has a line matching "network block +held in a throwaway task from .*"
+        And its output contains "no throwaway task was left"
+        And its output contains "no helper of the throwaway task was left"
+        And its output contains "no files of it were left"

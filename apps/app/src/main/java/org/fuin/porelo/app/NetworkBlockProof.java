@@ -1,0 +1,519 @@
+package org.fuin.porelo.app;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+import org.fuin.porelo.app.base.PoreloBinary;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.Probe;
+import org.fuin.porelo.app.base.TaskRunner;
+import org.fuin.porelo.core.project.Limits;
+import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.runtime.ContainerDescription;
+import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.runtime.container.ContainerRuntime;
+import org.fuin.porelo.runtime.container.ProbeResult;
+import org.fuin.porelo.runtime.container.TaskNetwork;
+import org.fuin.porelo.shield.DnsPolicy;
+import org.fuin.porelo.shield.NftRuleset;
+import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.Sidecar;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Proves on this machine that a task's network block holds: a throwaway task, made from a task
+ * image already built here and given a ruleset as a task gets one, is probed from inside as a start
+ * probes its task, and removed again in every case.
+ *
+ * <p>The task image built last is used: one built by this release carries the tools the probe runs.
+ * The proof, not the parts: the checks for the {@code nft} and {@code nsenter} programs stay beside
+ * it and name a missing piece, where this says whether the pieces together keep a task in. Its git
+ * gate is a stand-in on this host's loopback that only takes connections, so the probe's way to
+ * this host is shown as a start shows it.
+ */
+final class NetworkBlockProof {
+
+    /** The finding's name. */
+    static final String NAME = "network block";
+
+    /**
+     * Longer than any one proof takes: a throwaway task named before it is a leftover of a doctor
+     * that was ended before it could remove its own, never one a running doctor still probes.
+     */
+    static final Duration DEADLINE = Duration.ofMinutes(10);
+
+    /**
+     * Where the stand-in for a gate listens: the loopback a task's address for this host maps to.
+     */
+    private static final String LOOPBACK = "127.0.0.1";
+
+    private final PoreloContext context;
+
+    private final Clock clock;
+
+    private final ShutdownHooks hooks;
+
+    private final long pid;
+
+    /**
+     * Constructor naming each throwaway task by the time and this process, removing it when the
+     * process is ended.
+     *
+     * @param context The machine.
+     */
+    NetworkBlockProof(final PoreloContext context) {
+        this(context, Clock.systemUTC(), ShutdownHooks.JVM, ProcessHandle.current().pid());
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param context The machine.
+     * @param clock The time a throwaway task is named by, and leftovers are judged by.
+     * @param hooks Where the removal on an ended process is registered.
+     * @param pid The process's id, in the throwaway task's name.
+     */
+    NetworkBlockProof(
+            final PoreloContext context,
+            final Clock clock,
+            final ShutdownHooks hooks,
+            final long pid) {
+        this.context = context;
+        this.clock = clock;
+        this.hooks = hooks;
+        this.pid = pid;
+    }
+
+    /** Registers and takes back what runs when the process is ended, by Ctrl-C say. */
+    interface ShutdownHooks {
+
+        /** The process's own. */
+        ShutdownHooks JVM =
+                new ShutdownHooks() {
+                    @Override
+                    public void add(final Thread hook) {
+                        Runtime.getRuntime().addShutdownHook(hook);
+                    }
+
+                    @Override
+                    public void remove(final Thread hook) {
+                        Runtime.getRuntime().removeShutdownHook(hook);
+                    }
+                };
+
+        /**
+         * Registers a hook.
+         *
+         * @param hook What runs when the process is ended.
+         * @throws IllegalStateException When the process is ending already.
+         */
+        void add(Thread hook);
+
+        /**
+         * Takes a hook back.
+         *
+         * @param hook One registered.
+         * @throws IllegalStateException When the process is ending already, and the hook runs.
+         */
+        void remove(Thread hook);
+    }
+
+    /**
+     * Makes, probes and removes a throwaway task, after removing what an ended doctor left.
+     *
+     * @return The finding: ok when the block held, missing when the probe reached something,
+     *     unknown when nothing readable was shown or no task could be made, degraded when the
+     *     throwaway task or its files could not be removed.
+     */
+    Probe probe() {
+        final ContainerRuntime runtime;
+        final Optional<String> image;
+        final Optional<String> host;
+        try {
+            runtime = context.runtime();
+            image = newest(runtime);
+            host = image.isEmpty() ? Optional.empty() : runtime.host().hostAddress(image.get());
+        } catch (RuntimeException ex) {
+            return Probe.unknown(
+                    NAME,
+                    "podman could not be asked for a task image: " + ex.getMessage(),
+                    "see that 'podman images' works for this account");
+        }
+        if (image.isEmpty()) {
+            return Probe.unknown(
+                    NAME,
+                    "no task image is built here yet, so no throwaway task could be probed",
+                    "start a task once, then run 'porelo doctor' again");
+        }
+        if (host.isEmpty()) {
+            return Probe.unknown(
+                    NAME,
+                    "podman did not say where a container reaches this host, so no throwaway"
+                            + " task could be probed",
+                    "see that 'podman run' works for this account");
+        }
+        removeLeftovers(runtime);
+        final String container = ContainerName.doctor(clock.millis(), pid);
+        final Throwaway throwaway =
+                new Throwaway(container, context.paths().tasks().containerState(container));
+        final Thread hook =
+                Thread.ofPlatform()
+                        .name("porelo-doctor-removal")
+                        .unstarted(() -> throwaway.remove(runtime));
+        try {
+            hooks.add(hook);
+        } catch (IllegalStateException ex) {
+            return Probe.unknown(
+                    NAME, "doctor was ending, so no throwaway task was made", "run it again");
+        }
+        Probe found;
+        try (StandIn gate = StandIn.open()) {
+            found = probed(runtime, image.orElseThrow(), host.orElseThrow(), throwaway, gate);
+        } catch (IOException | RuntimeException ex) {
+            found =
+                    Probe.unknown(
+                            NAME,
+                            Thread.currentThread().isInterrupted()
+                                    ? "the probe of a throwaway task was interrupted"
+                                    : "a throwaway task could not be made or probed: "
+                                            + ex.getMessage(),
+                            "see that a task starts here: 'porelo task start'");
+        }
+        try {
+            hooks.remove(hook);
+        } catch (IllegalStateException ending) {
+            // The hook runs already, and removes it; this removal then finds nothing to do.
+        }
+        final Left left = throwaway.remove(runtime);
+        if (left == null) {
+            return found;
+        }
+        return Probe.degraded(NAME, found.detail() + "; " + left.what(), left.action());
+    }
+
+    /**
+     * Removes the throwaway tasks, and their files, that an ended doctor left: those named before
+     * {@link #DEADLINE}, so a doctor running beside this one keeps its own. One that cannot be
+     * removed keeps its files, and is tried again the next time.
+     */
+    private void removeLeftovers(final ContainerRuntime runtime) {
+        final long before = clock.millis() - DEADLINE.toMillis();
+        final java.util.Set<String> kept = new java.util.HashSet<>();
+        try {
+            for (final String name : runtime.containers().poreloContainers()) {
+                if (stale(name, before) && runtime.containers().forceRemove(name) != null) {
+                    kept.add(name);
+                }
+            }
+        } catch (RuntimeException ex) {
+            // Without the list, no state directory is known to be a leftover's alone.
+            return;
+        }
+        final Path root = context.paths().xdg().runtime();
+        if (!Files.isDirectory(root)) {
+            return;
+        }
+        try (Stream<Path> listed = Files.list(root)) {
+            for (final Path state : listed.toList()) {
+                final String name = state.getFileName().toString();
+                if (stale(name, before) && !kept.contains(name)) {
+                    deleteTree(state);
+                }
+            }
+        } catch (IOException | RuntimeException ex) {
+            // What is left is tried again the next time.
+        }
+    }
+
+    private static boolean stale(final String name, final long before) {
+        final java.util.OptionalLong named = ContainerName.doctorNamedAt(name);
+        return named.isPresent() && named.getAsLong() < before;
+    }
+
+    /**
+     * The task image built last: one built by this release carries every tool the probe runs, where
+     * an older one may not.
+     */
+    private static Optional<String> newest(final ContainerRuntime runtime) {
+        return runtime.images().list().stream()
+                .max(
+                        Comparator.comparing((String image) -> builtAt(runtime, image))
+                                .thenComparing(Comparator.reverseOrder()));
+    }
+
+    private static java.time.Instant builtAt(final ContainerRuntime runtime, final String image) {
+        try {
+            return runtime.images()
+                    .built(image)
+                    .map(when -> java.time.OffsetDateTime.parse(when).toInstant())
+                    .orElse(java.time.Instant.MIN);
+        } catch (java.time.format.DateTimeParseException ex) {
+            return java.time.Instant.MIN;
+        }
+    }
+
+    private Probe probed(
+            final ContainerRuntime runtime,
+            final String image,
+            final String host,
+            final Throwaway throwaway,
+            final StandIn gate)
+            throws IOException {
+        final List<String> upstreams = TaskRunner.hostResolvers();
+        final Path sidecar = prepare(throwaway.state(), host, gate.port(), upstreams);
+        final String id =
+                runtime.containers()
+                        .create(
+                                new ContainerDescription(throwaway.container(), image)
+                                        .command("sleep", "infinity")
+                                        // A task's own, as one with no limits of its project's.
+                                        .limits(Limits.defaults())
+                                        .resolver(DnsPolicy.LISTEN_ADDRESS)
+                                        .annotation(Sidecar.ANNOTATION, sidecar.toString()));
+        throwaway.created(id);
+        // The hooks load the ruleset only into the container whose id is recorded.
+        Sidecar.recordId(throwaway.state(), id);
+        throwaway.recorded();
+        runtime.containers().start(throwaway.container());
+        final ProbeResult result =
+                runtime.network()
+                        .probe(
+                                throwaway.container(),
+                                new TaskNetwork.Target(
+                                        host,
+                                        LOOPBACK,
+                                        gate.port(),
+                                        TaskNetwork.CANARIES,
+                                        upstreams),
+                                (listeners, canary) -> {});
+        return switch (result) {
+            case ProbeResult.Holds _ -> Probe.ok(NAME, "held in a throwaway task from " + image);
+            case ProbeResult.Open open ->
+                    Probe.missing(
+                            NAME,
+                            "a throwaway task from "
+                                    + image
+                                    + " reached "
+                                    + open.reached()
+                                    + ", so a task's firewall does not hold here",
+                            "see that the hooks are registered and nothing else loads rules into"
+                                    + " a task: 'porelo setup --hooks-only'");
+            case ProbeResult.Unreadable unreadable ->
+                    Probe.unknown(
+                            NAME,
+                            "a throwaway task from "
+                                    + image
+                                    + " could not show its block holding: "
+                                    + unreadable.why(),
+                            "start a task here; it is refused when its block does not hold");
+        };
+    }
+
+    /** Writes what the hooks read for a task: a guarded task's ruleset, resolver and sidecar. */
+    private Path prepare(
+            final Path state, final String host, final int gatePort, final List<String> upstreams)
+            throws IOException {
+        Directories.create(state);
+        final NftRuleset rules =
+                new NftRuleset(SecurityClass.GUARDED).gate(host, gatePort).localV4("127.0.0.0/8");
+        final DnsPolicy dns = new DnsPolicy(SecurityClass.GUARDED);
+        for (final String upstream : upstreams) {
+            rules.resolver(upstream);
+            dns.upstream(upstream);
+        }
+        final Path ruleset = state.resolve("ruleset.nft");
+        Files.writeString(ruleset, rules.render(), StandardCharsets.UTF_8);
+        Files.writeString(
+                state.resolve(TaskRunner.HOST_ADDRESS_FILE), host, StandardCharsets.UTF_8);
+        final Path dnsConfig = dns.writeTo(state.resolve("dns.conf"));
+        final Path sidecar = state.resolve("sidecar.json");
+        new Sidecar(
+                        Sidecar.VERSION,
+                        "doctor",
+                        SecurityClass.GUARDED.name().toLowerCase(java.util.Locale.ROOT),
+                        ruleset.toString(),
+                        dnsConfig.toString(),
+                        PoreloBinary.path(),
+                        state.toString(),
+                        null,
+                        null,
+                        null,
+                        context.limits())
+                .writeTo(sidecar);
+        return sidecar;
+    }
+
+    /**
+     * What a removal left, said for the finding.
+     *
+     * @param what What is left, and why.
+     * @param action What removes it.
+     */
+    private record Left(String what, String action) {}
+
+    /**
+     * One throwaway task: removed once, by the proof at its end or by the hook when the process is
+     * ended first, whichever comes first.
+     */
+    private static final class Throwaway {
+
+        private final String container;
+
+        private final Path state;
+
+        private @Nullable String id;
+
+        private boolean recorded;
+
+        private boolean removed;
+
+        Throwaway(final String container, final Path state) {
+            this.container = container;
+            this.state = state;
+        }
+
+        String container() {
+            return container;
+        }
+
+        Path state() {
+            return state;
+        }
+
+        synchronized void created(final String made) {
+            this.id = made;
+        }
+
+        synchronized void recorded() {
+            this.recorded = true;
+        }
+
+        /**
+         * Removes the container, when one was made, and then its files; files of a container that
+         * could not be removed are kept, since they say what it was. An interrupt is taken back for
+         * the while, so the removal's own podman call is not cut short.
+         *
+         * @return What is left, or {@code null} when nothing is.
+         */
+        synchronized @Nullable Left remove(final ContainerRuntime runtime) {
+            if (removed) {
+                return null;
+            }
+            removed = true;
+            final boolean interrupted = Thread.interrupted();
+            try {
+                final String made = id;
+                if (made != null) {
+                    // By the id the runtime gave it when that id is not recorded beside its name.
+                    final String target = recorded ? container : made;
+                    String refused;
+                    try {
+                        refused = runtime.containers().forceRemove(target);
+                    } catch (RuntimeException ex) {
+                        refused = String.valueOf(ex.getMessage());
+                    }
+                    if (refused != null) {
+                        return new Left(
+                                "the throwaway task "
+                                        + container
+                                        + " is left: "
+                                        + refused
+                                        + "; its files in "
+                                        + state
+                                        + " are kept",
+                                "remove it with 'podman rm -f "
+                                        + target
+                                        + "'; the next 'porelo doctor' removes its files");
+                    }
+                }
+                try {
+                    deleteTree(state);
+                } catch (IOException ex) {
+                    return new Left(
+                            "the throwaway task's files in " + state + " are left",
+                            "the next 'porelo doctor' removes them");
+                }
+                return null;
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+    }
+
+    private static void deleteTree(final Path directory) throws IOException {
+        if (!Files.exists(directory)) {
+            return;
+        }
+        try (Stream<Path> walked = Files.walk(directory)) {
+            for (final Path path : walked.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
+        }
+    }
+
+    /** A stand-in for a task's git gate: takes every connection and closes it at once. */
+    private static final class StandIn implements AutoCloseable {
+
+        private final ServerSocket server;
+
+        private final Thread taking;
+
+        private StandIn(final ServerSocket server) {
+            this.server = server;
+            this.taking =
+                    Thread.ofVirtual()
+                            .name("porelo-doctor-gate")
+                            .start(
+                                    () -> {
+                                        while (!server.isClosed()) {
+                                            try (Socket ignored = server.accept()) {
+                                                // Reached is all a control needs to show.
+                                            } catch (IOException ex) {
+                                                // Closed, or broken: either way it takes no more,
+                                                // and a control that then fails makes the probe
+                                                // unreadable rather than held.
+                                                return;
+                                            }
+                                        }
+                                    });
+        }
+
+        static StandIn open() throws IOException {
+            final ServerSocket server = new ServerSocket();
+            try {
+                server.bind(new InetSocketAddress(InetAddress.getByName(LOOPBACK), 0));
+            } catch (IOException ex) {
+                server.close();
+                throw ex;
+            }
+            return new StandIn(server);
+        }
+
+        int port() {
+            return server.getLocalPort();
+        }
+
+        @Override
+        public void close() throws IOException {
+            server.close();
+            try {
+                taking.join(java.time.Duration.ofSeconds(1));
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+}

@@ -90,6 +90,8 @@ public final class RecordingContainers implements TaskContainers {
     public String create(final ContainerDescription description) {
         final String name = description.name();
         state.ask("create " + name);
+        refuse("create");
+        state.described.add(description);
         if (state.tasks.containsKey(name) || state.logins.containsKey(name)) {
             throw new ContainerException("the name " + name + " is already in use");
         }
@@ -111,6 +113,7 @@ public final class RecordingContainers implements TaskContainers {
     @Override
     public void start(final String container) {
         state.ask("start " + container);
+        refuse("start");
         HeldTasks.of(state, container).running = true;
     }
 
@@ -131,6 +134,10 @@ public final class RecordingContainers implements TaskContainers {
     @Override
     public @Nullable String forceRemove(final String container) {
         state.ask("forceRemove " + container);
+        final String refused = state.refusing.get("forceRemove");
+        if (refused != null) {
+            return refused;
+        }
         return take(container);
     }
 
@@ -138,6 +145,14 @@ public final class RecordingContainers implements TaskContainers {
     public boolean running(final String container) {
         state.ask("running " + container);
         return HeldTasks.find(state, container).map(task -> task.running).orElse(false);
+    }
+
+    /** Fails a call as the runtime refuses it, where a test said it would. */
+    private void refuse(final String method) {
+        final String refused = state.refusing.get(method);
+        if (refused != null) {
+            throw new ContainerException(refused);
+        }
     }
 
     /**

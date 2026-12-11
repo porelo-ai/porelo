@@ -118,6 +118,14 @@ address it answers to the firewall's allow set. A dnsmasq without it fails silen
 resolve, nothing connects, and no error says why. If that line says anything but `yes`, install a
 dnsmasq with nftset support (2.87 or later).
 
+The `network block` line is the proof beside these parts: doctor makes a throwaway task from the
+task image built last here, gives it a ruleset as a task gets one, probes it from inside as a task
+start does, and removes it whatever the probe showed. `held` means a task's block holds on this
+machine; `MISSING` names what the probe reached. Before the first task has built an image, the line
+says so and asks for one task start. The throwaway container is named `porelo-doctor-<time>_<pid>`
+and is no task: `task list`, a prune and a stop never see it. A doctor ended before its end, by
+Ctrl-C say, removes it on the way out, and the next doctor removes one left from an earlier run.
+
 ### Debian and Ubuntu
 
 `selinux policy` reads `not needed - this machine does not run SELinux`. Instead, the package loads two AppArmor

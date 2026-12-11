@@ -17,7 +17,8 @@ Feature: What a person sees at a terminal
     Scenario: doctor reports what this machine can do
         Given a terminal on the machine
         When I run "porelo doctor"
-        Then the terminal shows "hooks registered"
+        # Doctor answers once its proof of the network block ran in a throwaway task.
+        Then within 180 seconds the terminal shows "hooks registered"
 
     Scenario: the commands the documentation names are the ones that exist
         Given a terminal on the machine

@@ -2,6 +2,7 @@ package org.fuin.porelo.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link ContainerName}. */
@@ -415,6 +416,44 @@ class ContainerNameTest {
         // and has already changed once.
         assertThat(ContainerName.taskIn("utils4j", "porelo-utils4j-shell")).isEqualTo("shell");
         assertThat(ContainerName.taskIn("utils4j", "porelo-other-shell")).isEmpty();
+    }
+
+    @Test
+    void tellsADoctorContainerApartFromATask() {
+
+        // Doctor's throwaway task has no workspace, gate or record: a list, prune, inventory or
+        // stop that took it for a task would answer about nothing.
+        final String doctor = ContainerName.doctor(1765400000000L, 4242L);
+        assertThat(doctor).isEqualTo("porelo-doctor-1765400000000_4242");
+        assertThat(doctor).matches(ContainerName.NAME_PATTERN);
+        assertThat(ContainerName.isPorelo(doctor)).isTrue();
+        assertThat(ContainerName.isDoctor(doctor)).isTrue();
+        assertThat(ContainerName.isTask(doctor)).isFalse();
+        assertThat(ContainerName.doctorNamedAt(doctor)).hasValue(1765400000000L);
+    }
+
+    @Test
+    void namesTwoDoctorsAtOnceApartByTheirProcess() {
+
+        assertThat(ContainerName.doctor(1765400000000L, 41L))
+                .isNotEqualTo(ContainerName.doctor(1765400000000L, 42L));
+    }
+
+    @Test
+    void takesNoTasksNameForADoctors() {
+
+        // A task in a project called 'doctor', in every form a task's name has had.
+        for (final String task :
+                List.of(
+                        "porelo-doctor-shell",
+                        "porelo-doctor-42-7",
+                        "porelo-doctor_1765400000000",
+                        ContainerName.encoded("doctor", "s1765400000000", 1000L))) {
+            assertThat(ContainerName.isDoctor(task)).as(task).isFalse();
+            assertThat(ContainerName.doctorNamedAt(task)).as(task).isEmpty();
+        }
+        assertThat(ContainerName.isDoctor("porelo-doctor-")).isFalse();
+        assertThat(ContainerName.isDoctor("porelo-doctor-1_")).isFalse();
     }
 
     @Test

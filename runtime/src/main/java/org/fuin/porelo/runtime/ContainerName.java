@@ -30,6 +30,17 @@ public final class ContainerName {
     /** Prefix on the throwaway containers an agent login runs in. */
     public static final String LOGIN_PREFIX = PREFIX + "login-";
 
+    /** Prefix on the throwaway containers doctor proves a task's network block in. */
+    public static final String DOCTOR_PREFIX = PREFIX + "doctor-";
+
+    /**
+     * What follows {@link #DOCTOR_PREFIX}: the millisecond it was named, an underscore and the id
+     * of the process that named it. No task's name takes this shape: a task's own part never holds
+     * an underscore, and one beside a project's never is only digits.
+     */
+    private static final java.util.regex.Pattern DOCTOR =
+            java.util.regex.Pattern.compile("([0-9]{1,18})_[0-9]{1,19}");
+
     private ContainerName() {
         throw new UnsupportedOperationException("Utility class");
     }
@@ -356,6 +367,48 @@ public final class ContainerName {
     }
 
     /**
+     * Returns the container name for one doctor proof of a task's network block.
+     *
+     * <p>The process's id beside the millisecond: two doctors at once, from two terminals, never
+     * share a container or its state directory.
+     *
+     * @param millis When it is named, in milliseconds since the epoch.
+     * @param pid The id of the process naming it.
+     * @return Container name.
+     */
+    public static String doctor(long millis, long pid) {
+        return DOCTOR_PREFIX + millis + "_" + pid;
+    }
+
+    /**
+     * Tells whether a name is one of doctor's throwaway containers.
+     *
+     * @param name Container name.
+     * @return {@code true} if doctor made it for a proof.
+     */
+    public static boolean isDoctor(String name) {
+        return name.startsWith(DOCTOR_PREFIX)
+                && DOCTOR.matcher(name.substring(DOCTOR_PREFIX.length())).matches();
+    }
+
+    /**
+     * Returns when one of doctor's throwaway containers was named.
+     *
+     * @param name Container name.
+     * @return Milliseconds since the epoch, or empty for a name that is no doctor container's.
+     */
+    public static java.util.OptionalLong doctorNamedAt(String name) {
+        if (!name.startsWith(DOCTOR_PREFIX)) {
+            return java.util.OptionalLong.empty();
+        }
+        final java.util.regex.Matcher shape =
+                DOCTOR.matcher(name.substring(DOCTOR_PREFIX.length()));
+        return shape.matches()
+                ? java.util.OptionalLong.of(Long.parseLong(shape.group(1)))
+                : java.util.OptionalLong.empty();
+    }
+
+    /**
      * Tells whether a name belongs to Porelo.
      *
      * @param name Container name.
@@ -406,12 +459,13 @@ public final class ContainerName {
      * find it and an operator reading {@code podman ps} can tell who made it - but it has no
      * workspace, no gate, no ruleset and no clearance, so everything a task offers would answer
      * nonsense for it. It was reported showing up in {@code porelo task list}, which is where this
-     * split comes from.
+     * split comes from. Doctor's throwaway containers are no tasks either: a list, a prune, the
+     * inventory or a stop never sees one.
      *
      * @param name Container name.
      * @return {@code true} if the name is a task container.
      */
     public static boolean isTask(String name) {
-        return isPorelo(name) && !isLogin(name);
+        return isPorelo(name) && !isLogin(name) && !isDoctor(name);
     }
 }

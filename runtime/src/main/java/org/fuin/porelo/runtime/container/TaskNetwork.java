@@ -13,6 +13,12 @@ import org.jspecify.annotations.Nullable;
 public interface TaskNetwork {
 
     /**
+     * Names a probe asks inside a task, in this order: the first this host resolves and the task
+     * may not resolve. Each is a name that exists for exactly such use.
+     */
+    List<String> CANARIES = List.of("example.com", "example.net", "example.org", "iana.org");
+
+    /**
      * Where a probe is pointed.
      *
      * @param hostAddress The address the task reaches this host at, or {@code null} when it has

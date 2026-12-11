@@ -40,13 +40,6 @@ import org.jspecify.annotations.Nullable;
 final class NetworkBlockCheck {
 
     /**
-     * Names the probe asks inside the task, in this order: the first this host resolves and the
-     * task may not resolve. Each is a name that exists for exactly such use.
-     */
-    static final List<String> CANARIES =
-            List.of("example.com", "example.net", "example.org", "iana.org");
-
-    /**
      * How long past the probe's deadline its connections are still its own: a packet the probe sent
      * just before the deadline is stopped and logged a moment later. The window is closed earlier
      * when the probe returns.
@@ -412,7 +405,7 @@ final class NetworkBlockCheck {
         final Set<String> allowed = new LinkedHashSet<>(GrantedNames.all(state));
         allowed.addAll(namesIn(state.resolve(DnsPolicy.SERVERS_FILE), "server=/", '/'));
         allowed.addAll(namesIn(state.resolve("dns.conf"), "host-record=", ','));
-        return CANARIES.stream()
+        return TaskNetwork.CANARIES.stream()
                 .filter(name -> allowed.stream().noneMatch(rule -> covers(rule, name)))
                 .toList();
     }

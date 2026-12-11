@@ -65,6 +65,19 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** What a probe of a task's network block answers; holding unless a test says otherwise. */
         public ProbeResult probe = new ProbeResult.Holds();
 
+        /** What a probe does instead of answering {@link #probe}, where a test sets it. */
+        public java.util.function.@Nullable Supplier<ProbeResult> probing;
+
+        /**
+         * The container calls the runtime refuses, by method ({@code create}, {@code start}, {@code
+         * forceRemove}), each with why; none unless a test names them.
+         */
+        public final Map<String, String> refusing = new LinkedHashMap<>();
+
+        /** What each container made was described with, in the order they were made. */
+        public final List<org.fuin.porelo.runtime.ContainerDescription> described =
+                new ArrayList<>();
+
         /** Records a call. */
         void ask(final String line) {
             asked.add(line);
@@ -261,7 +274,8 @@ public final class RecordingRuntime implements ContainerRuntime {
     public TaskNetwork network() {
         return (container, target, listening) -> {
             state.ask("network.probe " + container);
-            return state.probe;
+            final java.util.function.Supplier<ProbeResult> probing = state.probing;
+            return probing == null ? state.probe : probing.get();
         };
     }
 }
