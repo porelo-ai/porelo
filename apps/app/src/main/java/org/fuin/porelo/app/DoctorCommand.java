@@ -183,7 +183,17 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
     }
 
     java.util.List<Probe> reported() {
-        return new MachineReadiness(context).reported();
+        final java.util.List<Probe> quick = new java.util.ArrayList<>();
+        quick(quick::add);
+        return MachineReadiness.reported(quick, proof());
+    }
+
+    void quick(final java.util.function.Consumer<Probe> finished) {
+        new MachineReadiness(context).quick(finished);
+    }
+
+    Probe proof() {
+        return new MachineReadiness(context).proof();
     }
 
     /** Public for the tests that use it, which live in another package. */
@@ -230,21 +240,18 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
         printShadowed(out);
 
         out.println();
-        final java.util.List<Probe> probes = reported();
-        for (final Probe probe : probes) {
-            out.printf(
-                    "%s %s%s%n",
-                    painted(String.format("%-19s", probe.name()), probe.state(), colour),
-                    probe.healthy()
-                            ? ""
-                            : painted(probe.state().name(), probe.state(), colour) + " - ",
-                    probe.detail());
-            if (!probe.healthy()) {
-                // Indented under the line it belongs to: an operator reading this is looking for
-                // the one thing to do, and a list of findings without them is a list of worries.
-                out.println("                    -> " + probe.action());
-            }
-        }
+        final java.util.List<Probe> probes = new java.util.ArrayList<>();
+        quick(
+                probe -> {
+                    probes.add(probe);
+                    printProbe(out, probe);
+                    out.flush();
+                });
+        out.printf("%-19s proving: starting a throwaway task%n", NetworkBlockProof.NAME);
+        out.flush();
+        final Probe proof = proof();
+        printProbe(out, proof);
+        probes.add(proof);
 
         out.println();
         // The daemon holds the vault's secrets; this process holds none, and nothing hardens it.
@@ -260,6 +267,18 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
         out.flush();
 
         return exit(probes);
+    }
+
+    private void printProbe(final PrintWriter out, final Probe probe) {
+        out.printf(
+                "%s %s%s%n",
+                painted(String.format("%-19s", probe.name()), probe.state(), colour),
+                probe.healthy() ? "" : painted(probe.state().name(), probe.state(), colour) + " - ",
+                probe.detail());
+        if (!probe.healthy()) {
+            // Indented under the finding so the next action stays beside the failure.
+            out.println("                    -> " + probe.action());
+        }
     }
 
     /**
@@ -301,9 +320,9 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
     }
 
     /**
-     * Writes the report as one JSON object: the same probes in the same order as the text, the
-     * notes beneath them, the paths and the process's hardening. No colour, whatever {@code
-     * --color} says: a program reads it.
+     * Writes the report as one JSON object: the same probes as the text, with the proof after the
+     * machine's checks, the notes beneath them, the paths and the process's hardening. No colour,
+     * whatever {@code --color} says: a program reads it.
      *
      * @param out Where to write.
      * @return The exit code, the text's.

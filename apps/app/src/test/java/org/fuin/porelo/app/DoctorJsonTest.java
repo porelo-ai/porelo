@@ -47,33 +47,51 @@ class DoctorJsonTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void everyFindingOfTheTextIsInTheJsonInItsOrderWithItsStateAndRemedy(@TempDir final Path dir) {
+    void everyFindingOfTheTextIsInTheJsonWithItsStateRemedyAndStableOrder(@TempDir final Path dir) {
         final String text = doctor(dir, "--color", "never");
         final int textExit = exit;
 
-        final Map<String, Object> json = (Map<String, Object>) Json.parse(doctor(dir, "--json"));
+        final Map<?, ?> json = (Map<?, ?>) Json.parse(doctor(dir, "--json"));
 
         assertThat(exit).as("the exit code is the text's").isEqualTo(textExit).isEqualTo(69);
-        assertThat(json).containsKeys("version", "findings", "notes", "paths", "process");
-        final List<Map<String, Object>> findings = (List<Map<String, Object>>) json.get("findings");
+        assertThat(json.keySet())
+                .isEqualTo(java.util.Set.of("version", "findings", "notes", "paths", "process"));
+        final List<?> findings = (List<?>) json.get("findings");
         assertThat(findings).isNotEmpty();
+        final List<String> checks =
+                findings.stream()
+                        .map(finding -> (String) ((Map<?, ?>) finding).get("check"))
+                        .toList();
+        final int proof = checks.indexOf("network block");
+        assertThat(proof).as("JSON keeps the proof before private files").isGreaterThan(0);
+        assertThat(checks.get(proof + 1)).isEqualTo("private files");
         int at = -1;
-        for (final Map<String, Object> finding : findings) {
-            assertThat(finding).containsKeys("check", "state", "detail", "remedy");
+        for (final Object value : findings) {
+            final Map<?, ?> finding = (Map<?, ?>) value;
+            assertThat(finding.keySet())
+                    .isEqualTo(java.util.Set.of("check", "state", "detail", "remedy"));
             assertThat(List.of("OK", "DEGRADED", "MISSING", "UNKNOWN"))
                     .contains((String) finding.get("state"));
             final int line = text.indexOf((String) finding.get("check"));
-            assertThat(line)
-                    .as("'%s' is a line of the text, after the one before it", finding.get("check"))
-                    .isGreaterThan(at);
-            at = line;
+            assertThat(line).as("'%s' is a line of the text", finding.get("check")).isNotNegative();
+            if (!"network block".equals(finding.get("check"))) {
+                assertThat(line)
+                        .as("the quick findings keep their order in both reports")
+                        .isGreaterThan(at);
+                at = line;
+            }
             if (!"OK".equals(finding.get("state"))) {
                 assertThat((String) finding.get("remedy")).isNotBlank();
             }
         }
+        assertThat(text.indexOf("\nnetwork block "))
+                .as("text reports all quick findings before starting the proof")
+                .isGreaterThan(at);
         assertThat(findings)
-                .anySatisfy(finding -> assertThat(finding.get("state")).isEqualTo("MISSING"));
+                .anySatisfy(
+                        finding ->
+                                assertThat(((Map<?, ?>) finding).get("state"))
+                                        .isEqualTo("MISSING"));
     }
 
     @Test

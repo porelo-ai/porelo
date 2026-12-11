@@ -2463,7 +2463,8 @@ makes a machine not ready. Each line has one of four states:
 Every state but `OK` names the one thing to do. On a terminal the states are colored - `MISSING` red, `DEGRADED`
 and `UNKNOWN` yellow, `OK` green - beside the same words; piped, redirected or with `NO_COLOR` set there is no color,
 and `--color=always|never` decides it for one run. `--json` says the same as one JSON object, for a program:
-`findings` in the text's order, each with `check`, `state`, `detail` and `remedy` (`null` when `OK`); `notes` for what
+`findings` with the network block proof after the machine checks and before private files, each with
+`check`, `state`, `detail` and `remedy` (`null` when `OK`); `notes` for what
 is installed and not used and for the failure log, each with `kind`, `file` and `detail`; `paths`; `process`; and
 `version`.
 
@@ -2471,6 +2472,28 @@ It carries no color whatever `--color` says, and exits as the text does. Only `M
 machine runs tasks. A machine using slirp4netns rather than pasta, for example, is degraded: the gate
 then binds every interface and is reachable from this machine's network, with the per-task token what
 keeps it shut.
+
+The text report shows all machine checks, private files, forges, review holds and KeePassXC before the
+network block proof. Each finding is printed and flushed as its check finishes, so an earlier line
+is visible while a later check runs, including when output is piped. The `proving` line is flushed
+before the proof starts. The proof starts a throwaway task and
+reports its finding when it finishes. The KeePassXC lines check what identity commands need with
+`--keepassxc`; doctor reports them even when those commands are not used. For example, an excerpt
+from a healthy report:
+
+```text
+podman              <version>
+...
+private files       this account's alone
+forges              no installed adapter describes a review service
+holds               nothing held
+keepassxc-extension  it has its SSH agent extension
+...
+network block       proving: starting a throwaway task
+network block       held in a throwaway task from <image>
+```
+
+With `--json`, the complete report is printed once after the proof finishes; it has no progress line.
 
 An adapter hidden by another copy is named with both halves:
 

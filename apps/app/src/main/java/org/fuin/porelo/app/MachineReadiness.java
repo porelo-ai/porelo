@@ -1193,31 +1193,43 @@ public final class MachineReadiness {
         return machine();
     }
 
+    /** Joins the findings in the established JSON order, before the private file checks. */
+    static java.util.List<Probe> reported(final java.util.List<Probe> quick, final Probe proof) {
+        final java.util.List<Probe> all = new java.util.ArrayList<>(quick);
+        final Probe privateFiles =
+                quick.stream()
+                        .filter(probe -> PRIVATE_FILES.equals(probe.name()))
+                        .findFirst()
+                        .orElseThrow();
+        all.add(all.indexOf(privateFiles), proof);
+        return java.util.List.copyOf(all);
+    }
+
     /**
-     * What this command reports: the machine, and what {@code --keepassxc} needs. Not asked of a
-     * daemon or a setup, which it says nothing to.
+     * Reads the findings that do not start a throwaway task, handing each on when it is known.
      *
-     * @return The probes.
+     * @param finished Receives each completed probe before the next check starts.
      */
-    java.util.List<Probe> reported() {
-        final java.util.List<Probe> all = new java.util.ArrayList<>(machine());
-        // The proof beside the parts: the checks of what the block requires name a missing program,
-        // this one shows whether a task's block holds with what is here.
-        all.add(new NetworkBlockProof(context).probe());
-        all.add(privateFiles(new LooseFiles(context.paths().xdg())));
-        all.add(
+    void quick(final java.util.function.Consumer<Probe> finished) {
+        machine(finished);
+        finished.accept(privateFiles(new LooseFiles(context.paths().xdg())));
+        finished.accept(
                 forges(
                         ForgeAdapters.of(context)
                                 .described(
                                         context.limits()
                                                 .machines(ForgeListCommand.DESCRIBE_WAIT))));
-        all.add(holds(context.paths().gate().reviewHolds()));
-        all.addAll(
-                within(
+        finished.accept(holds(context.paths().gate().reviewHolds()));
+        within(
                         () -> java.util.List.of(UsageLimitsProbe.of(context)),
-                        java.time.Duration.ofSeconds(10)));
-        all.addAll(keepassxc());
-        return java.util.List.copyOf(all);
+                        java.time.Duration.ofSeconds(10))
+                .forEach(finished);
+        keepassxc().forEach(finished);
+    }
+
+    /** Shows whether a task's block holds with what is here. */
+    Probe proof() {
+        return new NetworkBlockProof(context).probe();
     }
 
     private java.util.List<Probe> keepassxc() {
@@ -1265,16 +1277,9 @@ public final class MachineReadiness {
     }
 
     private java.util.List<Probe> machine() {
-        final java.util.List<Probe> all = new java.util.ArrayList<>(basics());
-        final Probe waiting = messagesWaiting(context);
-        if (waiting != null) {
-            all.add(all.indexOf(vaultProbe(all)) + 1, waiting);
-        }
+        final java.util.List<Probe> all = new java.util.ArrayList<>();
+        machine(all::add);
         return java.util.List.copyOf(all);
-    }
-
-    private static Probe vaultProbe(final java.util.List<Probe> all) {
-        return all.stream().filter(probe -> "vault".equals(probe.name())).findFirst().orElseThrow();
     }
 
     /**
@@ -1319,11 +1324,12 @@ public final class MachineReadiness {
      * this check knows no program of it.
      *
      * @param need For the block to load, or to change a running one.
-     * @return The probes, in the enforcement's order.
+     * @param finished Receives each probe in the enforcement's order as it completes.
      */
-    private java.util.List<Probe> required(
-            final org.fuin.porelo.shield.EgressEnforcement.Requirement.Need need) {
-        return context.enforcement().requirements().stream()
+    private void required(
+            final org.fuin.porelo.shield.EgressEnforcement.Requirement.Need need,
+            final java.util.function.Consumer<Probe> finished) {
+        context.enforcement().requirements().stream()
                 .filter(requirement -> requirement.need() == need)
                 .map(
                         requirement ->
@@ -1340,39 +1346,39 @@ public final class MachineReadiness {
                                                     sets ->
                                             nftSetSupport(sets.versionCommand());
                                 })
-                .toList();
+                .forEach(finished);
     }
 
-    private java.util.List<Probe> basics() {
-        final java.util.List<Probe> basics = new java.util.ArrayList<>();
-        basics.add(podmanVersion());
-        basics.add(hookRegistration());
-        basics.add(rootlessNetwork());
-        basics.addAll(required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.BLOCK));
-        basics.addAll(
-                java.util.List.of(
-                        binary(
-                                "git",
-                                "git",
-                                "the gate has no mirror to serve and no push can be reviewed"),
-                        openSsh(),
-                        systemd(),
-                        transports(),
-                        messages(context, MachineReadiness::answersAt),
-                        messageFilter(),
-                        projects(),
-                        leftovers()));
-        basics.addAll(required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.CHANGE));
-        basics.addAll(
-                java.util.List.of(
-                        keyring(),
-                        vault(),
-                        socketPolicy(),
-                        appArmorProfile(),
-                        daemon(
-                                context.paths().daemonSocket(),
-                                PoreloVersion.version(),
-                                MachineReadiness::versionAt)));
-        return java.util.List.copyOf(basics);
+    private void machine(final java.util.function.Consumer<Probe> finished) {
+        finished.accept(podmanVersion());
+        finished.accept(hookRegistration());
+        finished.accept(rootlessNetwork());
+        required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.BLOCK, finished);
+        finished.accept(
+                binary(
+                        "git",
+                        "git",
+                        "the gate has no mirror to serve and no push can be reviewed"));
+        finished.accept(openSsh());
+        finished.accept(systemd());
+        finished.accept(transports());
+        finished.accept(messages(context, MachineReadiness::answersAt));
+        finished.accept(messageFilter());
+        finished.accept(projects());
+        finished.accept(leftovers());
+        required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.CHANGE, finished);
+        finished.accept(keyring());
+        finished.accept(vault());
+        final Probe waiting = messagesWaiting(context);
+        if (waiting != null) {
+            finished.accept(waiting);
+        }
+        finished.accept(socketPolicy());
+        finished.accept(appArmorProfile());
+        finished.accept(
+                daemon(
+                        context.paths().daemonSocket(),
+                        PoreloVersion.version(),
+                        MachineReadiness::versionAt));
     }
 }

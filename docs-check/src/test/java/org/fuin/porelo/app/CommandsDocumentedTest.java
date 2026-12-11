@@ -25,6 +25,26 @@ class CommandsDocumentedTest {
     private static final Path PAGE = Path.of("..", "doc", "commands.md");
 
     @Test
+    void doctorShowsTheQuickFindingsBeforeTheNetworkProof() throws IOException {
+        final String page =
+                Files.readString(
+                        Path.of("..", "doc", "commands-details.md"), StandardCharsets.UTF_8);
+        final String doctor =
+                page.substring(page.indexOf("\n## doctor\n"), page.indexOf("\n## limits\n"));
+
+        assertThat(doctor)
+                .containsSubsequence(
+                        "podman              ",
+                        "private files       ",
+                        "forges              ",
+                        "holds               ",
+                        "keepassxc-extension  ",
+                        "network block       proving: starting a throwaway task",
+                        "network block       held in a throwaway task");
+        assertThat(doctor).contains("before the proof starts", "one JSON object", "machine checks");
+    }
+
+    @Test
     void everyGroupHasASectionAndEveryCommandIsNamedOnThePage() throws IOException {
         final String page = Files.readString(PAGE, StandardCharsets.UTF_8);
         final List<String> missing = new ArrayList<>();

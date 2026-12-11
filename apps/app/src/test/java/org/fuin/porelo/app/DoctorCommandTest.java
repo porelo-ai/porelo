@@ -3,12 +3,18 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.base.AccountConfig;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -16,6 +22,8 @@ import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.Probe;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.AppArmorProfile;
 import org.junit.jupiter.api.Test;
@@ -52,6 +60,206 @@ class DoctorCommandTest {
         cmd.setErr(new PrintWriter(new StringWriter()));
         cmd.execute("doctor");
         return out.toString();
+    }
+
+    private static List<Probe> quickProbes() {
+        return List.of(
+                Probe.ok("podman", "installed"),
+                Probe.ok("git", "installed"),
+                Probe.ok("private files", "private"),
+                Probe.ok("forges", "readable"),
+                Probe.ok("holds", "none"),
+                Probe.ok("keepassxc", "installed"));
+    }
+
+    private CommandLine reporting(
+            final Path dir, final List<Probe> quick, final Supplier<Probe> proof) {
+        final DoctorCommand doctor =
+                new DoctorCommand() {
+                    @Override
+                    void quick(final Consumer<Probe> finished) {
+                        quick.forEach(finished);
+                    }
+
+                    @Override
+                    Probe proof() {
+                        return proof.get();
+                    }
+                };
+        doctor.setContext(
+                context(dir, dir.resolve("bin"), dir.resolve("libexec"), dir.resolve("agents")));
+        final CommandLine command = new CommandLine(doctor);
+        // A pipe can buffer output: only an explicit flush makes the progress visible.
+        command.setOut(new PrintWriter(new BufferedWriter(out)));
+        command.setErr(new PrintWriter(new StringWriter()));
+        return command;
+    }
+
+    private static Probe blockedProof(final CountDownLatch started, final CountDownLatch release) {
+        blocked("the proof", started, release);
+        return Probe.missing("network block", "a port was reached", "check the block");
+    }
+
+    private static void blocked(
+            final String what, final CountDownLatch started, final CountDownLatch release) {
+        started.countDown();
+        try {
+            if (!release.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the test did not release " + what);
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(what + " was interrupted", ex);
+        }
+    }
+
+    @Test
+    void flushesAnEarlierQuickFindingBeforeALaterQuickProbeEnds(@TempDir final Path dir)
+            throws Exception {
+        final CountDownLatch started = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final FakeCommandRunner runner =
+                new FakeCommandRunner() {
+                    @Override
+                    public CommandResult run(final Command command) {
+                        if (command.arguments().equals(List.of("git", "--version"))) {
+                            blocked("the git probe", started, release);
+                        }
+                        return super.run(command);
+                    }
+                };
+        final DoctorCommand doctor =
+                new DoctorCommand() {
+                    @Override
+                    Probe proof() {
+                        return Probe.missing(
+                                "network block", "a port was reached", "check the block");
+                    }
+                };
+        doctor.setContext(
+                new PoreloContext(
+                                runner,
+                                new PoreloPaths(
+                                        XdgPaths.of(name -> null, dir),
+                                        dir.resolve("bin"),
+                                        dir.resolve("libexec-hooks"),
+                                        dir.resolve("agents")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
+        final CommandLine command = new CommandLine(doctor);
+        command.setOut(new PrintWriter(new BufferedWriter(out)));
+        command.setErr(new PrintWriter(new StringWriter()));
+
+        try (var executing = Executors.newSingleThreadExecutor()) {
+            final var result = executing.submit(() -> command.execute("--color=never"));
+            try {
+                assertThat(started.await(5, TimeUnit.SECONDS)).as("the git probe started").isTrue();
+                assertThat(out.toString())
+                        .contains("\npodman              ")
+                        .doesNotContain("\ngit                 ", "proving:");
+                assertThat(result.isDone()).as("the later quick probe is still blocked").isFalse();
+            } finally {
+                release.countDown();
+            }
+            assertThat(result.get(5, TimeUnit.SECONDS)).isEqualTo(69);
+        }
+        assertThat(out.toString())
+                .containsSubsequence(
+                        "\npodman              ",
+                        "\ngit                 ",
+                        "network block       proving: starting a throwaway task",
+                        "network block       MISSING - a port was reached");
+    }
+
+    @Test
+    void flushesEveryQuickFindingAndTheProvingLineBeforeTheProofFinishes(@TempDir final Path dir)
+            throws Exception {
+        final CountDownLatch started = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final CommandLine command =
+                reporting(dir, quickProbes(), () -> blockedProof(started, release));
+
+        try (var executing = Executors.newSingleThreadExecutor()) {
+            final var result = executing.submit(() -> command.execute("--color=never"));
+            try {
+                assertThat(started.await(5, TimeUnit.SECONDS)).as("the proof started").isTrue();
+                assertThat(out.toString())
+                        .containsSubsequence(
+                                "podman              installed",
+                                "git                 installed",
+                                "private files       private",
+                                "forges              readable",
+                                "holds               none",
+                                "keepassxc           installed",
+                                "network block       proving: starting a throwaway task")
+                        .doesNotContain("a port was reached");
+                assertThat(result.isDone()).as("the proof still waits for the latch").isFalse();
+            } finally {
+                release.countDown();
+            }
+            assertThat(result.get(5, TimeUnit.SECONDS))
+                    .as("a missing proof fails an otherwise healthy report")
+                    .isEqualTo(69);
+        }
+        assertThat(out.toString())
+                .containsSubsequence(
+                        "proving: starting a throwaway task",
+                        "network block       MISSING - a port was reached",
+                        "                    -> check the block");
+    }
+
+    @Test
+    void jsonWaitsForTheProofAndKeepsTheOriginalFindingOrder(@TempDir final Path dir)
+            throws Exception {
+        final CountDownLatch started = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final CommandLine command =
+                reporting(dir, quickProbes(), () -> blockedProof(started, release));
+
+        try (var executing = Executors.newSingleThreadExecutor()) {
+            final var result = executing.submit(() -> command.execute("--json"));
+            try {
+                assertThat(started.await(5, TimeUnit.SECONDS)).as("the proof started").isTrue();
+                assertThat(out.toString()).as("JSON has no partial report").isEmpty();
+                assertThat(result.isDone()).isFalse();
+            } finally {
+                release.countDown();
+            }
+            assertThat(result.get(5, TimeUnit.SECONDS)).isEqualTo(69);
+        }
+        final String json = out.toString();
+        assertThat(json).hasLineCount(1).doesNotContain("proving:");
+        final Object parsed = org.fuin.porelo.wire.Json.parse(json);
+        assertThat(parsed).isInstanceOf(java.util.Map.class);
+        final java.util.Map<?, ?> report = (java.util.Map<?, ?>) parsed;
+        assertThat(report.get("findings"))
+                .isEqualTo(
+                        org.fuin.porelo.wire.Json.parse(
+                                """
+                                [
+                                  {"check":"podman","state":"OK","detail":"installed","remedy":null},
+                                  {"check":"git","state":"OK","detail":"installed","remedy":null},
+                                  {"check":"network block","state":"MISSING","detail":"a port was reached","remedy":"check the block"},
+                                  {"check":"private files","state":"OK","detail":"private","remedy":null},
+                                  {"check":"forges","state":"OK","detail":"readable","remedy":null},
+                                  {"check":"holds","state":"OK","detail":"none","remedy":null},
+                                  {"check":"keepassxc","state":"OK","detail":"installed","remedy":null}
+                                ]
+                                """));
+    }
+
+    @Test
+    void aMissingQuickFindingStillFailsAfterASuccessfulProof(@TempDir final Path dir) {
+        final List<Probe> quick = new java.util.ArrayList<>(quickProbes());
+        quick.set(1, Probe.missing("git", "absent", "install git"));
+        final CommandLine command = reporting(dir, quick, () -> Probe.ok("network block", "held"));
+
+        assertThat(command.execute("--color=never")).isEqualTo(69);
+        assertThat(out.toString())
+                .contains(
+                        "git                 MISSING - absent",
+                        "                    -> install git",
+                        "network block       held");
     }
 
     /**
@@ -264,7 +472,8 @@ class DoctorCommandTest {
                 doctor.nftSetSupport(
                         refusing.apply(
                                 new java.io.IOException(
-                                        "Refusing /usr/sbin/dnsmasq: writable by group or others")));
+                                        "Refusing /usr/sbin/dnsmasq: writable by group or"
+                                                + " others")));
         runner.answering("/usr/sbin/dnsmasq --version", "Compile time options: IPv6 nftset\n");
         final Probe found = doctor.nftSetSupport(() -> List.of("/usr/sbin/dnsmasq", "--version"));
 
@@ -352,8 +561,9 @@ class DoctorCommandTest {
                 .isEqualTo(
                         Probe.missing(
                                 "nsenter",
-                                "not installed, so nothing can enter a container's network namespace,"
-                                        + " so a clearance decision cannot be applied to a running task",
+                                "not installed, so nothing can enter a container's network"
+                                        + " namespace, so a clearance decision cannot be applied to a"
+                                        + " running task",
                                 "install nsenter"));
         assertThat(DoctorCommand.exit(noNsenter, true))
                 .as("a machine without nsenter is not ready")
@@ -962,10 +1172,10 @@ class DoctorCommandTest {
                 org.fuin.porelo.testing.Adapters.install(
                         dir.resolve(".local/share/porelo/adapters"),
                         "future",
-                        "#!/bin/sh\ncat <<'EOF'\n"
+                        "#!/bin/sh\n"
+                                + "cat <<'EOF'\n"
                                 + "{\"adapter\":\"future\",\"services\":[{\"name\":\"agent\","
-                                + "\"contract\":\"Agent\",\"version\":99,"
-                                + "\"functions\":[\"definition\"],\"credentialKinds\":[\"api-key\"]}]}\n"
+                                + "\"contract\":\"Agent\",\"version\":99,\"functions\":[\"definition\"],\"credentialKinds\":[\"api-key\"]}]}\n"
                                 + "EOF\n");
 
         final String report =
