@@ -28,7 +28,9 @@ Feature: The shield commands
         When a script runs:
             """
             dir=$(mktemp -d)
-            porelo shield dns --project resolved --pid 1 --allow example.org --config-only "$dir/dns.conf"
+            # Only the configuration is written: nothing enters the process, so its start instant is
+            # carried as given and never compared.
+            porelo shield dns --project resolved --pid 1 --pid-started 1970-01-01T00:00:00Z --allow example.org --config-only "$dir/dns.conf"
             # The names that may resolve are in a servers file beside it, the one part dnsmasq re-reads.
             grep -c '^server=/example.org/' "$dir/dnsmasq.servers" | sed 's/^/example.org is served: /'
             rm -rf "$dir"

@@ -1,0 +1,2 @@
+title: A namespace helper of a task enters only the process its start named by pid and start time, so a pid reused after the task ended is never entered; a task recorded before this resumes only by a fresh start
+type: fixed

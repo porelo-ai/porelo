@@ -91,6 +91,12 @@ import picocli.CommandLine;
 @org.junit.jupiter.api.extension.ExtendWith({OwnPorelo.class, NoPodman.class})
 public class TaskRunCommandTest {
 
+    /**
+     * The container's process as the runtime answers it: a live one, since a helper enters only a
+     * process that still has the start instant it was found with.
+     */
+    private static final String RUNNING = String.valueOf(ProcessHandle.current().pid());
+
     @Test
     void aHelperPlantedInTheContextMakesTaskStartRefuseCertification(@TempDir Path dir)
             throws IOException {
@@ -5466,7 +5472,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir);
         Files.writeString(
                 context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
-        runner.answering("{{.State.Pid}}", "4242");
+        runner.answering("{{.State.Pid}}", RUNNING);
         anEarlierAttemptOfTheTask(context);
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc_shell"));
@@ -5512,7 +5518,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir);
         Files.writeString(
                 context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
-        runner.answering("{{.State.Pid}}", "4242");
+        runner.answering("{{.State.Pid}}", RUNNING);
 
         final int started =
                 execute(
@@ -5545,7 +5551,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir);
         Files.writeString(
                 context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
-        runner.answering("{{.State.Pid}}", "4242");
+        runner.answering("{{.State.Pid}}", RUNNING);
 
         final int started =
                 execute(
@@ -5882,7 +5888,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir);
         runner.failing("podman build", 125, "the image does not build");
         runner.answering("{{.Id}}", "0123456789ab");
-        runner.answering("{{.State.Pid}}", "4242");
+        runner.answering("{{.State.Pid}}", RUNNING);
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell"));
         final Process helper = new ProcessBuilder("sleep", "60").start();
@@ -7230,7 +7236,7 @@ public class TaskRunCommandTest {
         Files.setPosixFilePermissions(
                 podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         final Path helpers = helperStandIns(dir);
-        runner.answering("{{.State.Pid}}", "4242");
+        runner.answering("{{.State.Pid}}", RUNNING);
         final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
@@ -7735,7 +7741,7 @@ public class TaskRunCommandTest {
                         + HelperStandIn.lines(HelperStandIn.registry(directory), true));
         Files.setPosixFilePermissions(
                 helpers, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        runner.answering("{{.State.Pid}}", "4242");
+        runner.answering("{{.State.Pid}}", RUNNING);
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, helpers.toString());
         try {
@@ -7782,7 +7788,7 @@ public class TaskRunCommandTest {
                 "#!/bin/sh\n" + HelperStandIn.lines(HelperStandIn.registry(directory), true));
         Files.setPosixFilePermissions(
                 helpers, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        runner.answering("{{.State.Pid}}", "4242");
+        runner.answering("{{.State.Pid}}", RUNNING);
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, helpers.toString());
         try {
@@ -13110,7 +13116,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = context(dir, true);
         final String project = projectFile(dir, WITH_BACKEND);
         backendMain(context, dir);
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", RUNNING + "\n");
         runner.answering("container inspect", "c0ffee\n");
         runner.answering("exec", "1 2\n");
 

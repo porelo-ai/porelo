@@ -15,6 +15,20 @@ final class RelayMain {
      * @param args What {@code porelo vault relay} takes.
      */
     public static void main(final String[] args) {
-        System.exit(new picocli.CommandLine(new VaultRelayCommand()).execute(args));
+        final VaultRelayCommand relay = new VaultRelayCommand();
+        // Only the host's processes are asked, whether --bind-in's is still the task's: paths
+        // under the temporary directory, never the account's, and nothing is written there.
+        final java.nio.file.Path scratch =
+                java.nio.file.Path.of(System.getProperty("java.io.tmpdir"));
+        relay.setContext(
+                new org.fuin.porelo.app.base.PoreloContext(
+                                new org.fuin.porelo.core.process.ProcessCommandRunner(),
+                                new org.fuin.porelo.app.base.PoreloPaths(
+                                        org.fuin.porelo.core.config.XdgPaths.of(
+                                                name -> null, scratch),
+                                        scratch.resolve("bin")),
+                                command -> 1)
+                        .withRuntimes(org.fuin.porelo.runtime.Podman::of));
+        System.exit(new picocli.CommandLine(relay).execute(args));
     }
 }

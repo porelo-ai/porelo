@@ -43,6 +43,15 @@ import picocli.CommandLine;
 /** Tests for {@link TaskListCommand} and {@link TaskStopCommand}. */
 class TaskLifecycleCommandsTest {
 
+    /**
+     * The container's process as the runtime answers it: a live one, since a resume enters only a
+     * process that still has the start instant it was found with.
+     */
+    private static final String RUNNING = String.valueOf(ProcessHandle.current().pid());
+
+    /** The start instant a watcher was recorded with, which a resume replaces with the live one. */
+    private static final String STARTED = java.time.Instant.EPOCH.toString();
+
     private final StringWriter out = new StringWriter();
 
     private final StringWriter err = new StringWriter();
@@ -1374,7 +1383,7 @@ class TaskLifecycleCommandsTest {
 
         final PoreloContext context = context(dir);
         stoppedTask(context);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         final Path state = stateOf("porelo-uc-shell-1");
         new TaskHelpers(
                         java.util.List.of(
@@ -1390,7 +1399,13 @@ class TaskLifecycleCommandsTest {
                                         TaskHelpers.BEFORE),
                                 new TaskHelpers.Helper(
                                         "watcher",
-                                        comesUp(state, "watcher", "--pid", "1"),
+                                        comesUp(
+                                                state,
+                                                "watcher",
+                                                "--pid",
+                                                "1",
+                                                "--pid-started",
+                                                STARTED),
                                         java.util.Map.of(),
                                         TaskHelpers.AFTER)))
                 .writeTo(state);
@@ -1460,7 +1475,7 @@ class TaskLifecycleCommandsTest {
                                         "git", "-C", checkout.toString(), "rev-parse", "HEAD"))
                         .standardOutput()
                         .strip();
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         tasks(
                 "porelo-default-app-1\tExited (143)\t1700000000\t1700000100\tdefault\tguarded\tapp\n");
         final Path state = stateOf("porelo-default-app-1", "default");
@@ -1516,7 +1531,7 @@ class TaskLifecycleCommandsTest {
                                     org.fuin.porelo.vault.VaultEntry.of("d".repeat(64))),
                             passphrase);
             keyring.store(passphrase);
-            runner.answering("container inspect", "4711");
+            runner.answering("container inspect", RUNNING);
             final Path state = stateOf("porelo-uc-shell-1");
             // The recorded command is not what runs: its daemon socket was the last run's.
             new TaskHelpers(
@@ -1552,7 +1567,7 @@ class TaskLifecycleCommandsTest {
                 McpDaemonSockets.install(opening(Optional.of(dir.resolve("daemon.sock"))));
         final Path stand = mcpStandIn(dir);
         try {
-            runner.answering("container inspect", "4711");
+            runner.answering("container inspect", RUNNING);
             new TaskHelpers(
                             java.util.List.of(
                                     new TaskHelpers.Helper(
@@ -1613,14 +1628,20 @@ class TaskLifecycleCommandsTest {
         // answering 0 for a task with no gate, and running where no pid file named it.
         final PoreloContext context = context(dir);
         stoppedTask(context);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         final Path state = stateOf("porelo-uc-shell-1");
         final Path silent = HelperStandIn.write(root.resolve("helpers"), false);
         new TaskHelpers(
                         java.util.List.of(
                                 new TaskHelpers.Helper(
                                         "watcher",
-                                        comesUp(state, "watcher", "--pid", "1"),
+                                        comesUp(
+                                                state,
+                                                "watcher",
+                                                "--pid",
+                                                "1",
+                                                "--pid-started",
+                                                STARTED),
                                         java.util.Map.of(),
                                         TaskHelpers.AFTER),
                                 new TaskHelpers.Helper(
@@ -1661,7 +1682,7 @@ class TaskLifecycleCommandsTest {
         // started for it ran on, and no poststop hook ever came to reap it.
         final PoreloContext context = context(dir);
         stoppedTask(context);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         runner.failing("podman start", 125, "Error: the hook refused the start");
         final Path state = stateOf("porelo-uc-shell-1");
         new TaskHelpers(
@@ -1698,7 +1719,7 @@ class TaskLifecycleCommandsTest {
         // nothing of the task was left running, while its container was.
         final PoreloContext context = context(dir);
         stoppedTask(context);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         runner.failing("podman stop", 125, "Error: the container did not stop");
         final Path state = stateOf("porelo-uc-shell-1");
         final Path silent = HelperStandIn.write(root.resolve("helpers"), false);
@@ -1731,7 +1752,7 @@ class TaskLifecycleCommandsTest {
         // resume that failed for another helper.
         final PoreloContext context = context(dir);
         stoppedTask(context);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         final Path state = stateOf("porelo-uc-shell-1");
         final Path helpers = root.resolve("helpers");
         final Path silent = HelperStandIn.write(helpers, false);
@@ -1762,7 +1783,13 @@ class TaskLifecycleCommandsTest {
                             java.util.List.of(
                                     new TaskHelpers.Helper(
                                             "watcher",
-                                            comesUp(state, "watcher", "--pid", "1"),
+                                            comesUp(
+                                                    state,
+                                                    "watcher",
+                                                    "--pid",
+                                                    "1",
+                                                    "--pid-started",
+                                                    STARTED),
                                             java.util.Map.of(),
                                             TaskHelpers.AFTER),
                                     new TaskHelpers.Helper(
@@ -1793,7 +1820,7 @@ class TaskLifecycleCommandsTest {
         // left it running with no credential behind its socket.
         final PoreloContext context = context(dir);
         stoppedTask(context);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         final Path state = stateOf("porelo-uc-shell-1");
         final Path silent = HelperStandIn.write(root.resolve("helpers"), false);
         new TaskHelpers(
@@ -1813,7 +1840,13 @@ class TaskLifecycleCommandsTest {
                                         TaskHelpers.BEFORE),
                                 new TaskHelpers.Helper(
                                         "watcher",
-                                        comesUp(state, "watcher", "--pid", "1"),
+                                        comesUp(
+                                                state,
+                                                "watcher",
+                                                "--pid",
+                                                "1",
+                                                "--pid-started",
+                                                STARTED),
                                         java.util.Map.of(),
                                         TaskHelpers.AFTER)))
                 .writeTo(state);
@@ -1838,7 +1871,7 @@ class TaskLifecycleCommandsTest {
         // it went nowhere, while the same request from the host was answered.
         final PoreloContext context = context(dir);
         stoppedTask(context);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         final Path state = stateOf("porelo-uc-shell-1");
         final Path order = dir.resolve("order.txt");
         new TaskHelpers(
@@ -1928,7 +1961,7 @@ class TaskLifecycleCommandsTest {
             throws Exception {
         // Resumed outside its room, a task from before names were kept answers to no head.
         final PoreloContext context = roomContext(dir);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         tasks("porelo-uc-shell-1\tExited (0)\t\t\tuc\tguarded\tuc\t\n");
         recordAgent(stateOf("porelo-uc-shell-1"), "preview");
 
@@ -1950,7 +1983,7 @@ class TaskLifecycleCommandsTest {
         // Taken into the room on its way back, a task reading another task's work could hand
         // what it read to everyone in it.
         final PoreloContext context = roomContext(dir);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         tasks("porelo-uc-shell-1\tExited (0)\t\t\tuc\tguarded\tuc\t\n");
         final Path state = stateOf("porelo-uc-shell-1");
         recordAgent(state, "preview");
@@ -1970,7 +2003,7 @@ class TaskLifecycleCommandsTest {
     void aResumedTaskThatHoldsItsNameInTheRoomAsksNoTransport(@TempDir Path dir) throws Exception {
         // Every resume asking the transport would make a stopped room hold up every resume.
         final PoreloContext context = roomContext(dir);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         tasks("porelo-uc-shell-1\tExited (0)\t\t\tuc\tguarded\tuc\t\n");
         recordAgent(stateOf("porelo-uc-shell-1"), "preview");
         final Path held = context.paths().xdg().state().resolve("transport/room/displays/uc.json");
@@ -1990,7 +2023,7 @@ class TaskLifecycleCommandsTest {
         // Skipped because it holds a name, the task would stay "Agent Preview" through every
         // resume.
         final PoreloContext context = roomContext(dir);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         tasks("porelo-uc-shell-1\tExited (0)\t\t\tuc\tguarded\tuc\t\n");
         recordAgent(stateOf("porelo-uc-shell-1"), "preview");
         final Path held = context.paths().xdg().state().resolve("transport/room/displays/uc.json");
@@ -2018,13 +2051,19 @@ class TaskLifecycleCommandsTest {
         runner.answering("container inspect --format {{.Id}}", "abc123");
         runner.answering("container inspect --format {{.ImageName}}", "porelo/uc\tsha256:old");
         runner.answering("image inspect", "sha256:new");
-        runner.answering("container inspect --format {{.State.Pid}}", "4711");
+        runner.answering("container inspect --format {{.State.Pid}}", RUNNING);
         final Path state = stateOf("porelo-uc-shell-1");
         new TaskHelpers(
                         java.util.List.of(
                                 new TaskHelpers.Helper(
                                         "watcher",
-                                        comesUp(state, "watcher"),
+                                        comesUp(
+                                                state,
+                                                "watcher",
+                                                "--pid",
+                                                "1",
+                                                "--pid-started",
+                                                STARTED),
                                         java.util.Map.of(),
                                         TaskHelpers.AFTER)))
                 .writeTo(state);
@@ -2042,13 +2081,19 @@ class TaskLifecycleCommandsTest {
         runner.answering("container inspect --format {{.Id}}", "abc123");
         runner.answering("container inspect --format {{.ImageName}}", "porelo/uc\tsha256:same");
         runner.answering("image inspect", "sha256:same");
-        runner.answering("container inspect --format {{.State.Pid}}", "4711");
+        runner.answering("container inspect --format {{.State.Pid}}", RUNNING);
         final Path state = stateOf("porelo-uc-shell-1");
         new TaskHelpers(
                         java.util.List.of(
                                 new TaskHelpers.Helper(
                                         "watcher",
-                                        comesUp(state, "watcher"),
+                                        comesUp(
+                                                state,
+                                                "watcher",
+                                                "--pid",
+                                                "1",
+                                                "--pid-started",
+                                                STARTED),
                                         java.util.Map.of(),
                                         TaskHelpers.AFTER)))
                 .writeTo(state);
@@ -2068,7 +2113,7 @@ class TaskLifecycleCommandsTest {
         // the second one leaves the first named by nothing, and 'task stop' then reported "4 of 4
         // stopped" while they went on running.
         final PoreloContext context = context(dir);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         tasks("porelo-uc-shell-1\tUp 4 minutes\n");
         final Path state = stateOf("porelo-uc-shell-1");
         new TaskHelpers(
@@ -2102,7 +2147,7 @@ class TaskLifecycleCommandsTest {
         // rejected by the proxy and would read as a bad credential.
         final PoreloContext context = context(dir);
         stoppedTask(context);
-        runner.answering("container inspect", "4711");
+        runner.answering("container inspect", RUNNING);
         final Path state = stateOf("porelo-uc-shell-1");
         final Path marker = dir.resolve("argv.txt");
         new TaskHelpers(

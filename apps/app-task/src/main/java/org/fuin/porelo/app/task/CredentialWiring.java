@@ -13,6 +13,7 @@ import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.vault.CredentialChoice;
+import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -354,8 +355,8 @@ public final class CredentialWiring {
             PrintWriter out,
             PrintWriter err) {
 
-        final java.util.Optional<Long> pid = runner.containerPid(container);
-        if (pid.isEmpty()) {
+        final java.util.Optional<TaskPid> process = context.processes().processOf(container);
+        if (process.isEmpty()) {
             err.println(
                     "porelo: the container reports no process, so nothing can listen in it and"
                             + " the task has no way to its broker");
@@ -365,13 +366,16 @@ public final class CredentialWiring {
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
         final java.util.List<String> relay =
                 new java.util.ArrayList<>(java.util.List.of(PoreloBinary.path(), "vault", "relay"));
+        relay.addAll(java.util.List.of("--pid-started", process.get().format()));
         if (port > 0) {
             relay.addAll(java.util.List.of("--listen", String.valueOf(port)));
         }
         if (inTask != null) {
             // Through the container's root, so the socket lies in the task's own filesystem and
             // the relay still reaches the broker's socket on the host.
-            relay.addAll(java.util.List.of("--bind-in", String.valueOf(pid.get()), "--at", inTask));
+            relay.addAll(
+                    java.util.List.of(
+                            "--bind-in", String.valueOf(process.get().pid()), "--at", inTask));
         }
         relay.addAll(
                 java.util.List.of(
@@ -379,15 +383,22 @@ public final class CredentialWiring {
                         socket.toString(),
                         "--pid-file",
                         state.resolve(helper + ".pid").toString()));
-        final java.util.List<String> command = namespace.apply(pid.get(), relay);
+        final java.util.List<String> command = namespace.apply(process.get().pid(), relay);
         try {
-            final Process started =
+            final ProcessBuilder builder =
                     new ProcessBuilder(
                                     org.fuin.porelo.core.process.Scope.around(
                                             "porelo " + container + " " + helper, command))
                             .redirectErrorStream(true)
-                            .redirectOutput(RunLog.into(state.resolve(helper + ".log")))
-                            .start();
+                            .redirectOutput(RunLog.into(state.resolve(helper + ".log")));
+            if (!context.processes().holds(process.get())) {
+                err.println(
+                        "porelo: the container's process is no longer the task's; no endpoint relay"
+                                + " was started");
+                err.flush();
+                return false;
+            }
+            final Process started = builder.start();
             owned.accept(started.toHandle());
             record(helper, command, java.util.Map.of(), TaskHelpers.AFTER);
             // Without its pid nothing that cleans up finds it, and the task has no endpoint.

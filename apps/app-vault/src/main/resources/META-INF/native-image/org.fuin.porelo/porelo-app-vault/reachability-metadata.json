@@ -960,6 +960,9 @@
           "name": "pidFile"
         },
         {
+          "name": "pidStarted"
+        },
+        {
           "name": "socket"
         },
         {

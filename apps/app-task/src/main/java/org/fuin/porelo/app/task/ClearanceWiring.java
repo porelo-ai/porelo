@@ -6,6 +6,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.runtime.container.TaskPid;
 
 /**
  * The watcher that asks about a connection the firewall dropped.
@@ -59,7 +60,7 @@ public final class ClearanceWiring {
      * @param context The machine.
      * @param project Project name, which is what a prompt shows.
      * @param task Task name, likewise.
-     * @param pid The container's process, whose network namespace the watcher enters.
+     * @param process The container's process, whose network namespace the watcher enters.
      * @param container The container.
      * @param mode prompt, allow or deny. Never "off" - that is the absence of a watcher.
      * @return Command and arguments.
@@ -68,7 +69,7 @@ public final class ClearanceWiring {
             PoreloContext context,
             String project,
             String task,
-            long pid,
+            TaskPid process,
             String container,
             String mode) {
 
@@ -89,7 +90,9 @@ public final class ClearanceWiring {
                                 // The reader's and the end's: the firewall is changed through
                                 // the container, whose process is asked of the runtime anew.
                                 "--pid",
-                                String.valueOf(pid),
+                                String.valueOf(process.pid()),
+                                "--pid-started",
+                                process.format(),
                                 "--container",
                                 container,
                                 "--events",
@@ -137,8 +140,8 @@ public final class ClearanceWiring {
         // The watcher edits the container's live nftables set, which means entering its network
         // namespace, which means knowing its pid. Starting one without it produces a watcher that
         // reaches a verdict and cannot act on it - which reads exactly like a working watcher.
-        final java.util.Optional<Long> pid = runner.containerPid(container);
-        if (pid.isEmpty()) {
+        final java.util.Optional<TaskPid> process = context.processes().processOf(container);
+        if (process.isEmpty()) {
             // Said, not failed: a container that started has a process, and one without any is
             // a start that fails where its container is asked for it, not here.
             err.println(
@@ -150,19 +153,31 @@ public final class ClearanceWiring {
 
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
         final java.util.List<String> command =
-                watcherCommand(context, project.name(), task, pid.get(), container, mode);
+                watcherCommand(context, project.name(), task, process.get(), container, mode);
         try {
             // Under the lock a change of a running task's mode holds, so a start and a change
             // never stop or record each other's watcher. Inside the state directory only.
-            org.fuin.porelo.app.base.FileLocks.holdingInside(
-                    state.resolve(LOCK),
-                    () -> {
-                        startWatcher(context, container, command);
-                        // The container pid in here belongs to this run; a resume replaces it with
-                        // the new one.
-                        recorder.record("watcher", command, java.util.Map.of(), TaskHelpers.AFTER);
-                        return Boolean.TRUE;
-                    });
+            final boolean started =
+                    org.fuin.porelo.app.base.FileLocks.holdingInside(
+                            state.resolve(LOCK),
+                            () -> {
+                                if (!context.processes().holds(process.get())) {
+                                    return Boolean.FALSE;
+                                }
+                                startWatcher(context, container, command);
+                                // The container pid in here belongs to this run; a resume
+                                // replaces it with the new one.
+                                recorder.record(
+                                        "watcher", command, java.util.Map.of(), TaskHelpers.AFTER);
+                                return Boolean.TRUE;
+                            });
+            if (!started) {
+                err.println(
+                        "porelo: the container's process is no longer the task's; no clearance"
+                                + " watcher was started");
+                err.flush();
+                return false;
+            }
             out.println("clearance " + mode + ", log at " + state.resolve("clearance.log"));
             out.flush();
             return true;

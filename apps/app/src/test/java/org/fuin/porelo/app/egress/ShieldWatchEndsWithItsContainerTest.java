@@ -8,11 +8,13 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.runtime.Podman;
+import org.fuin.porelo.runtime.container.TaskPid;
+import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,6 +26,7 @@ class ShieldWatchEndsWithItsContainerTest {
     @Test
     void aWatcherFollowsWhileItsContainerRunsAndEndsOnceItIsGone() throws Exception {
         final Process container = new ProcessBuilder("sleep", "60").start();
+        final TaskPid process = identity(container);
         try {
             final Path events = dir.resolve("events.jsonl");
             Files.writeString(events, "first\n", StandardCharsets.UTF_8);
@@ -35,7 +38,7 @@ class ShieldWatchEndsWithItsContainerTest {
                                     return ShieldWatchCommand.followUntil(
                                             events,
                                             handled::add,
-                                            ShieldWatchCommand.gone(container.pid()),
+                                            gone(process),
                                             new CountDownLatch(1));
                                 } catch (Exception ex) {
                                     throw new IllegalStateException(ex);
@@ -64,7 +67,7 @@ class ShieldWatchEndsWithItsContainerTest {
     @Test
     void aProcessIsGoneOnceItEnded() throws Exception {
         final Process container = new ProcessBuilder("sleep", "60").start();
-        final java.util.function.BooleanSupplier gone = ShieldWatchCommand.gone(container.pid());
+        final java.util.function.BooleanSupplier gone = gone(identity(container));
         assertThat(gone.getAsBoolean()).isFalse();
         container.destroy();
         container.waitFor(5, TimeUnit.SECONDS);
@@ -75,15 +78,8 @@ class ShieldWatchEndsWithItsContainerTest {
     void aProcessThatTookTheIdLaterIsNotTheContainer() throws Exception {
         final Process other = new ProcessBuilder("sleep", "60").start();
         try {
-            assertThat(
-                            ShieldWatchCommand.gone(other.pid(), Optional.of(Instant.EPOCH))
-                                    .getAsBoolean())
-                    .isTrue();
-            assertThat(
-                            ShieldWatchCommand.gone(
-                                            other.pid(), other.toHandle().info().startInstant())
-                                    .getAsBoolean())
-                    .isFalse();
+            assertThat(gone(new TaskPid(other.pid(), Instant.EPOCH)).getAsBoolean()).isTrue();
+            assertThat(gone(identity(other)).getAsBoolean()).isFalse();
         } finally {
             other.destroyForcibly();
         }
@@ -91,6 +87,14 @@ class ShieldWatchEndsWithItsContainerTest {
 
     @Test
     void anIdNoProcessHasIsGone() {
-        assertThat(ShieldWatchCommand.gone(Long.MAX_VALUE).getAsBoolean()).isTrue();
+        assertThat(gone(new TaskPid(Long.MAX_VALUE, Instant.EPOCH)).getAsBoolean()).isTrue();
+    }
+
+    private static TaskPid identity(final Process process) {
+        return new TaskPid(process.pid(), process.toHandle().info().startInstant().orElseThrow());
+    }
+
+    private static java.util.function.BooleanSupplier gone(final TaskPid process) {
+        return ShieldWatchCommand.gone(process, new Podman(new FakeCommandRunner()).processes());
     }
 }

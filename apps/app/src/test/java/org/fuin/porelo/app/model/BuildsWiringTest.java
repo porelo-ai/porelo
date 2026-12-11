@@ -148,7 +148,8 @@ class BuildsWiringTest {
                 "ps",
                 "porelo-demo-fix\tExited (0) 1 minute ago\t1788500000\t0\tdemo\tguarded\tdemo\t\t0123456789ab\tfix\n");
         runner.answering("{{.Id}}", "0123456789ab");
-        runner.answering("{{.State.Pid}}", "123");
+        // A live process: a resume takes the container's process with its start instant.
+        runner.answering("{{.State.Pid}}", String.valueOf(ProcessHandle.current().pid()));
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-demo-fix"));
         org.fuin.porelo.wire.Sidecar.recordId(state, "0123456789ab");

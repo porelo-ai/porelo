@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.HelperStandIn;
+import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
@@ -22,6 +23,62 @@ import org.junit.jupiter.api.Test;
  * thing they actually have to do.
  */
 class CredentialWiringTest {
+
+    @Test
+    void aRelayNeverStartsInAReusedPid(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        final var processes =
+                new TaskProcessFixture(
+                        new org.fuin.porelo.runtime.container.TaskPid(
+                                4242, java.time.Instant.EPOCH),
+                        () -> false);
+        final var runner =
+                new org.fuin.porelo.testing.FakeCommandRunner().answering("{{.State.Pid}}", "4242");
+        final var paths =
+                new PoreloPaths(
+                        org.fuin.porelo.core.config.XdgPaths.of(
+                                org.fuin.porelo.app.TaskProcessFixture.inside(dir)::apply, dir),
+                        dir.resolve("bin"));
+        final var context =
+                processes.on(
+                        new PoreloContext(runner, paths, args -> 0)
+                                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
+        java.nio.file.Files.createDirectories(paths.tasks().containerState("porelo-uc-example"));
+        final java.util.List<String> recorded = new java.util.ArrayList<>();
+        final var wiring =
+                new CredentialWiring(
+                        context,
+                        new CredentialChoice(context, null, null, null),
+                        (name, command, environment, phase) -> recorded.add(name),
+                        "example",
+                        8,
+                        null);
+        final var helpers = dir.resolve("helpers");
+        final var standIn = HelperStandIn.write(helpers, true);
+        wiring.namespace = (pid, command) -> java.util.List.of(standIn.toString());
+        final var err = new java.io.StringWriter();
+        try {
+            assertThat(
+                            wiring.startRelay(
+                                    new TaskRunner(
+                                            runner,
+                                            paths,
+                                            new org.fuin.porelo.runtime.Podman(runner)),
+                                    "porelo-uc-example",
+                                    dir.resolve("broker.sock"),
+                                    true,
+                                    true,
+                                    new java.io.PrintWriter(java.io.Writer.nullWriter()),
+                                    new java.io.PrintWriter(err, true)))
+                    .isFalse();
+            assertThat(err.toString()).contains("no longer");
+            assertThat(recorded).isEmpty();
+            assertThat(HelperStandIn.started(helpers)).isZero();
+            assertThat(processes.calls).containsExactly("processOf porelo-uc-example", "holds");
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
 
     private static final Map<String, VaultEntry> HOLDING =
             Map.of("provider-a", VaultEntry.of("sk-test-value"));
@@ -323,7 +380,15 @@ class CredentialWiringTest {
         final org.fuin.porelo.testing.FakeCommandRunner runner =
                 new org.fuin.porelo.testing.FakeCommandRunner().answering("{{.State.Pid}}", "4242");
         final PoreloPaths paths = new PoreloPaths(xdg, dir.resolve("bin"));
-        final PoreloContext context = new PoreloContext(runner, paths, arguments -> 0);
+        final TaskProcessFixture processes =
+                new TaskProcessFixture(
+                        new org.fuin.porelo.runtime.container.TaskPid(
+                                4242, java.time.Instant.EPOCH),
+                        () -> true);
+        final PoreloContext context =
+                processes.on(
+                        new PoreloContext(runner, paths, arguments -> 0)
+                                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
         final String container = "porelo-uc-relay";
         final java.nio.file.Path state = paths.tasks().containerState(container);
         java.nio.file.Files.createDirectories(state);
@@ -331,11 +396,15 @@ class CredentialWiringTest {
         final java.nio.file.Path helpers = dir.resolve("helpers");
         final java.nio.file.Path standIn = HelperStandIn.write(helpers, recordsItsPid);
         final java.util.List<String> recorded = new java.util.ArrayList<>();
+        final java.util.List<java.util.List<String>> commands = new java.util.ArrayList<>();
         final CredentialWiring wiring =
                 new CredentialWiring(
                         context,
                         new CredentialChoice(context, null, null, null),
-                        (name, command, environment, phase) -> recorded.add(name),
+                        (name, command, environment, phase) -> {
+                            recorded.add(name);
+                            commands.add(command);
+                        },
                         "relay",
                         8,
                         null);
@@ -352,7 +421,7 @@ class CredentialWiringTest {
                             container,
                             state.resolve("vault.sock"),
                             true,
-                            false,
+                            true,
                             new java.io.PrintWriter(new java.io.StringWriter()),
                             new java.io.PrintWriter(err, true));
 
@@ -362,6 +431,10 @@ class CredentialWiringTest {
                     .as("running only when it came up")
                     .isEqualTo(up);
             assertThat(recorded).as("recorded for a resume either way").containsExactly("relay");
+            assertThat(commands.getFirst())
+                    .containsSequence("--pid-started", processes.process.format())
+                    .containsSequence("--bind-in", "4242", "--at", TaskWiring.VAULT_SOCKET);
+            assertThat(processes.calls).containsExactly("processOf " + container, "holds");
         } finally {
             if (before == null) {
                 System.clearProperty(PoreloBinary.NAMED);

@@ -1,18 +1,22 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.HelperStandIn;
 import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.StoppingCommandRunner;
+import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -219,13 +223,161 @@ class TaskResumerTest {
     }
 
     @Test
-    void theContainerPidReplacesOnlyTheValueAfterItsOption() {
-        assertThat(TaskResumer.withPid(List.of("watch", "--pid", "11", "--log", "x"), "--pid", 42))
-                .containsExactly("watch", "--pid", "42", "--log", "x");
-        assertThat(TaskResumer.withPid(List.of("relay", "--pid"), "--pid", 42))
-                .as("an option with no value after it is left")
-                .containsExactly("relay", "--pid");
-        assertThat(TaskResumer.withPid(List.of("relay"), "--target", 42)).containsExactly("relay");
+    void theContainerIdentityReplacesThePidAndItsStartInstantTogether() {
+        final TaskPid process = new TaskPid(42, java.time.Instant.EPOCH.plusNanos(123456789));
+        assertThat(
+                        TaskResumer.withPid(
+                                List.of(
+                                        "watch",
+                                        "--pid",
+                                        "11",
+                                        "--pid-started",
+                                        "old",
+                                        "--log",
+                                        "x"),
+                                "--pid",
+                                process))
+                .containsExactly(
+                        "watch", "--pid", "42", "--pid-started", process.format(), "--log", "x");
+        final List<String> relay =
+                List.of(
+                        "wrapper",
+                        "--target",
+                        "11",
+                        "relay",
+                        "--bind-in",
+                        "11",
+                        "--pid-started",
+                        "old");
+        assertThat(
+                        TaskResumer.withPid(
+                                TaskResumer.withPid(relay, "--target", process),
+                                "--bind-in",
+                                process))
+                .containsExactly(
+                        "wrapper",
+                        "--target",
+                        "42",
+                        "relay",
+                        "--bind-in",
+                        "42",
+                        "--pid-started",
+                        process.format());
+        assertThatThrownBy(
+                        () ->
+                                TaskResumer.withPid(
+                                        List.of("watch", "--pid", "11"), "--pid", process))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("fresh start");
+    }
+
+    @Test
+    void recordedNamespaceHelpersWithoutAStartInstantRequireAFreshStart() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "watcher",
+                                        List.of("unused", "--pid", "11"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(state);
+        final int before = runner.lines().size();
+
+        final var resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+        assertThat(resumed.problems()).anyMatch(problem -> problem.contains("fresh start"));
+        assertThat(runner.lines().subList(before, runner.lines().size()))
+                .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
+    void aSavedNamespaceHelperWithoutAStartInstantIsRefusedBeforeAnythingIsPutBack()
+            throws Exception {
+        // A restart emptied the runtime directory: the refusal comes before the saved files and
+        // tokens are put back, so a task that cannot come back is left as the restart left it.
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "watcher",
+                                        List.of("unused", "--pid", "11"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(state);
+        new org.fuin.porelo.app.model.TaskState(context).save(CONTAINER);
+        TaskRecordArchive.deleteTree(state);
+        final int before = runner.lines().size();
+
+        final var resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+        assertThat(resumed.problems()).anyMatch(problem -> problem.contains("fresh start"));
+        assertThat(state).as("nothing of the saved state was put back").doesNotExist();
+        assertThat(runner.lines().subList(before, runner.lines().size()))
+                .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
+    void aResumeRefusesAReusedPidBeforeStartingAnyNamespaceHelper() throws Exception {
+        resumedHelpers(false);
+    }
+
+    @Test
+    void aResumeUsesOneIdentityForAllNamespaceHelpers() throws Exception {
+        resumedHelpers(true);
+    }
+
+    private void resumedHelpers(final boolean holding) throws Exception {
+        final PoreloContext base = task("Exited (0)");
+        final var processes =
+                new TaskProcessFixture(new TaskPid(4242, java.time.Instant.EPOCH), () -> holding);
+        final PoreloContext context = processes.on(base);
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        final Path standIn = HelperStandIn.write(helpers, true);
+        final List<TaskHelpers.Helper> recorded = new java.util.ArrayList<>();
+        for (final String name : List.of("watcher", "relay", "repository-relay")) {
+            recorded.add(
+                    new TaskHelpers.Helper(
+                            name,
+                            List.of(
+                                    standIn.toString(),
+                                    "--pid",
+                                    "11",
+                                    "--target",
+                                    "11",
+                                    "--bind-in",
+                                    "11",
+                                    "--pid-started",
+                                    "old",
+                                    "--pid-file",
+                                    state.resolve(name + ".pid").toString()),
+                            Map.of(),
+                            TaskHelpers.AFTER));
+        }
+        new TaskHelpers(recorded).writeTo(state);
+        try {
+            final var resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome())
+                    .as("%s", resumed.problems())
+                    .isEqualTo(
+                            holding
+                                    ? TaskControl.Outcome.RESUMED
+                                    : TaskControl.Outcome.HELPERS_INCOMPLETE);
+            assertThat(HelperStandIn.started(helpers)).isEqualTo(holding ? 3 : 0);
+            assertThat(processes.calls)
+                    .containsExactly("processOf " + CONTAINER, "holds", "holds", "holds");
+            if (!holding) {
+                assertThat(resumed.problems()).anyMatch(problem -> problem.contains("no longer"));
+            }
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
     }
 
     @Test

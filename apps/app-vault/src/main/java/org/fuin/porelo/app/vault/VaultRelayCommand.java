@@ -2,6 +2,8 @@ package org.fuin.porelo.app.vault;
 
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.supervisor.SocketRelay;
 import org.fuin.porelo.supervisor.TaskSocket;
 import org.jspecify.annotations.Nullable;
@@ -23,7 +25,22 @@ import picocli.CommandLine.Spec;
         name = "relay",
         mixinStandardHelpOptions = true,
         description = "Forwards a port or a socket in a task to the broker socket.")
-public class VaultRelayCommand implements Callable<Integer> {
+public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+
+    private PoreloContext context = PoreloContext.UNSET;
+
+    @Override
+    public void setContext(final PoreloContext context) {
+        this.context = context;
+    }
+
+    @FunctionalInterface
+    interface SocketBinder {
+        java.nio.channels.ServerSocketChannel bind(Path root, String at) throws java.io.IOException;
+    }
+
+    /** Opens the socket in the task's root; a test records the attempted bind. */
+    SocketBinder bind = TaskSocket::bind;
 
     @Option(
             names = "--listen",
@@ -38,6 +55,14 @@ public class VaultRelayCommand implements Callable<Integer> {
                     "Container process whose root the socket of --at is bound in, reached through"
                             + " /proc/<pid>/root.")
     private @Nullable Long bindIn;
+
+    // Read only with --bind-in. Without it nothing is entered here: the relay's network namespace
+    // is the nsenter prefix it was started in, whose process its starter checks right before.
+    @Option(
+            names = "--pid-started",
+            paramLabel = "<instant>",
+            description = "Start instant of --bind-in's process, required with --bind-in.")
+    private @Nullable String pidStarted;
 
     @Option(
             names = "--at",
@@ -70,6 +95,15 @@ public class VaultRelayCommand implements Callable<Integer> {
                     .println("porelo: give --listen, or --bind-in with --at, or both");
             return 64;
         }
+        if (bindIn != null && pidStarted == null) {
+            spec.commandLine()
+                    .getErr()
+                    .println(
+                            "porelo: --bind-in requires --pid-started; give the task process's"
+                                    + " start instant");
+            spec.commandLine().getErr().flush();
+            return 64;
+        }
         // Held to the task's profile where the task is: the relay connects on an agent's behalf.
         final org.fuin.porelo.wire.AppArmorProfile apparmor =
                 org.fuin.porelo.wire.AppArmorProfile.real();
@@ -87,7 +121,7 @@ public class VaultRelayCommand implements Callable<Integer> {
             if (bindIn != null && at != null) {
                 relays.add(
                         new SocketRelay(
-                                TaskSocket.bind(Path.of("/proc", bindIn.toString(), "root"), at),
+                                bindInTask(bindIn, at),
                                 socket,
                                 apparmor.taskProfile(),
                                 apparmor::changeProfile));
@@ -108,5 +142,19 @@ public class VaultRelayCommand implements Callable<Integer> {
             relays.forEach(SocketRelay::close);
         }
         return 0;
+    }
+
+    java.nio.channels.ServerSocketChannel bindInTask(final long pid, final String at)
+            throws java.io.IOException {
+        final var process =
+                org.fuin.porelo.runtime.container.TaskPid.parse(
+                        pid,
+                        java.util.Objects.requireNonNull(
+                                pidStarted, "--bind-in requires --pid-started"));
+        if (!context.processes().holds(process)) {
+            throw new java.io.IOException(
+                    "the container's process is no longer the task's; its root was not opened");
+        }
+        return bind.bind(Path.of("/proc", String.valueOf(pid), "root"), at);
     }
 }

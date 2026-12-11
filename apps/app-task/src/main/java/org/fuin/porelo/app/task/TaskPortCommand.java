@@ -320,8 +320,14 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return 73;
         }
-        final java.util.Optional<Long> pid = context.tasks().containerPid(container);
-        if (pid.isEmpty()) {
+        java.util.Optional<org.fuin.porelo.runtime.container.TaskPid> process;
+        try {
+            process = context.processes().processOf(container);
+        } catch (org.fuin.porelo.runtime.NotATaskException ex) {
+            // A task Porelo holds no container id for is not running.
+            process = java.util.Optional.empty();
+        }
+        if (process.isEmpty()) {
             return notRunning(err);
         }
         final PortForward.Listeners listeners;
@@ -332,7 +338,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return 69;
         }
-        return forward(listeners, state, pid.get(), out, err);
+        return forward(listeners, state, process.get(), out, err);
     }
 
     /**
@@ -343,7 +349,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
     private int forward(
             final PortForward.Listeners listeners,
             final Path state,
-            final long containerPid,
+            final org.fuin.porelo.runtime.container.TaskPid process,
             final PrintWriter out,
             final PrintWriter err) {
         final Path directory = state.resolve("port-" + port);
@@ -412,13 +418,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             try {
                 // Its standard input stays open and unused: when this process ends, however it
                 // ends, the half in the task reads its end and goes too.
-                started =
-                        new ProcessBuilder(
-                                        org.fuin.porelo.shield.NamespaceRunner.inNamespace(
-                                                containerPid, relay))
-                                .redirectErrorStream(true)
-                                .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()))
-                                .start();
+                started = startRelay(process, relay, log);
                 held.inside = started;
             } catch (IOException ex) {
                 err.println("porelo: could not start the relay in the task: " + ex.getMessage());
@@ -478,6 +478,25 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return 70;
         }
+    }
+
+    /** Wraps the task half's command in its namespace; a test supplies the task half. */
+    java.util.function.BiFunction<Long, List<String>, List<String>> namespace =
+            org.fuin.porelo.shield.NamespaceRunner::inNamespace;
+
+    Process startRelay(
+            final org.fuin.porelo.runtime.container.TaskPid process,
+            final List<String> relay,
+            final Path log)
+            throws IOException {
+        if (!context.processes().holds(process)) {
+            throw new IOException(
+                    "the container's process is no longer the task's; its port was not opened");
+        }
+        return new ProcessBuilder(namespace.apply(process.pid(), relay))
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()))
+                .start();
     }
 
     /** What one forward holds while it runs, for its close. */

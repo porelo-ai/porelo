@@ -237,8 +237,9 @@ public final class RunningClearance {
                     "",
                     "no verified identity recorded for " + container);
         }
-        final java.util.Optional<Long> pid = context.tasks().containerPid(container);
-        if (!"off".equals(mode) && pid.isEmpty()) {
+        final java.util.Optional<org.fuin.porelo.runtime.container.TaskPid> process =
+                context.processes().processOf(container);
+        if (!"off".equals(mode) && process.isEmpty()) {
             // Turning it off never needs the container: it is stopping a process. Turning it on
             // does, because the watcher enters the container's network namespace.
             return new Result(
@@ -283,9 +284,21 @@ public final class RunningClearance {
                                 context,
                                 sidecar.project(),
                                 found.identity().task(),
-                                pid.get(),
+                                process.get(),
                                 container,
                                 mode);
+                if (!context.processes().holds(process.get())) {
+                    // Checked right before the start: a pid the kernel gave to another process
+                    // after the task ended is never entered, and the old mode cannot run either.
+                    out.flush();
+                    return new Result(
+                            Outcome.NOT_RUNNING,
+                            was,
+                            "",
+                            container
+                                    + "'s process is no longer the task's, so no watcher was"
+                                    + " started");
+                }
                 started = ClearanceWiring.startWatcher(context, container, command);
                 rememberWatcher(state, command);
                 out.println("clearance " + mode + ", log at " + state.resolve("clearance.log"));
@@ -309,7 +322,7 @@ public final class RunningClearance {
                             container,
                             state,
                             was,
-                            pid,
+                            process,
                             started,
                             helpersBefore,
                             profileBefore,
@@ -332,7 +345,7 @@ public final class RunningClearance {
             String container,
             Path state,
             String was,
-            java.util.Optional<Long> pid,
+            java.util.Optional<org.fuin.porelo.runtime.container.TaskPid> process,
             @org.jspecify.annotations.Nullable ProcessHandle started,
             java.util.Optional<String> helpersBefore,
             java.util.Optional<String> profileBefore,
@@ -359,17 +372,21 @@ public final class RunningClearance {
             said.append("; its records could not be put back: ").append(ex.getMessage());
         }
         if (MODES.contains(was) && !"off".equals(was)) {
-            if (pid.isEmpty()) {
+            if (process.isEmpty()) {
                 said.append("; no watcher was started in ")
                         .append(was)
                         .append(" mode again: the container reports no process");
+            } else if (!context.processes().holds(process.get())) {
+                said.append("; no watcher was started in ")
+                        .append(was)
+                        .append(" mode again: the container's process is no longer the task's");
             } else {
                 try {
                     ClearanceWiring.startWatcher(
                             context,
                             container,
                             ClearanceWiring.watcherCommand(
-                                    context, project, task, pid.get(), container, was));
+                                    context, project, task, process.get(), container, was));
                     said.append("; the watcher runs in ").append(was).append(" mode again");
                 } catch (java.io.IOException | RuntimeException ex) {
                     said.append("; no watcher could be started in ")

@@ -84,6 +84,20 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
     private long containerPid;
 
     @Option(
+            names = "--pid-started",
+            paramLabel = "<instant>",
+            required = true,
+            description = "Start instant of the container's process, in ISO-8601 form.")
+    private String pidStarted;
+
+    /** The process --pid and --pid-started name, read once. */
+    private org.fuin.porelo.runtime.container.@Nullable TaskPid given;
+
+    /** Wraps the reader's command in the task's namespace; a test supplies its reader. */
+    java.util.function.BiFunction<Long, List<String>, List<String>> namespace =
+            org.fuin.porelo.shield.NamespaceRunner::inNamespace;
+
+    @Option(
             names = "--container",
             paramLabel = "<name>",
             description =
@@ -206,6 +220,19 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
 
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
+
+        // Before any socket or pid file is made: a value that is no instant is a usage error.
+        try {
+            process();
+        } catch (java.time.DateTimeException ex) {
+            err.println(
+                    "porelo: --pid-started '"
+                            + pidStarted
+                            + "' is not an ISO-8601 instant: "
+                            + ex.getMessage());
+            err.flush();
+            return 64;
+        }
 
         Process reader = null;
         try (AutoCloseable prompt = prompt()) {
@@ -634,7 +661,10 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
         final Path file =
                 java.util.Objects.requireNonNull(events, "followed only when --events names one");
         if (followUntil(
-                file, line -> handle(hub, service, line, err), gone(containerPid), enough)) {
+                file,
+                line -> handle(hub, service, line, err),
+                gone(process(), context.processes()),
+                enough)) {
             out.println(
                     "the container's process "
                             + containerPid
@@ -682,33 +712,17 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     /**
-     * Returns whether a process has ended since now.
-     *
-     * @param pid The process.
-     * @return {@code true} once it has, or once a later process took its id.
-     */
-    static java.util.function.BooleanSupplier gone(final long pid) {
-        return gone(pid, ProcessHandle.of(pid).flatMap(handle -> handle.info().startInstant()));
-    }
-
-    /**
      * Returns whether a process that started at a given instant has ended.
      *
-     * @param pid The process.
-     * @param started When it started, as read when the watcher took it; empty when unknown.
+     * @param process The identity passed to the watcher by its starter.
+     * @param processes The host's processes.
      * @return {@code true} once no live process has the id, or the one that has it started at
      *     another instant - a pid reused after the container ended is not the container.
      */
     static java.util.function.BooleanSupplier gone(
-            final long pid, final java.util.Optional<java.time.Instant> started) {
-        return () -> {
-            final java.util.Optional<ProcessHandle> handle = ProcessHandle.of(pid);
-            if (handle.isEmpty() || !handle.get().isAlive()) {
-                return true;
-            }
-            final java.util.Optional<java.time.Instant> now = handle.get().info().startInstant();
-            return started.isPresent() && now.isPresent() && !started.get().equals(now.get());
-        };
+            final org.fuin.porelo.runtime.container.TaskPid process,
+            final org.fuin.porelo.runtime.container.TaskProcesses processes) {
+        return () -> !processes.holds(process);
     }
 
     /**
@@ -757,7 +771,22 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
         return new Read(List.copyOf(lines), position + start);
     }
 
-    private Process startReader(Path clearanceSocket) throws IOException {
+    /**
+     * Returns the process --pid and --pid-started name, read the first time it is asked.
+     *
+     * @return The process the starter found.
+     * @throws java.time.DateTimeException If --pid-started is no instant.
+     */
+    private org.fuin.porelo.runtime.container.TaskPid process() {
+        org.fuin.porelo.runtime.container.TaskPid found = given;
+        if (found == null) {
+            found = org.fuin.porelo.runtime.container.TaskPid.parse(containerPid, pidStarted);
+            given = found;
+        }
+        return found;
+    }
+
+    Process startReader(Path clearanceSocket) throws IOException {
         // The reader is this same binary, re-invoked inside the namespace. One artifact, and the
         // reader is therefore always the same version as the watcher.
         final String self =
@@ -766,8 +795,14 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                         .command()
                         .orElseThrow(
                                 () -> new IOException("Cannot determine the path of this binary"));
+        final var process = process();
+        final var processes = context.processes();
+        if (!processes.holds(process)) {
+            throw new IOException(
+                    "the container's process is no longer the task's; the reader was not started");
+        }
         final List<String> command =
-                org.fuin.porelo.shield.NamespaceRunner.inNamespace(
+                namespace.apply(
                         containerPid,
                         List.of(
                                 self,
@@ -777,7 +812,18 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                                 String.valueOf(group),
                                 "--report-to",
                                 clearanceSocket.toString()));
-        return new ProcessBuilder(command).inheritIO().start();
+        final Process reader = new ProcessBuilder(command).inheritIO().start();
+        if (!processes.holds(process)) {
+            if (!org.fuin.porelo.wire.HelperPid.end(
+                    reader.toHandle(), Duration.ZERO, context.limits())) {
+                throw new IOException(
+                        "the container's process is no longer the task's; the reader could not be"
+                                + " stopped");
+            }
+            throw new IOException(
+                    "the container's process is no longer the task's; the reader was stopped");
+        }
+        return reader;
     }
 
     private AutoCloseable prompt() {

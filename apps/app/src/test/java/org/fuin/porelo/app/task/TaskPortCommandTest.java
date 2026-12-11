@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.PoreloCli;
+import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -38,6 +40,50 @@ import picocli.CommandLine;
  * checks finds the task not running and ends there, without binding a port or starting a relay.
  */
 class TaskPortCommandTest {
+
+    @Test
+    void aPortRelayNeverEntersAReusedPid() {
+        final var process =
+                new org.fuin.porelo.runtime.container.TaskPid(42, java.time.Instant.EPOCH);
+        final var processes = new TaskProcessFixture(process, () -> false);
+        final var command = new TaskPortCommand();
+        command.setContext(processes.on(context));
+        final List<Long> entered = new java.util.ArrayList<>();
+        command.namespace =
+                (pid, arguments) -> {
+                    entered.add(pid);
+                    return List.of("true");
+                };
+
+        assertThatThrownBy(
+                        () ->
+                                command.startRelay(
+                                        process, List.of("relay"), dir.resolve("port.log")))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("no longer");
+        assertThat(entered).isEmpty();
+        assertThat(processes.calls).containsExactly("holds");
+    }
+
+    @Test
+    void aPortRelayEntersTheHeldProcess() throws Exception {
+        final var process =
+                new org.fuin.porelo.runtime.container.TaskPid(42, java.time.Instant.EPOCH);
+        final var processes = new TaskProcessFixture(process, () -> true);
+        final var command = new TaskPortCommand();
+        command.setContext(processes.on(context));
+        final List<Long> entered = new java.util.ArrayList<>();
+        command.namespace =
+                (pid, arguments) -> {
+                    entered.add(pid);
+                    return List.of("true");
+                };
+
+        assertThat(command.startRelay(process, List.of("relay"), dir.resolve("port.log")).waitFor())
+                .isZero();
+        assertThat(entered).containsExactly(42L);
+        assertThat(processes.calls).containsExactly("holds");
+    }
 
     private static final String CONTAINER = "porelo-default_birch";
 
@@ -185,6 +231,15 @@ class TaskPortCommandTest {
 
         run(context, "task", "port", CONTAINER, "8080");
         assertThat(Files.readAllLines(journal)).as("closed once, not again").hasSize(2);
+    }
+
+    @Test
+    void aTaskPoreloHoldsNoContainerIdForIsNotRunning() {
+        // Asked of the runtime by the recorded id alone: without one, the task is not running.
+        final Ran ran = run(context.recognizingTasks(), "task", "port", CONTAINER, "8080");
+
+        assertThat(ran.code()).as("said: %s", ran.err()).isEqualTo(69);
+        assertThat(ran.err()).contains(CONTAINER + " is not running");
     }
 
     @Test

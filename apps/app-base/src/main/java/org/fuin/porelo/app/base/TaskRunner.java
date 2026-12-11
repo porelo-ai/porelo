@@ -709,21 +709,6 @@ public class TaskRunner {
     }
 
     /**
-     * Returns the host process id of a running container's init process.
-     *
-     * @param container Container name.
-     * @return Process id, or empty if it is not running, which a task Porelo holds no container id
-     *     for is not.
-     */
-    public java.util.Optional<Long> containerPid(String container) {
-        try {
-            return podman.processes().pidOf(container);
-        } catch (org.fuin.porelo.runtime.NotATaskException ex) {
-            return java.util.Optional.empty();
-        }
-    }
-
-    /**
      * Returns the attach of a shell to a running container, for the person's terminal.
      *
      * @param container Container name.

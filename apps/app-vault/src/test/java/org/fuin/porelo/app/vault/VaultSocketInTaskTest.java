@@ -70,6 +70,8 @@ class VaultSocketInTaskTest {
                                         RelayMain.class.getName(),
                                         "--bind-in",
                                         pid.strip(),
+                                        "--pid-started",
+                                        started(pid.strip()),
                                         "--at",
                                         INSIDE,
                                         "--socket",
@@ -124,6 +126,15 @@ class VaultSocketInTaskTest {
                 answering.interrupt();
             }
         }
+    }
+
+    /** The start instant of the container's process, as a task's start passes it. */
+    private static String started(final String pid) {
+        return ProcessHandle.of(Long.parseLong(pid))
+                .flatMap(handle -> handle.info().startInstant())
+                .orElseThrow(
+                        () -> new AssertionError("the container's process " + pid + " is gone"))
+                .toString();
     }
 
     private static String reach() {

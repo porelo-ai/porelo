@@ -45,6 +45,16 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
     private long containerPid;
 
     @Option(
+            names = "--pid-started",
+            paramLabel = "<instant>",
+            required = true,
+            description = "Start instant of the container's process, in ISO-8601 form.")
+    private String pidStarted;
+
+    /** Builds the resolver's namespace command; a test supplies its resolver. */
+    java.util.function.BiFunction<Long, String, List<String>> resolver = DnsPolicy::command;
+
+    @Option(
             names = "--allow",
             paramLabel = "<domain>",
             split = ",",
@@ -95,10 +105,16 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
             return 0;
         }
 
-        final Process dnsmasq =
-                new ProcessBuilder(DnsPolicy.command(containerPid, config.toString()))
-                        .inheritIO()
-                        .start();
+        final Process dnsmasq;
+        try {
+            dnsmasq = startResolver(config);
+        } catch (IOException ex) {
+            // Its own file, written only for a resolver that now does not start.
+            Files.deleteIfExists(config);
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 70;
+        }
         out.println(
                 "resolver  "
                         + DnsPolicy.LISTEN_ADDRESS
@@ -114,5 +130,18 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
             err.flush();
         }
         return code == 0 ? 0 : 70;
+    }
+
+    Process startResolver(final Path config) throws IOException {
+        final var process =
+                org.fuin.porelo.runtime.container.TaskPid.parse(containerPid, pidStarted);
+        if (!context.processes().holds(process)) {
+            throw new IOException(
+                    "the container's process is no longer the task's; the resolver was not"
+                            + " started");
+        }
+        return new ProcessBuilder(resolver.apply(process.pid(), config.toString()))
+                .inheritIO()
+                .start();
     }
 }

@@ -22,6 +22,9 @@
           "name": "containerPid"
         },
         {
+          "name": "pidStarted"
+        },
+        {
           "name": "projectName"
         },
         {
@@ -156,6 +159,9 @@
         },
         {
           "name": "containerPid"
+        },
+        {
+          "name": "pidStarted"
         },
         {
           "name": "count"

@@ -25,6 +25,7 @@ import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.task.TaskControl.Outcome;
 import org.fuin.porelo.app.task.TaskControl.Resumed;
 import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -36,6 +37,10 @@ import org.jspecify.annotations.Nullable;
  * reaches a resume without them.
  */
 final class TaskResumer {
+
+    private static final String NO_PROCESS_START =
+            "The recorded namespace helper has no process start instant; make a fresh start with"
+                    + " 'porelo task run'.";
 
     private final PoreloContext context;
 
@@ -141,6 +146,16 @@ final class TaskResumer {
                     Outcome.ALREADY_RUNNING, 0, recorded.helpers().size(), null, logs, List.of());
         }
 
+        // Before anything is put back or started: such a task comes back only by a fresh start.
+        if (lacksStartInstant(recorded)) {
+            return new Resumed(
+                    Outcome.HELPERS_INCOMPLETE,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of(NO_PROCESS_START));
+        }
         boolean restored = false;
         if (!Files.isDirectory(state)) {
             // The whole directory is gone, which happens when the machine restarts. A task whose
@@ -153,6 +168,15 @@ final class TaskResumer {
             }
             final TaskHelpers savedHelpers =
                     TaskHelpers.readFrom(context.paths().tasks().taskRecord(container));
+            if (lacksStartInstant(savedHelpers)) {
+                return new Resumed(
+                        Outcome.HELPERS_INCOMPLETE,
+                        0,
+                        savedHelpers.helpers().size(),
+                        null,
+                        null,
+                        List.of(NO_PROCESS_START));
+            }
             final boolean gated =
                     savedHelpers.helpers().stream()
                             .anyMatch(helper -> "gate".equals(helper.name()));
@@ -275,7 +299,7 @@ final class TaskResumer {
         // The helpers the container or its relay need come first, as at the first start; the relay,
         // which binds the agent's socket inside the task, follows the container it binds in.
         final List<ProcessHandle> own = new ArrayList<>();
-        int started = start(recorded, TaskHelpers.BEFORE, 0, state, problems, own);
+        int started = start(recorded, TaskHelpers.BEFORE, null, state, problems, own);
         final long before =
                 recorded.helpers().stream()
                         .filter(helper -> TaskHelpers.BEFORE.equals(helper.phase()))
@@ -305,8 +329,8 @@ final class TaskResumer {
 
             // The process id, not only whether it runs: the helpers after the start enter its
             // namespace by it.
-            final long pid = context.processes().pidOf(container).orElse(0L);
-            if (pid <= 0) {
+            final TaskPid process = context.processes().processOf(container).orElse(null);
+            if (process == null) {
                 problems.add("the container did not come up; see " + state);
                 return new Resumed(
                         unwind(container, state, own, true, problems)
@@ -319,7 +343,7 @@ final class TaskResumer {
                         List.copyOf(problems));
             }
 
-            started += start(recorded, TaskHelpers.AFTER, pid, state, problems, own);
+            started += start(recorded, TaskHelpers.AFTER, process, state, problems, own);
         } catch (RuntimeException ex) {
             final List<String> left = new ArrayList<>();
             try {
@@ -641,16 +665,36 @@ final class TaskResumer {
      *
      * @param command The recorded command.
      * @param option The option the pid follows.
-     * @param pid The pid the container has now.
+     * @param process The identity the container has now, taken once for the resume.
      * @return The command to start.
      */
-    static List<String> withPid(List<String> command, String option, long pid) {
+    static List<String> withPid(List<String> command, String option, TaskPid process) {
+        if (!hasStartInstant(command)) {
+            throw new IllegalArgumentException(NO_PROCESS_START);
+        }
         final List<String> updated = new ArrayList<>(command);
         final int flag = updated.indexOf(option);
         if (flag >= 0 && flag + 1 < updated.size()) {
-            updated.set(flag + 1, String.valueOf(pid));
+            updated.set(flag + 1, String.valueOf(process.pid()));
         }
+        updated.set(updated.indexOf("--pid-started") + 1, process.format());
         return updated;
+    }
+
+    private static boolean hasStartInstant(final List<String> command) {
+        final int flag = command.indexOf("--pid-started");
+        return flag >= 0 && flag + 1 < command.size() && !command.get(flag + 1).startsWith("--");
+    }
+
+    private static boolean lacksStartInstant(final TaskHelpers helpers) {
+        return helpers.helpers().stream()
+                .anyMatch(helper -> needsProcess(helper) && !hasStartInstant(helper.command()));
+    }
+
+    private static boolean needsProcess(final TaskHelpers.Helper helper) {
+        return "watcher".equals(helper.name())
+                || "relay".equals(helper.name())
+                || CredentialWiring.REPOSITORY_RELAY.equals(helper.name());
     }
 
     /**
@@ -673,7 +717,7 @@ final class TaskResumer {
      *
      * @param recorded What the task wrote down.
      * @param phase Which phase to start.
-     * @param pid Container pid, for helpers that need it; ignored when zero.
+     * @param process Container identity for helpers after its start; null before its start.
      * @param state The task's state directory.
      * @param problems Collects what could not be started, for a caller with no terminal.
      * @param own Collects the helpers this started that came up, for a resume that fails to end.
@@ -682,7 +726,7 @@ final class TaskResumer {
     private int start(
             TaskHelpers recorded,
             String phase,
-            long pid,
+            @Nullable TaskPid process,
             Path state,
             List<String> problems,
             List<ProcessHandle> own) {
@@ -719,15 +763,16 @@ final class TaskResumer {
                 continue;
             }
             List<String> command = helper.command();
-            if ("watcher".equals(helper.name()) && pid > 0) {
-                command = withPid(command, "--pid", pid);
-            }
-            if (("relay".equals(helper.name())
-                            || CredentialWiring.REPOSITORY_RELAY.equals(helper.name()))
-                    && pid > 0) {
-                command = withPid(command, "--target", pid);
+            if (needsProcess(helper)) {
+                if (process == null) {
+                    problems.add(
+                            "the " + helper.name() + " needs the task's process after its start");
+                    continue;
+                }
+                command = withPid(command, "--pid", process);
+                command = withPid(command, "--target", process);
                 // Its socket in the task is bound through the root of the container's new process.
-                command = withPid(command, "--bind-in", pid);
+                command = withPid(command, "--bind-in", process);
             }
             if ("vault".equals(helper.name())) {
                 command = reusingToken(command);
@@ -748,6 +793,13 @@ final class TaskResumer {
                                         ProcessBuilder.Redirect.appendTo(
                                                 state.resolve(helper.name() + ".log").toFile()));
                 builder.environment().putAll(helper.environment());
+                if (process != null && !context.processes().holds(process)) {
+                    problems.add(
+                            "the container's process is no longer the task's; the "
+                                    + helper.name()
+                                    + " was not started");
+                    continue;
+                }
                 coming.add(java.util.Map.entry(helper.name(), builder.start()));
             } catch (IOException ex) {
                 problems.add("could not start the " + helper.name() + ": " + ex.getMessage());

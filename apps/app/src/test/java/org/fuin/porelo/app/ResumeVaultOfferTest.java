@@ -110,7 +110,8 @@ class ResumeVaultOfferTest {
         LegacyTaskFixture.record(context, TASK, "uc", "c0ffeec0ffee");
         runner.answering("ps", TASK + "\tExited (0)\t\t\tuc\tguarded\tuc\t\tc0ffeec0ffee\n");
         runner.answering("container inspect --format {{.Id}}", "c0ffeec0ffee");
-        runner.answering("container inspect", "4711");
+        // A live process: a resume takes the container's process with its start instant.
+        runner.answering("container inspect", String.valueOf(ProcessHandle.current().pid()));
         return context;
     }
 

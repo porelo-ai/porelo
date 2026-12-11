@@ -14,11 +14,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.HelperStandIn;
 import org.fuin.porelo.app.OwnPorelo;
+import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.task.ClearanceWiring;
 import org.fuin.porelo.app.task.RunningClearance;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.HelperPid;
 import org.fuin.porelo.wire.LimitFactors;
@@ -114,6 +116,18 @@ class RunningClearanceTest {
                 context(dir), CONTAINER, mode, dryRun, new PrintWriter(out, true), OWNER);
     }
 
+    private RunningClearance.Result set(PoreloContext context, String mode) {
+        return RunningClearance.set(
+                context, CONTAINER, mode, false, new PrintWriter(out, true), OWNER);
+    }
+
+    /** The machine with a task process that stays the task's, so a watcher may enter it. */
+    private PoreloContext running(Path dir) {
+        return new TaskProcessFixture(
+                        new TaskPid(123, java.time.Instant.EPOCH.plusNanos(123456789)), () -> true)
+                .on(context(dir));
+    }
+
     /** A resume and an event already present, so a failed change must preserve their contents. */
     private static void recorded(PoreloContext context, Path state) throws Exception {
         new TaskHelpers(
@@ -121,7 +135,11 @@ class RunningClearanceTest {
                                 new TaskHelpers.Helper(
                                         "watcher",
                                         ClearanceWiring.watcherCommand(
-                                                context, "demo", "shell-1", 123, CONTAINER,
+                                                context,
+                                                "demo",
+                                                "shell-1",
+                                                new TaskPid(123, java.time.Instant.EPOCH),
+                                                CONTAINER,
                                                 "prompt"),
                                         Map.of(),
                                         TaskHelpers.AFTER)))
@@ -219,7 +237,7 @@ class RunningClearanceTest {
     void aFailedChangeStartsTheOldModeAgainSoARetryOfItFindsItsWatcher(@TempDir Path dir)
             throws Exception {
         final Path state = task(dir, "prompt");
-        final PoreloContext context = context(dir);
+        final PoreloContext context = running(dir);
         runner.answering("{{.State.Pid}}", "123");
         recorded(context, state);
         final List<String> before = records(context, state);
@@ -228,7 +246,7 @@ class RunningClearanceTest {
         // A watcher in allow mode never comes up; one in prompt mode does.
         System.setProperty(PoreloBinary.NAMED, watcher(directory, true, true, "allow").toString());
         try {
-            final var failed = set(dir, "allow", false);
+            final var failed = set(context, "allow");
 
             assertThat(failed.outcome()).isEqualTo(RunningClearance.Outcome.FAILED);
             assertThat(failed.detail())
@@ -236,7 +254,7 @@ class RunningClearanceTest {
                     .contains("runs in prompt mode again");
             assertThat(records(context, state)).isEqualTo(before);
 
-            assertThat(set(dir, "prompt", false).outcome())
+            assertThat(set(context, "prompt").outcome())
                     .isEqualTo(RunningClearance.Outcome.UNCHANGED);
             final var live = runningWatchers(directory);
             assertThat(live).as("the old mode's watcher runs again").hasSize(1);
@@ -296,7 +314,7 @@ class RunningClearanceTest {
     void aWatcherThatDoesNotComeUpRecordsNothingAndIsEnded(
             boolean listens, boolean recordsItsPid, @TempDir Path dir) throws Exception {
         final Path state = task(dir, "prompt");
-        final PoreloContext context = context(dir);
+        final PoreloContext context = running(dir);
         runner.answering("{{.State.Pid}}", "123");
         recorded(context, state);
         final List<String> before = records(context, state);
@@ -308,7 +326,7 @@ class RunningClearanceTest {
         System.setProperty(
                 PoreloBinary.NAMED, watcher(directory, listens, recordsItsPid).toString());
         try {
-            final var result = set(dir, "allow", false);
+            final var result = set(context, "allow");
 
             assertThat(result.outcome()).isEqualTo(RunningClearance.Outcome.FAILED);
             assertThat(result.detail())
@@ -334,7 +352,7 @@ class RunningClearanceTest {
                 final Path state = task(iteration, "prompt");
                 final Path directory = iteration.resolve("helpers");
                 System.setProperty(PoreloBinary.NAMED, watcher(directory, true, true).toString());
-                final PoreloContext context = context(iteration);
+                final PoreloContext context = running(iteration);
                 final CountDownLatch ready = new CountDownLatch(2);
                 final CountDownLatch start = new CountDownLatch(1);
                 try (var threads = Executors.newFixedThreadPool(2)) {
@@ -476,6 +494,26 @@ class RunningClearanceTest {
     }
 
     @Test
+    void aWatcherNeverStartsForAReusedPid(@TempDir Path dir) throws Exception {
+        final Path state = task(dir, "allow");
+        final TaskPid process = new TaskPid(123, java.time.Instant.EPOCH.plusNanos(123456789));
+        final var processes = new TaskProcessFixture(process, () -> false);
+        final var context = processes.on(context(dir));
+        runner.answering("{{.State.Pid}}", "123");
+
+        final var result =
+                RunningClearance.set(
+                        context, CONTAINER, "deny", false, new PrintWriter(out, true), OWNER);
+
+        assertThat(result.outcome()).isEqualTo(RunningClearance.Outcome.NOT_RUNNING);
+        assertThat(result.detail()).contains("no longer");
+        assertThat(processes.calls).containsExactly("processOf " + CONTAINER, "holds");
+        assertThat(TaskHelpers.readFrom(state).helpers()).isEmpty();
+        assertThat(TaskProfile.readFrom(state).clearance()).isEqualTo("allow");
+        assertThat(state.resolve("watcher.pid")).doesNotExist();
+    }
+
+    @Test
     void aModeNobodyKnowsIsRefusedAndNamesTheOnesThatExist(@TempDir Path dir) throws Exception {
 
         task(dir, "prompt");
@@ -596,7 +634,12 @@ class RunningClearanceTest {
 
         assertThat(
                         ClearanceWiring.watcherCommand(
-                                context(dir), "demo", "shell", 42, CONTAINER, "deny"))
+                                context(dir),
+                                "demo",
+                                "shell",
+                                new TaskPid(42, java.time.Instant.EPOCH),
+                                CONTAINER,
+                                "deny"))
                 .as("the watcher is started knowing the host")
                 .containsSequence("--host-address", "192.0.2.5");
     }
@@ -604,7 +647,9 @@ class RunningClearanceTest {
     @Test
     void aWatcherKeepsTheWholeVerifiedTaskName(@TempDir Path dir) throws Exception {
         // Numeric suffixes belong to the task; dropping one directs its prompts elsewhere.
-        final var context = context(dir);
+        final TaskPid process = new TaskPid(123, java.time.Instant.EPOCH.plusNanos(123456789));
+        final var processes = new TaskProcessFixture(process, () -> true);
+        final var context = processes.on(context(dir));
         runner.answering("{{.State.Pid}}", "123");
         for (String actual :
                 java.util.List.of("porelo-my-app-review-1", "porelo-my-app_review-1")) {
@@ -648,7 +693,16 @@ class RunningClearanceTest {
                     .satisfies(
                             helper ->
                                     assertThat(helper.command())
-                                            .containsSequence("--task", "review-1"));
+                                            .containsSequence("--task", "review-1")
+                                            .containsSequence(
+                                                    "--pid",
+                                                    "123",
+                                                    "--pid-started",
+                                                    process.format()));
         }
+        assertThat(processes.calls)
+                .containsExactly(
+                        "processOf porelo-my-app-review-1", "holds",
+                        "processOf porelo-my-app_review-1", "holds");
     }
 }

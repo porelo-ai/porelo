@@ -104,9 +104,10 @@ class ShieldWatchEnforcementTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        args -> 0);
+                                new FakeCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final ShieldWatchCommand command = new ShieldWatchCommand().enforcedBy(enforcement);
         command.setContext(context);
         final StringWriter out = new StringWriter();
@@ -121,6 +122,12 @@ class ShieldWatchEnforcementTest {
                                 // This process: alive for the whole run, so only the count ends it.
                                 "--pid",
                                 String.valueOf(ProcessHandle.current().pid()),
+                                "--pid-started",
+                                ProcessHandle.current()
+                                        .info()
+                                        .startInstant()
+                                        .orElseThrow()
+                                        .toString(),
                                 "--events",
                                 events.toString(),
                                 "--socket",
