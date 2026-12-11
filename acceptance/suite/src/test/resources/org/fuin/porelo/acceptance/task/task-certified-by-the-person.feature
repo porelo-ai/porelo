@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: the task's row of porelo task list --json.
 @slow
 Feature: A start through the daemon has the person's own computer certify its task
 
@@ -189,7 +190,7 @@ Feature: A start through the daemon has the person's own computer certify its ta
             print("asked:", asked)
             PY
             timeout 600 python3 "$base/start.py" "$repo"
-            porelo task list | grep -cE "^$repo +default " | sed 's/^/a task in default: /'
+            porelo task list --json | python3 -c 'import json,sys; print(sum(1 for t in json.load(sys.stdin)["tasks"] if t["task"] == sys.argv[1] and t["project"] == "default"))' "$repo" | sed 's/^/a task in default: /'
             porelo task remove "porelo-default_$repo" --force > /dev/null 2>&1
             porelo project default remove "$repo" > /dev/null 2>&1
             rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/mirrors/default/$repo.git"

@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the list's restart notes and the starts' session lines; the stub's found_by and the tasks' sessionContinued are --json fields.
 @slow @restart
 Feature: After the machine restarts, a task goes on with the conversation it was having
 
@@ -30,10 +31,10 @@ Feature: After the machine restarts, a task goes on with the conversation it was
         And a project called "recall" of class "guarded" with a file in it
         When a script runs:
             """
-            from=$(porelo agents | awk '$1 == "stub" { print $NF }')
+            from=$(porelo agents --json | python3 -c 'import json,sys; print(next(a for a in json.load(sys.stdin)["agents"] if a["name"] == "stub")["found_by"])')
             into="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-sessionless"
             mkdir -p -m 755 "$into" && cp "$from" "$into/adapter"
-            porelo agents | awk '$1 == "stub-sessionless" { print "staged " $1 }'
+            porelo agents --json | python3 -c 'import json,sys; [print("staged " + a["name"]) for a in json.load(sys.stdin)["agents"] if a["name"] == "stub-sessionless"]'
             """
         Then its output contains "staged stub-sessionless"
         # The earlier turns: a run nobody watches is given a word, ...
@@ -78,12 +79,14 @@ Feature: After the machine restarts, a task goes on with the conversation it was
         Then it exits zero
         # The run nobody watches continues at its next start, and knows the word only its first run was given.
         When a task called "talk" nobody is watching is started in "recall" for the "stub" agent and ends within 120 seconds
-        Then its output contains "session   continuing "
+        And a script runs "porelo task status porelo-recall_talk --json"
+        Then its JSON answer has "sessionContinued" equal to "true"
         And porelo says task "talk" of "recall" last said "stub: continued, remembering lantern"
         # The agent that names no session begins fresh, and nothing claims a continuation.
         When a task called "fresh" nobody is watching is started in "recall" for the "stub-sessionless" agent and ends within 120 seconds
         Then its output contains "session   a fresh one - this agent does not say how to continue one"
-        And its output does not contain "continuing"
+        When a script runs "porelo task status porelo-recall_fresh --json"
+        Then its JSON answer has "sessionContinued" equal to "false"
         And porelo says task "fresh" of "recall" last said "stub: finished"
         And a script runs:
             """

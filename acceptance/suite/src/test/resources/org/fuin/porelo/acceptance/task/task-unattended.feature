@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the status page's ended line and the starts' notices.
 @slow
 Feature: An unattended run, started at the terminal and through the daemon
 

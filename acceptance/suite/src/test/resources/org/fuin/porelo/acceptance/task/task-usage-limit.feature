@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: the started task from porelo task start --detach --json.
 @slow @usage-limit
 Feature: An agent's usage limit is listed until a normal answer clears it
 
@@ -146,9 +147,9 @@ Feature: An agent's usage limit is listed until a normal answer clears it
             reached | sed 's/^/before: /'
             started=0
             porelo task start limited --project usagelimit --repository usagelimit --agent stub \
-                --detach --clearance deny > "$fixture/start.log" 2>&1 || started=$?
-            task=$(awk '$1 == "container" { print $2 }' "$fixture/start.log")
-            if [ "$started" != 0 ] || [ -z "$task" ]; then cat "$fixture/start.log"; exit 1; fi
+                --detach --json --clearance deny > "$fixture/start.json" 2> "$fixture/start.log" || started=$?
+            task=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["task"])' "$fixture/start.json")
+            if [ "$started" != 0 ] || [ -z "$task" ]; then cat "$fixture/start.json" "$fixture/start.log"; exit 1; fi
             # The variable the task's token is given in, as provider-a's own file names it.
             token_env=$(awk '$1 == "token_env:" { inside = 1; next } inside && $1 == "_default:" { print $2; exit }' \
                 "$fixture/provider-a.yaml.kept")

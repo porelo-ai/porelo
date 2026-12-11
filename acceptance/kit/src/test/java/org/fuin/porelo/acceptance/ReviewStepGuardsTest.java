@@ -80,7 +80,7 @@ class ReviewStepGuardsTest {
     void everyOtherValueGoesInQuotedAsOneWord() {
         assertThat(TaskPartsSteps.startCommand("replier", "partless", " --right  " + "it's "))
                 .as("each option of a start by hand, one word")
-                .endsWith(" --agent stub --detach --clearance deny '--right' 'it'\\''s'");
+                .endsWith(" --agent stub --detach --json --clearance deny '--right' 'it'\\''s'");
         assertThat(AnothersPushSteps.toldCommand("porelo-shop_reader", APOSTROPHE, 60))
                 .as("the text a task is told, handed in as a variable")
                 .contains("-e T=" + QUOTED + " 'porelo-shop_reader'")

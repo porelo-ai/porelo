@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: that porelo task list --json has no row for a refused start.
 @slow
 Feature: A task reads another task's push where it waits at the gate
 
@@ -120,7 +121,11 @@ Feature: A task reads another task's push where it waits at the gate
         When the task "stranger" is started in "readelse" at the waiting push of "author" for the stub agent with the rights "reply"
         Then it exits non-zero
         And its output contains "NoSuchPush"
-        When a script runs "porelo task list; podman ps -a --format '{{.Names}}'"
+        When a script runs "porelo task list --json"
+        Then its JSON answer has no entry in "tasks" whose "name" is "porelo-readrules_unnamed"
+        And its JSON answer has no entry in "tasks" whose "name" is "porelo-readrules_leaking"
+        And its JSON answer has no entry in "tasks" whose "name" is "porelo-readelse_stranger"
+        When a script runs "podman ps -a --format '{{.Names}}'"
         Then its output does not contain "readrules_unnamed"
         And its output does not contain "readrules_leaking"
         And its output does not contain "readelse_stranger"

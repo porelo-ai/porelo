@@ -116,6 +116,35 @@ credential into the run log and into the report.
 a fork or a machine without the credential gets fewer scenarios rather than a red run that says
 nothing about the product. Skipped shows as skipped in the summary; it is not counted as passed.
 
+## A fact is read from a field, never from printed text
+
+What porelo prints is for a person, and its words may change; a field of a `--json` answer keeps its
+name. So the kit's own steps read every fact about a task or an agent from `porelo task status
+--json`, `porelo task list --json`, `porelo task start --detach --json` and `porelo agents --json`,
+and fail naming a field that is missing, with the keys that are there. `task status --json`
+answers a task that is not there with exit 0 and `state` `absent`; a step fails on that with
+`task absent` before it looks for any other field. `porelo agents --json` must exit 0: a broken
+package on the test machine is a real fault.
+
+A scenario reads a command's answer with two steps, after `When a script runs "... --json"`:
+
+- **`Then its JSON answer has "<path>" equal to "<value>"`** - the value at the path, compared as
+  text.
+- **`Then its JSON answer has no entry in "<path>" whose "<key>" is "<value>"`** - the path must name
+  an array, and every entry must carry the key: entries that lost it would pass whatever they
+  held.
+
+A path is dot-separated keys with `[n]` for an array's entry, such as `agents[0].defaultProvider`,
+`tasks[2].forgeBranch` or `repositories.own`; a key that holds a dot or a bracket is written
+`["key"]`. A boolean, a number or null compares by its JSON text (`true`, `false`, `2`, `null`); a
+string by its value, without quotes. So a JSON null compares as the text `null`, and this step
+cannot tell it apart from the string `"null"`. A path that is not there fails the step naming it, the keys
+present where it failed, and the answer cut to 2000 characters; an answer that is no JSON fails
+showing what was printed.
+
+A scenario that asserts the printed form itself - a page or a notice a person reads - keeps reading
+the text, and its feature says so in a comment.
+
 ## One connection for the run, a terminal per scenario
 
 `Machine.shared()` is the run's single ssh connection, opened the first time a scenario asks and

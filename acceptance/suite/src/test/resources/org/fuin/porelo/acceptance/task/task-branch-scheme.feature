@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: the task's forgeBranch.
 @slow
 Feature: A task's branch named by the project's scheme
 
@@ -19,7 +20,7 @@ Feature: A task's branch named by the project's scheme
         When a task is started in "scheme" for the "stub" agent and left running
         And a script runs about the task:
             """
-            porelo task status {task} | awk '$1 == "forge" { print "forge " $2 }'
+            porelo task status {task} --json | python3 -c 'import json,sys; print("forge " + json.load(sys.stdin)["forgeBranch"])'
             podman exec --user agent {task} sh -c 'cd /workspace && git -c user.email=agent@localhost -c user.name=agent commit -q --allow-empty -m "acceptance: scheme" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"' \
                 && echo "pushed"
             sleep 2

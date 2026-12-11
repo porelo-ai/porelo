@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: that porelo task list --json has no row for a refused start.
 @slow
 Feature: A person tries another task's waiting work in a task without an agent
 
@@ -50,5 +51,7 @@ Feature: A person tries another task's waiting work in a task without an agent
         And the task "late" is started in "trymoved" without an agent at the waiting push of "author" pinned to another commit
         Then it exits non-zero
         And its output contains "MovedSinceReview"
-        When a script runs "porelo task list; podman ps -a --format '{{.Names}}'"
+        When a script runs "porelo task list --json"
+        Then its JSON answer has no entry in "tasks" whose "name" is "porelo-trymoved_late"
+        When a script runs "podman ps -a --format '{{.Names}}'"
         Then its output does not contain "trymoved_late"

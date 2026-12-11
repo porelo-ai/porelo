@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the status page's ended line.
 @slow @restart @machine-package
 Feature: The AppArmor profile a task runs in, on a machine Porelo was installed on for everyone
 

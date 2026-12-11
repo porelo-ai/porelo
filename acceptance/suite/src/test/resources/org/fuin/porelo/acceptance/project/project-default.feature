@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the start's notices; the task's row of porelo task list --json and the entries of porelo project default list --json are fields.
 @slow
 Feature: Work starts without a project, in the project every machine has
 
@@ -21,13 +22,13 @@ Feature: Work starts without a project, in the project every machine has
             timeout 300 porelo task start probe --agent stub --detach --clearance deny > "$base/start" 2>&1
             echo "start exit $?"
             grep -o "added to 'default' as '$repo'" "$base/start"
-            porelo project default | grep -c "^$repo " | sed 's/^/listed in default: /'
-            porelo task list | grep -cE '^probe +default ' | sed 's/^/a task in default: /'
+            porelo project default list --json | python3 -c 'import json,sys; print(sum(1 for e in json.load(sys.stdin) if e["name"] == sys.argv[1]))' "$repo" | sed 's/^/listed in default: /'
+            porelo task list --json | python3 -c 'import json,sys; print(sum(1 for t in json.load(sys.stdin)["tasks"] if t["task"] == "probe" and t["project"] == "default"))' | sed 's/^/a task in default: /'
             porelo shield egress --project default --add-domain example.org 2>&1 | grep -o "a project repository is the way"
             porelo project remove default 2>&1 | grep -o "is always there and is never removed"
             porelo task remove porelo-default_probe --force > /dev/null 2>&1
             porelo project default remove "$repo"
-            porelo project default | grep -c "^$repo " | sed 's/^/still listed: /'
+            porelo project default list --json | python3 -c 'import json,sys; print(sum(1 for e in json.load(sys.stdin) if e["name"] == sys.argv[1]))' "$repo" | sed 's/^/still listed: /'
             """
         Then its output contains "start exit 0"
         And its output contains "added to 'default' as 'dflt"

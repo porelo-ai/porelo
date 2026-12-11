@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the note under the task list's table; that no row lists the container is a --json field.
 Feature: A task is what Porelo made
 
     Anything that runs as the account can start a container with any name and any label. So a container is a task
@@ -11,10 +12,11 @@ Feature: A task is what Porelo made
         And its output contains "started"
         # Not a row of the table, but named under it as what it is: decided on 2026-10-10, so that "No tasks" never hides a
         # container whose removal removes what is in it.
-        When a script runs "porelo task list; porelo task list | grep -cE '^task +forged '; echo rows $?"
+        When a script runs "porelo task list"
         Then its output contains "not listed: porelo-forged_task"
         And its output contains "no container id"
-        And its output contains "rows 1"
+        When a script runs "porelo task list --json"
+        Then its JSON answer has no entry in "tasks" whose "name" is "porelo-forged_task"
         When a script runs "porelo task stop porelo-forged_task"
         Then it exits non-zero
         When a script runs "podman ps --format '{{.Names}}' | grep -c '^porelo-forged_task$'"

@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the task list a person watches.
 @slow
 Feature: The task list that stays open
     # --agent is named because this machine may have more than one installed; the stub stands in for any.

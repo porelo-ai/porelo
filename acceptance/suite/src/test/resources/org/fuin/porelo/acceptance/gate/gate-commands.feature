@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: the stub's commits.email from porelo agents --json.
 Feature: The gate commands
 
     Ten commands. Nothing an agent pushes reaches a real upstream without passing through here, so
@@ -40,7 +41,8 @@ Feature: The gate commands
         When a script runs:
             """
             dir=$(mktemp -d)
-            agent=$(porelo agents --verbose | awk '/^[^ ]/ { row = ($1 == "stub") } row && $1 == "commits:" { print }' | sed 's/.*<\(.*\)>.*/\1/')
+            agent=$(porelo agents --json | python3 -c 'import json,sys; a=next(a for a in json.load(sys.stdin)["agents"] if a["name"] == "stub"); print(a["commits"]["email"])') \
+                && [ -n "$agent" ] || echo "porelo agents --json named no commits.email"
             git init -q --initial-branch=main "$dir/work" && git init -q --bare --initial-branch=main "$dir/up.git"
             git -C "$dir/work" remote add origin "$dir/up.git"
             git -C "$dir/work" -c user.name=Me -c user.email=me@example.com commit -q --allow-empty -m mine
@@ -61,6 +63,7 @@ Feature: The gate commands
         And its output contains "the agent's push was stopped"
         And its output contains "--no-verify went past it"
         And its output contains "not protected"
+        And its output does not contain "named no commits.email"
 
     Scenario: a push that carries no agent's commit passes the check, quietly when asked to
         When a script runs:

@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the task list's restart note.
 @slow
 Feature: A task the machine's restart took down comes back whole when it is started
 

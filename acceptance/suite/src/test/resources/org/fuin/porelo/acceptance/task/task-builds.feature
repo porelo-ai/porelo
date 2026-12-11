@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the status page's build lines; the task's forgeBranch is read as a --json field.
 @slow
 Feature: The build of what an online task pushed
 
@@ -36,7 +37,7 @@ Feature: The build of what an online task pushed
         # The push: the branch now points at a commit, whose build runs.
         When a script runs about the task:
             """
-            branch=$(porelo task status {task} | awk '$1 == "forge" { print $2 }')
+            branch=$(porelo task status {task} --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["forgeBranch"])')
             printf '{"heads": {"%s": "%s"}, "builds": {"%s": {"verdict": "running"}}}' "$branch" "$(printf 'c%.0s' $(seq 40))" \
                 "$(printf 'c%.0s' $(seq 40))" > ~/.local/share/porelo/adapters/stub-forge/answers.json
             """
@@ -46,7 +47,7 @@ Feature: The build of what an online task pushed
             """
         When a script runs about the task:
             """
-            branch=$(porelo task status {task} | awk '$1 == "forge" { print $2 }')
+            branch=$(porelo task status {task} --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["forgeBranch"])')
             sha=$(printf 'c%.0s' $(seq 40))
             cat > ~/.local/share/porelo/adapters/stub-forge/answers.json <<EOF
             {"heads": {"$branch": "$sha"}, "builds": {"$sha": {"verdict": "failure", "jobs": [

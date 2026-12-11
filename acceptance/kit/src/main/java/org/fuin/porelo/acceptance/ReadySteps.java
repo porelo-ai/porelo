@@ -516,15 +516,32 @@ public class ReadySteps {
         // An agent built before its definition mode, as a package upgrade's predecessor runs it,
         // answers its describe with the definition inside.
         final Ssh.Output described =
-                world.run(
-                        "a=\"$(porelo agents | awk -v a="
-                                + Shell.quote(agent)
-                                + " '$1 == a { print $NF }')\"; \"$a\" definition 2>/dev/null"
-                                + " || \"$a\" describe");
+                world.run(definitionCommand(executable(AgentsAnswer.ask(world, agent))));
         assertThat(described.status())
                 .as("the %s agent could not print its definition:%n%s", agent, described.all())
                 .isZero();
         return ready(described.out());
+    }
+
+    /**
+     * Reads where an installed agent's executable lies.
+     *
+     * @param agent The agent's entry of {@code porelo agents --json}.
+     * @return Its {@code found_by}, which is the executable's path.
+     */
+    static String executable(JsonAnswer agent) {
+        return agent.text("found_by");
+    }
+
+    /**
+     * Builds the command that prints an agent's definition, from its executable.
+     *
+     * @param executable The executable's path.
+     * @return The command.
+     */
+    static String definitionCommand(String executable) {
+        final String quoted = Shell.quote(executable);
+        return quoted + " definition 2>/dev/null || " + quoted + " describe";
     }
 
     /**

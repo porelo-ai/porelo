@@ -1,3 +1,4 @@
+# Reads porelo's printed form: what the task list, status and start say after a restart.
 @slow @restart
 Feature: What a task is after the machine restarts
     # --agent is named because this machine may have more than one installed. CI builds and installs

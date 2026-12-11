@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: the task's row of porelo task list --json.
 Feature: The vault commands
 
     Fourteen commands, and the ones that matter most here are the refusals: this is the group where a
@@ -285,7 +286,7 @@ Feature: The vault commands
         Then it exits zero
         Given the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         When a task called "second" is started in "cleared" for the "stub" agent and left running
-        Then a script running "porelo task list | grep -E '^second +cleared '" mentions "second"
+        Then a script running "porelo task list --json | python3 -c 'import json,sys; [print(\"listed \" + t[\"task\"]) for t in json.load(sys.stdin)[\"tasks\"] if t[\"task\"] == \"second\" and t[\"project\"] == \"cleared\"]'" mentions "listed second"
         And a script runs "porelo task remove porelo-cleared_second --force"
 
     # What root's helper runs in a person's account to lock them out: no terminal, standard input closed, the vault

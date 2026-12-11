@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Waits for Porelo to show an attached agent in a state, under two bounds named apart: the start,
@@ -45,22 +46,26 @@ final class ShownWithin {
     /**
      * One look at a task.
      *
-     * @param status What {@code porelo task status} printed.
-     * @param shown What a failure shows besides it, or "".
+     * @param status What {@code porelo task status --json} answered.
+     * @param row The task's row of {@code porelo task list --json}, or {@code null} when the state
+     *     is not judged by it or the list has none.
      */
-    record Look(String status, String shown) {
+    record Look(JsonAnswer status, @Nullable JsonAnswer row) {
 
         /**
          * Says whether Porelo read the agent's screen: before the agent draws, it cannot say.
          *
-         * @return Whether the status has a screen reading.
+         * @return Whether the status has a screen reading, waiting or not.
          */
         boolean hasScreen() {
-            return WaitingSteps.screen(status).startsWith("reads as ");
+            final String screen = WaitingSteps.screen(status);
+            return WaitingSteps.WAITING.equals(screen) || WaitingSteps.NOT_WAITING.equals(screen);
         }
 
         String report() {
-            return "'porelo task status' said:\n" + status + (shown.isEmpty() ? "" : "\n" + shown);
+            return "'porelo task status --json' answered:\n"
+                    + status.shown()
+                    + (row == null ? "" : "\nits row of 'porelo task list --json': " + row.json());
         }
     }
 

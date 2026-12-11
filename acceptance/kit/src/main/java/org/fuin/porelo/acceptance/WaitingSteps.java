@@ -7,7 +7,9 @@ import io.cucumber.java.en.When;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import org.fuin.porelo.machines.Ssh;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Whether Porelo shows an agent waiting for a person - the reading its declaration gives, asked of
@@ -40,6 +42,15 @@ public class WaitingSteps {
     static final Duration HOLDS_FOR = Duration.ofSeconds(8);
 
     private static final Duration POLL = Duration.ofSeconds(1);
+
+    /** The screen read as waiting for a person. */
+    static final String WAITING = "WAITING";
+
+    /** The screen read as not waiting. */
+    static final String NOT_WAITING = "NOT_WAITING";
+
+    /** The state {@code task status --json} answers for no such task, with exit zero. */
+    private static final String ABSENT = "absent";
 
     private static final ShownWithin.Clock CLOCK =
             new ShownWithin.Clock() {
@@ -78,8 +89,8 @@ public class WaitingSteps {
         shown(
                 project,
                 task,
-                () -> new ShownWithin.Look(status(project, task), ""),
-                look -> screen(look.status()).startsWith("reads as waiting for you"),
+                () -> new ShownWithin.Look(status(project, task), null),
+                look -> WAITING.equals(screen(look.status())),
                 Duration.ZERO,
                 "the " + agent + " agent shown waiting",
                 "If its screen shows a question, the agent's waiting declaration no longer fits it.");
@@ -98,15 +109,15 @@ public class WaitingSteps {
         shown(
                 project,
                 task,
-                () -> new ShownWithin.Look(status(project, task), ""),
+                () -> new ShownWithin.Look(status(project, task), null),
                 look -> {
                     final String screen = screen(look.status());
                     assertThat(screen)
                             .as(
                                     "the %s agent read as waiting when it asks nothing:%n%s",
-                                    agent, look.status())
-                            .doesNotStartWith("reads as waiting");
-                    return screen.startsWith("reads as not waiting");
+                                    agent, look.report())
+                            .isNotEqualTo(WAITING);
+                    return NOT_WAITING.equals(screen);
                 },
                 HOLDS_FOR,
                 "the "
@@ -128,7 +139,7 @@ public class WaitingSteps {
      */
     @Then("porelo shows the {string} agent in task {string} of {string} at rest")
     public void showsAtRest(String agent, String task, String project) throws IOException {
-        showsActivity(agent, task, project, "at rest");
+        showsActivity(agent, task, project, "AT_REST");
     }
 
     /**
@@ -142,7 +153,7 @@ public class WaitingSteps {
      */
     @Then("porelo shows the {string} agent in task {string} of {string} working")
     public void showsWorking(String agent, String task, String project) throws IOException {
-        showsActivity(agent, task, project, "working");
+        showsActivity(agent, task, project, "WORKING");
     }
 
     private void showsActivity(String agent, String task, String project, String activity)
@@ -150,13 +161,13 @@ public class WaitingSteps {
         shown(
                 project,
                 task,
-                () ->
-                        new ShownWithin.Look(
-                                status(project, task),
-                                "its row of 'porelo task list':\n" + listed(project, task)),
-                look ->
-                        activity.equals(activity(look.status()))
-                                && look.shown().contains(" " + activity + " "),
+                () -> new ShownWithin.Look(status(project, task), listed(project, task)),
+                look -> {
+                    final JsonAnswer row = look.row();
+                    return activity.equals(activity(look.status()))
+                            && row != null
+                            && activity.equals(row.text("activity"));
+                },
                 HOLDS_FOR,
                 "the "
                         + agent
@@ -242,10 +253,10 @@ public class WaitingSteps {
      */
     @Then("porelo says task {string} of {string} last said {string}")
     public void lastSaid(String task, String project, String said) throws IOException {
-        final String status = status(project, task);
-        assertThat(status)
-                .as("what 'porelo task status' said")
-                .containsPattern("(?m)^last said +" + java.util.regex.Pattern.quote(said) + "$");
+        final JsonAnswer status = status(project, task);
+        assertThat(status.text("lastMessage"))
+                .as("the lastMessage of 'porelo task status --json':%n%s", status.shown())
+                .isEqualTo(said);
     }
 
     /**
@@ -262,11 +273,11 @@ public class WaitingSteps {
     private void existsBy(String project, String task) throws IOException {
         final Instant deadline = Instant.now().plusSeconds(LiveTaskSteps.START_SECONDS);
         while (true) {
-            final Ssh.Output output =
-                    world.run(
-                            "porelo task status "
-                                    + Shell.quote(ReadySteps.container(project, task)));
-            if (output.status() == 0) {
+            final Ssh.Output output = world.run(statusCommand(project, task));
+            if (output.status() == 0
+                    && exists(
+                            JsonAnswer.parse(
+                                    statusCommand(project, task), output.out(), world::redact))) {
                 return;
             }
             if (Instant.now().isAfter(deadline)) {
@@ -293,10 +304,10 @@ public class WaitingSteps {
      */
     @Then("porelo says task {string} of {string} has a session to continue")
     public void hasASession(String task, String project) throws IOException {
-        final String status = status(project, task);
-        assertThat(status)
-                .as("what 'porelo task status' said")
-                .containsPattern("(?m)^session +\\S+ - the next start continues it$");
+        final JsonAnswer status = status(project, task);
+        assertThat(status.text("session"))
+                .as("the session of 'porelo task status --json':%n%s", status.shown())
+                .isNotBlank();
     }
 
     /**
@@ -331,67 +342,90 @@ public class WaitingSteps {
                 "The screen in " + container + " did not show \"" + shown + "\":\n" + screen);
     }
 
-    private String status(String project, String task) throws IOException {
-        final Ssh.Output output =
-                world.run("porelo task status " + Shell.quote(ReadySteps.container(project, task)));
-        assertThat(output.status()).as("'porelo task status' failed:%n%s", output.all()).isZero();
-        return output.out();
+    private JsonAnswer status(String project, String task) throws IOException {
+        return present(JsonAnswer.ask(world, statusCommand(project, task)));
     }
 
-    private String listed(String project, String task) throws IOException {
-        final Ssh.Output output = world.run("porelo task list");
-        assertThat(output.status()).as("'porelo task list' failed:%n%s", output.all()).isZero();
-        return row(output.out(), project, task);
+    private static String statusCommand(String project, String task) {
+        return "porelo task status " + Shell.quote(ReadySteps.container(project, task)) + " --json";
+    }
+
+    private @Nullable JsonAnswer listed(String project, String task) throws IOException {
+        return row(JsonAnswer.ask(world, "porelo task list --json"), project, task).orElse(null);
     }
 
     /**
-     * Finds a task's row in what {@code porelo task list} printed, by its name and its project: a
-     * task of the same name in another project - one a failed scenario left dead - is not this one.
+     * Says whether {@code porelo task status --json} answered a task, which it answers with exit
+     * zero and the state {@code absent} when there is none.
      *
-     * @param list What the list printed.
+     * @param status Its answer.
+     * @return Whether the task exists.
+     */
+    static boolean exists(JsonAnswer status) {
+        return !ABSENT.equals(status.text("state"));
+    }
+
+    /**
+     * Requires {@code porelo task status --json} to have answered a task, so that an absent one
+     * fails as absent rather than as a field it does not carry.
+     *
+     * @param status Its answer.
+     * @return The same answer.
+     */
+    static JsonAnswer present(JsonAnswer status) {
+        if (!exists(status)) {
+            throw new AssertionError(
+                    "task absent: 'porelo task status --json' answered no task called "
+                            + status.text("name")
+                            + ":\n"
+                            + status.shown());
+        }
+        return status;
+    }
+
+    /**
+     * Finds a task's row in what {@code porelo task list --json} answered, by its container and its
+     * project: a task of the same name in another project - one a failed scenario left dead - is
+     * not this one.
+     *
+     * @param list The list's answer.
      * @param project The task's project.
      * @param task The task's name.
-     * @return The row, or an empty text if none is listed.
+     * @return The row, or empty if none is listed.
      */
-    static String row(String list, String project, String task) {
-        final String name = TaskSteps.aName(task);
-        for (final String line : list.split("\n")) {
-            final String[] columns = line.trim().split("\\s+");
-            if (columns.length > 1 && columns[0].equals(name) && columns[1].equals(project)) {
-                return line;
+    static Optional<JsonAnswer> row(JsonAnswer list, String project, String task) {
+        final String container = ReadySteps.container(project, task);
+        for (final JsonAnswer row : list.entries("tasks")) {
+            // Both read before either is compared, so a row that lost one fails naming it.
+            final String name = row.text("name");
+            final String of = row.text("project");
+            if (name.equals(container) && of.equals(project)) {
+                return Optional.of(row);
             }
         }
-        return "";
+        return Optional.empty();
     }
 
     /**
-     * Picks the activity out of what {@code porelo task status} printed.
+     * Reads a task's activity, the enum name its printed word is made from ({@code AT_REST}, {@code
+     * WORKING}, ...).
      *
-     * @param status Its output.
-     * @return What follows {@code activity}, or "" when there is no such line.
+     * @param status What {@code porelo task status --json} answered.
+     * @return The activity.
      */
-    static String activity(String status) {
-        for (final String line : status.split("\n")) {
-            if (line.startsWith("activity ")) {
-                return line.substring("activity ".length()).strip();
-            }
-        }
-        return "";
+    static String activity(JsonAnswer status) {
+        return present(status).text("activity");
     }
 
     /**
-     * Picks the screen line out of what {@code porelo task status} printed.
+     * Reads how Porelo reads the agent's screen ({@code WAITING}, {@code NOT_WAITING}, {@code
+     * UNDECLARED}, {@code UNSEEN}).
      *
-     * @param status Its output.
-     * @return What follows {@code screen}, or "" when there is no such line.
+     * @param status What {@code porelo task status --json} answered.
+     * @return The reading.
      */
-    static String screen(String status) {
-        for (final String line : status.split("\n")) {
-            if (line.startsWith("screen ")) {
-                return line.substring("screen ".length()).strip();
-            }
-        }
-        return "";
+    static String screen(JsonAnswer status) {
+        return present(status).text("screen");
     }
 
     private static void pause() {

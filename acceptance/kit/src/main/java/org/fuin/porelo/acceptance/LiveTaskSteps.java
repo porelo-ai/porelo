@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.machines.Ssh;
@@ -41,11 +42,6 @@ public class LiveTaskSteps {
 
     /** How long one command in the container may take - an agent answering a prompt among them. */
     static final int EXEC_SECONDS = 300;
-
-    private static final Pattern CONTAINER =
-            Pattern.compile("^container\\s+(\\S+)", Pattern.MULTILINE);
-
-    private static final Pattern SIDECAR = Pattern.compile("^sidecar\\s+(\\S+)", Pattern.MULTILINE);
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([A-Z][A-Z0-9_]*)}");
 
@@ -185,21 +181,41 @@ public class LiveTaskSteps {
                 + " --agent "
                 + Shell.quote(agent)
                 + (provider == null ? "" : " --provider " + Shell.quote(provider))
-                + " --detach --clearance deny";
+                + " --detach --json --clearance deny";
     }
 
     /**
      * Says why a start did not start a task, or nothing when it did.
      *
-     * <p>The container line alone was enough, so a start that printed it and then failed - a hook,
-     * the agent - passed every step after it.
+     * <p>A start that made its container and then failed - a hook, the agent - is not started: the
+     * container alone was once enough, and such a start passed every step after it.
      *
      * @param status What the start exited with.
-     * @param said What it printed.
+     * @param out What it answered on standard output: its one JSON answer.
+     * @param redact Hides a secret in what the reason shows.
      * @return The reason, or {@code null}.
      */
-    static @Nullable String notStarted(int status, String said) {
-        if (task(said).isEmpty()) {
+    static @Nullable String notStarted(int status, String out, UnaryOperator<String> redact) {
+        final JsonAnswer answer;
+        try {
+            answer = JsonAnswer.parse("porelo task start --json", out, redact);
+        } catch (AssertionError notJson) {
+            return "the task did not start (exit " + status + ") and answered no JSON";
+        }
+        if (answer.has("refused")) {
+            return redact.apply(
+                    "the start was refused: "
+                            + answer.text("refused")
+                            + " (exit "
+                            + answer.text("exit")
+                            + "): "
+                            + String.join(
+                                    " / ",
+                                    answer.entries("detail").stream()
+                                            .map(JsonAnswer::asText)
+                                            .toList()));
+        }
+        if (task(out).isEmpty()) {
             return "the task did not start (exit " + status + ")";
         }
         return status == 0
@@ -209,8 +225,9 @@ public class LiveTaskSteps {
 
     private void started(Ssh.Output output) {
         world.output(output);
-        final Optional<World.Task> task = task(output.all());
-        final String refused = notStarted(output.status(), output.all());
+        final String refused = notStarted(output.status(), output.out(), world::redact);
+        final Optional<World.Task> task =
+                refused == null ? task(output.out(), output.all()) : Optional.empty();
         if (refused != null || task.isEmpty()) {
             throw new AssertionError(refused + ":\n" + world.redact(tail(output.all(), 12)));
         }
@@ -218,21 +235,70 @@ public class LiveTaskSteps {
     }
 
     /**
-     * Reads the container and the state directory out of what a start printed.
+     * Reads the container and the state directory out of what a detached start answered under
+     * {@code --json}: its {@code task} and the directory of its {@code sidecar}.
      *
-     * @param said What {@code porelo task start} printed.
-     * @return The task, or empty when no container was named.
+     * @param out The start's standard output.
+     * @return The task, or empty when the start answered a refusal or no JSON.
      */
-    static Optional<World.Task> task(String said) {
-        final Matcher container = CONTAINER.matcher(said);
-        if (!container.find()) {
+    static Optional<World.Task> task(String out) {
+        return task(out, out);
+    }
+
+    /**
+     * Reads the task a detached start answered under {@code --json}, for a start whose state
+     * directory is not read.
+     *
+     * @param status What the start exited with.
+     * @param out The start's standard output.
+     * @param redact Hides a secret in what a failure shows.
+     * @return Its {@code task}, or empty when the start answered a refusal, or no JSON with a
+     *     non-zero exit.
+     */
+    static Optional<String> container(int status, String out, UnaryOperator<String> redact) {
+        final JsonAnswer answer;
+        try {
+            answer = JsonAnswer.parse("porelo task start --json", out, redact);
+        } catch (AssertionError notJson) {
+            if (status == 0) {
+                // Exit 0 is a start that ran: no answer to read is a changed contract, not a
+                // refusal.
+                throw notJson;
+            }
             return Optional.empty();
         }
-        final Matcher sidecar = SIDECAR.matcher(said);
-        final Path parent = sidecar.find() ? Path.of(sidecar.group(1)).getParent() : null;
-        return Optional.of(
-                new World.Task(
-                        container.group(1), parent == null ? null : parent.toString(), said));
+        return answer.has("refused") ? Optional.empty() : Optional.of(answer.text("task"));
+    }
+
+    private static Optional<World.Task> task(String out, String said) {
+        final JsonAnswer answer;
+        try {
+            answer = JsonAnswer.parse("porelo task start --json", out, text -> text);
+        } catch (AssertionError notJson) {
+            return Optional.empty();
+        }
+        if (answer.has("refused")) {
+            return Optional.empty();
+        }
+        final String container = answer.text("task");
+        return Optional.of(new World.Task(container, stateOf(answer), said));
+    }
+
+    /**
+     * Reads the task's state directory from its {@code sidecar}: the directory of the sidecar file
+     * the field names.
+     *
+     * @param started What the start answered.
+     * @return The state directory.
+     */
+    static String stateOf(JsonAnswer started) {
+        final String sidecar = started.text("sidecar");
+        final Path parent = sidecar.endsWith(".json") ? Path.of(sidecar).getParent() : null;
+        if (parent == null) {
+            throw started.failure(
+                    "sidecar", "is \"" + sidecar + "\", not the path of the task's sidecar file");
+        }
+        return parent.toString();
     }
 
     /**

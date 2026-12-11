@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the agents list's FROM column and its note on the other copy; the stub's found_by is a --json field.
 Feature: Which agent runs, when a machine has more than one copy of it
 
     Porelo finds an agent it was never linked against, as the adapter in a directory of its own. Two
@@ -15,7 +16,7 @@ Feature: Which agent runs, when a machine has more than one copy of it
         # line: that message is built from the losing side and reads the same whichever side won.
         When a script runs:
             """
-            from=$(porelo agents | awk '$1 == "stub" { print $NF }')
+            from=$(porelo agents --json | python3 -c 'import json,sys; print(next(a for a in json.load(sys.stdin)["agents"] if a["name"] == "stub")["found_by"])')
             extra=$(mktemp -d)
             mkdir -m 755 "$extra/stub" && cp "$from" "$extra/stub/adapter"
             porelo agents --directory "$extra" > "$extra/said" 2>&1

@@ -329,6 +329,31 @@ class ReadyStepsTest {
     }
 
     @Test
+    void runsTheDefinitionOfTheExecutableTheAgentsAnswerNames() {
+        final JsonAnswer stub =
+                AgentsAnswer.entry(
+                        Recorded.parsed(Recorded.answer("agents.json")), AgentsAnswer.STUB);
+
+        assertThat(ReadySteps.definitionCommand(ReadySteps.executable(stub)))
+                .isEqualTo(
+                        "'/home/core/.local/share/porelo/agents/porelo-agent-stub' definition"
+                                + " 2>/dev/null || '/home/core/.local/share/porelo/agents/porelo-agent-stub'"
+                                + " describe");
+    }
+
+    @Test
+    void theExecutableReaderFailsNamingTheFieldTheAnswerLost() {
+        final JsonAnswer stub =
+                AgentsAnswer.entry(
+                        Recorded.parsed(Recorded.without("agents.json", "found_by")),
+                        AgentsAnswer.STUB);
+
+        assertThatThrownBy(() -> ReadySteps.executable(stub))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("has no agents[1].found_by");
+    }
+
+    @Test
     void aSessionThatNeverAppearsShowsOnlyTheTerminalsLastLines() throws java.io.IOException {
         final StringBuilder shown = new StringBuilder();
         for (int line = 1; line <= 100; line++) {

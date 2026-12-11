@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the start's refusal.
 @slow
 Feature: A task starts only after a probe from inside shows its network block holds
 

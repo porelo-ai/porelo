@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the start's refusal; that no row lists a task is a --json field.
 @slow
 Feature: What a task holds is what its start names, through its own endpoint, at its gate and in its messages
 
@@ -54,8 +55,8 @@ Feature: What a task holds is what its start names, through its own endpoint, at
              "prompt": "never run", "minutes": 1}
             """
         Then its output mentions one of "No tool 'Start', MethodNotFound"
-        When a script runs "porelo task list --project parted"
-        Then its output does not contain "unstarted"
+        When a script runs "porelo task list --json"
+        Then its JSON answer has no entry in "tasks" whose "name" is "porelo-parted_unstarted"
 
     # A task started through a task's endpoint gets at most the workspace, equipment and rights of the task that
     # starts it; a start asking more is refused StartRuleBroken with the rule exceedsParent, naming what exceeds.
@@ -97,8 +98,8 @@ Feature: What a task holds is what its start names, through its own endpoint, at
         Then its output contains "StartRuleBroken"
         And its output contains "exceedsParent"
         And its output contains "rights stop"
-        When a script runs "porelo task list --project parted"
-        Then its output does not contain "wider"
+        When a script runs "porelo task list --json"
+        Then its JSON answer has no entry in "tasks" whose "name" is "porelo-parted_wider"
 
     # Pending, Review and ReviewPage answer a task only for the push that is its place: the pushing task for its
     # own. Every other waiting push of the project is absent from Pending and refused by the other two as no such

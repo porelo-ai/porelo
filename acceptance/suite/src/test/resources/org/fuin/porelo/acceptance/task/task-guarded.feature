@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the supply chain and the start's notices; the task's provider and the stub's refused domains are --json fields; its providers' hosts are read from the printed provider lines.
 @slow
 Feature: A task in a guarded project, from its image to what it hands back
 
@@ -86,11 +87,8 @@ Feature: A task in a guarded project, from its image to what it hands back
         And its output does not contain "porelo_pt_"
         And the task's container environment does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         # Which service its prompts go to is the task's own record, answerable after the start has scrolled away.
-        When a script runs about the task:
-            """
-            porelo task status {task} | grep -E '^provider +provider-a$' && echo "the task names its provider"
-            """
-        Then its output contains "the task names its provider"
+        When a script runs "porelo task status {task} --json" about the task
+        Then its JSON answer has "provider" equal to "provider-a"
         # The stub asks the provider through the socket it was pointed at, with the token it was given.
         When the task's container runs:
             """
@@ -117,9 +115,13 @@ Feature: A task in a guarded project, from its image to what it hands back
             """
             sleep 2
             search=$(podman exec --user agent {task} sed -n 's/^search //p' /etc/resolv.conf)
-            allowed=$(porelo agents --verbose | awk '/^[^ ]/ { row = ($1 == "stub") }
-                row && $1 == "refused:" { $1 = ""; print }
-                row && $1 == "provider:" { for (i = 1; i < NF; i++) if ($i == "->") print $(i + 1) }' | tr ', ' '\n\n')
+            refused=$(porelo agents --json | python3 -c 'import json,sys; a=next(a for a in json.load(sys.stdin)["agents"] if a["name"] == "stub"); print("\n".join(a["refusedDomains"]))') \
+                && [ -n "$refused" ] || echo "porelo agents --json named no refusedDomains"
+            # The hosts its providers reach through the broker are no field of agents --json: they are
+            # read from the printed provider lines, as the form this file keeps.
+            hosts=$(porelo agents --verbose | awk '/^[^ ]/ { row = ($1 == "stub") }
+                row && $1 == "provider:" { for (i = 1; i < NF; i++) if ($i == "->") print $(i + 1) }')
+            allowed="$refused $hosts"
             grep -oE 'config [a-z0-9.-]+ is NXDOMAIN' {state}/dnsmasq.log | awk '{ print $2 }' | sort -u | while read -r name; do
                 for suffix in $search; do name=${name%."${suffix%.}"}; done
                 case "$name" in *.local|*.localdomain) continue ;; esac
@@ -129,6 +131,7 @@ Feature: A task in a guarded project, from its image to what it hands back
         Then it exits zero
         And its output contains "refused on purpose: example.net"
         And its output does not contain "undeclared:"
+        And its output does not contain "named no refusedDomains"
 
     Scenario: the start says which set granted each host, and warns that a forge is reachable
         Given the account's other forge adapters are set aside

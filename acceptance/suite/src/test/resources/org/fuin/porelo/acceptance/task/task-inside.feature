@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: the stub's trailer from porelo agents --json.
 @slow
 Feature: Being inside a task, the way a person is
     # --agent is named because this machine may have more than one installed. CI builds and installs
@@ -69,11 +70,11 @@ Feature: Being inside a task, the way a person is
         And I wait for the shell inside the container
         And I run "cd /workspace && echo work > NEW.md && git add -A && git commit -q -m work -m 'Co-Authored-By: Someone <someone@example.invalid>' && echo committed-$((1+1))"
         Then the terminal shows "committed-2"
-        # The stub's command, as 'porelo agents --verbose' shows it, run in the task: what it prints is what
-        # the commit must end with.
+        # The stub's trailer command, as 'porelo agents --json' declares it, run in the task: what it prints is
+        # what the commit must end with.
         When a script runs:
             """
-            words=$(porelo agents --verbose | awk '/^[^ ]/ { row = ($1 == "stub") } row && $1 == "trailer:" { $1 = ""; print }')
+            words=$(porelo agents --json | python3 -c 'import json,sys; a=next(a for a in json.load(sys.stdin)["agents"] if a["name"] == "stub"); print(" ".join(a["trailer"] or []))')
             [ -n "$words" ] || echo "no trailer command is shown"
             want=$(podman exec --user agent -w /workspace porelo-accept_shell $words /dev/null) || echo "the trailer command failed"
             got=$(podman exec --user agent -w /workspace porelo-accept_shell git log -1 --format='%(trailers:only,unfold)') || echo "git log failed"

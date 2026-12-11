@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the task list a person reads.
 Feature: What a person sees at a terminal
 
     The suite that came before this one runs commands over ssh with no pty, so isTerminal() is

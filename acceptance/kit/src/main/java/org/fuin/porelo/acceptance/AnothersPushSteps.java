@@ -225,10 +225,12 @@ public final class AnothersPushSteps {
                                 + quote("push:" + name(push) + "@" + commit)
                                 + " --detach --json --clearance deny");
         world.output(output);
-        final Matcher container = CONTAINER.matcher(output.all());
-        if (container.find()) {
-            tasks.started(task, container.group(1));
-            world.task(new World.Task(container.group(1), null, output.all()));
+        // Its one answer names the task; a refusal names none, and the scenario reads the exit.
+        final java.util.Optional<String> container =
+                LiveTaskSteps.container(output.status(), output.out(), world::redact);
+        if (container.isPresent()) {
+            tasks.started(task, container.get());
+            world.task(new World.Task(container.get(), null, output.all()));
             reviewedPush = push;
         }
     }

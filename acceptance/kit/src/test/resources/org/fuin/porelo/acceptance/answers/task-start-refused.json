@@ -1,0 +1,1 @@
+{"refused":"AGENT_REFUSED","exit":78,"detail":["the agent 'stub' refuses the provider 'provider-b'","name a provider it declares with --provider"],"provider":"provider-b"}

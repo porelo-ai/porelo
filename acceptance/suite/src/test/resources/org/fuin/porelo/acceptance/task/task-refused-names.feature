@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: the stub's refusedDomains; the start's printed notice of refused names is read as its form.
 @slow
 Feature: A name refused by declaration does not resolve, whatever allows it
 
@@ -29,8 +30,10 @@ Feature: A name refused by declaration does not resolve, whatever allows it
             for host in iana.org www.iana.org example.net; do
                 podman exec --user agent {task} getent hosts "$host" >/dev/null && echo "$host resolves" || echo "$host does not resolve"
             done
-            # Every name 'porelo agents' reports as refused for this agent, asked of the task itself.
-            for host in $(porelo agents --verbose | awk '/^[^ ]/ { row = ($1 == "stub") } row && $1 == "refused:" { $1 = ""; print }' | tr ',' ' '); do
+            # Every name 'porelo agents --json' declares refused for this agent, asked of the task itself.
+            refused=$(porelo agents --json | python3 -c 'import json,sys; a=next(a for a in json.load(sys.stdin)["agents"] if a["name"] == "stub"); print(" ".join(a["refusedDomains"]))') \
+                || echo "porelo agents --json named no refusedDomains"
+            for host in $refused; do
                 podman exec --user agent {task} getent hosts "$host" >/dev/null && echo "reported refused and resolves: $host"
             done
             true
@@ -39,6 +42,7 @@ Feature: A name refused by declaration does not resolve, whatever allows it
         And its output contains "www.iana.org does not resolve"
         And its output contains "example.net does not resolve"
         And its output does not contain "reported refused and resolves"
+        And its output does not contain "named no refusedDomains"
 
     Scenario: widening a running task does not take a refusal back
         When a task called "widening" is started in "refusing" for the "stub" agent and left running

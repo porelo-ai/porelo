@@ -1,6 +1,7 @@
 package org.fuin.porelo.acceptance;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -41,6 +42,48 @@ class SignInStartStepsTest {
             process.descendants().forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();
         }
+    }
+
+    @Test
+    void readsTheStubsDefaultProviderFromItsOwnEntry() {
+        final JsonAnswer agents = Recorded.parsed(Recorded.answer("agents.json"));
+
+        assertThat(SignInStartSteps.defaultProvider(AgentsAnswer.entry(agents, AgentsAnswer.STUB)))
+                .as("the stub's, not the first agent's")
+                .isEqualTo("provider-a");
+    }
+
+    @Test
+    void theAgentsReaderFailsNamingAFieldTheAnswerLost() {
+        final JsonAnswer agents =
+                Recorded.parsed(Recorded.without("agents.json", "defaultProvider"));
+
+        assertThatThrownBy(
+                        () ->
+                                SignInStartSteps.defaultProvider(
+                                        AgentsAnswer.entry(agents, AgentsAnswer.STUB)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("has no agents[1].defaultProvider");
+    }
+
+    @Test
+    void anAgentWithoutAProviderOrAMissingAgentFailsSaySo() {
+        final JsonAnswer agents =
+                Recorded.parsed(
+                        Recorded.answer("agents.json")
+                                .replace(
+                                        "\"defaultProvider\":\"provider-a\"",
+                                        "\"defaultProvider\":null"));
+
+        assertThatThrownBy(
+                        () ->
+                                SignInStartSteps.defaultProvider(
+                                        AgentsAnswer.entry(agents, AgentsAnswer.STUB)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("agents[1].defaultProvider is null");
+        assertThatThrownBy(() -> AgentsAnswer.entry(agents, "absent"))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("has no entry whose name is absent");
     }
 
     @Test

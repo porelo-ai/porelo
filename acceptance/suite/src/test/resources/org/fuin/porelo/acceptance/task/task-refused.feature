@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the start's refusal.
 @slow
 Feature: A task that must not start, and what its refusal leaves behind
 

@@ -18,16 +18,24 @@ class ShownWithinTest {
 
     private static final String HINT = "Its declaration may no longer fit it.";
 
-    private static final String DRAWING = "activity   working\n";
+    private static final String DRAWING =
+            "{\"name\":\"porelo-p_t\",\"state\":\"running\",\"activity\":\"WORKING\","
+                    + "\"screen\":\"UNSEEN\",\"screenWaitingFor\":\"\"}";
 
     private static final String WAITING =
-            "activity   waiting\nscreen     reads as waiting for you - trust\n";
+            "{\"name\":\"porelo-p_t\",\"state\":\"running\",\"activity\":\"WAITING\","
+                    + "\"screen\":\"WAITING\",\"screenWaitingFor\":\"trust\"}";
 
     private static final String NOT_WAITING =
-            "activity   working\nscreen     reads as not waiting\n";
+            "{\"name\":\"porelo-p_t\",\"state\":\"running\",\"activity\":\"WORKING\","
+                    + "\"screen\":\"NOT_WAITING\",\"screenWaitingFor\":\"\"}";
 
     private static final Predicate<ShownWithin.Look> IS_WAITING =
-            look -> WaitingSteps.screen(look.status()).startsWith("reads as waiting for you");
+            look -> WaitingSteps.WAITING.equals(WaitingSteps.screen(look.status()));
+
+    private static ShownWithin.Look lookAt(String status) {
+        return new ShownWithin.Look(Recorded.parsed(status), null);
+    }
 
     /** A clock a second passes on at every pause, and a task that draws and shows on cue. */
     private static class Machine implements ShownWithin.Clock, ShownWithin.Status {
@@ -57,7 +65,7 @@ class ShownWithinTest {
         public ShownWithin.Look look() {
             final String status =
                     second < drawsAt ? DRAWING : second < showsAt ? NOT_WAITING : WAITING;
-            return new ShownWithin.Look(status, "");
+            return lookAt(status);
         }
     }
 
@@ -132,7 +140,7 @@ class ShownWithinTest {
                     @Override
                     public ShownWithin.Look look() {
                         looks++;
-                        return new ShownWithin.Look(looks % 5 == 0 ? NOT_WAITING : WAITING, "");
+                        return lookAt(looks % 5 == 0 ? NOT_WAITING : WAITING);
                     }
                 };
 

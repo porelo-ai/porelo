@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: the started task from porelo task start --detach --json.
 Feature: The commands a machine answers about itself
 
     Every group's entry point, and the commands that take no group. A command that vanished,
@@ -186,9 +187,9 @@ Feature: The commands a machine answers about itself
             # Held open by this shell, so the bridge's standard input does not end before the watch is done with.
             exec 3> "$dir/asked"
             printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Watch","more":true}' >&3
-            timeout 600 porelo task start --project hop --repository hop --agent stub --detach --clearance deny > "$dir/started" 2>&1
-            task=$(grep -o 'porelo-hop_[A-Za-z0-9_.-]*' "$dir/started" | head -1)
-            [ -n "$task" ] || { echo "no task started"; tail -5 "$dir/started"; exit 1; }
+            timeout 600 porelo task start --project hop --repository hop --agent stub --detach --json --clearance deny > "$dir/started" 2> "$dir/said"
+            task=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["task"])' "$dir/started")
+            [ -n "$task" ] || { echo "no task started"; cat "$dir/started"; tail -5 "$dir/said"; exit 1; }
             for i in $(seq 60); do grep -qF "\"$task\"" "$dir/watched" && break; sleep 1; done
             grep -qF "\"$task\"" "$dir/watched" && echo "the watch over ssh saw the task start"
             porelo task remove "$task" --force >/dev/null 2>&1

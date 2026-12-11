@@ -371,12 +371,14 @@ public final class PullRequestReviewSteps {
     public void aPullRequestFromTheTasksBranch(String written, String project, String account)
             throws IOException {
         final String url = url(written);
-        final Ssh.Output status =
-                world.run(
-                        "porelo task status "
-                                + quote(world.task().container())
-                                + " | awk '$1 == \"forge\" { print $2 }'");
-        final String branch = status.out().strip();
+        final String branch =
+                WaitingSteps.present(
+                                JsonAnswer.ask(
+                                        world,
+                                        "porelo task status "
+                                                + quote(world.task().container())
+                                                + " --json"))
+                        .text("forgeBranch");
         assertThat(branch).as("the task's status names no branch at the forge").isNotEmpty();
         base =
                 commit(
@@ -741,13 +743,22 @@ public final class PullRequestReviewSteps {
                                         + "); do (timeout 900 porelo task start --project \"$p\""
                                         + " --repository \"$p\" --agent stub --detach --clearance deny"
                                         + " --certified-ahead acceptance --caller-key \"caller-$r-$i\""
-                                        + " > \"$d/$i\" 2>&1; echo \"exit $?\" >> \"$d/$i\") & done;"
-                                        + " wait; cat \"$d\"/*; rm -rf \"$d\""));
+                                        + " --json > \"$d/$i.json\" 2> \"$d/$i.said\";"
+                                        + " echo \"exit $?\" >> \"$d/$i.said\") & done;"
+                                        + " wait; for a in \"$d\"/*.json; do cat \"$a\"; echo; done;"
+                                        + " cat \"$d\"/*.said; rm -rf \"$d\""));
         world.output(output);
-        final Matcher container = CONTAINER.matcher(output.all());
+        // Each start's one answer, on a line of its own; what the starts said follows them.
         final java.util.Set<String> made = new java.util.HashSet<>();
-        while (container.find()) {
-            made.add(container.group(1));
+        for (final String answer : output.out().lines().toList()) {
+            if (answer.startsWith("{")) {
+                final JsonAnswer started =
+                        JsonAnswer.parse("porelo task start --json", answer, world::redact);
+                // A refusal is told by its exit, which the next assertion reads.
+                if (!started.has("refused")) {
+                    made.add(started.text("task"));
+                }
+            }
         }
         assertThat(output.all())
                 .as("every start drew a key and made its task:%n%s", world.redact(output.all()))

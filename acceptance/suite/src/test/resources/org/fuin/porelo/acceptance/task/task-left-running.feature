@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the status page's activity and ended lines.
 @slow
 Feature: A task left running, and what it holds
 

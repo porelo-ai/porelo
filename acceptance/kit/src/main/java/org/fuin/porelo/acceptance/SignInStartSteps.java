@@ -43,6 +43,19 @@ public final class SignInStartSteps {
                 + Shell.quote(Json.write(parameters));
     }
 
+    /**
+     * Reads the provider an agent's start takes when none is named.
+     *
+     * @param agent The agent's entry of {@code porelo agents --json}.
+     * @return Its {@code defaultProvider}.
+     */
+    static String defaultProvider(JsonAnswer agent) {
+        if (!(agent.value("defaultProvider") instanceof String named)) {
+            throw agent.failure("defaultProvider", "is null: the agent declares no provider");
+        }
+        return named;
+    }
+
     /** Polls the named login until it reaches its input gate. */
     static String awaitingSignIn(String name) {
         return "timeout 10 sh -c "
@@ -65,24 +78,7 @@ public final class SignInStartSteps {
         assertThat(daemon.status())
                 .as("start the scenario's controlled daemon: %s", daemon.all())
                 .isZero();
-        final Ssh.Output declared = world.run("porelo agents --verbose");
-        assertThat(declared.status())
-                .as("read the installed stub's declaration: %s", declared.all())
-                .isZero();
-        final var stub =
-                java.util.regex.Pattern.compile("(?m)^stub\\s[^\\r\\n]*(?:\\R +[^\\r\\n]*)*")
-                        .matcher(declared.out());
-        if (!stub.find()) {
-            throw new AssertionError(
-                    "the installed agents do not include the stub: " + declared.out());
-        }
-        final var selected =
-                java.util.regex.Pattern.compile("provider: (\\S+) \\(default\\)")
-                        .matcher(stub.group());
-        if (!selected.find()) {
-            throw new AssertionError("the stub declares no default provider: " + stub.group());
-        }
-        provider = selected.group(1);
+        provider = defaultProvider(AgentsAnswer.ask(world, AgentsAnswer.STUB));
         final Ssh.Output made = world.run("mktemp -d");
         assertThat(made.status()).as("make the scenario's repository: %s", made.all()).isZero();
         final String base = made.out().strip();

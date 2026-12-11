@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: that porelo task list --json has no row for a refused start.
 @slow @pr-review
 Feature: A task's runs at a pull request on a forge, each answer released before it goes out
 
@@ -141,7 +142,9 @@ Feature: A task's runs at a pull request on a forge, each answer released before
         Then it exits non-zero
         And its output contains "no installed adapter describes a review service"
         And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
-        When a script runs "porelo task list; podman ps -a --format '{{.Names}}'"
+        When a script runs "porelo task list --json"
+        Then its JSON answer has no entry in "tasks" whose "task" is "nowhere"
+        When a script runs "podman ps -a --format '{{.Names}}'"
         Then its output does not contain "nowhere"
 
     # At every pull request the task writes under the forge instance's account; no start names an account, so --write-as is an unknown option.
@@ -161,7 +164,9 @@ Feature: A task's runs at a pull request on a forge, each answer released before
         Then its output contains "exit 64"
         And its output contains "--write-as"
         And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
-        When a script runs "porelo task list; podman ps -a --format '{{.Names}}'"
+        When a script runs "porelo task list --json"
+        Then its JSON answer has no entry in "tasks" whose "task" is "as-colleague"
+        When a script runs "podman ps -a --format '{{.Names}}'"
         Then its output does not contain "as-colleague"
         Given in its next run the stub agent submits "submitted-comment.sarif.json"
         When the task "reviewer" is run by the stub agent with the rights "reply, openThreads" at "{forge}/shop/app/pull/47"

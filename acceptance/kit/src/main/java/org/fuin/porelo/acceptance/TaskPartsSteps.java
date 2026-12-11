@@ -31,9 +31,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TaskPartsSteps {
 
-    private static final Pattern CONTAINER =
-            Pattern.compile("^container\\s+(\\S+)", Pattern.MULTILINE);
-
     private static final Pattern SIDECAR = Pattern.compile("^sidecar\\s+(\\S+)", Pattern.MULTILINE);
 
     /** How long a start may take: an image may be built first. */
@@ -183,11 +180,14 @@ public final class TaskPartsSteps {
     public void aStartWithOptions(String task, String project, String options) throws IOException {
         final Ssh.Output output = world.run(startCommand(task, project, options));
         world.output(output);
-        final Matcher container = CONTAINER.matcher(output.all());
-        assertThat(output.status() == 0 && container.find())
-                .as("the task %s did not start:%n%s", task, world.redact(output.all()))
-                .isTrue();
-        started(task, container.group(1), output.all());
+        final String refused =
+                LiveTaskSteps.notStarted(output.status(), output.out(), world::redact);
+        assertThat(refused)
+                .as("the task %s did not start: %s%n%s", task, refused, world.redact(output.all()))
+                .isNull();
+        final World.Task started = LiveTaskSteps.task(output.out()).orElseThrow();
+        tasks.started(task, started.container());
+        world.task(new World.Task(started.container(), started.state(), output.all()));
     }
 
     /**
@@ -208,7 +208,7 @@ public final class TaskPartsSteps {
                         .append(quote(name(project)))
                         .append(" --repository ")
                         .append(quote(name(project)))
-                        .append(" --agent stub --detach --clearance deny");
+                        .append(" --agent stub --detach --json --clearance deny");
         for (final String option : options.strip().split("\\s+")) {
             if (!option.isEmpty()) {
                 command.append(' ').append(quote(option));

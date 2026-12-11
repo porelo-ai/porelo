@@ -14,19 +14,21 @@ class LiveTaskStepsTest {
 
     private static final String SECRET = "sk-or-v1-0123456789abcdef";
 
+    private static final java.util.function.UnaryOperator<String> SHOWN = text -> text;
+
     @Test
     void startsATaskThatIsLeftRunningAndAsksNobody() {
         assertThat(LiveTaskSteps.startCommand("live", "agent-a", "openrouter"))
                 .isEqualTo(
                         "timeout 900 porelo task start --project 'live' --repository 'live' --agent 'agent-a'"
-                                + " --provider 'openrouter' --detach --clearance deny");
+                                + " --provider 'openrouter' --detach --json --clearance deny");
     }
 
     @Test
     void leavesTheProviderToTheAgentWhenNoneIsNamed() {
         assertThat(LiveTaskSteps.startCommand("live", "pi", null))
                 .doesNotContain("--provider")
-                .endsWith("--agent 'pi' --detach --clearance deny");
+                .endsWith("--agent 'pi' --detach --json --clearance deny");
     }
 
     @Test
@@ -38,39 +40,127 @@ class LiveTaskStepsTest {
 
     @Test
     void refusesATaskNameThatIsNotOne() {
-        assertThatThrownBy(() -> LiveTaskSteps.startCommand("t; rm -rf ~", "live", "pi", null))
+        assertThatThrownBy(() -> LiveTaskSteps.startCommand("t; echo marker", "live", "pi", null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void refusesSomethingNoProjectCouldBeCalled() {
-        assertThatThrownBy(() -> LiveTaskSteps.startCommand("p; rm -rf ~", "pi", null))
+        assertThatThrownBy(() -> LiveTaskSteps.startCommand("p; echo marker", "pi", null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void readsTheContainerAndTheStateDirectoryFromWhatAStartPrinted() {
-        final String said =
-                "resolver  /run/user/1000/porelo/tasks/live-1/dns.conf (3 domains)\n"
-                        + "sidecar   /run/user/1000/porelo/tasks/live-1/sidecar.json\n"
-                        + "image     localhost/porelo-live:abc\n"
-                        + "container porelo-live-1\n";
-
-        assertThat(LiveTaskSteps.task(said))
+    void readsTheContainerAndTheStateDirectoryFromWhatAStartAnswered() {
+        assertThat(LiveTaskSteps.task(Recorded.answer("task-start.json")))
                 .hasValueSatisfying(
                         task -> {
-                            assertThat(task.container()).isEqualTo("porelo-live-1");
+                            assertThat(task.container()).isEqualTo("porelo-live_live");
                             assertThat(task.state())
-                                    .isEqualTo("/run/user/1000/porelo/tasks/live-1");
+                                    .isEqualTo("/run/user/1000/porelo/tasks/porelo-live_live");
                         });
     }
 
     @Test
-    void aStartThatNamedNoContainerStartedNothing() {
+    void theStartReaderFailsNamingAFieldTheAnswerLost() {
+        final String withoutSidecar = Recorded.without("task-start.json", "sidecar");
+
+        assertThatThrownBy(() -> LiveTaskSteps.task(withoutSidecar))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("has no sidecar");
+        assertThatThrownBy(() -> LiveTaskSteps.notStarted(0, withoutSidecar, SHOWN))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("has no sidecar");
+    }
+
+    @Test
+    void aRefusedStartStartedNothingAndSaysItsRefusal() {
+        final String refused = Recorded.answer("task-start-refused.json");
+
+        assertThat(LiveTaskSteps.task(refused)).isEmpty();
+        assertThat(LiveTaskSteps.notStarted(78, refused, SHOWN))
+                .contains("AGENT_REFUSED")
+                .contains("exit 78")
+                .contains("refuses the provider 'provider-b'");
+    }
+
+    @Test
+    void aRefusalThatLostItsDetailFailsNamingIt() {
+        final String refused = Recorded.without("task-start-refused.json", "detail");
+
+        assertThatThrownBy(() -> LiveTaskSteps.notStarted(78, refused, SHOWN))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("has no detail");
+    }
+
+    @Test
+    void aStartThatAnsweredNoJsonStartedNothing() {
+        // A start cut by its timeout prints nothing on standard output.
+        assertThat(LiveTaskSteps.task("")).isEmpty();
+        assertThat(LiveTaskSteps.notStarted(124, "", SHOWN))
+                .contains("exit 124")
+                .contains("no JSON");
+    }
+
+    @Test
+    void theStateDirectoryIsTheFolderOfTheSidecarFile() {
         assertThat(
-                        LiveTaskSteps.task(
-                                "sidecar   /run/user/1000/porelo/x/sidecar.json\nrefused: no credential\n"))
+                        LiveTaskSteps.stateOf(
+                                Recorded.parsed(
+                                        "{\"sidecar\":\"/run/user/1000/porelo/porelo-live_live/sidecar.json\"}")))
+                .isEqualTo("/run/user/1000/porelo/porelo-live_live");
+    }
+
+    @Test
+    void aSidecarThatNamesNoJsonFileFailsNamingTheField() {
+        // The field is the sidecar file's path; a folder or nothing is a changed contract, not a
+        // state.
+        for (final String sidecar : new String[] {"/run/user/1000/porelo/porelo-live_live", ""}) {
+            assertThatThrownBy(
+                            () ->
+                                    LiveTaskSteps.stateOf(
+                                            Recorded.parsed("{\"sidecar\":\"" + sidecar + "\"}")))
+                    .as("sidecar %s", sidecar)
+                    .isInstanceOf(AssertionError.class)
+                    .hasMessageContaining("sidecar");
+        }
+    }
+
+    @Test
+    void aStartThatExitedZeroAndAnsweredNoJsonFailsShowingWhatItPrinted() {
+        assertThatThrownBy(() -> LiveTaskSteps.container(0, "container porelo-live_live\n", SHOWN))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("container porelo-live_live");
+        assertThat(LiveTaskSteps.container(124, "", SHOWN))
+                .as("a start that failed answers nothing, and its exit says why")
                 .isEmpty();
+    }
+
+    @Test
+    void aRefusalsDetailIsShownWithItsSecretsHidden() {
+        final String refused =
+                Recorded.answer("task-start-refused.json")
+                        .replace("refuses the provider 'provider-b'", "refuses " + SECRET);
+
+        assertThat(
+                        LiveTaskSteps.notStarted(
+                                78, refused, text -> text.replace(SECRET, "<value of KEY>")))
+                .contains("<value of KEY>")
+                .doesNotContain(SECRET);
+    }
+
+    @Test
+    void readsTheStartedTaskAloneAndNoneOfARefusal() {
+        assertThat(LiveTaskSteps.container(0, Recorded.answer("task-start.json"), SHOWN))
+                .contains("porelo-live_live");
+        assertThat(LiveTaskSteps.container(78, Recorded.answer("task-start-refused.json"), SHOWN))
+                .isEmpty();
+        assertThatThrownBy(
+                        () ->
+                                LiveTaskSteps.container(
+                                        0, Recorded.without("task-start.json", "task"), SHOWN))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("has no task");
     }
 
     @Test
@@ -203,13 +293,11 @@ class LiveTaskStepsTest {
 
     @Test
     void aStartThatNamedItsContainerAndThenFailedHasNotStarted() {
-        // The container line was enough: a start that printed it and then failed passed every step
-        // after it.
-        assertThat(
-                        LiveTaskSteps.notStarted(
-                                1, "container porelo-live-1\nporelo: the hook failed\n"))
-                .contains("exit 1");
-        assertThat(LiveTaskSteps.notStarted(0, "container porelo-live-1\n")).isNull();
-        assertThat(LiveTaskSteps.notStarted(0, "nothing\n")).isNotNull();
+        // The container was enough: a start that named it and then failed passed every step after
+        // it.
+        final String started = Recorded.answer("task-start.json");
+
+        assertThat(LiveTaskSteps.notStarted(1, started, SHOWN)).contains("exit 1");
+        assertThat(LiveTaskSteps.notStarted(0, started, SHOWN)).isNull();
     }
 }

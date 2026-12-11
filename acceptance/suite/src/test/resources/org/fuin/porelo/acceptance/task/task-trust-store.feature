@@ -1,3 +1,4 @@
+# Reads porelo's facts as --json fields: the started task from porelo task start --detach --json.
 @slow
 Feature: A task trusts only the authority explicitly handed to it
 
@@ -64,9 +65,9 @@ Feature: A task trusts only the authority explicitly handed to it
                 fi
                 started=0
                 porelo task start --project tasktrust --repository tasktrust --agent stub \
-                    --detach --clearance deny > "$fixture/start.log" 2>&1 || started=$?
-                task=$(awk '$1 == "container" { print $2 }' "$fixture/start.log")
-                if [ "$started" != 0 ]; then cat "$fixture/start.log"; exit 1; fi
+                    --detach --json --clearance deny > "$fixture/start.json" 2> "$fixture/start.log" || started=$?
+                if [ "$started" != 0 ]; then cat "$fixture/start.json" "$fixture/start.log"; exit 1; fi
+                task=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["task"])' "$fixture/start.json")
                 test -n "$task"
                 id=$(podman inspect --format '{{.Id}}' "$task")
                 podman cp "$fixture/server.pem" "$id:/tmp/task-server.pem"
