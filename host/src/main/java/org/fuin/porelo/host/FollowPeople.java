@@ -32,12 +32,19 @@ final class FollowPeople {
     /** One account command: ssh-keygen, loginctl, systemctl or pgrep. */
     private static final Duration COMMAND = Duration.ofSeconds(60);
 
+    /** How often a manager still active before userdel is stopped again. */
+    private static final int MANAGER_STOPS = 2;
+
     private final FollowContext c;
     private final ProjectRecords records;
 
     FollowPeople(FollowContext context) {
         c = context;
         records = new ProjectRecords(c.files);
+    }
+
+    private HostStarts starts() {
+        return new HostStarts(c.host, c.runtime, c.clock);
     }
 
     Map<String, ProjectRecords.Person> records() throws IOException {
@@ -553,13 +560,22 @@ final class FollowPeople {
                             "SUB_GID_COUNT=0",
                             login));
             try {
+                // Held before lingering brings the manager up while the host is down.
+                starts().due(login, false);
                 join(login, groups);
                 c.command(List.of("loginctl", "enable-linger", login));
                 subids(login);
                 runtime(login);
                 authorized(login, key, expiry);
                 forgeAdmit(login);
-                record(login, desired, false, key, expiry, null, null, false);
+                // Again with the record, under the starts lock: a down recorded since finds the
+                // person admitted, or the person finds the down.
+                starts().serialized(
+                                () -> {
+                                    starts().due(login, false);
+                                    record(login, desired, false, key, expiry, null, null, false);
+                                    return Boolean.TRUE;
+                                });
             } catch (HostRefusal | IOException ex) {
                 record(login, List.of(), false, key, expiry, null, null, true);
                 try {
@@ -602,6 +618,9 @@ final class FollowPeople {
             return;
         }
         if (record.locked()) {
+            // Lingering starts the manager: the person's starts are held until the record says
+            // they are admitted.
+            starts().due(login, true);
             forgeDrop(login, false);
             join(login, groups);
             c.command(List.of("loginctl", "enable-linger", login));
@@ -613,7 +632,18 @@ final class FollowPeople {
         join(login, groups);
         runtime(login);
         authorized(login, key, expiry);
-        record(login, desired, false, key, expiry, null, null, false);
+        if (record.locked()) {
+            // The lock's reason goes in the write that keeps a down's, before the record says
+            // admitted; a lift that fails leaves the person locked for the next follow.
+            starts().admit(
+                            login,
+                            () -> {
+                                record(login, desired, false, key, expiry, null, null, false);
+                                return Boolean.TRUE;
+                            });
+        } else {
+            record(login, desired, false, key, expiry, null, null, false);
+        }
         if (record.locked()) {
             c.command(List.of("usermod", "--comment", GECOS, login));
             daemon(login);
@@ -705,6 +735,7 @@ final class FollowPeople {
 
     private void daemon(String login) throws IOException {
         try {
+            starts().due(login, false);
             c.command(
                     List.of(
                             "systemctl",
@@ -852,9 +883,14 @@ final class FollowPeople {
             boolean deleted = false;
             try {
                 if (c.runtime.available("porelo")) {
+                    // Refused and tried again when the hold cannot be written and read back.
+                    starts().due(login, true);
                     c.host.writePerson(login, false, true);
                     try {
                         c.command(List.of("usermod", "--expiredate", "", login));
+                        // Kept up by linger while the tasks stop: logind stops the manager of a
+                        // person without a session or linger after its stop delay.
+                        c.command(List.of("loginctl", "enable-linger", login));
                         c.command(
                                 List.of(
                                         "systemctl",
@@ -895,6 +931,7 @@ final class FollowPeople {
                     throw new HostRefusal(69, "loginctl failed");
                 }
                 c.command(List.of("systemctl", "stop", "user@" + account.uid() + ".service"));
+                stopped(login, account.uid());
                 c.command(List.of("userdel", "--remove", login));
                 deleted = true;
             } finally {
@@ -969,9 +1006,44 @@ final class FollowPeople {
         try {
             c.command(List.of("usermod", "--expiredate", "1", login));
         } finally {
-            c.command(List.of("systemctl", "stop", "user@" + uid + ".service"));
+            try {
+                c.command(List.of("loginctl", "disable-linger", login));
+            } finally {
+                c.command(List.of("systemctl", "stop", "user@" + uid + ".service"));
+            }
         }
         c.host.writePerson(login, true, true);
+    }
+
+    /**
+     * Waits until the person's manager is inactive, stopping it again while it is not: userdel
+     * refuses a person with processes left. Bounded by {@value #MANAGER_STOPS} stops, each as long
+     * as one command may take.
+     */
+    private void stopped(String login, long uid) throws IOException {
+        final String unit = "user@" + uid + ".service";
+        for (int stop = 0; ; stop++) {
+            final String state =
+                    c.run(
+                                    List.of("systemctl", "is-active", unit),
+                                    new byte[0],
+                                    c.runtime.limits().machines(COMMAND))
+                            .output()
+                            .strip();
+            if (state.equals("inactive") || state.equals("failed")) {
+                return;
+            }
+            if (stop == MANAGER_STOPS) {
+                throw new HostRefusal(
+                        69,
+                        "the user manager of "
+                                + login
+                                + " is still "
+                                + (state.matches("[a-z-]{1,32}") ? state : "not inactive")
+                                + " after its stop; the purge is tried again later");
+            }
+            c.command(List.of("systemctl", "stop", unit));
+        }
     }
 
     private static boolean onlyTransports(String json) {
@@ -1156,6 +1228,7 @@ final class FollowPeople {
             if (conmon.exitCode() != 1) {
                 throw new HostRefusal(69, "pgrep failed");
             }
+            starts().due(login, false);
             c.command(List.of("systemctl", "restart", "user@" + uid + ".service"));
             daemon(login);
         } catch (HostRefusal ex) {

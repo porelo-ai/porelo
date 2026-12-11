@@ -32,6 +32,11 @@ import org.jspecify.annotations.Nullable;
  * <p>An emergency stop sets a hold of kind {@value #EMERGENCY}, kept in a file of its own until the
  * person lifts it; a file that does not read stands as held, named by a digest of what it holds.
  *
+ * <p>The host's administration sets a hold of kind {@value #HOST} while it locks the person or is
+ * taken down, kept in a directory of its own with the reasons {@value #LOCK} and {@value #DOWN}; it
+ * stands while one reason is left, and no person lifts it. The host writes it as the account, so it
+ * stops honest starts and is not proof against the account's own processes.
+ *
  * <p>The hold is the account's own: no other account on the host reads or lifts it.
  */
 public final class StartsHolds {
@@ -44,6 +49,21 @@ public final class StartsHolds {
 
     /** The kind of hold the host's administration sets, which no person lifts. */
     public static final String HOST = "host";
+
+    /** The host's reason while it locks the person. */
+    public static final String LOCK = "lock";
+
+    /** The host's reason while it is taken down. */
+    public static final String DOWN = "down";
+
+    /** Who sets the host's hold. */
+    public static final String HOST_BY = "host:porelo-host";
+
+    /** The host's reasons, in the order they are kept and said. */
+    public static final List<String> HOST_REASONS = List.of(LOCK, DOWN);
+
+    /** How long a change of the host's hold waits for its lock before it fails. */
+    private static final java.time.Duration HOST_WAIT = java.time.Duration.ofSeconds(5);
 
     /** The id of a hold whose present boot cannot be read. */
     static final String UNREADABLE = "unreadable";
@@ -233,6 +253,10 @@ public final class StartsHolds {
         if (emergency != null) {
             holds.add(emergency);
         }
+        final Hold host = host();
+        if (host != null) {
+            holds.add(host);
+        }
         return List.copyOf(holds);
     }
 
@@ -273,6 +297,10 @@ public final class StartsHolds {
     public Lifted lift(final String kind, final String id, final String by) throws IOException {
         if (EMERGENCY.equals(kind)) {
             return liftEmergency(id, by);
+        }
+        if (HOST.equals(kind)) {
+            // The host's own commands change it; a person's lift never does.
+            return Lifted.NOT_LIFTABLE;
         }
         if (!RESTART.equals(kind)) {
             return Lifted.NOT_LIFTABLE;
@@ -471,6 +499,204 @@ public final class StartsHolds {
      */
     public <T> T unlessHeld(final FileLocks.Locked<T> locked) throws IOException {
         return FileLocks.holding(emergencyLock(), locked);
+    }
+
+    /**
+     * What a change of the host's hold came to.
+     *
+     * @param reasons The reasons that stand after it, read back; empty when no hold stands.
+     * @param changed Whether it changed them.
+     */
+    public record HostChange(List<String> reasons, boolean changed) {
+
+        /**
+         * Keeps the reasons unchangeable.
+         *
+         * @param reasons The reasons.
+         * @param changed Whether they changed.
+         */
+        public HostChange {
+            reasons = List.copyOf(reasons);
+        }
+    }
+
+    /**
+     * Returns the host's hold that stands, read under its lock.
+     *
+     * @return The hold, or {@code null} when none stands; one that does not read stands as held.
+     */
+    public @Nullable Hold host() {
+        try {
+            return FileLocks.holding(hostLock(), () -> java.util.Optional.ofNullable(readHost()))
+                    .orElse(null);
+        } catch (IOException ex) {
+            // A lock that cannot be had: the file is read without it, and a file that cannot be
+            // read stands as held.
+            try {
+                return readHost();
+            } catch (IOException unread) {
+                return new Hold(HOST, UNREADABLE, "", null);
+            }
+        }
+    }
+
+    /**
+     * Sets and takes reasons of the host's hold in one write, under its lock, and reads it back:
+     * the hold stands while one reason is left, and goes with the last. Only the host's program
+     * calls this, as the account.
+     *
+     * @param set The reasons to set; those that stand already are kept.
+     * @param taken The reasons to take; one that does not stand is no failure.
+     * @return The reasons that stand after it, read back, and whether they changed.
+     * @throws IOException When its lock is not had within a few seconds, the hold that stands does
+     *     not read, or the change cannot be written, traced or read back; then the hold is as it
+     *     was, or holds more.
+     */
+    public HostChange changeHost(final java.util.Set<String> set, final java.util.Set<String> taken)
+            throws IOException {
+        for (final String reason : set) {
+            if (!HOST_REASONS.contains(reason) || taken.contains(reason)) {
+                throw new IllegalArgumentException("not a reason to set: " + reason);
+            }
+        }
+        for (final String reason : taken) {
+            if (!HOST_REASONS.contains(reason)) {
+                throw new IllegalArgumentException("not a reason to take: " + reason);
+            }
+        }
+        final java.util.Optional<HostChange> changed =
+                FileLocks.holdingWithin(
+                        hostLock(),
+                        context.limits().machines(HOST_WAIT),
+                        context.limits(),
+                        () -> changingHost(set, taken));
+        return changed.orElseThrow(
+                () -> new IOException("the host's hold is locked by another process"));
+    }
+
+    private HostChange changingHost(
+            final java.util.Set<String> set, final java.util.Set<String> taken) throws IOException {
+        final Hold standing = readHost();
+        if (standing != null && standing.reasons() == null) {
+            throw new IOException(
+                    "the host's hold in "
+                            + hostFile()
+                            + " does not read; it stands until that file is removed");
+        }
+        final List<String> before = standing == null ? List.of() : reasonsOf(standing);
+        final List<String> after =
+                HOST_REASONS.stream()
+                        .filter(
+                                reason ->
+                                        (before.contains(reason) || set.contains(reason))
+                                                && !taken.contains(reason))
+                        .toList();
+        if (after.equals(before)) {
+            return new HostChange(before, false);
+        }
+        if (after.isEmpty()) {
+            final Hold gone = java.util.Objects.requireNonNull(standing, "reasons stood");
+            // The event first: a lift that cannot be traced does not happen.
+            EventLog.recordOrRefuse(
+                    context,
+                    EventLog.STARTS_LIFTED,
+                    "",
+                    "",
+                    "kind " + HOST + ", id " + gone.id() + ", by " + HOST_BY);
+            Files.delete(hostFile());
+        } else {
+            final Instant now = Instant.now();
+            final Hold next =
+                    standing == null
+                            ? new Hold(
+                                    HOST,
+                                    "host-" + now.toEpochMilli(),
+                                    now.toString(),
+                                    HOST_BY,
+                                    after)
+                            : new Hold(HOST, standing.id(), standing.since(), HOST_BY, after);
+            final String detail =
+                    "kind "
+                            + HOST
+                            + ", id "
+                            + next.id()
+                            + ", by "
+                            + HOST_BY
+                            + ", reasons "
+                            + String.join(" ", after);
+            // Held first: an event that cannot be written never keeps a hold from standing, and a
+            // hold with a reason left is no lift.
+            writeHost(next);
+            EventLog.record(context, EventLog.STARTS_HELD, "", "", detail);
+        }
+        final Hold read = readHost();
+        final List<String> found = read == null ? List.of() : reasonsOf(read);
+        if (!found.equals(after)) {
+            throw new IOException(
+                    "the host's hold reads back as " + found + " where " + after + " was written");
+        }
+        return new HostChange(after, true);
+    }
+
+    private static List<String> reasonsOf(final Hold hold) {
+        final List<String> reasons = hold.reasons();
+        return reasons == null ? List.of() : reasons;
+    }
+
+    /**
+     * Reads the host's hold. One that does not read stands, named by a digest of what the file
+     * holds and without reasons.
+     */
+    private @Nullable Hold readHost() throws IOException {
+        final byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(hostFile());
+        } catch (NoSuchFileException ex) {
+            return null;
+        }
+        try {
+            if (Json.parseExact(new String(bytes, StandardCharsets.UTF_8)) instanceof Map<?, ?> map
+                    && map.get("id") instanceof String id
+                    && !id.isEmpty()
+                    && map.get("since") instanceof String since
+                    && map.get("by") instanceof String by
+                    && map.get("reasons") instanceof List<?> listed
+                    && !listed.isEmpty()
+                    && listed.stream().allMatch(HOST_REASONS::contains)
+                    && listed.stream().distinct().count() == listed.size()) {
+                return new Hold(
+                        HOST,
+                        id,
+                        since,
+                        by,
+                        HOST_REASONS.stream().filter(listed::contains).toList());
+            }
+        } catch (RuntimeException ex) {
+            // Falls through to the unreadable hold below.
+        }
+        return new Hold(HOST, UNREADABLE + "-" + digest(bytes), "", null);
+    }
+
+    private void writeHost(final Hold hold) throws IOException {
+        final Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", hold.id());
+        map.put("since", hold.since());
+        map.put("by", java.util.Objects.requireNonNull(hold.by(), "the host's hold names who"));
+        map.put("reasons", reasonsOf(hold));
+        final Path file = hostFile();
+        Files.createDirectories(file.getParent());
+        final Path staged = file.resolveSibling(file.getFileName() + ".new");
+        Files.writeString(staged, Json.write(map), StandardCharsets.UTF_8);
+        Files.move(
+                staged, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private Path hostFile() {
+        return context.paths().tasks().startsHost();
+    }
+
+    private Path hostLock() {
+        return hostFile().resolveSibling(hostFile().getFileName() + ".lock");
     }
 
     private Lifted liftEmergency(final String id, final String by) throws IOException {

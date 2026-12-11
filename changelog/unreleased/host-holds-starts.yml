@@ -1,0 +1,2 @@
+title: A host holds the unattended starts of its persons while it is down, with `porelo-host starts hold` and `starts release`, and `porelo task list --json` names every hold without porelod
+type: added

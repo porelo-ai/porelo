@@ -68,27 +68,7 @@ final class TaskLifecycleMethods {
             final PoreloContext context,
             final List<TaskInventory.Task> found,
             final List<Map<String, Object>> rows) {
-        final Map<String, org.fuin.porelo.app.task.RestartReturns.Standing> standings =
-                new org.fuin.porelo.app.task.RestartReturns(context).standings(found);
-        if (standings.isEmpty()) {
-            return rows;
-        }
-        final List<Map<String, Object>> answered = new java.util.ArrayList<>();
-        for (final Map<String, Object> row : rows) {
-            final org.fuin.porelo.app.task.RestartReturns.Standing standing =
-                    standings.get(String.valueOf(row.get("name")));
-            if (standing == null) {
-                answered.add(row);
-                continue;
-            }
-            final Map<String, Object> copy = new java.util.LinkedHashMap<>(row);
-            copy.put("afterRestart", standing.state().name());
-            if (!standing.why().isEmpty()) {
-                copy.put("afterRestartWhy", standing.why());
-            }
-            answered.add(copy);
-        }
-        return answered;
+        return new org.fuin.porelo.app.task.RestartReturns(context).afterRestart(found, rows);
     }
 
     /**

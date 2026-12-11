@@ -27,6 +27,7 @@ would change the answer.
 | Programs are found by their description | an agent, a build tool and a transport each answer the one describe (`org.fuin.porelo.Adapter1`) with their services, contracts, versions and functions; Porelo refuses by name and calls no function not named | [entry](#programs-are-found-by-their-description) |
 | A stop of every task keeps its tokens | `task stop --all` and `panic` stop as `task stop` does; revoking is `vault lock` or `vault remove`, a step of its own; `panic` also holds unattended starts, `task stop --all` does not | [entry](#a-stop-of-every-task-keeps-its-tokens) |
 | An emergency stop holds unattended starts until it is lifted | `panic` sets a hold before it stops anything; no start that runs an agent with nobody attached until `porelo lift emergency`; attended starts go on | [entry](#an-emergency-stop-holds-unattended-starts-until-it-is-lifted) |
+| A host holds a person's starts before it stops anything, and not against the person | the hold of kind `host` is written and read back before the first stop of a lock and before every start of the person's manager; accepted: the account's own processes could rewrite it | [entry](#a-host-holds-a-persons-starts-before-it-stops-anything-and-not-against-the-person) |
 | Nested containers never in a guarded project | `guarded` never sets them; only on a task's own kernel where the assessment says so | [entry](#nested-containers-never-in-a-guarded-project) |
 | A devcontainer file's features are not fetched | its image or Dockerfile is used, each feature named as not installed; nothing runs at build that the project file does not name | [entry](#a-devcontainer-files-features-are-not-fetched) |
 | A repository's image comes from porelo.yml, taken whole, and its build keeps the host's network | superseded for what wins: a repository's file and the override now add to the project's image key by key, as porelo-project's decision "A repository of its own stays in Default and says what it needs" sets; `image` only, and the build's network, still hold | [entry](#a-repositorys-image-comes-from-poreloyml-taken-whole-and-its-build-keeps-the-hosts-network) |
@@ -1078,6 +1079,25 @@ next one as soon as everything was stopped. Every start that runs an agent with 
 it; an attended start goes on, since the person is there. The hold is checked again right before a container is made,
 under the lock the stop sets the hold under, so a start in flight makes nothing. A host's own hold (kind `host`) is
 lifted only by the host, and each kind is lifted alone.
+
+## A host holds a person's starts before it stops anything, and not against the person
+
+A lock brings the person's manager up once more to stop their tasks through `porelo task stop --all`, and a down keeps
+the persons for the next `up`. A program the person set to start tasks unattended would start one as soon as the
+manager came up. So the host writes its hold of the person's unattended starts (kind `host`, reason `lock` or `down`)
+as the person, and reads it back, as the first step of a lock, before anything is stopped, and before every start of
+the person's manager: a lock's, a purge's, an admission's, a renewal's and `person restore-runtime`'s. Where it cannot
+be written the manager is not started: a lock removes key, groups and sessions and expires the account all the same
+and stays pending, and a purge or an admission is refused and tried again. An admission takes `lock` and keeps `down`
+in one write before the record says admitted. The host's one starts lock serializes every change of a hold, so a down
+and a lock or an admission never miss each other.
+
+**Accepted:** the hold lies in the person's own state, written as the person, because a hold a root process wrote
+into a person's home would be a write by root along paths the person controls. The person's own processes could
+rewrite it. It stops honest starts, which is the harm in question, and is no guard against the account itself; the
+lock sets it again and reads it back after `task stop --all`, right before the manager's last stop. No person lifts it
+with `porelo lift`. **What would change the answer:** a start path that runs with privileges the person does not
+have, which would let a root-owned hold be read where the person cannot change it.
 
 ## Porelo offers what it would tell a person to type
 

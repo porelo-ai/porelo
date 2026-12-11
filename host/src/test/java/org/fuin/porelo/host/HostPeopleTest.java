@@ -100,6 +100,13 @@ class HostPeopleTest {
                 .exists();
     }
 
+    /** A call with its program by name, as the host may name it by its path. */
+    private static List<String> shortName(List<String> call) {
+        final List<String> named = new ArrayList<>(call);
+        named.set(0, Path.of(call.getFirst()).getFileName().toString());
+        return named;
+    }
+
     private void noTeardown() {
         assertThat(f.commands)
                 .as("refusal must precede access removal or account execution")
@@ -544,9 +551,12 @@ class HostPeopleTest {
         assertThat(f.commands.subList(0, clearing))
                 .as("task stop precedes vault clear")
                 .anyMatch(a -> a.contains("task") && a.contains("--all"));
-        assertThat(f.commands.get(f.commands.size() - 2))
+        assertThat(f.commands.get(f.commands.size() - 3))
                 .as("manager ends synchronously before userdel")
                 .contains("systemctl", "stop");
+        assertThat(f.commands.get(f.commands.size() - 2))
+                .as("and is seen inactive before it")
+                .contains("systemctl", "is-active");
         assertThat(f.commands.getLast())
                 .as("userdel follows cleanup")
                 .containsExactly("userdel", "--remove", "bob");
@@ -561,6 +571,148 @@ class HostPeopleTest {
         assertThat(new HostRecords(f.host).purged())
                 .as("the login is permanently reserved")
                 .containsExactly("bob");
+    }
+
+    // Harm: a purge brings the person's manager up while nothing holds their unattended starts.
+    @Test
+    void aPurgeHoldsThePersonsStartsBeforeTheirManagerStartsAndRefusesWithoutIt() throws Exception {
+        due();
+        f.holdFailing.add("bob");
+
+        final var refused = purge();
+
+        assertThat(refused.code()).as(refused.err()).isNotZero();
+        assertThat(f.commands)
+                .as("no manager is started for the stop")
+                .noneMatch(a -> a.contains("start") && a.contains("systemctl"))
+                .noneMatch(a -> a.contains("--all"));
+        assertThat(f.accounts).as("the purge is tried again later").containsKey("bob");
+
+        f.holdFailing.clear();
+        f.commands.clear();
+        final var purged = purge();
+
+        assertThat(purged.code()).as(purged.err()).isZero();
+        final List<Integer> starts = new ArrayList<>();
+        for (int i = 0; i < f.commands.size(); i++) {
+            if (f.commands.get(i).contains("systemctl") && f.commands.get(i).contains("start")) {
+                starts.add(i);
+            }
+        }
+        assertThat(starts).as("the lock's start for its task stop, then the purge's").hasSize(2);
+        int stopped = starts.getFirst();
+        while (!(f.commands.get(stopped).contains("systemctl")
+                && f.commands.get(stopped).contains("stop"))) {
+            stopped++;
+        }
+        assertThat(f.commands.subList(stopped, starts.getLast()))
+                .as("after the lock stopped the manager, the purge holds again before its start")
+                .anyMatch(a -> a.contains("hold-starts") && a.contains("bob"));
+    }
+
+    // Harm: a purge's manager, started for the task stop of a person without a session or linger,
+    // is stopped by logind after its stop delay, so the stop times out and the purge stays pending;
+    // and one whose cleanup fails leaves the person lingering.
+    @Test
+    void aPurgeKeepsTheManagerUpOnlyByLingerWhileItStopsTheTasks() throws Exception {
+        due();
+        final String unit = "user@" + f.accounts.get("bob") + ".service";
+
+        final var answer = purge();
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(f.commands.stream().map(HostPeopleTest::shortName).toList())
+                .as("linger on before the manager starts, off before its stop")
+                .containsSubsequence(
+                        List.of("loginctl", "enable-linger", "bob"),
+                        List.of("systemctl", "start", unit),
+                        List.of("loginctl", "disable-linger", "bob"),
+                        List.of("systemctl", "stop", unit));
+        assertThat(f.linger).as("the purged person does not linger").doesNotContain("bob");
+    }
+
+    // Harm: userdel runs while the person's manager is still up, fails with processes left, and
+    // the purge reports only userdel's exit; or it deletes the account under a running manager.
+    @Test
+    void aManagerStillActiveBeforeUserdelLeavesThePersonPendingWithoutUserdel() throws Exception {
+        due();
+        f.managersStayActive = true;
+
+        final var answer = purge();
+
+        assertThat(answer.code()).as(answer.err()).isNotZero();
+        assertThat(answer.err())
+                .as("the refusal says why")
+                .contains("the user manager of bob is still active after its stop");
+        assertThat(f.commands.stream().map(HostPeopleTest::shortName).toList())
+                .as("no userdel while the manager runs")
+                .noneMatch(a -> a.getFirst().equals("userdel"));
+        assertThat(f.commands.stream().filter(a -> a.contains("is-active")).count())
+                .as("the wait is bounded")
+                .isBetween(1L, 5L);
+        assertThat(f.accounts).as("the account stays").containsKey("bob");
+        assertThat(f.read("/etc/porelo-host/people/bob.conf"))
+                .as("the purge stays pending")
+                .contains("locked=true\n", "lock=pending\n");
+        assertThat(f.linger).as("the person does not linger").doesNotContain("bob");
+    }
+
+    // Harm: an upgrade during a down brings a person's manager up with their starts going on.
+    @Test
+    void restoreDuringADownHoldsEachPersonBeforeTheirManagerRestarts() throws Exception {
+        f.write(HostStarts.DOWN_FILE, "2026-11-04T00:00:00Z\n");
+        Files.setAttribute(f.path(HostStarts.DOWN_FILE), "unix:mode", 0600);
+        record("bob", "member=alpha developer\n", true, null, false);
+        record("charlie", "", false, null, false);
+
+        final var answer = run("person", "restore-runtime");
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(f.holds).isEqualTo(Map.of("alice", List.of("down")));
+        final String restart = "user@" + f.accounts.get("alice") + ".service";
+        final int held =
+                f.commands.indexOf(
+                        f.commands.stream()
+                                .filter(a -> a.contains("hold-starts") && a.contains("alice"))
+                                .findFirst()
+                                .orElseThrow());
+        assertThat(held).isLessThan(f.commands.indexOf(List.of("systemctl", "restart", restart)));
+
+        f.holds.clear();
+        f.holdFailing.add("alice");
+        f.commands.clear();
+        final var refused = run("person", "restore-runtime");
+        assertThat(refused.code()).as("a hold that fails refuses").isNotZero();
+        assertThat(f.commands).doesNotContain(List.of("systemctl", "restart", restart));
+    }
+
+    // Harm: one person's failed hold keeps every other admitted person's manager down after an
+    // upgrade, or passes in silence.
+    @Test
+    void restoreNamesAPersonWhoseHoldFailsAndRestartsTheOthers() throws Exception {
+        f.write(HostStarts.DOWN_FILE, "2026-11-04T00:00:00Z\n");
+        Files.setAttribute(f.path(HostStarts.DOWN_FILE), "unix:mode", 0600);
+        record("bob", "member=alpha developer\n", false, null, false);
+        record("charlie", "", false, null, false);
+        f.holdFailing.add("alice");
+
+        final var answer = run("person", "restore-runtime");
+
+        assertThat(answer.code()).as("a person's failure ends non-zero").isNotZero();
+        assertThat(answer.err()).contains("porelo-host: alice: ");
+        assertThat(f.commands)
+                .as("Alice's manager is left; Bob's restarts")
+                .doesNotContain(
+                        List.of(
+                                "systemctl",
+                                "restart",
+                                "user@" + f.accounts.get("alice") + ".service"))
+                .contains(
+                        List.of(
+                                "systemctl",
+                                "restart",
+                                "user@" + f.accounts.get("bob") + ".service"));
+        assertThat(f.holds).isEqualTo(Map.of("bob", List.of("down")));
     }
 
     // Harm: an interrupted deletion must remain finishable without an account or the account-only
@@ -599,9 +751,12 @@ class HostPeopleTest {
         assertThat(f.commands)
                 .as("missing Porelo runs no person cleanup")
                 .noneMatch(a -> a.contains("runuser"));
-        assertThat(f.commands.get(f.commands.size() - 2))
+        assertThat(f.commands.get(f.commands.size() - 3))
                 .as("manager stop remains mandatory")
                 .contains("systemctl", "stop");
+        assertThat(f.commands.get(f.commands.size() - 2))
+                .as("and is seen inactive before userdel")
+                .contains("systemctl", "is-active");
         assertThat(f.commands.getLast())
                 .as("logind's already-gone result does not block userdel")
                 .containsExactly("userdel", "--remove", "bob");

@@ -52,6 +52,13 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
             description = "Keeps the list on screen, as the daemon reports changes, until Ctrl-C.")
     private boolean watch;
 
+    @Option(
+            names = "--json",
+            description =
+                    "Answers a program as the daemon's List does: the tasks, and what holds this"
+                            + " account's unattended starts; needs no daemon.")
+    private boolean json;
+
     @Spec private CommandSpec spec;
 
     private PoreloContext context = PoreloContext.UNSET;
@@ -64,6 +71,15 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
     @Override
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
+        if (json) {
+            if (watch) {
+                final PrintWriter err = spec.commandLine().getErr();
+                err.println("porelo: --json answers once, so it does not go with --watch");
+                err.flush();
+                return 64;
+            }
+            return json(context, project, out, spec.commandLine().getErr());
+        }
         if (watch) {
             return watch(
                     context,
@@ -113,6 +129,45 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
                 out.println(TaskInventory.goneNote(gone));
             }
         }
+        out.flush();
+        return 0;
+    }
+
+    /**
+     * Answers the listing once as one JSON object, from this process's own inventory and the
+     * account's own lasting state, with no daemon: tasks, unrecognized, startsHeld (an empty list
+     * being none) and restartedAt where it reads.
+     *
+     * @param context The machine.
+     * @param project The one project whose tasks are listed, or {@code null} for every task.
+     * @param out Where to write.
+     * @param err Where a task whose hold journal does not read is named.
+     * @return Exit code.
+     */
+    static int json(
+            final PoreloContext context,
+            final @Nullable String project,
+            final PrintWriter out,
+            final PrintWriter err) {
+        final TaskInventory inventory = new TaskInventory(context);
+        final List<TaskInventory.Task> found = TaskInventory.derivingOnce(context).tasks();
+        final List<TaskInventory.Task> listed = TaskListing.of(found, project);
+        final Map<String, Object> answer = new java.util.LinkedHashMap<>();
+        answer.put(
+                "tasks",
+                new RestartReturns(context)
+                        .afterRestart(
+                                listed,
+                                inventory.rows(listed, line -> err.println("porelo: " + line))));
+        answer.put("unrecognized", inventory.unrecognized(found));
+        final StartsHolds holds = new StartsHolds(context);
+        answer.put("startsHeld", holds.holds().stream().map(StartsHolds.Hold::asMap).toList());
+        final String at = holds.restartedAt();
+        if (at != null) {
+            answer.put("restartedAt", at);
+        }
+        err.flush();
+        out.println(org.fuin.porelo.wire.Json.write(answer));
         out.flush();
         return 0;
     }

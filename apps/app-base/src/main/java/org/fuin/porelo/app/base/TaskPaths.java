@@ -38,6 +38,17 @@ public record TaskPaths(PoreloPaths paths) {
     }
 
     /**
+     * Returns where the account keeps the hold the host's administration set, with its reasons,
+     * until the host lifts it; its lock file and its staged file lie beside it, in a directory of
+     * its own.
+     *
+     * @return The file, in this account's lasting state.
+     */
+    public Path startsHost() {
+        return paths.xdg().state().resolve("starts-host").resolve("hold.json");
+    }
+
+    /**
      * Returns where the account keeps the tasks a restart of the host interrupted, with the boot
      * they belong to and how each came back; a lock file lies beside it.
      *

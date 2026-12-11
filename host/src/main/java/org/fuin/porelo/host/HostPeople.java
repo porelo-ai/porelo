@@ -34,11 +34,22 @@ final class HostPeople {
             final var records = new HostRecords(c.host).read();
             final var people = new FollowPeople(c);
             int changed = 0;
+            final List<String> unheld = new java.util.ArrayList<>();
             for (var entry : records.entrySet()) {
                 if (entry.getValue().admitted()) {
                     c.runtime.require("systemctl");
                     if (people.runtime(entry.getKey())) {
                         changed++;
+                    }
+                    // While the host is down, the person's starts are held before their manager;
+                    // one whose hold fails keeps their manager as it is, and the others go on.
+                    try {
+                        new HostStarts(c.host, c.runtime, c.clock).due(entry.getKey(), false);
+                    } catch (HostRefusal | IOException ex) {
+                        c.err.println("porelo-host: " + entry.getKey() + ": " + ex.getMessage());
+                        c.err.flush();
+                        unheld.add(entry.getKey());
+                        continue;
                     }
                     c.command(
                             List.of(
@@ -48,6 +59,13 @@ final class HostPeople {
                                             + c.runtime.required(entry.getKey()).uid()
                                             + ".service"));
                 }
+            }
+            if (!unheld.isEmpty()) {
+                throw new HostRefusal(
+                        69,
+                        "the managers of "
+                                + String.join(", ", unheld)
+                                + " were not restarted: their starts could not be held");
             }
             return fields("changed", changed);
         }

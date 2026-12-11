@@ -1086,6 +1086,25 @@ class HostFollowProjectsTest {
     }
 
     @Test
+    void aPersonLeavingTheOrganizationIsSaidOutOfTheRoomAndTheFollowSucceeds() throws Exception {
+        gate();
+        f.run();
+        // Bob leaves the organization: the gate takes him out of the project's room.
+        ((List<?>) f.answer.get("persons")).remove(1);
+        f.next("b");
+        f.override =
+                argv ->
+                        argv.contains("keep-room")
+                                ? new HostPrograms.Result(
+                                        0, "{\"room\":\"!alpha:host\",\"removed\":[\"@bob:host\"]}")
+                                : null;
+
+        f.run();
+
+        assertThat(f.journal.toString()).contains("alpha: out of its room: @bob:host");
+    }
+
+    @Test
     void removedRoomMembersAreNamedInTheJournal() throws Exception {
         gate();
         f.override =

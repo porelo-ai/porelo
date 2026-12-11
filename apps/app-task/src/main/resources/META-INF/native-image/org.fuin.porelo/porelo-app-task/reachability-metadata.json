@@ -75,6 +75,43 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.task.HostStartsCommands$Hold",
+      "fields": [
+        {
+          "name": "reasons"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.task.HostStartsCommands$Release",
+      "fields": [
+        {
+          "name": "held"
+        },
+        {
+          "name": "reasons"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.task.LiftCommand$Emergency",
       "fields": [
         {
@@ -337,6 +374,9 @@
         },
         {
           "name": "watch"
+        },
+        {
+          "name": "json"
         }
       ],
       "methods": [

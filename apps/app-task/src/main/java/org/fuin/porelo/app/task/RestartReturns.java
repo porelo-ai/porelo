@@ -283,6 +283,37 @@ public final class RestartReturns {
     }
 
     /**
+     * Adds to each row how its task stands after a restart of the host: afterRestart with
+     * afterRestartWhy, absent for a task no restart took.
+     *
+     * @param found The tasks the rows were made of.
+     * @param rows The rows.
+     * @return The rows, each a copy where it gained the fields.
+     */
+    public List<Map<String, Object>> afterRestart(
+            final List<TaskInventory.Task> found, final List<Map<String, Object>> rows) {
+        final Map<String, Standing> standings = standings(found);
+        if (standings.isEmpty()) {
+            return rows;
+        }
+        final List<Map<String, Object>> answered = new ArrayList<>();
+        for (final Map<String, Object> row : rows) {
+            final Standing standing = standings.get(String.valueOf(row.get("name")));
+            if (standing == null) {
+                answered.add(row);
+                continue;
+            }
+            final Map<String, Object> copy = new LinkedHashMap<>(row);
+            copy.put("afterRestart", standing.state().name());
+            if (!standing.why().isEmpty()) {
+                copy.put("afterRestartWhy", standing.why());
+            }
+            answered.add(copy);
+        }
+        return answered;
+    }
+
+    /**
      * How each task of the account stands after a restart of the host; a task no restart took is
      * absent.
      *

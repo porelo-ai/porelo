@@ -318,6 +318,7 @@ public final class PoreloHost implements Callable<Integer> {
                 if (args.length > 0
                         && (args[0].equals("task")
                                 || args[0].equals("person")
+                                || args[0].equals("starts")
                                 || args[0].equals("forge")
                                 || args[0].equals("judge-push"))) {
                     throw new HostRefusal(69, "porelo-host: runs only as root");
@@ -404,6 +405,9 @@ public final class PoreloHost implements Callable<Integer> {
                 "identity",
                 HostIdentity.commandLine(
                         host.files, host.runtime, host.input, host.environment, host.clock));
+        command.addSubcommand(
+                "starts",
+                HostStarts.commandLine(host.files, host.runtime, host.environment, host.clock));
         command.addSubcommand("judge-push", new JudgePush(host));
         command.addSubcommand("test-switches", new TestSwitches(host));
         command.setExpandAtFiles(false);

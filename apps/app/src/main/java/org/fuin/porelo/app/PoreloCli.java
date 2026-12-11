@@ -43,6 +43,7 @@ import org.fuin.porelo.app.project.ProjectsCommand;
 import org.fuin.porelo.app.project.PruneCommand;
 import org.fuin.porelo.app.project.VaultClearCommand;
 import org.fuin.porelo.app.task.BuildCommand;
+import org.fuin.porelo.app.task.HostStartsCommands;
 import org.fuin.porelo.app.task.LiftCommand;
 import org.fuin.porelo.app.task.PanicCommand;
 import org.fuin.porelo.app.task.TaskCommand;
@@ -164,7 +165,11 @@ public class PoreloCli implements Callable<Integer> {
                 .addSubcommand(HostGiveUpCommand.class)
                 // And so does a gathered push or pull, which runs Git against it.
                 .addSubcommand(HostGatherPushCommand.class)
-                .addSubcommand(HostGatherPullCommand.class);
+                .addSubcommand(HostGatherPullCommand.class)
+                // The host's program holds and lets go this account's unattended starts, which
+                // the vault's area does not reach.
+                .addSubcommand(HostStartsCommands.Hold.class)
+                .addSubcommand(HostStartsCommands.Release.class);
         // A project's new verbs answer from the organization, which the project's area does not
         // read.
         java.util.Objects.requireNonNull(

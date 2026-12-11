@@ -57,6 +57,17 @@ final class FollowFixture {
                     });
     Function<List<String>, HostPrograms.Result> override = argv -> null;
 
+    /** Each account's hold of the host's: its reasons, as the account's porelo keeps them. */
+    final Map<String, List<String>> holds = new TreeMap<>();
+
+    /** The accounts whose porelo fails to change the host's hold. */
+    final Set<String> holdFailing = new HashSet<>();
+
+    /**
+     * Whether every user manager answers active after its stop, as one logind keeps bringing up.
+     */
+    boolean managersStayActive;
+
     @FunctionalInterface
     interface BeforeCommand {
         void accept(List<String> arguments) throws IOException;
@@ -560,6 +571,38 @@ final class FollowFixture {
         return apart;
     }
 
+    /** The account's porelo, as it sets and takes the host's reasons and reads them back. */
+    private HostPrograms.Result starts(List<String> argv) {
+        final String login = argv.get(argv.indexOf("-u") + 1);
+        if (holdFailing.contains(login)) {
+            return new HostPrograms.Result(70, "", "porelo: the host's hold could not be changed");
+        }
+        final boolean hold = argv.contains("hold-starts");
+        final List<String> after =
+                argv.subList(
+                        argv.indexOf(hold ? "hold-starts" : "release-starts") + 1, argv.size());
+        final Set<String> set = new HashSet<>(), taken = new HashSet<>();
+        for (int i = 0; i < after.size(); i++) {
+            if (after.get(i).equals("--hold")) {
+                set.add(after.get(++i));
+            } else {
+                (hold ? set : taken).add(after.get(i));
+            }
+        }
+        final List<String> before = holds.getOrDefault(login, List.of());
+        final List<String> now =
+                List.of("lock", "down").stream()
+                        .filter(r -> (before.contains(r) || set.contains(r)) && !taken.contains(r))
+                        .toList();
+        if (now.isEmpty()) {
+            holds.remove(login);
+        } else {
+            holds.put(login, now);
+        }
+        return new HostPrograms.Result(
+                0, HostJson.write(fields("reasons", now, "changed", !now.equals(before))) + "\n");
+    }
+
     private HostPrograms.Result command(
             List<String> argv, byte[] input, Map<String, String> env, Duration timeout)
             throws IOException {
@@ -572,6 +615,9 @@ final class FollowFixture {
         final var custom = override.apply(argv);
         if (custom != null) {
             return custom;
+        }
+        if (argv.contains("hold-starts") || argv.contains("release-starts")) {
+            return starts(argv);
         }
         final String name = Path.of(argv.getFirst()).getFileName().toString();
         if (name.equals("getent")) {
@@ -719,6 +765,11 @@ final class FollowFixture {
         if (name.equals("userdel")) {
             accounts.remove(argv.getLast());
             return new HostPrograms.Result(0, "");
+        }
+        if (name.equals("systemctl") && argv.contains("is-active")) {
+            return managersStayActive
+                    ? new HostPrograms.Result(0, "active\n")
+                    : new HostPrograms.Result(3, "inactive\n");
         }
         if (name.equals("systemctl") || name.equals("groupadd")) {
             return new HostPrograms.Result(0, "");

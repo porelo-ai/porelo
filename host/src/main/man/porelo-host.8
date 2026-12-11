@@ -14,6 +14,16 @@ Person-facing commands invoke it through the installed sudo rules;
 root's maintenance commands use the grouped verbs directly.
 .SH COMMANDS
 .TP
+.B starts hold
+Root's, before a down that keeps the persons: record the down in /etc/porelo-host/starts-down,
+then set the reason down of every recorded person's hold whose lock is not finished, each as the
+person through porelo host hold-starts, under the one lock /etc/porelo-host/starts.lock.
+Reads only the people records. Prints held: <login> for each hold that changed and nothing else.
+.TP
+.B starts release
+Root's, after the up: clear the down record, then take down from every recorded person's hold,
+locked ones included, leaving their lock. Prints released: <login> for each hold that changed.
+.TP
 .B person purge <login>
 Root's explicit purge of a recorded person whose seven-day grace period has ended.
 The target is explicit, as opposed to a caller-scoped task or token operation.
@@ -305,6 +315,11 @@ unhandled file failure; 77 not root.
 69 an account's restore command refused while a task runs;
 70 unsafe credentials, repository, snapshot, entry or cleanup failure;
 73 lock or unhandled file failure; 77 not root.
+.TP
+.B starts hold\fR, \fBstarts release
+0 every person held or released, or nothing to change; 1 a person failed, named on stderr;
+65 run through sudo or malformed people records; 69 not root or unreadable host files;
+73 lock or file failure.
 .TP
 .B person purge
 0 person purged; 64 bad arguments or login; 65 unknown/system account, unlocked or not-due

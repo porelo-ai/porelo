@@ -207,7 +207,7 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | Command | What it does |
 |---|---|
 | `porelo task start [TASK]` | Creates a task, or brings back a stopped one with its workspace. |
-| `porelo task list` | Lists the tasks, with what each is doing and how long it has been in its state. |
+| `porelo task list [--json]` | Lists the tasks, with what each is doing and how long it has been in its state. `--json` answers a program once, as the daemon's `List` does and with no daemon: `tasks`, `unrecognized`, `startsHeld` (every hold of the account's unattended starts, `kind`, `id`, `since`, `by` and for kind `host` `reasons`; an empty list is none) and `restartedAt` where it reads; it does not go with `--watch` (exit 64). |
 | `porelo task status TASK [--json]` | Everything known about one task, including unpushed work; `--json` answers a program, `absent` for none. |
 | `porelo task records --project PROJECT --since TIME [--json]` | A project's task records whose task ended at `TIME` or later, or works still, removed tasks' among them, oldest first: what each worked on, from when to when, its tool calls and its reports. |
 | `porelo task shown TASK [--save DIR] [--json]` | The pictures a task showed its person with `Show`, a removed task's too, oldest first: each one's number, time, kind, size in pixels and bytes, and the name the agent gave, as display text only. `--save DIR` writes Porelo's own copies into an existing directory as `<task>-<number>.<kind>`, never under the agent's name and never over a file already there; `--json` answers as the daemon's `Shown`. |
@@ -2625,6 +2625,26 @@ whatever of them still runs and waits up to 2 s more; without `--force` nothing 
 and only waits for its parent to reap it (a zombie) counts as stopped.
 
 ## lift
+
+The host's administration holds an account's unattended starts with a hold of kind `host`, by `host:porelo-host`,
+while it locks the person (reason `lock`) or is taken down (reason `down`): `porelo-host starts hold` and `starts
+release` set and take `down`, and the person's lock and admission set and take `lock`. The host's program writes it as
+the account, in the account's state under `starts-host/hold.json`, beside its lock `hold.json.lock`, through a staged
+file there.
+
+The two steps it runs as the account are the host program's, hidden from the person's help and from the command
+list: `porelo host hold-starts <reason>...` sets the reasons given, making the hold where none stands, and `porelo
+host release-starts <reason>... [--hold <reason>]` takes the reasons given and sets each `--hold` reason in the same
+write, so the hold never lapses between (an admission during a down takes `lock` and holds `down`). Both need
+neither porelod nor an open vault, wait a few seconds at most for the hold's lock, and answer one JSON line,
+`{"reasons", "changed"}`: the reasons read back after the write and whether they changed. Exit 64 for a reason other
+than `lock` or `down`, 70 when the lock is not had in time, the hold that stands does not read, or the write cannot be
+made or read back. Each change writes the event `starts-held` with the reasons left; taking the last one writes
+`starts-lifted` first, and does not happen when that event cannot be written. The hold stands while one
+reason is left; a refused start names it as held "by the host (lock, down)". A file that does not read stands as held,
+named by a digest of what it holds, and the host's commands do not change it. No person lifts it: `LiftStartsHold`
+answers `NotLiftable`. The hold stops honest starts; the account's own processes could rewrite their own state, so it
+is no guard against the account itself.
 
 `porelo lift emergency` is the person's Go on after an emergency stop: it ends that hold alone, starts nothing the stop
 stopped, needs neither porelod nor an open vault, and ends 0 also when nothing is held. A lift whose event cannot be

@@ -95,6 +95,49 @@ class HostFollowPeopleTest {
         assertThat(new HostRecords(f.host).purged()).contains("bob");
     }
 
+    // Harm: a purge removes a person's account and files while nothing holds their unattended
+    // starts, after their lock was left pending because the hold could not be written.
+    @Test
+    void aDuePurgeOfAPendingLockWhoseHoldCannotBeWrittenRemovesNothingAndIsTriedAgain()
+            throws Exception {
+        f.run();
+        f.holdFailing.add("bob");
+        remove();
+        assertThatThrownBy(f::run).isInstanceOf(HostRefusal.class);
+        assertThat(f.read("/etc/porelo-host/people/bob.conf"))
+                .contains("lock=pending")
+                .contains("locked_on=2026-11-04");
+        f.now = Instant.parse("2026-11-12T00:00:00Z");
+        f.commands.clear();
+
+        assertThatThrownBy(f::run)
+                .isInstanceOf(HostRefusal.class)
+                .hasMessageContaining("bob: unattended starts are not held");
+
+        final String manager = "user@" + f.accounts.get("bob") + ".service";
+        assertThat(f.commands)
+                .as("bob's account is not deleted, nor his manager started, while his hold fails")
+                .noneMatch(a -> a.contains("userdel") && a.contains("bob"))
+                .noneMatch(a -> a.contains("start") && a.contains(manager))
+                .noneMatch(a -> a.contains("--all") && a.contains("bob"))
+                .noneMatch(a -> a.contains("disable-linger") && a.contains("bob"));
+        assertThat(f.accounts).as("the purge is tried again later").containsKey("bob");
+        assertThat(f.read("/etc/porelo-host/people/bob.conf"))
+                .as("the record stays, pending and due")
+                .contains("lock=pending")
+                .contains("locked_on=2026-11-04");
+        assertThat(new HostRecords(f.host).purged()).doesNotContain("bob");
+
+        f.holdFailing.clear();
+        f.run();
+
+        assertThat(f.accounts)
+                .as("with the hold written, the purge goes on")
+                .doesNotContainKey("bob");
+        assertThat(Files.exists(f.path("/etc/porelo-host/people/bob.conf"))).isFalse();
+        assertThat(new HostRecords(f.host).purged()).contains("bob");
+    }
+
     @Test
     void readmissionRestoresTheSameAccountDuringTheGracePeriod() throws Exception {
         final var project = f.project();

@@ -60,6 +60,16 @@ class HostSweepTest {
         String users =
                 "ID Username Email\n1 alice alice@example.org\n2 porelo-alice gate@example.org\n3 bob bob@example.org\n4 porelo-bob gate@example.org\n";
         Runnable inspect = () -> {};
+
+        /** Whether the account's hold steps answer while other runuser calls fail. */
+        boolean holdsAnswer = true;
+
+        final List<String> holdSteps = new ArrayList<>();
+
+        boolean holdStep(List<String> args) {
+            return args.contains("hold-starts") || args.contains("release-starts");
+        }
+
         String generated = "a".repeat(40);
 
         public boolean available(String name) {
@@ -88,8 +98,21 @@ class HostSweepTest {
                                 + (user.equals("forge") ? 900 : rootPerson ? 0 : 1000)
                                 + ":1000::/nonexistent:/bin/sh\n");
             }
-            if (args.getFirst().equals(fail)) {
+            if (args.getFirst().equals(fail) && !(holdStep(args) && holdsAnswer)) {
                 return new HostPrograms.Result(7, "private failure body");
+            }
+            if (holdStep(args)) {
+                holdSteps.add(args.get(args.indexOf("-u") + 1));
+                final List<String> reasons =
+                        args.contains("hold-starts")
+                                ? args.subList(args.indexOf("hold-starts") + 1, args.size())
+                                : List.of();
+                return new HostPrograms.Result(
+                        0,
+                        "{\"reasons\":["
+                                + String.join(
+                                        ",", reasons.stream().map(r -> "\"" + r + "\"").toList())
+                                + "],\"changed\":true}\n");
             }
             if (args.contains("generate-access-token")) {
                 add("porelo-admin", args.get(args.indexOf("--token-name") + 1));
@@ -793,6 +816,163 @@ class HostSweepTest {
         assertThat(Files.readString(fixture.path("/etc/porelo-host/people/bob.conf")))
                 .as("the local lock stays in effect with retry debt")
                 .contains("locked=true\n", "lock=pending\n");
+    }
+
+    private int index(List<String> call) {
+        return machine.calls.indexOf(call);
+    }
+
+    private List<Integer> holds(String login) {
+        final List<Integer> found = new ArrayList<>();
+        for (int i = 0; i < machine.calls.size(); i++) {
+            final List<String> call = machine.calls.get(i);
+            if (call.contains("hold-starts") && call.contains(login) && call.contains("lock")) {
+                found.add(i);
+            }
+        }
+        return found;
+    }
+
+    // Harm: a locked person's agent starts unattended while the host brings their manager up to
+    // stop their tasks.
+    @Test
+    void aLockHoldsTheStartsBeforeAnyStopAndAgainAfterTheTaskStop() throws Exception {
+        fixture.person("bob", "member=alpha developer\n", "lock=pending\n");
+        machine.missing.remove("porelo");
+        fixture.put("/etc/porelo-host/forge.conf", "account=\n");
+
+        final Answer answer = sweep();
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        final List<Integer> held = holds("bob");
+        final int stop =
+                machine.calls.stream()
+                        .filter(call -> call.contains("--all") && call.contains("stop"))
+                        .map(this::index)
+                        .findFirst()
+                        .orElseThrow();
+        final int lastStop =
+                machine.calls.lastIndexOf(List.of("systemctl", "stop", "user@1000.service"));
+        assertThat(held).as("set first, and again after the task stop").hasSize(2);
+        assertThat(held.getFirst())
+                .as("before the sessions end and the manager stops")
+                .isLessThan(index(List.of("loginctl", "terminate-user", "bob")))
+                .isLessThan(index(List.of("systemctl", "stop", "user@1000.service")))
+                .isLessThan(index(List.of("systemctl", "start", "user@1000.service")));
+        assertThat(held.getLast())
+                .as("set again and read back after the task stop, before the manager's last stop")
+                .isGreaterThan(stop)
+                .isLessThan(lastStop);
+        assertThat(Files.readString(fixture.path("/etc/porelo-host/people/bob.conf")))
+                .doesNotContain("lock=pending");
+    }
+
+    // Harm: a manager started for the task stop of a person who has no session and no linger is
+    // stopped again by logind after its stop delay, so the stop times out and the lock stays
+    // pending; and a locked person who still lingers gets their manager back at the next boot.
+    @Test
+    void aLockKeepsTheManagerUpOnlyByLingerWhileItStopsTheTasks() throws Exception {
+        fixture.person("bob", "member=alpha developer\n", "lock=pending\n");
+        machine.missing.remove("porelo");
+        fixture.put("/etc/porelo-host/forge.conf", "account=\n");
+
+        final Answer answer = sweep();
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(machine.calls)
+                .as("linger on before the manager starts, off before its last stop")
+                .containsSubsequence(
+                        List.of("loginctl", "enable-linger", "bob"),
+                        List.of("systemctl", "start", "user@1000.service"),
+                        List.of("loginctl", "disable-linger", "bob"),
+                        List.of("systemctl", "stop", "user@1000.service"));
+        assertThat(machine.calls.lastIndexOf(List.of("loginctl", "disable-linger", "bob")))
+                .as("the lock leaves the person without linger")
+                .isGreaterThan(
+                        machine.calls.lastIndexOf(List.of("loginctl", "enable-linger", "bob")));
+    }
+
+    // Harm: a lock brings a person's manager up while nothing holds their unattended starts.
+    @Test
+    void aLockWhoseHoldFailsStartsNoManagerAndStaysPending() throws Exception {
+        fixture.person("bob", "member=alpha developer\n", "lock=pending\n");
+        machine.missing.remove("porelo");
+        machine.holdsAnswer = false;
+        machine.fail = "runuser";
+        fixture.put("/etc/porelo-host/forge.conf", "account=\n");
+
+        final Answer answer = sweep();
+
+        assertThat(answer.code()).isEqualTo(69);
+        assertThat(answer.err()).contains("bob: unattended starts are not held");
+        assertThat(machine.calls)
+                .as("no manager is started for the task stop")
+                .doesNotContain(List.of("systemctl", "start", "user@1000.service"))
+                .noneMatch(call -> call.contains("--all"));
+        assertThat(machine.calls)
+                .as("key, sessions, manager and expiry still go")
+                .contains(
+                        List.of("loginctl", "terminate-user", "bob"),
+                        List.of("systemctl", "stop", "user@1000.service"),
+                        List.of("usermod", "--lock", "--expiredate", "1", "bob"));
+        final List<Integer> tried =
+                java.util.stream.IntStream.range(0, machine.calls.size())
+                        .filter(i -> machine.calls.get(i).contains("hold-starts"))
+                        .boxed()
+                        .toList();
+        assertThat(tried).as("tried first, and again once the sessions ended").hasSize(2);
+        assertThat(tried.getLast())
+                .isGreaterThan(index(List.of("loginctl", "terminate-user", "bob")));
+        assertThat(Files.readString(fixture.path("/etc/porelo-host/people/bob.conf")))
+                .as("the lock stays pending")
+                .contains("lock=pending\n");
+    }
+
+    // Harm: a starts lock that cannot be had keeps a person's key, groups and sessions after their
+    // lock.
+    @Test
+    void aStartsLockThatCannotBeHadStillLocksWithoutAManagerStart() throws Exception {
+        fixture.person("bob", "member=alpha developer\n", "lock=pending\n");
+        fixture.put("/etc/ssh/authorized_keys/bob", KEY + "\n");
+        machine.missing.remove("porelo");
+        fixture.put("/etc/porelo-host/forge.conf", "account=\n");
+        final Path lock = fixture.put(HostStarts.LOCK_FILE, "");
+        fixture.overrides.put(lock, Map.of("mode", 0100644));
+
+        final Answer answer = sweep();
+
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("bob: unattended starts are not held");
+        assertThat(fixture.path("/etc/ssh/authorized_keys/bob"))
+                .as("the key is removed")
+                .doesNotExist();
+        assertThat(machine.calls)
+                .as("group, sessions, manager and expiry still go")
+                .contains(
+                        List.of("gpasswd", "--delete", "bob", "porelo-people"),
+                        List.of("loginctl", "terminate-user", "bob"),
+                        List.of("systemctl", "stop", "user@1000.service"),
+                        List.of("usermod", "--lock", "--expiredate", "1", "bob"))
+                .doesNotContain(List.of("systemctl", "start", "user@1000.service"))
+                .noneMatch(call -> call.contains("--all"));
+        assertThat(Files.readString(fixture.path("/etc/porelo-host/people/bob.conf")))
+                .as("the lock stays pending")
+                .contains("lock=pending\n");
+    }
+
+    // Harm: a person locked before the host kept its hold has their starts go on at the next
+    // manager start.
+    @Test
+    void everySweepSetsTheLockOfAFinishedLockThatLacksIt() throws Exception {
+        fixture.put("/etc/porelo-host/people/bob.conf", "locked=true\nssh=" + KEY + "\nexpires=\n");
+        machine.missing.remove("porelo");
+        fixture.put("/etc/porelo-host/forge.conf", "account=\n");
+
+        final Answer answer = sweep();
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(machine.holdSteps).as("the locked person alone").containsExactly("bob");
+        assertThat(holds("bob")).hasSize(1);
     }
 
     @Test

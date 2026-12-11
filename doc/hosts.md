@@ -139,6 +139,14 @@ Commands acting for their caller still use only `SUDO_USER`, checking `SUDO_UID`
 
 - Losing admission removes SSH, group, session and forge access and stops the person's tasks.
   Transport accounts remain available for readmission.
+- The lock first holds the person's unattended starts (the hold's reason `lock`, written and read back as the person),
+  before anything is stopped, and sets it again after `porelo task stop --all`, before the manager's last stop. A hold
+  that cannot be written is tried again after the sessions end; when it still cannot be, the manager is not started for
+  `task stop --all`, the rest is removed, the account is expired and the lock stays pending. A starts lock that cannot
+  be had counts as a hold that cannot be written: the lock goes on without it in the same way. Every follow and sweep
+  sets `lock` again for each finished lock that lacks it.
+- Readmission takes `lock` in the same write that keeps `down` while the host is down, before the record says admitted;
+  when that fails the person stays locked and the next follow tries again.
 - Absence from every applied project listing and the host admins starts the seven-day purge clock.
   A listed locked member has no deadline.
 - The follow purges on its first successful pass at or after the deadline. Explicit `person purge`
@@ -149,7 +157,8 @@ Commands acting for their caller still use only `SUDO_USER`, checking `SUDO_UID`
 ### Purge sequence and failure
 
 1. Expel transport identities and delete forge identities and tokens.
-2. Stop tasks, then clear the vault as the person. Only a transport account kept elsewhere may remain.
+2. Write and read back the person's hold before their manager starts, then stop tasks and clear the vault as the
+   person; a hold that cannot be written refuses the purge. Only a transport account kept elsewhere may remain.
 3. Stop the user manager before removing the OS account and home.
 4. Release subordinate IDs and reserve the login in root's private purged list.
 
@@ -164,10 +173,38 @@ to expire it again and stop the manager even on failure. Remaining cleanup can f
 - Repair the person-owned 0700 return-socket directory, a missing daemon link and the root-owned 0644
   tmpfiles rule. Keep any existing entry at the daemon link, including a dangling link.
 - Refuse unsafe directories or boot rules.
-- Restart each selected person's `user@<uid>.service`. Leave locked, pending and membership-free records alone.
+- Restart each selected person's `user@<uid>.service`, while the host is down only after their hold's `down` is
+  written and read back. Leave locked, pending and membership-free records alone.
 
 The JSON answer `{"changed":N}` counts people whose runtime files changed, excluding manager restarts.
 Repeated repair can answer zero while restarting admitted managers again.
+
+## Holding unattended starts while the host is down
+
+| Command | Purpose |
+|---|---|
+| `/usr/sbin/porelo-host starts hold` | Before a `down` that keeps the persons: hold every person's unattended starts. |
+| `/usr/sbin/porelo-host starts release` | After the `up`: let them go on, leaving a locked person's own hold. |
+
+Both run as root with no options and no `SUDO_*` variable, and add no sudo rule. They read only root's people records,
+never `forge.conf` or the organization, and take the host's one starts lock, `/etc/porelo-host/starts.lock`, which
+every change of a person's hold within `porelo-host` takes.
+
+- `starts hold` first records the down host-wide in `/etc/porelo-host/starts-down`, so a person admitted while it
+  stands is held too, then sets the reason `down` for every recorded person whose lock is not finished: admitted ones,
+  ones with a pending lock and ones without membership yet.
+- `starts release` first clears that record, then takes `down` from every recorded person, locked ones included. A
+  locked person's reason `lock`, an emergency hold and a restart's hold stay.
+- Each person's hold is written as that person (`porelo host hold-starts` or `release-starts`, through `runuser`), in
+  the account's own state, and read back. A person with no account, or a host without `porelo`, has nothing to hold.
+- The person cannot lift this hold: no command a person is offered lifts it. The account's own processes could still
+  rewrite their own state, so it stops honest starts and is no guard against the account itself (see
+  [decisions](decisions.md#a-host-holds-a-persons-starts-before-it-stops-anything-and-not-against-the-person)).
+- When the starts lock cannot be had within a few seconds, the command names it on standard error, changes nobody's
+  hold and ends 1.
+- Standard output names each person whose hold changed, `held: <login>` or `released: <login>`, and nothing when it
+  changed nobody's, so a second run is silent. Standard error names each person it failed for, one line each, and the
+  command ends 1; the others are held or released all the same.
 
 ## A host's identity carried to the next rental
 
