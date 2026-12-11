@@ -157,6 +157,33 @@ final class ResumeLines {
                 err.flush();
                 return 70;
             }
+            case BLOCK_UNREADABLE_KEPT -> {
+                for (final String problem : result.problems()) {
+                    err.println("porelo: " + problem);
+                }
+                err.println(
+                        "porelo: "
+                                + container
+                                + " keeps running with its helpers; no new session was started"
+                                + " in it");
+                err.flush();
+                return StartRefusal.NETWORK_BLOCK_UNREADABLE.exitCode();
+            }
+            case BLOCK_OPEN, BLOCK_UNREADABLE -> {
+                for (final String problem : result.problems()) {
+                    err.println("porelo: " + problem);
+                }
+                err.println(
+                        "porelo: "
+                                + container
+                                + " was stopped with its helpers and no session was started in it;"
+                                + " its workspace and records are kept");
+                if (result.state() != null) {
+                    err.println("       logs in " + result.state());
+                }
+                err.flush();
+                return StartRefusal.NETWORK_BLOCK_OPEN.exitCode();
+            }
             default -> {
                 // Resumed.
             }

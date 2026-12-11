@@ -121,6 +121,36 @@ class LaunchCleanupTest {
     }
 
     @Test
+    void aRefusalForTheBlockRemovesNoContainerThisStartDidNotMake(@TempDir final Path dir)
+            throws Exception {
+        final LaunchCleanup cleanup = cleanup(dir);
+        recordedRunning(dir, "0ddba110ddba");
+        cleanup.begin();
+        cleanup.removeOnRefusal();
+
+        cleanup.cleanUp(CONTAINER, 69, false, notices);
+
+        assertThat(podmanCommands())
+                .as("another start's container is neither stopped nor removed")
+                .noneMatch(line -> line.contains(" rm ") || line.contains(" stop "));
+    }
+
+    /** Records an id for the name, as a start does after its create, and says it runs. */
+    private void recordedRunning(final Path dir, final String id) throws Exception {
+        final XdgPaths xdg =
+                new XdgPaths(
+                        dir.resolve("config"),
+                        dir.resolve("data"),
+                        dir.resolve("state"),
+                        dir.resolve("run"),
+                        dir);
+        final Path state =
+                new PoreloPaths(xdg, dir.resolve("bin")).tasks().containerState(CONTAINER);
+        org.fuin.porelo.wire.Sidecar.recordId(java.nio.file.Files.createDirectories(state), id);
+        runner.answering("container inspect", "running");
+    }
+
+    @Test
     void aStartThatFailedAfterItsHandOverIsHeldAsItWasAskedAndNothingIsRemoved(
             @TempDir final Path dir) {
         final LaunchCleanup cleanup = cleanup(dir);

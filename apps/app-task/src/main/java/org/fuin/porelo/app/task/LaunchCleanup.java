@@ -77,6 +77,9 @@ final class LaunchCleanup {
 
     private final List<Made> made = new CopyOnWriteArrayList<>();
 
+    /** Whether a start that fails now removes the task it made, whatever discarding says. */
+    private volatile boolean removing;
+
     /**
      * Constructor.
      *
@@ -90,6 +93,7 @@ final class LaunchCleanup {
 
     /** Begins a launch: nothing is made yet and nothing handed on. */
     void begin() {
+        removing = false;
         made.clear();
         made.add(new Made.Launching());
     }
@@ -110,6 +114,15 @@ final class LaunchCleanup {
      */
     void helperStarted(final ProcessHandle helper) {
         made.add(new Made.Helper(helper));
+    }
+
+    /**
+     * Makes a start that fails from now on remove the task it made rather than keep it: one whose
+     * network block was not shown to hold, which nobody worked in and nothing may bring back as it
+     * is. Only the container this start created is removed; one it did not make is not touched.
+     */
+    void removeOnRefusal() {
+        removing = true;
     }
 
     /** Records that the task was handed on. */
@@ -455,7 +468,7 @@ final class LaunchCleanup {
                         && RunLimit.endedBy(context.paths().tasks().containerState(container))
                                 != null;
 
-        if (code != 0 && exists && port.discarding() && !handedOver()) {
+        if (code != 0 && exists && (port.discarding() || removing) && !handedOver()) {
             // Refused before anybody worked in it, and before it was recorded as one to bring
             // back: kept, the next start resumed it without what it was refused for.
             heldNothing(container);

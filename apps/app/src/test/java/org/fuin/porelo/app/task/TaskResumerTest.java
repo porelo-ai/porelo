@@ -30,6 +30,13 @@ class TaskResumerTest {
 
     /** A task of project {@code uc} in the given runtime state, recorded as a start records it. */
     private PoreloContext task(final String state) throws Exception {
+        return task(state, org.fuin.porelo.runtime.TestRuntimes.HOLDING);
+    }
+
+    /** As {@link #task(String)}, its network block probed by the given probe. */
+    private PoreloContext task(
+            final String state, final org.fuin.porelo.runtime.container.TaskNetwork network)
+            throws Exception {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -44,7 +51,7 @@ class TaskResumerTest {
         runner.answering("{{.Id}}", ID);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.probing(network))
                         .recognizingTasks();
         Sidecar.recordId(context.paths().tasks().containerState(CONTAINER), ID);
         LegacyTaskFixture.record(context, CONTAINER, "uc", ID);
@@ -82,6 +89,125 @@ class TaskResumerTest {
                 .as("no container start")
                 .noneMatch(line -> line.contains("podman start"));
     }
+
+    @Test
+    void aRunningTaskIsProbedBeforeItIsHandedBackAndStoppedWhereItsBlockDoesNotHold()
+            throws Exception {
+        final List<String> probed = new java.util.ArrayList<>();
+        final PoreloContext context =
+                task(
+                        "Up 4 minutes",
+                        (container, target, listening) -> {
+                            probed.add(container);
+                            return new org.fuin.porelo.runtime.container.ProbeResult.Open(
+                                    "169.254.1.2:41234");
+                        });
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(probed).containsExactly(CONTAINER);
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.BLOCK_OPEN);
+        assertThat(resumed.problems()).anyMatch(line -> line.contains("169.254.1.2:41234"));
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .as("stopped, never removed")
+                .anyMatch(line -> line.contains("podman stop"))
+                .noneMatch(line -> line.contains("podman rm"));
+    }
+
+    @Test
+    void aResumedTaskIsProbedAsAStartIsAndHandedBackWhenItsBlockHolds() throws Exception {
+        final List<String> probed = new java.util.ArrayList<>();
+        final PoreloContext context =
+                task(
+                        "Exited (0)",
+                        (container, target, listening) -> {
+                            probed.add(container);
+                            return new org.fuin.porelo.runtime.container.ProbeResult.Holds();
+                        });
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(probed).as("outcome %s", resumed.outcome()).containsExactly(CONTAINER);
+        assertThat(resumed.outcome())
+                .isIn(TaskControl.Outcome.RESUMED, TaskControl.Outcome.NO_HELPERS_RECORDED);
+    }
+
+    @Test
+    void aResumedTaskWhoseProbeShowsNothingIsStoppedAndRefusedAsUnreadable() throws Exception {
+        final PoreloContext context =
+                task(
+                        "Exited (0)",
+                        (container, target, listening) ->
+                                new org.fuin.porelo.runtime.container.ProbeResult.Unreadable(
+                                        "the probe did not end within 6 seconds"));
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.BLOCK_UNREADABLE);
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .anyMatch(line -> line.contains("podman stop"))
+                .noneMatch(line -> line.contains("podman rm"));
+    }
+
+    @Test
+    void anAgentsSessionMadeAnewInARunningTaskIsProbedFirst() throws Exception {
+        final List<String> probed = new java.util.ArrayList<>();
+        final PoreloContext context =
+                task(
+                        "Up 4 minutes",
+                        (container, target, listening) -> {
+                            probed.add(container);
+                            return new org.fuin.porelo.runtime.container.ProbeResult.Open(
+                                    "169.254.1.2:41234");
+                        });
+
+        final TaskResumer.SessionRefusal refused =
+                new TaskResumer(context).sessionRefused(CONTAINER);
+
+        assertThat(probed).containsExactly(CONTAINER);
+        assertThat(refused).isNotNull();
+        assertThat(refused.lines()).anyMatch(line -> line.contains("does not hold"));
+        assertThat(refused.stopped()).isTrue();
+        assertThat(runner.lines()).anyMatch(line -> line.contains("podman stop"));
+    }
+
+    @Test
+    void aSessionInARunningTaskWhoseProbeShowedNothingIsRefusedAndTheTaskKeepsRunning()
+            throws Exception {
+        // A session already at work there is not killed by a probe that could not read.
+        final PoreloContext context = task("Up 4 minutes", UNREADABLE);
+        final int asked = runner.lines().size();
+
+        final TaskResumer.SessionRefusal refused =
+                new TaskResumer(context).sessionRefused(CONTAINER);
+
+        assertThat(refused).as("no new session").isNotNull();
+        assertThat(refused.stopped()).isFalse();
+        assertThat(refused.lines()).anyMatch(line -> line.contains("did not end within"));
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .as("neither its container nor a helper is stopped")
+                .noneMatch(line -> line.contains("podman stop") || line.contains("podman kill"));
+    }
+
+    @Test
+    void aRunningTaskWhoseProbeShowedNothingIsNotHandedBackAndKeepsRunning() throws Exception {
+        final PoreloContext context = task("Up 4 minutes", UNREADABLE);
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.BLOCK_UNREADABLE_KEPT);
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .noneMatch(line -> line.contains("podman stop") || line.contains("podman kill"));
+    }
+
+    /** A probe that could not read anything. */
+    private static final org.fuin.porelo.runtime.container.TaskNetwork UNREADABLE =
+            (container, target, listening) ->
+                    new org.fuin.porelo.runtime.container.ProbeResult.Unreadable(
+                            "the probe did not end within 6 seconds");
 
     @Test
     void aTaskARestartTookAndNothingSavedIsSaidSo() throws Exception {

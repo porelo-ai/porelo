@@ -212,8 +212,9 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
         }
 
         // The session runs on this terminal as a child process this waits for: what is on the far
-        // end of the ssh channel has to be the terminal itself.
-        return goInto(context, container, terminal.getAsBoolean(), out, err);
+        // end of the ssh channel has to be the terminal itself. A task this brought back had its
+        // network block shown by the resume, moments ago.
+        return goInto(context, container, null, terminal.getAsBoolean(), !running, out, err);
     }
 
     /**
@@ -254,6 +255,31 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             final boolean terminal,
             final PrintWriter out,
             final PrintWriter err) {
+        return goInto(context, container, label, terminal, false, out, err);
+    }
+
+    /**
+     * Goes into a running task, as {@link #goInto(PoreloContext, String, String, boolean,
+     * PrintWriter, PrintWriter)} does.
+     *
+     * @param context The machine.
+     * @param container The running task.
+     * @param label What the prompt of a session made anew names, or {@code null}.
+     * @param terminal Whether a person is at a terminal.
+     * @param shown Whether its network block was shown to hold just now, by the resume that brought
+     *     it back; otherwise an agent's session made anew is preceded by the probe.
+     * @param out Where to report.
+     * @param err Where a terminal restore failure is reported.
+     * @return The session's exit code.
+     */
+    static int goInto(
+            final PoreloContext context,
+            final String container,
+            final @org.jspecify.annotations.Nullable String label,
+            final boolean terminal,
+            final boolean shown,
+            final PrintWriter out,
+            final PrintWriter err) {
         try {
             // Somebody is in it: an earlier run's late clean-up would end this session.
             RunLimit.goneInto(context.paths().tasks().containerState(container));
@@ -283,6 +309,24 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             err.println("porelo: " + refusal.said());
             err.flush();
             return 64;
+        }
+        if (agent != null && !shown) {
+            // An agent's session made anew: as at a start, only once the block is shown to hold.
+            final TaskResumer.SessionRefusal refused =
+                    new TaskResumer(context).sessionRefused(container);
+            if (refused != null) {
+                refused.lines().forEach(line -> err.println("porelo: " + line));
+                err.println(
+                        "porelo: "
+                                + container
+                                + (refused.stopped()
+                                        ? " was stopped with its helpers and no session was started"
+                                                + " in it; its workspace and records are kept"
+                                        : " keeps running with its helpers; no new session was"
+                                                + " started in it"));
+                err.flush();
+                return StartRefusal.NETWORK_BLOCK_OPEN.exitCode();
+            }
         }
         // A task whose start chose to stop on exit gets a session whose shell says when it returns,
         // as its first one did; a bare one never says so and would leave the task running.

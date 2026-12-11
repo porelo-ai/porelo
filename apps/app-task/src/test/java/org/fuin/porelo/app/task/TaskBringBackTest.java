@@ -451,6 +451,18 @@ class TaskBringBackTest {
     }
 
     @Test
+    void aResumeWhoseNetworkBlockWasNotShownIsRefusedForIt() {
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.BLOCK_OPEN))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                "c", "p", StartRefusal.NETWORK_BLOCK_OPEN, null));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.BLOCK_UNREADABLE))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                "c", "p", StartRefusal.NETWORK_BLOCK_UNREADABLE, null));
+    }
+
+    @Test
     void aResumeWithoutAWordAnswersItsRefusalOrNone() {
         assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.NO_CONTAINER))
                 .isEqualTo(

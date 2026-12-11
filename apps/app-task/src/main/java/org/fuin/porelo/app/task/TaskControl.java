@@ -109,7 +109,26 @@ public final class TaskControl {
          * A resume failed and could not take itself back: a helper or the container it started may
          * still run.
          */
-        NOT_TAKEN_BACK
+        NOT_TAKEN_BACK,
+
+        /**
+         * A probe from inside the task reached what its network block must keep out, so it was
+         * stopped with its helpers; its workspace and records are kept.
+         */
+        BLOCK_OPEN,
+
+        /**
+         * A probe from inside the task could not show its network block holding, so it was stopped
+         * with its helpers; its workspace and records are kept.
+         */
+        BLOCK_UNREADABLE,
+
+        /**
+         * A probe from inside a task that was running already could not show its network block
+         * holding, so no new session was made in it; the task, its helpers and any session in it go
+         * on.
+         */
+        BLOCK_UNREADABLE_KEPT
     }
 
     /**

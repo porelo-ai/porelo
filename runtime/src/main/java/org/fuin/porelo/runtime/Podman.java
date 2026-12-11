@@ -250,6 +250,17 @@ public class Podman
     }
 
     /**
+     * Returns the probe that shows from inside a task that its network block holds, through this
+     * runtime's one exec.
+     *
+     * @return The probe.
+     */
+    @Override
+    public org.fuin.porelo.runtime.container.TaskNetwork network() {
+        return NetworkProbe.of(settings);
+    }
+
+    /**
      * Builds the runtime a program hands its context: podman, with the settings every role shares.
      *
      * @param settings What every role acts with.

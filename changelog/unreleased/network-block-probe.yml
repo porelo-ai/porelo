@@ -1,0 +1,2 @@
+title: A task's start, resume and new agent session go on only once a probe from inside, as the agent's user, shows its network block holding; a block that does not hold or cannot be shown refuses with exit 69 and removes a new task
+type: security

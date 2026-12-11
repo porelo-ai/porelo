@@ -415,6 +415,9 @@ public final class TaskLaunch {
     /** What this run started on the host, written out so a later start can bring them back. */
     private final java.util.List<TaskHelpers.Helper> startedHelpers = new java.util.ArrayList<>();
 
+    /** The probe's rollback, armed from a probe that held until the start is handed over. */
+    private NetworkBlockCheck.@Nullable Armed networkBlock;
+
     /** What takes back what the current launch made, run when it ends. */
     private LaunchUndo undo = new LaunchUndo();
 
@@ -3076,6 +3079,7 @@ public final class TaskLaunch {
                             () -> settleEnvironment(agents, container, reporter),
                             () -> certifyAndStart(runner, container, reporter),
                             () -> startHelpers(runner, container, reporter),
+                            () -> showNetworkBlock(runner, container, reporter),
                             () -> keepHostTokens(container, reporter),
                             () -> keepForReboot(container, reporter),
                             () -> beginRunAtPlace(runner, container, reporter));
@@ -3099,6 +3103,9 @@ public final class TaskLaunch {
             recordStart(container, project.name(), selected, reporter.notices());
             steps.done(StartStep.Step.HELPERS);
             cleanup.handOver();
+            // Handed over: from here the session's own ending takes the task down, not the
+            // rollback armed for the probe.
+            settleNetworkBlock();
             releaseReservation();
             final StartNotices cleaningUp = reporter.notices();
             return new StartResult.Started(
@@ -3190,6 +3197,72 @@ public final class TaskLaunch {
         } catch (Exception ex) {
             return failed(
                     runner, container, reporter, StartRefusal.START_FAILED, String.valueOf(ex));
+        } finally {
+            // A start that failed after the probe was cleaned up where it failed.
+            settleNetworkBlock();
+        }
+    }
+
+    /**
+     * Shows from inside the started task, as its agent's user, that its network block holds, before
+     * anything hands it on: a probe that reached something or showed nothing readable refuses the
+     * start and removes the task it made. Its rollback stays armed until the hand-over, so a signal
+     * on the way takes the task down as the refusal does.
+     */
+    private java.util.Optional<StartResult> showNetworkBlock(
+            final TaskRunner runner, final String container, final LaunchReporter reporter) {
+        final StartNotices notices = reporter.notices();
+        final NetworkBlockCheck.Checked checked =
+                NetworkBlockCheck.of(context, container)
+                        .check(
+                                container,
+                                java.util.List.copyOf(startedHelpers),
+                                () -> {
+                                    cleanup.removeOnRefusal();
+                                    cleanup.cleanUp(
+                                            container,
+                                            StartRefusal.NETWORK_BLOCK_UNREADABLE.exitCode(),
+                                            false,
+                                            notices);
+                                });
+        return switch (checked) {
+            case NetworkBlockCheck.Checked.Shown shown -> {
+                networkBlock = shown.armed();
+                yield CARRY_ON;
+            }
+            case NetworkBlockCheck.Checked.Refused refused -> {
+                // Removed, never kept: this start made the task, and nobody worked in it.
+                cleanup.removeOnRefusal();
+                yield java.util.Optional.of(
+                        refused.armed()
+                                .settle(
+                                        () ->
+                                                failed(
+                                                        runner,
+                                                        container,
+                                                        reporter,
+                                                        refused.reason(),
+                                                        refused.line()),
+                                        // A signal took the task down already: said, not
+                                        // cleaned up a second time.
+                                        () -> {
+                                            final StartResult result =
+                                                    new StartResult.Failed(
+                                                            refused.reason(),
+                                                            java.util.List.of(refused.line()));
+                                            reporter.endNow(result);
+                                            return result;
+                                        }));
+            }
+        };
+    }
+
+    /** Takes back the rollback armed for the probe, once the start is handed over or ended. */
+    private void settleNetworkBlock() {
+        final NetworkBlockCheck.Armed armed = networkBlock;
+        networkBlock = null;
+        if (armed != null) {
+            armed.handedOver();
         }
     }
 

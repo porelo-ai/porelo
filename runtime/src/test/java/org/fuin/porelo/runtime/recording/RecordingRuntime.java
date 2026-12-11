@@ -8,12 +8,14 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.runtime.PinnedBinary;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
+import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.RuntimeFacts;
 import org.fuin.porelo.runtime.container.RuntimeHost;
 import org.fuin.porelo.runtime.container.TaskCommands;
 import org.fuin.porelo.runtime.container.TaskContainers;
 import org.fuin.porelo.runtime.container.TaskFiles;
 import org.fuin.porelo.runtime.container.TaskImages;
+import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.runtime.container.TaskProcesses;
 import org.fuin.porelo.runtime.container.TaskSessions;
 import org.jspecify.annotations.Nullable;
@@ -59,6 +61,9 @@ public final class RecordingRuntime implements ContainerRuntime {
          * How a rootless container reaches the network, or {@code null} when it cannot be asked.
          */
         public @Nullable String rootlessNetwork = "pasta";
+
+        /** What a probe of a task's network block answers; holding unless a test says otherwise. */
+        public ProbeResult probe = new ProbeResult.Holds();
 
         /** Records a call. */
         void ask(final String line) {
@@ -250,5 +255,13 @@ public final class RecordingRuntime implements ContainerRuntime {
     @Override
     public RuntimeHost host() {
         return new RecordingHost(state);
+    }
+
+    @Override
+    public TaskNetwork network() {
+        return (container, target, listening) -> {
+            state.ask("network.probe " + container);
+            return state.probe;
+        };
     }
 }

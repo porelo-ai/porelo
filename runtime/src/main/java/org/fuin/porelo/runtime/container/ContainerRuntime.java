@@ -61,4 +61,11 @@ public interface ContainerRuntime {
      * @return The host.
      */
     RuntimeHost host();
+
+    /**
+     * Returns the role that shows from inside a task that its network block holds.
+     *
+     * @return The network probe.
+     */
+    TaskNetwork network();
 }

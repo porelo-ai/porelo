@@ -1,0 +1,56 @@
+@slow
+Feature: A task starts only after a probe from inside shows its network block holds
+
+    After its container is up and its hooks ran, and before an agent's session comes up, the start
+    probes from inside the task, as the agent's user: a listener of Porelo's own on the host must not
+    be reached, a name the task may not resolve must answer NXDOMAIN from the task's own resolver, and
+    the host's upstream resolvers must not answer. A block that does not hold refuses the start, and
+    the refusal leaves no container and no open port behind.
+
+    Scenario: a task whose egress a later hook opened is refused, removed, and leaves no port open
+        Given a project called "blockopen" of class "guarded" with a file in it
+        # A hook of the test's own, sorted after Porelo's firewall hook and matched to this project's
+        # tasks alone, accepts every outgoing packet: the enforcement the probe must catch failing.
+        # The trap removes the hook and its directory however the script ends.
+        When a script runs:
+            """
+            hooks="${XDG_CONFIG_HOME:-$HOME/.config}/containers/oci/hooks.d"
+            dir="${XDG_STATE_HOME:-$HOME/.local/state}/porelo-acceptance-open-egress"
+            trap 'rm -f "$hooks/zz-acceptance-open-egress.json"; rm -rf "$dir"' EXIT
+            mkdir -p "$hooks" "$dir"
+            cat > "$dir/open-egress" <<'HOOK'
+            #!/bin/sh
+            pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p')
+            exec nsenter --target "$pid" --net nft insert rule inet porelo output accept
+            HOOK
+            chmod 755 "$dir/open-egress"
+            cat > "$hooks/zz-acceptance-open-egress.json" <<JSON
+            {"version":"1.0.0","hook":{"path":"$dir/open-egress","args":["open-egress"],"timeout":30},
+             "when":{"annotations":{"org\\\\.fuin\\\\.porelo\\\\.sidecar":".*porelo-blockopen_.*"}},
+             "stages":["createRuntime"]}
+            JSON
+            echo "the hook that opens egress is in place"
+            porelo task start --project blockopen --repository blockopen --agent stub --detach --clearance deny > "$dir/out.txt" 2> "$dir/err.txt"
+            echo "exit $?"
+            cat "$dir/err.txt"
+            port=$(grep -o '169\.254\.1\.2:[0-9][0-9]*' "$dir/err.txt" | head -n 1 | cut -d: -f2)
+            [ -n "$port" ] && echo "the line names the port the probe reached"
+            ss -Hltn "sport = :$port" | grep -q . && echo "the probe's port is still open" || echo "no port is left open"
+            podman ps -a --format '{{.Names}}' | grep -q '^porelo-blockopen_' && echo "a container was left" || echo "no container was left"
+            """
+        Then its output contains "the hook that opens egress is in place"
+        And its output contains "exit 69"
+        And its output contains "does not hold"
+        And its output contains "a port no rule opens on this host"
+        And its output contains "the line names the port the probe reached"
+        And its output contains "no port is left open"
+        And its output contains "no container was left"
+        When a script runs:
+            """
+            test -e "${XDG_CONFIG_HOME:-$HOME/.config}/containers/oci/hooks.d/zz-acceptance-open-egress.json" \
+                && echo "the hook is still in place" || echo "the hook is gone"
+            test -e "${XDG_STATE_HOME:-$HOME/.local/state}/porelo-acceptance-open-egress" \
+                && echo "its directory is still there" || echo "its directory is gone"
+            """
+        Then its output contains "the hook is gone"
+        And its output contains "its directory is gone"

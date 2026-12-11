@@ -5303,6 +5303,72 @@ public class TaskRunCommandTest {
     }
 
     @Test
+    void aStartWhoseProbeReachedTheHostIsRefusedItsTaskRemovedAndNoSessionStarted(@TempDir Path dir)
+            throws IOException {
+        final java.util.List<String> probed = new java.util.ArrayList<>();
+        final PoreloContext context =
+                countingContext(dir)
+                        .withRuntimes(
+                                org.fuin.porelo.runtime.TestRuntimes.probing(
+                                        (container, target, listening) -> {
+                                            probed.add(container);
+                                            return new org.fuin.porelo.runtime.container.ProbeResult
+                                                    .Open(
+                                                    "169.254.1.2:41234, a port no rule opens");
+                                        }));
+
+        final int started =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--agent",
+                        "preview",
+                        "--no-gate");
+
+        assertThat(started).as("refused: %s", err).isEqualTo(69);
+        assertThat(probed).as("probed once, in the task it made").hasSize(1);
+        assertThat(err.toString())
+                .as("the line names what was reached")
+                .contains("network block of " + probed.get(0) + " does not hold")
+                .contains("169.254.1.2:41234");
+        assertThat(runner.lines())
+                .as("the task it made is removed, not kept: %s", runner.lines())
+                .anyMatch(line -> line.startsWith("podman rm "));
+        assertThat(err.toString()).doesNotContain("kept      ");
+        assertThat(execCalls).as("no agent's session came up").isEmpty();
+    }
+
+    @Test
+    void aStartWhoseProbeShowedNothingIsRefusedAsUnreadable(@TempDir Path dir) throws IOException {
+        final PoreloContext context =
+                countingContext(dir)
+                        .withRuntimes(
+                                org.fuin.porelo.runtime.TestRuntimes.probing(
+                                        (container, target, listening) ->
+                                                new org.fuin.porelo.runtime.container.ProbeResult
+                                                        .Unreadable(
+                                                        "the probe did not end within 6 seconds")));
+
+        final int started =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--agent",
+                        "preview",
+                        "--no-gate");
+
+        assertThat(started).as("refused: %s", err).isEqualTo(69);
+        assertThat(err.toString())
+                .contains("could not be shown to hold: the probe did not end within 6 seconds");
+    }
+
+    @Test
     void aTaskAPersonStartsRecordsNoParentAndNoStartedEvent(@TempDir Path dir) throws IOException {
         final PoreloContext context = countingContext(dir);
 

@@ -169,10 +169,38 @@ class ContainerfileTest {
 
         assertThat(tools)
                 .as("an image that has the other tools but busybox's split is still prepared")
-                .contains("&& split --version >/dev/null 2>&1; then :;")
+                .contains("&& split --version >/dev/null 2>&1 \\")
                 .contains(
                         "apk add --no-cache curl ca-certificates git openssh-client tmux setpriv"
-                                + " coreutils;");
+                                + " coreutils bind-tools;");
+    }
+
+    @Test
+    void everyPackageManagerInstallsTheLookupToolTheNetworkProbeRunsByItsPath() {
+
+        // The start's probe asks names inside the task with dig, by its absolute path and as the
+        // agent's user. An image that had the other tools but no dig skipped the step and left
+        // every start unable to show its block holding.
+        final String rendered =
+                Containerfile.render(
+                        Project.builder()
+                                .name("uc")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("ubuntu:24.04")
+                                .imageSnippet(null)
+                                .build());
+        final String step = rendered.substring(rendered.indexOf("if command -v curl"));
+        final String tools = step.substring(0, step.indexOf("    fi"));
+
+        assertThat(tools)
+                .as("the step is skipped only where the probe's dig is at its path")
+                .contains("&& [ -x " + ProbeDns.DIG + " ]; then :;")
+                .contains(
+                        "apt-get install -y --no-install-recommends curl ca-certificates git"
+                                + " openssh-client tmux util-linux bind9-dnsutils")
+                .contains("tmux setpriv coreutils bind-tools;")
+                .contains("tmux util-linux bind-utils && dnf clean all;");
     }
 
     @Test
@@ -850,7 +878,8 @@ class ContainerfileTest {
                                         .baseImage("scratch")
                                         .imageSnippet(null)
                                         .build()))
-                .contains("no curl/git/ssh/tmux/setpriv and no known package manager in scratch");
+                .contains(
+                        "no curl/git/ssh/tmux/setpriv/dig and no known package manager in scratch");
     }
 
     @Test

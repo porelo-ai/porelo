@@ -267,6 +267,33 @@ The container's network namespace enforces the rules; only the host has authorit
 **If the ruleset cannot be loaded, the container does not start.**
 The filter is active before the agent runs.
 
+### Shown from inside before a session
+
+**A start, a resume and an agent's session made anew in a running task go on only once a probe
+from inside the task shows the block holding.** The probe runs as the agent's user, with a clean
+environment and tools named by their full paths, under a deadline the host enforces:
+
+- a listener of Porelo's own on the host, on a port no rule opens, must not be reached; the task's
+  git gate, reached first, shows the way to the host works at all, and where the gate binds every
+  interface, the listener binds only the address the task reaches. A task without a gate has no
+  way to the host's address, so this part is left out and the refusal says so;
+- where the host has a global IPv6 address, a listener there must not be reached from the task
+  over IPv6; a host without one gives the task's IPv6 no way out through it;
+- a name the task may not resolve must answer NXDOMAIN, and from the task's own resolver;
+- the host's upstream resolvers, asked directly over UDP and TCP, must not answer within the one
+  second the probe waits for each; a resolver slower than that counts as held. A task for which
+  neither the host nor its ruleset names an upstream resolver is refused, since nothing past its
+  own resolver could be tried.
+
+What it reached refuses with exit 69 and a line naming it; a probe that shows nothing readable
+refuses the same way and says why, a host that resolves none of the names the probe tries
+(`example.com`, `example.net`, `example.org`, `iana.org`, less those the task may resolve) among
+them, as an offline host does. A new task is removed; one brought back is stopped with its helpers
+and keeps its workspace and records. A task that was running already, where a session may be at
+work, is stopped only when something was reached: a probe that showed nothing readable refuses
+the new session alone. The probe's own refused connections raise no clearance question while it
+runs. The image carries `dig` for it.
+
 ### What the rules say
 
 - **The output chain drops by default.** Everything else in the ruleset widens that and nothing

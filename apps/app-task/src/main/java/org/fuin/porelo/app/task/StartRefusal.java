@@ -178,6 +178,19 @@ public enum StartRefusal {
     CONTAINER_GONE(69),
 
     /**
+     * A probe from inside the task, as its agent's user, reached what its network block must keep
+     * out; no agent's session came up, and the line names what was reached.
+     */
+    NETWORK_BLOCK_OPEN(69),
+
+    /**
+     * A probe from inside the task could not show its network block holding: a tool was missing, it
+     * ran out of time, its answer could not be read, or its listener or the way to the host was not
+     * shown. No agent's session came up, and the line says why.
+     */
+    NETWORK_BLOCK_UNREADABLE(69),
+
+    /**
      * The organization's project refused the start; the daemon answers with the organization's own
      * code beside it (65 a refused state, 66 not opened, 69 it cannot say, 78 no conversation), and
      * its line names the organization's word.

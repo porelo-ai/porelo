@@ -67,7 +67,9 @@ Feature: Work starts without a project, in the project every machine has
             cd ~/default-forget-probe/shop
             porelo task start second --agent stub --no-input --dry-run > "$HOME/default-forget-probe/before.out" 2>&1 || true
             grep -c 'not allowed on this machine yet' "$HOME/default-forget-probe/before.out" | sed 's/^/asked before removal: /'
-            porelo task remove porelo-default_probe --force > /dev/null 2>&1 || true
+            # The start in the terminal may still be probing its network block, and a removal is
+            # refused until it ends, so the removal is tried again.
+            for i in $(seq 120); do porelo task remove porelo-default_probe --force > /dev/null 2>&1 && break; sleep 2; done
             porelo project default remove shop
             ls "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/default/allowed/" 2>/dev/null | grep -c '^shop.json$' | sed 's/^/allowance left: /'
             """

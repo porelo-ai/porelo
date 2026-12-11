@@ -385,6 +385,13 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                 err.flush();
                 return null;
             }
+            // The start's own probe of the network block, which reaches for these on purpose: never
+            // a question, and nothing a subscriber is shown. Answered by the record the host wrote
+            // before the probe ran, for the time it ran, so a watcher replaying the events later
+            // reads the same.
+            if (probesOwn(socketDirectory(), protocol, destination, port, event.get("at"))) {
+                return null;
+            }
             // A bare address is not something an operator can judge. The resolver logged what it
             // answered, which is the only place to turn the number back into the name the agent
             // asked for; the address stays visible because the decision is about it.
@@ -469,6 +476,37 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             // written last line is normal when following a file that is still being appended to.
             return null;
         }
+    }
+
+    /**
+     * Tells whether a refused connection is one the start's probe of the network block made on
+     * purpose, within the time it ran.
+     *
+     * @param stateDirectory Where the task's record of its probes is.
+     * @param protocol The connection's protocol.
+     * @param destination Its destination.
+     * @param port Its port.
+     * @param at When it was stopped, as the event says; an event that does not say is taken as
+     *     stopped now.
+     * @return Whether it is the probe's.
+     */
+    static boolean probesOwn(
+            final Path stateDirectory,
+            final String protocol,
+            final String destination,
+            final int port,
+            final @Nullable Object at) {
+        java.time.Instant when;
+        try {
+            when =
+                    at == null
+                            ? java.time.Instant.now()
+                            : java.time.Instant.parse(String.valueOf(at));
+        } catch (java.time.format.DateTimeParseException ex) {
+            when = java.time.Instant.now();
+        }
+        return org.fuin.porelo.shield.ProbeWindows.covers(
+                stateDirectory, protocol, destination, port, when);
     }
 
     /**

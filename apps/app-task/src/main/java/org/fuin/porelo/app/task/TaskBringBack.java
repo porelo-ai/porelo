@@ -565,6 +565,8 @@ final class TaskBringBack {
             case HELPERS_INCOMPLETE, NOT_TAKEN_BACK -> StartRefusal.HELPERS_NOT_UP;
             case NOT_A_TASK -> StartRefusal.WRONG_USE;
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
+            case BLOCK_OPEN -> StartRefusal.NETWORK_BLOCK_OPEN;
+            case BLOCK_UNREADABLE, BLOCK_UNREADABLE_KEPT -> StartRefusal.NETWORK_BLOCK_UNREADABLE;
             default -> null;
         };
     }

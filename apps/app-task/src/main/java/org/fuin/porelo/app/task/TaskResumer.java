@@ -120,6 +120,15 @@ final class TaskResumer {
         // already gone: doing it twice is not an error, it is simply already done.
         if (context.containers().poreloTasks().stream()
                 .anyMatch(task -> task.name().equals(container) && task.running())) {
+            // Up already, and an agent's session may come up in it next: shown again on today's
+            // enforcement. Stopped, never removed, where something was reached; a probe that
+            // showed nothing readable refuses the session and leaves a session already in it be.
+            final Resumed refused =
+                    blockNotShown(
+                            container, state, recorded, List.of(), 0, null, logs, List.of(), true);
+            if (refused != null) {
+                return refused;
+            }
             return new Resumed(
                     Outcome.ALREADY_RUNNING, 0, recorded.helpers().size(), null, logs, List.of());
         }
@@ -243,6 +252,12 @@ final class TaskResumer {
         if (recorded.helpers().isEmpty()) {
             context.containers().start(container);
             context.tasks().trustCertificates(container);
+            final Resumed refused =
+                    blockNotShown(
+                            container, state, recorded, List.of(), 0, null, logs, problems, false);
+            if (refused != null) {
+                return refused;
+            }
             return new Resumed(
                     Outcome.NO_HELPERS_RECORDED, 0, 0, null, logs, List.copyOf(problems), restored);
         }
@@ -323,6 +338,14 @@ final class TaskResumer {
                     logs,
                     List.copyOf(problems));
         }
+        // Every helper is up, the clearance watcher among them: shown before anything is handed
+        // back, and taken down again where it is not.
+        final Resumed refused =
+                blockNotShown(
+                        container, state, recorded, own, started, drift, logs, problems, false);
+        if (refused != null) {
+            return refused;
+        }
         // What the source gained while the task was down reaches its gate now, and its agent hears
         // of it; before, only a new task's start brought it in.
         String brought = "";
@@ -345,6 +368,134 @@ final class TaskResumer {
                 List.copyOf(problems),
                 restored,
                 brought);
+    }
+
+    /**
+     * Why an agent's session was not made anew in a running task.
+     *
+     * @param lines What is said.
+     * @param stopped Whether the task was stopped with its helpers, as one whose probe reached
+     *     something is; one whose probe showed nothing readable keeps running.
+     */
+    record SessionRefusal(List<String> lines, boolean stopped) {
+
+        /** Copies the lines. */
+        SessionRefusal {
+            lines = List.copyOf(lines);
+        }
+    }
+
+    /**
+     * Shows from inside a running task that its network block holds, before an agent's session is
+     * made anew in it: under the task's resume reservation and lock, as a resume shows it. Where
+     * something was reached the task is stopped with its helpers; where nothing readable was shown,
+     * only the new session is refused, and a session already in the task goes on.
+     *
+     * @param container The running task.
+     * @return Why the session was refused, or {@code null} when the block was shown to hold.
+     */
+    @Nullable SessionRefusal sessionRefused(final String container) {
+        final Path state = context.paths().tasks().containerState(container);
+        final Path lock = state.resolveSibling(container + ".resume.lock");
+        try (var reservation = new TaskReservations(context).resume(container).orElse(null)) {
+            return FileLocks.holding(
+                            lock,
+                            () -> {
+                                final Resumed refused =
+                                        blockNotShown(
+                                                container,
+                                                state,
+                                                TaskHelpers.readFrom(state),
+                                                List.of(),
+                                                0,
+                                                null,
+                                                state,
+                                                List.of(),
+                                                true);
+                                return refused == null
+                                        ? java.util.Optional.<SessionRefusal>empty()
+                                        : java.util.Optional.of(
+                                                new SessionRefusal(
+                                                        refused.problems(),
+                                                        refused.outcome()
+                                                                != Outcome.BLOCK_UNREADABLE_KEPT));
+                            })
+                    .orElse(null);
+        } catch (final java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    /**
+     * Shows from inside the task, as its agent's user, that its network block holds, under the
+     * resume's lock and before the task is handed back. Where it is not shown, the task is stopped
+     * with every helper of it, its workspace and records kept, and the answer says why.
+     *
+     * @param container The task, running.
+     * @param state Its state directory.
+     * @param recorded The helpers its start recorded, the gate among them.
+     * @param own The helpers this resume started.
+     * @param started How many helpers this resume started.
+     * @param drift What the image's drift is, or {@code null}.
+     * @param logs Where its logs are, or {@code null}.
+     * @param problems What went wrong before, said with the refusal.
+     * @param live Whether the task was running before this, so a session may be in it: neither a
+     *     signal during the probe nor a probe that showed nothing readable takes it down then, and
+     *     only one that reached something stops it.
+     * @return The refusal, or {@code null} when the block was shown to hold.
+     */
+    private @Nullable Resumed blockNotShown(
+            final String container,
+            final Path state,
+            final TaskHelpers recorded,
+            final List<ProcessHandle> own,
+            final int started,
+            final @Nullable String drift,
+            final @Nullable Path logs,
+            final List<String> problems,
+            final boolean live) {
+        final List<String> said = new ArrayList<>(problems);
+        final NetworkBlockCheck.Checked checked =
+                NetworkBlockCheck.of(context, container)
+                        .check(
+                                container,
+                                recorded.helpers(),
+                                live
+                                        ? () -> {}
+                                        : () ->
+                                                unwind(
+                                                        container,
+                                                        state,
+                                                        own,
+                                                        true,
+                                                        new ArrayList<>()));
+        return switch (checked) {
+            case NetworkBlockCheck.Checked.Shown shown -> {
+                shown.armed().handedOver();
+                yield null;
+            }
+            case NetworkBlockCheck.Checked.Refused refusal -> {
+                said.add(refusal.line());
+                final boolean open = refusal.reason() == StartRefusal.NETWORK_BLOCK_OPEN;
+                final boolean kept = live && !open;
+                refusal.armed()
+                        .settle(
+                                () ->
+                                        kept
+                                                ? Boolean.TRUE
+                                                : unwind(container, state, own, true, said),
+                                () -> Boolean.FALSE);
+                yield new Resumed(
+                        open
+                                ? Outcome.BLOCK_OPEN
+                                : kept ? Outcome.BLOCK_UNREADABLE_KEPT : Outcome.BLOCK_UNREADABLE,
+                        started,
+                        recorded.helpers().size(),
+                        drift,
+                        logs,
+                        List.copyOf(said));
+            }
+        };
     }
 
     /**

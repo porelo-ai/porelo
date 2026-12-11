@@ -188,7 +188,7 @@ At a no, or with `--yes`, no file is written and the start goes on as below.
 
 With no project named, the repository goes into `default`, the project every machine has. Its
 defaults are class `guarded`, base image `ubuntu:24.04` with curl, git, ssh,
-tmux and `python3` (no pip), and no egress beyond what the agent needs. A repository's `porelo.yml` adds its own
+tmux, dig and `python3` (no pip), and no egress beyond what the agent needs. A repository's `porelo.yml` adds its own
 settings; changes outside the image ask for this machine's allowance. The task is named after the repository (`myproject`, then
 `myproject-2`, ...); `porelo task start <name>` chooses another name.
 

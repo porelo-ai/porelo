@@ -1464,12 +1464,23 @@ class TaskLifecycleCommandsTest {
         tasks(
                 "porelo-default-app-1\tExited (143)\t1700000000\t1700000100\tdefault\tguarded\tapp\n");
         final Path state = stateOf("porelo-default-app-1", "default");
+        // What a gated start records: the gate's address and port, and the host's address.
+        Files.writeString(
+                state.resolve(org.fuin.porelo.app.base.TaskRunner.HOST_ADDRESS_FILE),
+                "127.0.0.1\n");
         new TaskHelpers(
                         java.util.List.of(
                                 new TaskHelpers.Helper(
                                         "gate",
                                         java.util.List.of(
-                                                "/bin/sh", "-c", writesItsPid(state, "gate")),
+                                                "/bin/sh",
+                                                "-c",
+                                                writesItsPid(state, "gate"),
+                                                "gate",
+                                                "--address",
+                                                "127.0.0.1",
+                                                "--port",
+                                                "9418"),
                                         java.util.Map.of(),
                                         TaskHelpers.BEFORE)))
                 .writeTo(state);

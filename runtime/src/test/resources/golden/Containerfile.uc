@@ -3,11 +3,13 @@ FROM ubuntu:24.04
 
 # curl, CA certificates, git and an ssh client: every pinned agent download needs the
 # first two, the workspace is cloned with the third, and an online project pushes to
-# a real upstream over ssh with the fourth. A base image cannot be assumed to have
-# any of them. Written for the three package managers Porelo's supported bases use;
-# a base with none of them must ship these itself, and will fail loudly here rather
-# than three layers further down. tmux is here so a session survives leaving it:
-# 'porelo task attach' runs it, and a closed window leaves the session running.
+# a real upstream over ssh with the fourth. dig is what the start's probe of the
+# network block asks names with, as the agent's user, before an agent's session comes
+# up. A base image cannot be assumed to have any of them. Written for the three
+# package managers Porelo's supported bases use; a base with none of them must ship
+# these itself, and will fail loudly here rather than three layers further down.
+# tmux is here so a session survives leaving it: 'porelo task attach' runs it, and a
+# closed window leaves the session running.
 USER root
 
 # A mirror serves only its archive: match the last path segment so Debian security
@@ -52,7 +54,8 @@ RUN set -eux; \
 RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives,sharing=locked set -eux; \
     if command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1 \
         && command -v ssh >/dev/null 2>&1 && command -v tmux >/dev/null 2>&1 \
-        && command -v setpriv >/dev/null 2>&1 && split --version >/dev/null 2>&1; then :; \
+        && command -v setpriv >/dev/null 2>&1 && split --version >/dev/null 2>&1 \
+        && [ -x /usr/bin/dig ]; then :; \
     elif command -v apt-get >/dev/null 2>&1; then \
         porelo_bound=180; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; \
         porelo_plain() { sed -E '/^URIs:/s#/+[[:space:]]*$##' | cksum; }; \
@@ -76,7 +79,7 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
                 [ -d /var/tmp/porelo-apt-warned ] || { mkdir -p /var/tmp/porelo-apt-warned; \
                     cp /etc/apt/sources.list.d/*.sources /var/tmp/porelo-apt-warned/ 2>/dev/null || :; }; \
                 porelo_failed 'apt-get update'; return 1; fi; \
-            porelo_run apt-get install -y --no-install-recommends --download-only curl ca-certificates git openssh-client tmux util-linux; \
+            porelo_run apt-get install -y --no-install-recommends --download-only curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils; \
             [ "$code" = 0 ] || { porelo_failed 'the package download'; return 1; }; }; \
         porelo_warned() { [ -d /var/tmp/porelo-apt-warned ] \
             || { echo "porelo: $why; no mirror is left" >&2; echo 'porelo: apt-get update failed on every mirror' >&2; return 1; }; \
@@ -93,11 +96,11 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
         porelo_fetch \
             ; \
         rm -rf /var/tmp/porelo-apt-warned "$porelo_log"; \
-        apt-get install -y --no-install-recommends curl ca-certificates git openssh-client tmux util-linux \
+        apt-get install -y --no-install-recommends curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils \
         && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \
-    elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates git openssh-client tmux setpriv coreutils; \
-    elif command -v dnf >/dev/null 2>&1; then dnf install -y curl ca-certificates git openssh-clients tmux util-linux && dnf clean all; \
-    else echo 'no curl/git/ssh/tmux/setpriv and no known package manager in ubuntu:24.04' >&2; exit 1; \
+    elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates git openssh-client tmux setpriv coreutils bind-tools; \
+    elif command -v dnf >/dev/null 2>&1; then dnf install -y curl ca-certificates git openssh-clients tmux util-linux bind-utils && dnf clean all; \
+    else echo 'no curl/git/ssh/tmux/setpriv/dig and no known package manager in ubuntu:24.04' >&2; exit 1; \
     fi
 
 # Python 3 for the agents that evaluate it, added where the image has a package manager. Not one of
@@ -275,6 +278,6 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin
 ENV LANG=C.UTF-8
 
 LABEL org.fuin.porelo.project="uc"
-LABEL org.fuin.porelo.recipe="19c45c4c72e04988"
+LABEL org.fuin.porelo.recipe="6b8901e7b059715e"
 LABEL org.fuin.porelo.security-class="guarded"
 LABEL org.fuin.porelo.settings=""
