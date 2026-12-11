@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /**
@@ -139,6 +140,9 @@ final class McpMethods {
     }
 
     static void register(final VarlinkServer server) {
-        server.method("McpMethods", (parameters, replies) -> replies.last(answer()));
+        server.method(
+                "McpMethods",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> replies.last(answer()));
     }
 }

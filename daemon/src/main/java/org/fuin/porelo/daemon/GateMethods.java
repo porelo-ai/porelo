@@ -37,6 +37,7 @@ import org.fuin.porelo.gate.review.ReviewWriter;
 import org.fuin.porelo.gate.review.Side;
 import org.fuin.porelo.gate.review.Suggestion;
 import org.fuin.porelo.gate.review.ThreadState;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -471,10 +472,12 @@ final class GateMethods {
 
         server.method(
                 "PushToCentral",
+                Allowed.OWNER,
                 (parameters, replies) -> handlePushToCentral(context, parameters, replies));
 
         server.method(
                 "Arrivals",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) ->
                         replies.last(
                                 org.fuin.porelo.app.gate.HostArrivalLedger.read(
@@ -483,36 +486,44 @@ final class GateMethods {
 
         server.method(
                 "PullRequests",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handlePullRequests(context, pullRequestPages, parameters, replies));
 
         server.method(
                 "PullRequestsPage",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handlePullRequestsPage(pullRequestPages, parameters, replies));
 
         server.method(
                 "WatchPullRequests",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handleWatchPullRequests(context, pullRequestPages, parameters, replies));
 
         server.method(
                 "CredentialTryPush",
+                Allowed.OWNER,
                 (parameters, replies) -> handleCredentialTryPush(context, parameters, replies));
 
         server.method(
-                "Pending", (parameters, replies) -> handlePending(context, parameters, replies));
+                "Pending",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handlePending(context, parameters, replies));
 
         // The rest of a review too large for one message, page by page, read as Review read it.
         // Both end with their caller: git's reads for a review nobody waits for any more stop,
         // and a reading cut short is never kept.
         server.methodEndingWithItsCaller(
                 "ReviewPage",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) ->
                         handleReviewPage(context, keptReviews, parameters, replies));
 
         server.methodEndingWithItsCaller(
                 "Review",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> handleReview(context, keptReviews, parameters, replies));
     }
 
@@ -523,6 +534,7 @@ final class GateMethods {
 
         server.method(
                 "Approve",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(
                                 approve(
@@ -535,12 +547,17 @@ final class GateMethods {
         // (decided, 2026-09-30). Nothing is signed or pushed here.
         server.method(
                 "PendingBundle",
+                Allowed.OWNER,
                 (parameters, replies) -> handlePendingBundle(context, parameters, replies));
 
-        server.method("Landed", (parameters, replies) -> replies.last(landed(parameters, context)));
+        server.method(
+                "Landed",
+                Allowed.OWNER,
+                (parameters, replies) -> replies.last(landed(parameters, context)));
 
         server.method(
                 "Reject",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(
                                 // The same store and writer the review's own calls use.
@@ -1028,19 +1045,28 @@ final class GateMethods {
             final VarlinkServer server, final org.fuin.porelo.app.gate.CommentIntake.Parts parts) {
 
         server.method(
-                "Comment", (parameters, replies) -> handleComment(parts, parameters, replies));
-
-        server.method("Reply", (parameters, replies) -> handleReply(parts, parameters, replies));
+                "Comment",
+                Allowed.OWNER,
+                (parameters, replies) -> handleComment(parts, parameters, replies));
 
         server.method(
-                "Comments", (parameters, replies) -> handleComments(parts, parameters, replies));
+                "Reply",
+                Allowed.OWNER,
+                (parameters, replies) -> handleReply(parts, parameters, replies));
+
+        server.method(
+                "Comments",
+                Allowed.OWNER,
+                (parameters, replies) -> handleComments(parts, parameters, replies));
 
         server.method(
                 "ResolveThread",
+                Allowed.OWNER,
                 (parameters, replies) -> handleResolveThread(parts, parameters, replies));
 
         server.method(
                 "ReviewSummary",
+                Allowed.OWNER,
                 (parameters, replies) -> handleReviewSummary(parts, parameters, replies));
     }
 
@@ -1206,6 +1232,7 @@ final class GateMethods {
             final VarlinkServer server, final org.fuin.porelo.app.gate.ReviewOpen open) {
         server.method(
                 "ReviewOpen",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     final org.fuin.porelo.app.gate.ReviewOpen.Place place = place(parameters);
                     final String task = optionalName(parameters, "task");
@@ -1282,6 +1309,7 @@ final class GateMethods {
             final Runnable released) {
         server.method(
                 "HeldItems",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     final String task = optionalName(parameters, "task");
                     if (task != null && !task.matches(org.fuin.porelo.gate.review.Task.NAME)) {
@@ -1316,6 +1344,7 @@ final class GateMethods {
                 });
         server.method(
                 "DecideItem",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     final String task = text(parameters, "task");
                     if (!task.matches(org.fuin.porelo.gate.review.Task.NAME)) {

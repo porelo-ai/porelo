@@ -18,6 +18,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -556,6 +557,7 @@ final class VaultMethods {
 
         server.method(
                 "HostVaultShare",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(
                                 Map.of(
@@ -565,6 +567,7 @@ final class VaultMethods {
 
         server.method(
                 "KeepHostVaultShare",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     keepHostVaultShare(context, parameters);
                     replies.last(Map.of());
@@ -572,35 +575,44 @@ final class VaultMethods {
 
         server.method(
                 "ReadHostVaultShare",
+                Allowed.OWNER,
                 (parameters, replies) -> handleReadHostVaultShare(context, parameters, replies));
 
         server.method(
                 "ForgetHostVaultShare",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(Map.of("wasHeld", forgetHostVault(context, parameters))));
 
         // A host's identity: the person's own socket alone, never a task's.
         server.method(
                 "HostIdentityKeep",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(hostIdentityKeep(context, parameters)));
 
         server.method(
                 "HostIdentityRead",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(hostIdentity(context, parameters, true)));
 
         server.method(
                 "HostIdentityPublic",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(hostIdentity(context, parameters, false)));
 
         server.method(
-                "HostIdentities", (parameters, replies) -> replies.last(hostIdentities(context)));
+                "HostIdentities",
+                Allowed.OWNER,
+                (parameters, replies) -> replies.last(hostIdentities(context)));
 
         server.method(
                 "VaultClear",
+                Allowed.OWNER,
                 (parameters, replies) -> handleVaultClear(context, parameters, replies));
 
         server.method(
                 "ImportCredential",
+                Allowed.OWNER,
                 (parameters, replies) -> handleImportCredential(context, parameters, replies));
 
         // A vault entry carried to a host's daemon sealed to a key that daemon made for one copy:
@@ -611,19 +623,23 @@ final class VaultMethods {
 
         server.method(
                 "CredentialReceiver",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(receiving.receiver(context)));
 
         server.method(
                 "SealCredential",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(CredentialCarrying.seal(context, parameters)));
 
         server.method(
                 "ReceiveCredential",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(receiving.receive(context, parameters)));
 
         server.method(
                 "ImportableCredentials",
+                Allowed.OWNER,
                 (parameters, replies) -> handleImportableCredentials(context, parameters, replies));
     }
 
@@ -632,50 +648,63 @@ final class VaultMethods {
 
         server.method(
                 "Credentials",
+                Allowed.OWNER,
                 (parameters, replies) -> handleCredentials(context, parameters, replies));
 
         // The four keyslot verbs. The daemon can open the vault with a share where it cannot with a
         // passphrase: a share arrives from a device over this socket, and a passphrase would need a
         // terminal the daemon does not have.
         server.method(
-                "Keyslots", (parameters, replies) -> handleKeyslots(context, parameters, replies));
+                "Keyslots",
+                Allowed.OWNER,
+                (parameters, replies) -> handleKeyslots(context, parameters, replies));
 
         server.method(
                 "EnrollDevice",
+                Allowed.OWNER,
                 (parameters, replies) -> handleEnrollDevice(context, parameters, replies));
 
         server.method(
                 "RevokeKeyslot",
+                Allowed.OWNER,
                 (parameters, replies) -> handleRevokeKeyslot(context, parameters, replies));
 
         server.method(
                 "UnlockWithShare",
+                Allowed.OWNER,
                 (parameters, replies) -> handleUnlockWithShare(context, parameters, replies));
 
         server.method(
                 "CredentialDeclare",
+                Allowed.OWNER,
                 (parameters, replies) -> handleCredentialDeclare(context, parameters, replies));
 
         server.method(
                 "CredentialForget",
+                Allowed.OWNER,
                 (parameters, replies) -> handleCredentialForget(context, parameters, replies));
 
         // The same change 'vault remove' and 'vault put' make; the value is in no reply or error.
         server.method(
                 "CredentialRemove",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handleCredentialRemove(context, inventory, parameters, replies));
 
         server.method(
                 "CredentialReplace",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handleCredentialReplace(context, inventory, parameters, replies));
 
         server.method(
-                "SshKeys", (parameters, replies) -> handleSshKeys(context, parameters, replies));
+                "SshKeys",
+                Allowed.OWNER,
+                (parameters, replies) -> handleSshKeys(context, parameters, replies));
 
         server.method(
                 "CredentialCheck",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     replies.last(
                             new org.fuin.porelo.app.model.CredentialNeeds(context)
@@ -692,28 +721,34 @@ final class VaultMethods {
         // when a grant lands. Streaming only.
         server.method(
                 "Authorizations",
+                Allowed.OWNER,
                 (parameters, replies) -> handleAuthorizations(context, parameters, replies));
 
         server.method(
                 "Authorize",
+                Allowed.OWNER,
                 (parameters, replies) -> handleAuthorize(context, parameters, replies));
 
         // Destinations are files; these read and write the same files a person edits by hand.
         server.method(
                 "Destinations",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(Map.of("destinations", destinations(context))));
 
         server.method(
                 "Destination",
+                Allowed.OWNER,
                 (parameters, replies) -> handleDestination(context, parameters, replies));
 
         server.method(
                 "WriteDestination",
+                Allowed.OWNER,
                 (parameters, replies) -> handleWriteDestination(context, parameters, replies));
 
         server.method(
                 "RemoveDestination",
+                Allowed.OWNER,
                 (parameters, replies) -> handleRemoveDestination(context, parameters, replies));
     }
 

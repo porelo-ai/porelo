@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -31,6 +32,7 @@ final class EventMethods {
             final org.fuin.porelo.app.task.TaskControl control) {
         server.method(
                 "Events",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> {
                     final String since = VarlinkParameters.text(parameters, "since");
                     final Instant from;
@@ -53,6 +55,7 @@ final class EventMethods {
                 });
         server.method(
                 "VerifyEvents",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     final EventLog.Verification found;
                     try {

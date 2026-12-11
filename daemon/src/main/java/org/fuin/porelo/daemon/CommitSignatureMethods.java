@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.task.CommitSignatureCheck;
 import org.fuin.porelo.app.task.TaskSignatureCheck;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -22,7 +23,9 @@ final class CommitSignatureMethods {
 
     static void register(final VarlinkServer server) {
         server.method(
-                "VerifyCommitSignature", (parameters, replies) -> replies.last(verify(parameters)));
+                "VerifyCommitSignature",
+                Allowed.OWNER,
+                (parameters, replies) -> replies.last(verify(parameters)));
     }
 
     /**

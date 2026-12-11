@@ -280,7 +280,8 @@ public final class PoreloDaemon {
                                         sweep,
                                         owner))
                         .describedBy(ownDescription())
-                        .reporting(org.fuin.porelo.app.base.PoreloVersion.version());
+                        .reporting(org.fuin.porelo.app.base.PoreloVersion.version())
+                        .requiringAllowed();
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
         final TaskInventory inventory = TaskInventory.deriving(context);
@@ -314,6 +315,13 @@ public final class PoreloDaemon {
     /**
      * Registers every area's methods on a server: the person's socket takes them all, a task's MCP
      * socket only those its project's file allows ({@link McpTaskSockets}).
+     *
+     * <p>Each method names the kinds of caller it answers: {@link
+     * org.fuin.porelo.wire.varlink.Allowed#OWNER_OR_TASK} where the interface description marks it
+     * {@code x-mcp: true}, {@link org.fuin.porelo.wire.varlink.Allowed#OWNER} for every other one.
+     * That is the kind gate alone, never what a task may reach: the person's socket names every
+     * caller it lets through the owner, and a task's socket holds each call to the project's file
+     * and the task's own, as {@link McpTaskSockets} says.
      *
      * @param server Where.
      * @param context The machine.
@@ -939,7 +947,12 @@ public final class PoreloDaemon {
         }
     }
 
-    /** The person's socket: its close stops the sweep and closes the vault's owner after it. */
+    /**
+     * The person's socket: its close stops the sweep and closes the vault's owner after it.
+     *
+     * <p>Its source names every caller it lets through the owner and never a task, so a method's
+     * {@link org.fuin.porelo.wire.varlink.Allowed} refuses nothing here that the owner may call.
+     */
     private static final class DaemonSocket extends VarlinkServer {
 
         private final ReadingSweep sweep;

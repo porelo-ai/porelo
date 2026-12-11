@@ -20,6 +20,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -518,17 +519,23 @@ final class TaskStartMethods {
             ReadingSweep sweep,
             boolean bringingBack) {
         server.method(
-                "Prepare", (parameters, replies) -> handlePrepare(context, parameters, replies));
+                "Prepare",
+                Allowed.OWNER,
+                (parameters, replies) -> handlePrepare(context, parameters, replies));
 
         server.method(
                 "ImageSettings",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> handleImageSettings(context, parameters, replies));
 
         server.method(
-                "CanStart", (parameters, replies) -> handleCanStart(context, parameters, replies));
+                "CanStart",
+                Allowed.OWNER,
+                (parameters, replies) -> handleCanStart(context, parameters, replies));
 
         server.method(
                 "AllowSettings",
+                Allowed.OWNER,
                 (parameters, replies) -> handleAllowSettings(context, parameters, replies));
 
         final org.fuin.porelo.app.task.CertificateWaits certificates =
@@ -539,14 +546,17 @@ final class TaskStartMethods {
 
         server.method(
                 "FirstStart",
+                Allowed.OWNER,
                 (parameters, replies) -> handleFirstStart(firstStart, parameters, replies));
 
         server.method(
                 "ConfirmFirstStart",
+                Allowed.OWNER,
                 (parameters, replies) -> handleConfirmFirstStart(firstStart, parameters, replies));
 
         server.method(
                 "Certify",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(certified(certificates, parameters)));
 
         KeyStockMethods.register(server, context);
@@ -554,6 +564,7 @@ final class TaskStartMethods {
         // A start that is not the daemon's own begins its run here, where every task's run is kept.
         server.method(
                 "BeginRun",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(reviews.begun(text(parameters, "task"))));
 
         // Only the person's server brings tasks back, once for the daemon: a task's own socket
@@ -574,6 +585,7 @@ final class TaskStartMethods {
                         : null;
         server.method(
                 "LiftStartsHold",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         TaskLifecycleMethods.handleLiftStartsHold(
                                 context,
@@ -591,6 +603,7 @@ final class TaskStartMethods {
 
         server.method(
                 "Start",
+                Allowed.OWNER_OR_TASK,
                 refusingAnAgent(
                         (parameters, replies) ->
                                 TaskStart.answer(

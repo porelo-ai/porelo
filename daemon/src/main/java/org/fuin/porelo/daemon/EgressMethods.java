@@ -22,6 +22,7 @@ import org.fuin.porelo.app.egress.RunningEgress;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.clearance.ClearanceService;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -77,27 +78,39 @@ final class EgressMethods {
             TaskInventory inventory,
             TaskControl control) {
 
-        server.method("Sets", (parameters, replies) -> handleSets(context, parameters, replies));
+        server.method(
+                "Sets",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleSets(context, parameters, replies));
 
         server.method(
-                "Egress", (parameters, replies) -> handleEgress(context, parameters, replies));
+                "Egress",
+                Allowed.OWNER,
+                (parameters, replies) -> handleEgress(context, parameters, replies));
 
         server.method(
                 "SetEgress",
+                Allowed.OWNER,
                 (parameters, replies) -> handleSetEgress(context, parameters, replies));
 
         server.method(
                 "NarrowTask",
+                Allowed.OWNER,
                 (parameters, replies) -> handleNarrowTask(context, parameters, replies));
 
         server.method(
                 "WidenTask",
+                Allowed.OWNER,
                 (parameters, replies) -> handleWidenTask(context, parameters, replies));
 
-        server.method("Reach", (parameters, replies) -> handleReach(context, parameters, replies));
+        server.method(
+                "Reach",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleReach(context, parameters, replies));
 
         server.method(
                 "SetClearance",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handleSetClearance(
                                 context,
@@ -107,10 +120,12 @@ final class EgressMethods {
 
         server.method(
                 "Prompts",
+                Allowed.OWNER,
                 (parameters, replies) -> handlePrompts(context, inventory, parameters, replies));
 
         server.method(
                 "Decide",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handleDecide(
                                 context,

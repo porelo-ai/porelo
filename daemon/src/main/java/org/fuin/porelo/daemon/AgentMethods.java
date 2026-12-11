@@ -17,6 +17,7 @@ import org.fuin.porelo.app.agents.ModelLists;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 
@@ -53,6 +54,7 @@ final class AgentMethods {
         // The same rows 'porelo providers' prints, from the same class.
         server.method(
                 "Providers",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(
                                 org.fuin.porelo.app.agents.ProviderInventory.list(context)
@@ -64,24 +66,30 @@ final class AgentMethods {
 
         server.method(
                 "Models",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(models(context, models, parameters)));
 
         server.method(
-                "Agents", (parameters, replies) -> handleAgents(context, parameters, replies));
+                "Agents",
+                Allowed.OWNER,
+                (parameters, replies) -> handleAgents(context, parameters, replies));
 
         // One per agent on the machine, kept for the daemon's life so a wait after a sign-in
         // ended hears how it ended.
         server.method(
                 "AgentSignIns",
+                Allowed.OWNER,
                 (parameters, replies) -> handleAgentSignIns(context, signIns, parameters, replies));
 
         server.method(
                 "AgentSignInStart",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handleAgentSignInStart(context, signIns, parameters, replies));
 
         server.method(
                 "AgentSignInWait",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     final org.fuin.porelo.app.vault.AgentSignInRuns.Ended ended =
                             signIns.await(text(parameters, "agent"));
@@ -93,10 +101,12 @@ final class AgentMethods {
 
         server.method(
                 "Ecosystems",
+                Allowed.OWNER,
                 (parameters, replies) -> handleEcosystems(firstStart, parameters, replies));
 
         server.method(
                 "Installable",
+                Allowed.OWNER,
                 (parameters, replies) -> handleInstallable(context, parameters, replies));
     }
 

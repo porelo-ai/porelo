@@ -163,7 +163,10 @@ class StartAnswerPinTest {
         final VarlinkServer capturing =
                 new VarlinkServer(dir.resolve("unused.sock"), PoreloDaemon.INTERFACE) {
                     @Override
-                    public VarlinkServer method(String name, Method method) {
+                    public VarlinkServer method(
+                            String name,
+                            org.fuin.porelo.wire.varlink.Allowed allowed,
+                            Method method) {
                         if ("Start".equals(name)) {
                             start.set(method);
                         }

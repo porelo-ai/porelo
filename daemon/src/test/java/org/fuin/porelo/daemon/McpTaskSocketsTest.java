@@ -562,15 +562,17 @@ class McpTaskSocketsTest {
                     ran.incrementAndGet();
                     replies.last(Map.of("answered", true));
                 };
-        // Methods the file does not name, one by each form that names its callers.
+        // Methods the file does not name, one by each form that names its callers; under names of
+        // their own, since a name is registered once.
         final org.fuin.porelo.wire.varlink.Allowed owner =
                 org.fuin.porelo.wire.varlink.Allowed.OWNER;
-        server.method("Projects", owner, answering)
-                .method(PoreloDaemon.INTERFACE, "Panic", owner, answering)
-                .methodEndingWithItsCaller("Review", owner, answering)
-                .methodEndingWithItsCaller(PoreloDaemon.INTERFACE, "ReviewPage", owner, answering);
+        server.method("Plain", owner, answering)
+                .method(PoreloDaemon.INTERFACE, "Named", owner, answering)
+                .methodEndingWithItsCaller("Watched", owner, answering)
+                .methodEndingWithItsCaller(
+                        PoreloDaemon.INTERFACE, "NamedWatched", owner, answering);
 
-        for (final String method : List.of("Projects", "Panic", "Review", "ReviewPage")) {
+        for (final String method : List.of("Plain", "Named", "Watched", "NamedWatched")) {
             refused(
                     socket,
                     method,
@@ -579,6 +581,41 @@ class McpTaskSocketsTest {
                     Map.of("method", PoreloDaemon.INTERFACE + "." + method));
         }
         assertThat(ran).as("no method the file does not name ran").hasValue(0);
+    }
+
+    @Test
+    void everyMethodOnATasksSocketAnswersTheCallersItsMarkerSays() throws IOException {
+        opened(HEAD + SECTION);
+        final org.fuin.porelo.wire.varlink.VarlinkServer server =
+                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
+
+        // Every method of the interface is registered here, the file asked at each call; SignFor
+        // is the owner's: this socket's source names every caller it lets through the owner, so a
+        // task's kind would refuse porelo-mcp's own call to it.
+        assertThat(
+                        RegisteredCallersTest.faults(
+                                server,
+                                PoreloDaemon.description(),
+                                Set.of(TaskRightsPolicy.SIGN_FOR)))
+                .isEmpty();
+        assertThat(server.allowedOf(PoreloDaemon.INTERFACE + "." + TaskRightsPolicy.SIGN_FOR))
+                .contains(org.fuin.porelo.wire.varlink.Allowed.OWNER);
+    }
+
+    @Test
+    void aTasksSocketRefusesARegistrationThatNamesNoCallers() throws IOException {
+        opened(HEAD + SECTION);
+        final org.fuin.porelo.wire.varlink.VarlinkServer server =
+                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
+        final org.fuin.porelo.wire.varlink.VarlinkServer.Method method =
+                (parameters, replies) -> replies.last(Map.of());
+
+        assertThatThrownBy(() -> server.method("Unnamed", method))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("without saying which callers it answers");
+        assertThatThrownBy(() -> server.methodEndingWithItsCaller("Unnamed", method))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(server.methodNames()).noneMatch(name -> name.endsWith(".Unnamed"));
     }
 
     @Test

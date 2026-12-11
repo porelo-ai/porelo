@@ -257,6 +257,51 @@ class VarlinkServerCallerTest {
     }
 
     @Test
+    void eachRegistrationSaysWhichCallersItAnswers() {
+        try (VarlinkServer server =
+                new VarlinkServer(dir.resolve("a.sock"), INTERFACE, bound(OWNER))
+                        .serving(FURTHER, "interface " + FURTHER + "\n")) {
+            final VarlinkServer.Method method = (parameters, replies) -> replies.last(Map.of());
+            server.method("Plain", method)
+                    .method("Tasks", Allowed.TASK, method)
+                    .methodEndingWithItsCaller("Either", Allowed.OWNER_OR_TASK, method)
+                    .method(FURTHER, "Owners", Allowed.OWNER, method);
+
+            assertThat(server.allowedOf(INTERFACE + ".Plain")).contains(Allowed.OWNER);
+            assertThat(server.allowedOf(INTERFACE + ".Tasks")).contains(Allowed.TASK);
+            assertThat(server.allowedOf(INTERFACE + ".Either")).contains(Allowed.OWNER_OR_TASK);
+            assertThat(server.allowedOf(FURTHER + ".Owners")).contains(Allowed.OWNER);
+            assertThat(server.allowedOf("org.varlink.service.GetInfo"))
+                    .contains(Allowed.OWNER_OR_TASK);
+            assertThat(server.allowedOf(INTERFACE + ".Missing")).isEmpty();
+        }
+    }
+
+    @Test
+    void aNameIsRegisteredOnceAndTheFirstRegistrationStays() {
+        try (VarlinkServer server =
+                new VarlinkServer(dir.resolve("d.sock"), INTERFACE, bound(OWNER))
+                        .serving(FURTHER, "interface " + FURTHER + "\n")) {
+            final VarlinkServer.Method method = (parameters, replies) -> replies.last(Map.of());
+            server.method("Once", Allowed.OWNER, method)
+                    .method(FURTHER, "Once", Allowed.OWNER, method);
+
+            assertThatThrownBy(() -> server.method("Once", Allowed.OWNER_OR_TASK, method))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(INTERFACE + ".Once");
+            assertThatThrownBy(() -> server.methodEndingWithItsCaller("Once", method))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(
+                            () -> server.method(INTERFACE, "Once", Allowed.OWNER_OR_TASK, method))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> server.methodEndingWithItsCaller(FURTHER, "Once", method))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(FURTHER + ".Once");
+            assertThat(server.allowedOf(INTERFACE + ".Once")).contains(Allowed.OWNER);
+        }
+    }
+
+    @Test
     void allowedNamesNoUnknownCaller() {
         for (final Allowed allowed : Allowed.values()) {
             assertThat(allowed.admits(new Caller.Unknown("any"))).as("%s", allowed).isFalse();

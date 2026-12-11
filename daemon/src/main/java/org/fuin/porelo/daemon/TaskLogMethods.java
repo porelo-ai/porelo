@@ -22,6 +22,7 @@ import java.util.Objects;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -485,24 +486,35 @@ final class TaskLogMethods {
 
     /** Registers this part's methods. */
     static void register(VarlinkServer server, PoreloContext context) {
-        server.method("Logs", (parameters, replies) -> handleLogs(context, parameters, replies));
+        server.method(
+                "Logs",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleLogs(context, parameters, replies));
 
         server.method(
                 "LogArchive",
+                Allowed.OWNER,
                 (parameters, replies) -> handleLogArchive(context, parameters, replies));
 
         server.method(
                 "ScreenBefore",
+                Allowed.OWNER,
                 (parameters, replies) -> handleScreenBefore(context, parameters, replies));
 
         server.method(
                 "LogBefore",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> handleLogBefore(context, parameters, replies));
 
-        server.method("Tail", (parameters, replies) -> handleTail(context, parameters, replies));
+        server.method(
+                "Tail",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleTail(context, parameters, replies));
 
         server.method(
-                "Screen", (parameters, replies) -> handleScreen(context, parameters, replies));
+                "Screen",
+                Allowed.OWNER,
+                (parameters, replies) -> handleScreen(context, parameters, replies));
     }
 
     /**

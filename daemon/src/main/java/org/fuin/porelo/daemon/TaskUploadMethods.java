@@ -9,6 +9,7 @@ import static org.fuin.porelo.daemon.VarlinkParameters.text;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -136,12 +137,18 @@ final class TaskUploadMethods {
     /** Registers this part's methods. */
     static void register(VarlinkServer server, PoreloContext context) {
         server.method(
-                "HandIn", (parameters, replies) -> handleHandIn(context, parameters, replies));
+                "HandIn",
+                Allowed.OWNER,
+                (parameters, replies) -> handleHandIn(context, parameters, replies));
 
         server.method(
-                "TakeBack", (parameters, replies) -> handleTakeBack(context, parameters, replies));
+                "TakeBack",
+                Allowed.OWNER,
+                (parameters, replies) -> handleTakeBack(context, parameters, replies));
 
         server.method(
-                "HandIns", (parameters, replies) -> handleHandIns(context, parameters, replies));
+                "HandIns",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleHandIns(context, parameters, replies));
     }
 }

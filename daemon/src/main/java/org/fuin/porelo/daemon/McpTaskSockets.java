@@ -258,8 +258,11 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 PoreloDaemon.register(
                         server, context, inventory, control, signIns, sweep, reviews, false);
                 // Registered on a task's own socket alone, and answered only while its file allows.
+                // The owner's: this socket's source names every caller it lets through the owner,
+                // so the task's porelo-mcp calls as the owner, and a task's kind would refuse it.
                 server.method(
                         "SignFor",
+                        org.fuin.porelo.wire.varlink.Allowed.OWNER,
                         (parameters, replies) ->
                                 replies.last(
                                         signFor(
@@ -1024,6 +1027,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             this.project = project;
             this.endpoint = endpoint;
             this.takingATask = Set.copyOf(takingATask);
+            // Every method registered here names which callers it answers.
+            requiringAllowed();
         }
 
         /**

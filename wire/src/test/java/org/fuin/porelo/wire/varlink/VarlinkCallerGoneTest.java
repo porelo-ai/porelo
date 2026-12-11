@@ -253,7 +253,6 @@ class VarlinkCallerGoneTest {
 
         try (VarlinkServer server = server(dir)) {
             server.serving(SECOND, "interface " + SECOND + "\n")
-                    .method(SECOND, "Slow", (parameters, replies) -> replies.last(Map.of()))
                     .methodEndingWithItsCaller(SECOND, "Slow", blocking());
             try (SocketChannel raw = callFull(server.socketPath(), SECOND + ".Slow")) {
                 assertThat(entered.await(5, TimeUnit.SECONDS)).as("the call runs").isTrue();
@@ -267,13 +266,11 @@ class VarlinkCallerGoneTest {
     }
 
     @Test
-    void aFurtherInterfacesMethodRegisteredAgainPlainlyNoLongerEndsWithItsCaller(@TempDir Path dir)
-            throws Exception {
+    void aFurtherInterfacesPlainMethodDoesNotEndWithItsCaller(@TempDir Path dir) throws Exception {
 
         final AtomicBoolean finished = new AtomicBoolean();
         try (VarlinkServer server = server(dir)) {
             server.serving(SECOND, "interface " + SECOND + "\n")
-                    .methodEndingWithItsCaller(SECOND, "Slow", blocking())
                     .method(
                             SECOND,
                             "Slow",

@@ -19,6 +19,7 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -171,10 +172,12 @@ final class ProjectMethods {
 
         server.method(
                 "WatchProjects",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> handleWatchProjects(context, parameters, replies));
 
         server.method(
                 "Projects",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> {
                     // The path in each answer is the one thing a client cannot work out: over a
                     // forwarded socket there is no filesystem on this side to look in, and every
@@ -184,40 +187,52 @@ final class ProjectMethods {
 
         server.method(
                 "TakeProject",
+                Allowed.OWNER,
                 (parameters, replies) -> handleTakeProject(context, parameters, replies));
 
         server.method(
                 "RestoreBackup",
+                Allowed.OWNER,
                 (parameters, replies) -> handleRestoreBackup(context, parameters, replies));
 
         server.method(
                 "DeleteBackup",
+                Allowed.OWNER,
                 (parameters, replies) -> handleDeleteBackup(context, parameters, replies));
 
         server.method(
                 "SyncUpstream",
+                Allowed.OWNER,
                 (parameters, replies) -> handleSyncUpstream(context, parameters, replies));
 
         server.method(
-                "Backups", (parameters, replies) -> handleBackups(context, parameters, replies));
+                "Backups",
+                Allowed.OWNER,
+                (parameters, replies) -> handleBackups(context, parameters, replies));
 
         server.method(
-                "HostKeys", (parameters, replies) -> handleHostKeys(context, parameters, replies));
+                "HostKeys",
+                Allowed.OWNER,
+                (parameters, replies) -> handleHostKeys(context, parameters, replies));
 
         server.method(
                 "TrustHostKey",
+                Allowed.OWNER,
                 (parameters, replies) -> handleTrustHostKey(context, parameters, replies));
 
         server.method(
                 "DefaultRepositories",
+                Allowed.OWNER,
                 (parameters, replies) -> handleDefaultRepositories(context, parameters, replies));
 
         server.method(
                 "AddToDefault",
+                Allowed.OWNER,
                 (parameters, replies) -> handleAddToDefault(context, parameters, replies));
 
         server.method(
                 "ProposeProject",
+                Allowed.OWNER,
                 (parameters, replies) -> handleProposeProject(context, parameters, replies));
     }
 
@@ -226,48 +241,63 @@ final class ProjectMethods {
 
         server.method(
                 "TakeProposal",
+                Allowed.OWNER,
                 (parameters, replies) -> handleTakeProposal(context, parameters, replies));
 
         server.method(
                 "RemoveFromDefault",
+                Allowed.OWNER,
                 (parameters, replies) -> handleRemoveFromDefault(context, parameters, replies));
 
         server.method(
                 "NamedDefaultRepositories",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handleNamedDefaultRepositories(context, parameters, replies));
 
         server.method(
                 "LeaveDefault",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(leaveDefault(context, inventory, parameters)));
 
-        server.method("Prune", (parameters, replies) -> handlePrune(context, parameters, replies));
+        server.method(
+                "Prune",
+                Allowed.OWNER,
+                (parameters, replies) -> handlePrune(context, parameters, replies));
 
         // Everything of a project, or of the account, in one step: the same code as 'porelo clear',
         // so the terminal and an interface clear the same things and answer them in the same words.
-        server.method("Clear", (parameters, replies) -> handleClear(context, parameters, replies));
+        server.method(
+                "Clear",
+                Allowed.OWNER,
+                (parameters, replies) -> handleClear(context, parameters, replies));
 
         server.method(
                 "RemoveProject",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(removeProject(context, parameters)));
 
         // Tasks1 retains retired methods so existing clients receive a named refusal.
         server.method(
                 "DeployKey",
+                Allowed.OWNER,
                 (parameters, replies) -> handleDeployKey(context, parameters, replies));
 
         server.method(
                 "ProjectFileSchema",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> handleProjectFileSchema(parameters, replies));
 
         // What a start that names no model would run on, per provider, so a client shows it first.
         server.method(
                 "ProviderModels",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> handleProviderModels(context, parameters, replies));
 
         server.method(
                 "CheckProjectFile",
+                Allowed.OWNER,
                 (parameters, replies) -> handleCheckProjectFile(context, parameters, replies));
     }
 

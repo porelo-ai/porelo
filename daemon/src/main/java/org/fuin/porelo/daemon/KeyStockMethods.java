@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.task.KeyStock;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -33,6 +34,7 @@ final class KeyStockMethods {
         final KeyStock stock = KeyStock.of(context);
         server.method(
                 "KeyStock",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(
                                 refusing(
@@ -57,6 +59,7 @@ final class KeyStockMethods {
                                         })));
         server.method(
                 "CertifyStock",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(
                                 refusing(
@@ -69,6 +72,7 @@ final class KeyStockMethods {
                                                                 certificates(parameters))))));
         server.method(
                 "EndStock",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(
                                 refusing(
@@ -80,6 +84,7 @@ final class KeyStockMethods {
                                         })));
         server.method(
                 "StockLeft",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(
                                 refusing(

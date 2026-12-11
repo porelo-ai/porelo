@@ -18,6 +18,7 @@ import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.ServiceInstance;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 
@@ -53,6 +54,7 @@ final class AdapterMethods {
     static void register(final VarlinkServer server, final PoreloContext context) {
         server.method(
                 "Adapters",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(
                                 Map.of(

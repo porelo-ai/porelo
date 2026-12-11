@@ -18,6 +18,7 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.task.TaskPanic;
 import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -1181,7 +1182,10 @@ final class TaskLifecycleMethods {
             ReviewParts reviews) {
         // The same question 'porelo task list' asks, answered by the same code. A second
         // implementation is how the two come to disagree about what is running.
-        server.method("Usage", (parameters, replies) -> handleUsage(context, parameters, replies));
+        server.method(
+                "Usage",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleUsage(context, parameters, replies));
 
         // The same answer as 'porelo task records', from the same code; never the files. A run of
         // pages reads the record files once.
@@ -1200,72 +1204,105 @@ final class TaskLifecycleMethods {
 
         server.method(
                 "Records",
+                Allowed.OWNER,
                 (parameters, replies) -> handleRecords(recordReadings, parameters, replies));
 
         // The rest of a record too large alone for one reply, for the record as it was answered.
         server.method(
                 "RecordCalls",
+                Allowed.OWNER,
                 (parameters, replies) -> handleRecordCalls(context, parameters, replies));
 
         server.method(
                 "List",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> {
                     replies.last(list(context, inventory));
                 });
 
         server.method(
                 "Done",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> {
                     done(context, parameters);
                     replies.last(Map.of());
                 });
 
         server.method(
-                "Report", (parameters, replies) -> handleReport(context, parameters, replies));
+                "Report",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleReport(context, parameters, replies));
 
-        server.method("Show", (parameters, replies) -> handleShow(context, parameters, replies));
+        server.method(
+                "Show",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleShow(context, parameters, replies));
 
-        server.method("Shown", (parameters, replies) -> handleShown(context, parameters, replies));
+        server.method(
+                "Shown",
+                Allowed.OWNER,
+                (parameters, replies) -> handleShown(context, parameters, replies));
 
         server.method(
                 "ShownContent",
+                Allowed.OWNER,
                 (parameters, replies) -> handleShownContent(context, parameters, replies));
 
         server.method(
                 "VerifySignature",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(verifySignature(context, parameters)));
 
         server.method(
-                "Reports", (parameters, replies) -> handleReports(context, parameters, replies));
+                "Reports",
+                Allowed.OWNER,
+                (parameters, replies) -> handleReports(context, parameters, replies));
 
         server.method(
                 "Result",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     replies.last(result(context, text(parameters, "task")));
                 });
 
         server.method(
                 "RefreshTask",
+                Allowed.OWNER,
                 (parameters, replies) -> handleRefreshTask(context, parameters, replies));
 
         server.method(
-                "Stop", (parameters, replies) -> handleStop(control, reviews, parameters, replies));
+                "Stop",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleStop(control, reviews, parameters, replies));
 
         server.method(
                 "Remove",
+                Allowed.OWNER,
                 (parameters, replies) -> handleRemove(control, reviews, parameters, replies));
 
-        server.method("Label", (parameters, replies) -> handleLabel(control, parameters, replies));
+        server.method(
+                "Label",
+                Allowed.OWNER,
+                (parameters, replies) -> handleLabel(control, parameters, replies));
 
-        server.method("Panic", (parameters, replies) -> handlePanic(context, parameters, replies));
+        server.method(
+                "Panic",
+                Allowed.OWNER,
+                (parameters, replies) -> handlePanic(context, parameters, replies));
 
-        server.method("Lock", (parameters, replies) -> handleLock(context, parameters, replies));
+        server.method(
+                "Lock",
+                Allowed.OWNER,
+                (parameters, replies) -> handleLock(context, parameters, replies));
 
         server.method(
                 "Watch",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> handleWatch(context, inventory, parameters, replies));
 
         server.method(
-                "WorkHeld", (parameters, replies) -> handleWorkHeld(context, parameters, replies));
+                "WorkHeld",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleWorkHeld(context, parameters, replies));
     }
 }

@@ -114,8 +114,8 @@ public class VarlinkServer implements AutoCloseable, Runnable {
 
     /**
      * A registered method, whether it ends with its caller, and which callers it answers: kept as
-     * one value, so a method registered again never runs with the flag or the callers of the one it
-     * replaced, and a call is checked against the same registration it runs.
+     * one value, so a call is checked against the same registration it runs; a name is registered
+     * once.
      */
     private record Registered(Method method, boolean endingWithCaller, Allowed allowed) {}
 
@@ -564,7 +564,11 @@ public class VarlinkServer implements AutoCloseable, Runnable {
     /**
      * Keeps a registration, as {@link Allowed#OWNER}'s when it names none.
      *
-     * @throws IllegalStateException If it names none and this server requires one.
+     * <p>A name is registered once: a second registration would replace the first one's method and
+     * callers in silence, so two areas naming one method would leave whichever came last.
+     *
+     * @throws IllegalStateException If it names none and this server requires one, or the name is
+     *     registered already.
      */
     private VarlinkServer put(
             String qualified, Method method, boolean endingWithCaller, @Nullable Allowed allowed) {
@@ -572,10 +576,16 @@ public class VarlinkServer implements AutoCloseable, Runnable {
             throw new IllegalStateException(
                     qualified + " is registered without saying which callers it answers");
         }
-        methods.put(
-                qualified,
-                new Registered(
-                        method, endingWithCaller, allowed == null ? Allowed.OWNER : allowed));
+        final Registered previous =
+                methods.putIfAbsent(
+                        qualified,
+                        new Registered(
+                                method,
+                                endingWithCaller,
+                                allowed == null ? Allowed.OWNER : allowed));
+        if (previous != null) {
+            throw new IllegalStateException(qualified + " is registered already");
+        }
         return this;
     }
 
@@ -757,6 +767,22 @@ public class VarlinkServer implements AutoCloseable, Runnable {
      */
     public java.util.Set<String> methodNames() {
         return java.util.Set.copyOf(methods.keySet());
+    }
+
+    /**
+     * Returns which callers a method answers, as it was registered.
+     *
+     * <p>For a test that holds each registration's callers against what the interface description
+     * says about the method.
+     *
+     * @param qualified The method's name, fully qualified.
+     * @return Its callers, or empty when no method of that name is registered.
+     */
+    public java.util.Optional<Allowed> allowedOf(String qualified) {
+        final Registered registered = methods.get(qualified);
+        return registered == null
+                ? java.util.Optional.empty()
+                : java.util.Optional.of(registered.allowed());
     }
 
     /**

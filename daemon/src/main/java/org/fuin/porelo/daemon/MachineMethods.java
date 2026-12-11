@@ -9,6 +9,7 @@ import org.fuin.porelo.app.Tightening;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -38,6 +39,7 @@ final class MachineMethods {
             TaskControl control) {
         server.method(
                 "Doctor",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     // The same probes the CLI prints, through the same object, so a machine cannot
                     // be called ready here and unready there.
@@ -67,6 +69,7 @@ final class MachineMethods {
 
         server.method(
                 "Node",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     // Minted on first ask and kept. A client cannot work this out: a hostname has
                     // many spellings and a forwarded socket looks nothing like your own tunnel to
@@ -81,6 +84,7 @@ final class MachineMethods {
 
         server.method(
                 "Process",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     // Asked of the daemon: it is not dumpable, so /proc/<pid>/exe is root's to
                     // read, while a process always reads its own.
@@ -94,6 +98,7 @@ final class MachineMethods {
 
         server.method(
                 "Limits",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> {
                     final org.fuin.porelo.wire.LimitFactors limits = context.limits();
                     replies.last(
@@ -107,6 +112,7 @@ final class MachineMethods {
 
         server.method(
                 "AccountSettings",
+                Allowed.OWNER_OR_TASK,
                 (parameters, replies) -> {
                     final org.fuin.porelo.app.base.AccountConfig account = context.account();
                     replies.last(
@@ -131,6 +137,7 @@ final class MachineMethods {
     private static void registerTighten(final VarlinkServer server, final PoreloContext context) {
         server.method(
                 "Tighten",
+                Allowed.OWNER,
                 (parameters, replies) -> {
                     final Tightening.Outcome outcome;
                     try {

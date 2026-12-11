@@ -15,6 +15,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -105,7 +106,10 @@ final class MessagingMethods {
     private static void registerRoomMembersAndReadings(
             VarlinkServer server, PoreloContext context, ReadingSweep sweep) {
 
-        server.method("MessageKey", (parameters, replies) -> replies.last(messageKey(context)));
+        server.method(
+                "MessageKey",
+                Allowed.OWNER,
+                (parameters, replies) -> replies.last(messageKey(context)));
 
         // One daemon's readings: a page is of the membership its first reply read.
         final RoomMemberPages roomMemberPages = new RoomMemberPages(java.time.Instant::now);
@@ -114,31 +118,52 @@ final class MessagingMethods {
 
         server.method(
                 "RoomMembers",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         replies.last(roomMembers(context, roomMemberPages, parameters)));
 
         server.method(
                 "RoomMembersPage",
+                Allowed.OWNER,
                 (parameters, replies) ->
                         handleRoomMembersPage(roomMemberPages, parameters, replies));
 
         // The five message verbs. They are the same objects 'porelo talk' shows, through the same
         // classes, so an interface and a terminal cannot disagree about what a mailbox holds.
-        server.method("Peers", (parameters, replies) -> handlePeers(context, parameters, replies));
-
-        server.method("Talk", (parameters, replies) -> handleTalk(context, parameters, replies));
-
-        server.method("Say", (parameters, replies) -> handleSay(context, parameters, replies));
-
-        server.method("Tell", (parameters, replies) -> handleTell(context, parameters, replies));
+        server.method(
+                "Peers",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handlePeers(context, parameters, replies));
 
         server.method(
-                "ReadHeld", (parameters, replies) -> handleReadHeld(context, parameters, replies));
-
-        server.method("Held", (parameters, replies) -> handleHeld(context, parameters, replies));
+                "Talk",
+                Allowed.OWNER,
+                (parameters, replies) -> handleTalk(context, parameters, replies));
 
         server.method(
-                "Release", (parameters, replies) -> handleRelease(context, parameters, replies));
+                "Say",
+                Allowed.OWNER,
+                (parameters, replies) -> handleSay(context, parameters, replies));
+
+        server.method(
+                "Tell",
+                Allowed.OWNER,
+                (parameters, replies) -> handleTell(context, parameters, replies));
+
+        server.method(
+                "ReadHeld",
+                Allowed.OWNER,
+                (parameters, replies) -> handleReadHeld(context, parameters, replies));
+
+        server.method(
+                "Held",
+                Allowed.OWNER_OR_TASK,
+                (parameters, replies) -> handleHeld(context, parameters, replies));
+
+        server.method(
+                "Release",
+                Allowed.OWNER,
+                (parameters, replies) -> handleRelease(context, parameters, replies));
 
         // A person grants an authorization once, in a browser somewhere else. The stream says
         // "needed" with the link, then how it ended: no client polls a consent flow, so no question
@@ -146,10 +171,12 @@ final class MessagingMethods {
         // Answered once: the login is in this reply and nowhere else, never kept.
         server.method(
                 "SetUpMessages",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(setUpMessages(context, parameters)));
 
         server.method(
                 "JoinMessages",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(joinMessages(context, parameters)));
     }
 
@@ -158,22 +185,28 @@ final class MessagingMethods {
         // Answered once: the admitted machine's secret is in this reply and nowhere else.
         server.method(
                 "AdmitMachine",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(admitMachine(context, parameters)));
 
         server.method(
                 "DismissMachine",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(dismissMachine(context, parameters)));
 
         server.method(
                 "RemoveMessageMember",
+                Allowed.OWNER,
                 (parameters, replies) -> replies.last(removeMessageMember(context, parameters)));
 
         server.method(
                 "MessageMembers",
+                Allowed.OWNER,
                 (parameters, replies) -> handleMessageMembers(context, parameters, replies));
 
         server.method(
-                "Moderate", (parameters, replies) -> handleModerate(context, parameters, replies));
+                "Moderate",
+                Allowed.OWNER,
+                (parameters, replies) -> handleModerate(context, parameters, replies));
     }
 
     /** Answers {@code RoomMembersPage}. */
