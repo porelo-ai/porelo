@@ -904,7 +904,8 @@ class PoreloDaemonTest {
                 org.fuin.porelo.app.model.TaskInventory.deriving(context),
                 new org.fuin.porelo.app.task.TaskControl(context),
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
-                sweep);
+                sweep,
+                Callers.PERSON);
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
         start.get()

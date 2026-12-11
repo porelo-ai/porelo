@@ -376,8 +376,10 @@ class HostIdentityMethodsTest {
                     List.<Runnable>of(
                             () ->
                                     VaultMethods.hostIdentityKeep(
-                                            context, Map.of("host", HOST, "identity", identity())),
-                            () -> VaultMethods.hostIdentity(context, host, true))) {
+                                            context,
+                                            Map.of("host", HOST, "identity", identity()),
+                                            Callers.PERSON),
+                            () -> VaultMethods.hostIdentity(context, host, true, Callers.PERSON))) {
                 final VarlinkException refused =
                         catchThrowableOfType(VarlinkException.class, each::run);
                 assertThat(refused).isNotNull();
@@ -436,24 +438,21 @@ class HostIdentityMethodsTest {
         assertThat(McpMethods.NEVER).containsAll(METHODS);
         final Map<String, Object> keep = Map.of("host", HOST, "identity", identity());
         final Map<String, Object> read = Map.of("host", HOST);
+        final org.fuin.porelo.wire.varlink.Caller task =
+                new org.fuin.porelo.wire.varlink.Caller.Task("web", "porelo-web-lead");
         final List<Runnable> calls =
                 List.of(
-                        () -> VaultMethods.hostIdentityKeep(context, keep),
-                        () -> VaultMethods.hostIdentity(context, read, true),
-                        () -> VaultMethods.hostIdentity(context, read, false),
-                        () -> VaultMethods.hostIdentities(context));
+                        () -> VaultMethods.hostIdentityKeep(context, keep, task),
+                        () -> VaultMethods.hostIdentity(context, read, true, task),
+                        () -> VaultMethods.hostIdentity(context, read, false, task),
+                        () -> VaultMethods.hostIdentities(context, task));
         for (final Runnable each : calls) {
-            McpTaskSockets.as(
-                    "porelo-web-lead",
-                    () -> {
-                        final VarlinkException refused =
-                                catchThrowableOfType(VarlinkException.class, each::run);
-                        assertThat(refused).as("refused on a task's socket").isNotNull();
-                        assertThat(refused.getErrorName())
-                                .isEqualTo("org.varlink.service.MethodNotFound");
-                    });
+            final VarlinkException refused =
+                    catchThrowableOfType(VarlinkException.class, each::run);
+            assertThat(refused).as("refused on a task's socket").isNotNull();
+            assertThat(refused.getErrorName()).isEqualTo("org.varlink.service.MethodNotFound");
         }
-        assertThat(VaultMethods.hostIdentity(context, read, true))
+        assertThat(VaultMethods.hostIdentity(context, read, true, Callers.PERSON))
                 .as("the person's own call is answered")
                 .containsKey("identity");
     }

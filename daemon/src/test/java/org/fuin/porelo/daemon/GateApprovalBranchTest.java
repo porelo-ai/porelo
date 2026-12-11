@@ -67,7 +67,8 @@ class GateApprovalBranchTest {
         final var request =
                 TaskRequestMapper.request(
                         Map.of("project", "uc", "task", "work", "short", "x", "repository", "uc"),
-                        context(""));
+                        context(""),
+                        Callers.PERSON);
         assertThat(request.shortName())
                 .as("the wire spelling reaches the common start request")
                 .isEqualTo("x");
@@ -128,7 +129,8 @@ class GateApprovalBranchTest {
                                 "develop",
                                 "branch",
                                 "porelo/t"),
-                        context(""));
+                        context(""),
+                        Callers.PERSON);
         assertThat(request.base())
                 .as("the daemon forwards the person's starting branch")
                 .isEqualTo(new org.fuin.porelo.app.model.TaskBase("develop", "FROM"));
@@ -144,7 +146,7 @@ class GateApprovalBranchTest {
 
         final var request =
                 TaskRequestMapper.request(
-                        Map.of("project", "uc", "repository", "Shop_Api"), context);
+                        Map.of("project", "uc", "repository", "Shop_Api"), context, Callers.PERSON);
 
         assertThat(request.repository())
                 .as("the start goes on with the repository's key")

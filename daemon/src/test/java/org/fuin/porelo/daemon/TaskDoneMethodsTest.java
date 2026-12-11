@@ -101,15 +101,7 @@ class TaskDoneMethodsTest {
                         null,
                         org.fuin.porelo.wire.LimitFactors.DEFAULT)
                 .writeTo(state.resolve("sidecar.json"));
-        McpTaskSockets.as(
-                actual,
-                () -> {
-                    try {
-                        TaskLifecycleMethods.done(context, Map.of("task", actual));
-                    } catch (java.io.IOException ex) {
-                        throw new java.io.UncheckedIOException(ex);
-                    }
-                });
+        TaskLifecycleMethods.done(context, Map.of("task", actual), Callers.task(actual));
         assertThat(new org.fuin.porelo.app.base.TaskDone(context.paths()).read(actual)).isNotNull();
         assertThat(context.paths().tasks().taskRecord(TASK).resolve("done")).doesNotExist();
     }
@@ -147,16 +139,12 @@ class TaskDoneMethodsTest {
         final PoreloContext context = context();
         for (final String other :
                 List.of("porelo-uc-other", "porelo-uc-child", "porelo-other-work", "../escape")) {
-            McpTaskSockets.as(
-                    TASK,
-                    () ->
-                            assertThatThrownBy(
-                                            () ->
-                                                    TaskLifecycleMethods.done(
-                                                            context, Map.of("task", other)))
-                                    .isInstanceOf(
-                                            org.fuin.porelo.wire.varlink.VarlinkException.class)
-                                    .hasMessageContaining("NotItsOwn"));
+            assertThatThrownBy(
+                            () ->
+                                    TaskLifecycleMethods.done(
+                                            context, Map.of("task", other), Callers.task(TASK)))
+                    .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
+                    .hasMessageContaining("NotItsOwn");
             assertThat(context.paths().tasks().taskRecord(other).resolve("done")).doesNotExist();
         }
     }
@@ -165,15 +153,7 @@ class TaskDoneMethodsTest {
     void theSocketCallerRecordsAPrivateDeclarationAndRefusesOtherText() throws Exception {
         // Unbounded task text or a task-writable completion record could falsify the host's state.
         final PoreloContext context = context();
-        McpTaskSockets.as(
-                TASK,
-                () -> {
-                    try {
-                        TaskLifecycleMethods.done(context, Map.of("task", TASK));
-                    } catch (java.io.IOException ex) {
-                        throw new java.io.UncheckedIOException(ex);
-                    }
-                });
+        TaskLifecycleMethods.done(context, Map.of("task", TASK), Callers.task(TASK));
         final Path record = context.paths().tasks().taskRecord(TASK).resolve("done");
         final String recorded = Files.readString(record);
         assertThat((Map<?, ?>) org.fuin.porelo.wire.Json.parse(recorded))
@@ -189,27 +169,24 @@ class TaskDoneMethodsTest {
         assertThat(Files.getPosixFilePermissions(record))
                 .isEqualTo(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
         assertThat(record.startsWith(context.paths().messaging().mailbox(TASK))).isFalse();
-        McpTaskSockets.as(
-                TASK,
-                () ->
-                        assertThatThrownBy(
-                                        () ->
-                                                TaskLifecycleMethods.done(
-                                                        context,
-                                                        Map.of(
-                                                                "task",
-                                                                TASK,
-                                                                "note",
-                                                                "x".repeat(100_000))))
-                                .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
-                                .hasMessageContaining("InvalidParameter"));
+        assertThatThrownBy(
+                        () ->
+                                TaskLifecycleMethods.done(
+                                        context,
+                                        Map.of("task", TASK, "note", "x".repeat(100_000)),
+                                        Callers.task(TASK)))
+                .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
+                .hasMessageContaining("InvalidParameter");
         assertThat(record).hasContent(recorded);
     }
 
     @Test
     void aCallWithoutATaskSocketCannotDeclareCompletion() {
         // A caller-supplied name alone is not an agent's own declaration.
-        assertThatThrownBy(() -> TaskLifecycleMethods.done(context(), Map.of("task", TASK)))
+        assertThatThrownBy(
+                        () ->
+                                TaskLifecycleMethods.done(
+                                        context(), Map.of("task", TASK), Callers.PERSON))
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
                 .hasMessageContaining("NotItsOwn");
     }
@@ -218,23 +195,10 @@ class TaskDoneMethodsTest {
     void aTaskDeclarationAnswersItsOutcomeAndReasonInList() throws Exception {
         // A declaration that is accepted but lost by List makes a service repeat blocked work.
         final PoreloContext context = context();
-        McpTaskSockets.as(
-                TASK,
-                () -> {
-                    try {
-                        TaskLifecycleMethods.done(
-                                context,
-                                Map.of(
-                                        "task",
-                                        TASK,
-                                        "outcome",
-                                        "BLOCKED",
-                                        "why",
-                                        "Waiting for review"));
-                    } catch (java.io.IOException ex) {
-                        throw new java.io.UncheckedIOException(ex);
-                    }
-                });
+        TaskLifecycleMethods.done(
+                context,
+                Map.of("task", TASK, "outcome", "BLOCKED", "why", "Waiting for review"),
+                Callers.task(TASK));
         final Map<?, ?> task =
                 (Map<?, ?>)
                         ((List<?>)
@@ -349,21 +313,19 @@ class TaskDoneMethodsTest {
         }
         calls.add(Map.of("task", TASK, "outcome", "BLOCKED"));
         calls.add(Map.of("task", TASK, "outcome", "BLOCKED", "why", "   "));
-        McpTaskSockets.as(
-                TASK,
-                () -> {
-                    for (final Map<String, Object> parameters : calls) {
-                        assertThatThrownBy(() -> TaskLifecycleMethods.done(context, parameters))
-                                .as("invalid declaration parameters are refused")
-                                .isInstanceOfSatisfying(
-                                        VarlinkException.class,
-                                        ex ->
-                                                assertThat(ex.getErrorName())
-                                                        .as("typed parameter refusal")
-                                                        .isEqualTo(
-                                                                "org.varlink.service.InvalidParameter"));
-                    }
-                });
+        for (final Map<String, Object> parameters : calls) {
+            assertThatThrownBy(
+                            () ->
+                                    TaskLifecycleMethods.done(
+                                            context, parameters, Callers.task(TASK)))
+                    .as("invalid declaration parameters are refused")
+                    .isInstanceOfSatisfying(
+                            VarlinkException.class,
+                            ex ->
+                                    assertThat(ex.getErrorName())
+                                            .as("typed parameter refusal")
+                                            .isEqualTo("org.varlink.service.InvalidParameter"));
+        }
         assertThat(record)
                 .as("refused calls preserve the previous declaration")
                 .hasContent("done\n");

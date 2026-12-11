@@ -330,9 +330,11 @@ final class VaultMethods {
      * whatever its list says: the person's own socket alone does.
      *
      * @param method The method, for the refusal.
+     * @param caller Who asks.
      */
-    private static void personOnly(final String method) {
-        if (McpTaskSockets.caller() != null) {
+    private static void personOnly(
+            final String method, final org.fuin.porelo.wire.varlink.Caller caller) {
+        if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Owner)) {
             throw new VarlinkException(
                     "org.varlink.service.MethodNotFound",
                     Map.of("method", INTERFACE + "." + method));
@@ -378,11 +380,14 @@ final class VaultMethods {
      *
      * @param context The machine.
      * @param parameters {@code host}, {@code identity}, {@code replace}.
+     * @param caller Who asks: the person alone.
      * @return Nothing.
      */
     static Map<String, Object> hostIdentityKeep(
-            final PoreloContext context, final Map<String, Object> parameters) {
-        personOnly("HostIdentityKeep");
+            final PoreloContext context,
+            final Map<String, Object> parameters,
+            final org.fuin.porelo.wire.varlink.Caller caller) {
+        personOnly("HostIdentityKeep", caller);
         final String host = identityHost(parameters);
         final boolean replace = flag(parameters, "replace");
         if (context.vault().isHostVault()) {
@@ -459,13 +464,15 @@ final class VaultMethods {
      * @param context The machine.
      * @param parameters {@code host}.
      * @param whole Whether the private halves are answered.
+     * @param caller Who asks: the person alone.
      * @return {@code identity}.
      */
     static Map<String, Object> hostIdentity(
             final PoreloContext context,
             final Map<String, Object> parameters,
-            final boolean whole) {
-        personOnly(whole ? "HostIdentityRead" : "HostIdentityPublic");
+            final boolean whole,
+            final org.fuin.porelo.wire.varlink.Caller caller) {
+        personOnly(whole ? "HostIdentityRead" : "HostIdentityPublic", caller);
         final String host = identityHost(parameters);
         if (whole && context.vault().isHostVault()) {
             throw new VarlinkException(INTERFACE + ".HostIdentityNotReadOnAHost", Map.of());
@@ -512,10 +519,12 @@ final class VaultMethods {
      * Names the hosts whose identity the vault keeps: {@code HostIdentities}.
      *
      * @param context The machine.
+     * @param caller Who asks: the person alone.
      * @return {@code hosts}, sorted.
      */
-    static Map<String, Object> hostIdentities(final PoreloContext context) {
-        personOnly("HostIdentities");
+    static Map<String, Object> hostIdentities(
+            final PoreloContext context, final org.fuin.porelo.wire.varlink.Caller caller) {
+        personOnly("HostIdentities", caller);
         return Map.of(
                 "hosts",
                 identityEntries(context).keySet().stream()
@@ -541,19 +550,24 @@ final class VaultMethods {
      * @param context The machine.
      * @param inventory The daemon's one task inventory.
      * @param control The daemon's one task control.
+     * @param caller Who every call of the server comes from.
      */
     @SuppressWarnings("unused")
     static void register(
             VarlinkServer server,
             PoreloContext context,
             TaskInventory inventory,
-            TaskControl control) {
-        registerVaultShares(server, context);
+            TaskControl control,
+            org.fuin.porelo.wire.varlink.Caller caller) {
+        registerVaultShares(server, context, caller);
         registerCredentialsAndSshKeys(server, context, inventory);
         registerAuthorizationsAndDestinations(server, context);
     }
 
-    private static void registerVaultShares(VarlinkServer server, PoreloContext context) {
+    private static void registerVaultShares(
+            VarlinkServer server,
+            PoreloContext context,
+            org.fuin.porelo.wire.varlink.Caller caller) {
 
         server.method(
                 "HostVaultShare",
@@ -588,22 +602,34 @@ final class VaultMethods {
         server.method(
                 "HostIdentityKeep",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(hostIdentityKeep(context, parameters)));
+                CallerMethod.bound(
+                        caller,
+                        (parameters, replies, called) ->
+                                replies.last(hostIdentityKeep(context, parameters, called))));
 
         server.method(
                 "HostIdentityRead",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(hostIdentity(context, parameters, true)));
+                CallerMethod.bound(
+                        caller,
+                        (parameters, replies, called) ->
+                                replies.last(hostIdentity(context, parameters, true, called))));
 
         server.method(
                 "HostIdentityPublic",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(hostIdentity(context, parameters, false)));
+                CallerMethod.bound(
+                        caller,
+                        (parameters, replies, called) ->
+                                replies.last(hostIdentity(context, parameters, false, called))));
 
         server.method(
                 "HostIdentities",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(hostIdentities(context)));
+                CallerMethod.bound(
+                        caller,
+                        (parameters, replies, called) ->
+                                replies.last(hostIdentities(context, called))));
 
         server.method(
                 "VaultClear",

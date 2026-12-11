@@ -308,7 +308,8 @@ public final class PoreloDaemon {
                 reviews == null
                         ? ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns())
                         : reviews,
-                true);
+                true,
+                caller != null ? caller : directoryOwner(socket));
         return server;
     }
 
@@ -332,6 +333,8 @@ public final class PoreloDaemon {
      * @param reviews The daemon's one set of the review's parts.
      * @param bringingBack Whether this is the person's server, which brings back what a restart of
      *     the host interrupted; a task's own socket does not.
+     * @param caller Who every call of the server comes from: the person's server answers its owner,
+     *     a task's socket its task.
      */
     static void register(
             VarlinkServer server,
@@ -341,13 +344,14 @@ public final class PoreloDaemon {
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep,
             ReviewParts reviews,
-            boolean bringingBack) {
+            boolean bringingBack,
+            org.fuin.porelo.wire.varlink.Caller caller) {
         // Each area registers its own methods, from its own file.
         TaskMethods.register(
-                server, context, inventory, control, signIns, sweep, reviews, bringingBack);
+                server, context, inventory, control, signIns, sweep, reviews, bringingBack, caller);
         ProjectMethods.register(server, context, inventory, control);
         EgressMethods.register(server, context, inventory, control);
-        VaultMethods.register(server, context, inventory, control);
+        VaultMethods.register(server, context, inventory, control, caller);
         // The review's parts, the same the command line and a pass by hand use.
         GateMethods.register(
                 server,
@@ -357,10 +361,30 @@ public final class PoreloDaemon {
                 sweep,
                 org.fuin.porelo.app.gate.CommentIntake.Parts.of(context),
                 reviews);
-        AgentMethods.register(server, context, inventory, control, signIns);
+        AgentMethods.register(server, context, inventory, control, signIns, caller);
         MessagingMethods.register(server, context, inventory, control, sweep);
         MachineMethods.register(server, context, inventory, control);
         EventMethods.register(server, context, inventory, control);
+    }
+
+    /**
+     * Returns the account a server without an owner read at the daemon's start answers, named as
+     * that server names it: by the owner of its socket's directory, which the server checked is
+     * this uid's.
+     *
+     * @param socket The server's socket.
+     * @return It, as a caller.
+     */
+    private static org.fuin.porelo.wire.varlink.Caller.Owner directoryOwner(final Path socket) {
+        try {
+            return new org.fuin.porelo.wire.varlink.Caller.Owner(
+                    java.nio.file.Files.getOwner(
+                                    VarlinkServer.directoryOf(socket),
+                                    java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                            .getName());
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
     }
 
     static PoreloContext ownedContext(PoreloContext context) {

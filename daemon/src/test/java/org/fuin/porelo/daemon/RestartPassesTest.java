@@ -240,7 +240,8 @@ class RestartPassesTest {
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
                 ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
                 sweep,
-                bringingBack);
+                bringingBack,
+                bringingBack ? Callers.PERSON : Callers.task("porelo-uc-lead"));
     }
 
     private static void eventually(final Runnable check) throws InterruptedException {

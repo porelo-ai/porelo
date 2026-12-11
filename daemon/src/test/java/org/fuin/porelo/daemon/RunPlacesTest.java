@@ -862,7 +862,7 @@ class RunPlacesTest {
         final Map<String, Object> asked = new HashMap<>();
         asked.put("project", "demo");
         asked.put("repository", "web");
-        final String named = TaskRequestMapper.request(asked, context).task();
+        final String named = TaskRequestMapper.request(asked, context, Callers.PERSON).task();
 
         asked.put("place", push("web", named));
         TaskStartMethods.canStartAt(context, asked, projectFile);
@@ -889,7 +889,9 @@ class RunPlacesTest {
                                             asked,
                                             projectFile,
                                             "fix",
-                                            TaskRequestMapper.request(asked, context).repository())
+                                            TaskRequestMapper.request(
+                                                            asked, context, Callers.PERSON)
+                                                    .repository())
                                     .place())
                     .as("the task on %s, its push named by %s", names[0], names[1])
                     .isEqualTo(new RunPlace(TaskParts.ownWork(), "web", "fix"));

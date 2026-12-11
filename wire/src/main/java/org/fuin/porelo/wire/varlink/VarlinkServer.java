@@ -36,7 +36,9 @@ import org.jspecify.annotations.Nullable;
  * method registered without an {@code Allowed} is {@link Allowed#OWNER}'s, and the service's own
  * methods are {@link Allowed#OWNER_OR_TASK}'s. A name nobody registered is answered {@code
  * MethodNotFound} to the owner alone; any other caller has its connection closed with no answer, as
- * at a method it may not call, so it cannot tell the two apart.
+ * at a method it may not call, so it cannot tell the two apart. A server made {@link
+ * #refusingAsNotFound()} answers both {@code MethodNotFound} instead, to every established caller,
+ * and keeps the connection.
  */
 public class VarlinkServer implements AutoCloseable, Runnable {
 
@@ -139,6 +141,9 @@ public class VarlinkServer implements AutoCloseable, Runnable {
 
     /** Whether a registration must name its {@link Allowed}. */
     private volatile boolean requireAllowed;
+
+    /** Whether a name nobody registered, or one the caller may not call, is answered not found. */
+    private volatile boolean refuseAsNotFound;
 
     private volatile boolean running = true;
 
@@ -562,6 +567,19 @@ public class VarlinkServer implements AutoCloseable, Runnable {
     }
 
     /**
+     * Answers an established caller {@code MethodNotFound} for a name nobody registered and for a
+     * method its kind may not call alike, and keeps its connection, where it would be closed with
+     * no answer: for a server whose callers are all of one kind, which learns nothing of a method
+     * it may not call from an answer that is the same for every name it cannot reach.
+     *
+     * @return This instance.
+     */
+    public VarlinkServer refusingAsNotFound() {
+        this.refuseAsNotFound = true;
+        return this;
+    }
+
+    /**
      * Keeps a registration, as {@link Allowed#OWNER}'s when it names none.
      *
      * <p>A name is registered once: a second registration would replace the first one's method and
@@ -936,8 +954,9 @@ public class VarlinkServer implements AutoCloseable, Runnable {
             return true;
         }
         final Registered registered = methods.get(methodName);
-        if (registered == null) {
-            if (!(caller instanceof Caller.Owner)) {
+        // Where every refusal is answered not found, a method the caller may not call is one more.
+        if (registered == null || refuseAsNotFound && !registered.allowed().admits(caller)) {
+            if (!(caller instanceof Caller.Owner) && !refuseAsNotFound) {
                 // Refused as an owner's method is: told apart, the two would name the owner's.
                 say(
                         methodName

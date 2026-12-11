@@ -79,20 +79,26 @@ class StartsHeldMethodsTest {
         assertThatThrownBy(
                         () ->
                                 TaskLifecycleMethods.handleLiftStartsHold(
-                                        context, Map.of("kind", "restart", "id", "old"), replies))
+                                        context,
+                                        Map.of("kind", "restart", "id", "old"),
+                                        replies,
+                                        Callers.PERSON))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotHeld"));
         assertThatThrownBy(
                         () ->
                                 TaskLifecycleMethods.handleLiftStartsHold(
-                                        context, Map.of("kind", "other", "id", id), replies))
+                                        context,
+                                        Map.of("kind", "other", "id", id),
+                                        replies,
+                                        Callers.PERSON))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotLiftable"));
 
         TaskLifecycleMethods.handleLiftStartsHold(
-                context, Map.of("kind", "restart", "id", id), replies);
+                context, Map.of("kind", "restart", "id", id), replies, Callers.PERSON);
 
         assertThat(sent).containsExactly(Map.of("listed", List.of()));
         assertThat(TaskLifecycleMethods.list(context, new TaskInventory(context)).get("startsHeld"))
@@ -106,18 +112,11 @@ class StartsHeldMethodsTest {
 
         assertThatThrownBy(
                         () ->
-                                McpTaskSockets.as(
-                                        "porelo-uc-work",
-                                        () -> {
-                                            try {
-                                                TaskLifecycleMethods.handleLiftStartsHold(
-                                                        context,
-                                                        Map.of("kind", "restart", "id", "any"),
-                                                        replies);
-                                            } catch (java.io.IOException ex) {
-                                                throw new java.io.UncheckedIOException(ex);
-                                            }
-                                        }))
+                                TaskLifecycleMethods.handleLiftStartsHold(
+                                        context,
+                                        Map.of("kind", "restart", "id", "any"),
+                                        replies,
+                                        Callers.task("porelo-uc-work")))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotAllowed"));

@@ -497,10 +497,10 @@ final class TaskStartMethods {
      * @param method The method.
      * @return It, its refusal of an agent mapped.
      */
-    static VarlinkServer.Method refusingAnAgent(final VarlinkServer.Method method) {
-        return (parameters, replies) -> {
+    static CallerMethod refusingAnAgent(final CallerMethod method) {
+        return (parameters, replies, caller) -> {
             try {
-                method.call(parameters, replies);
+                method.call(parameters, replies, caller);
             } catch (org.fuin.porelo.app.model.NoAgent refused) {
                 throw new VarlinkException(INTERFACE + ".NoAgent", Map.of("task", refused.task()));
             }
@@ -517,7 +517,8 @@ final class TaskStartMethods {
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReviewParts reviews,
             ReadingSweep sweep,
-            boolean bringingBack) {
+            boolean bringingBack,
+            org.fuin.porelo.wire.varlink.Caller caller) {
         server.method(
                 "Prepare",
                 Allowed.OWNER,
@@ -570,7 +571,7 @@ final class TaskStartMethods {
         // Only the person's server brings tasks back, once for the daemon: a task's own socket
         // never makes one, whose pass would be a second at the same time.
         final @Nullable RestartPasses passes =
-                bringingBack
+                bringingBack && caller instanceof org.fuin.porelo.wire.varlink.Caller.Owner person
                         ? new RestartPasses(
                                 context,
                                 (parameters, replies, begun) ->
@@ -581,17 +582,21 @@ final class TaskStartMethods {
                                                 certificates,
                                                 parameters,
                                                 replies,
+                                                person,
                                                 begun))
                         : null;
         server.method(
                 "LiftStartsHold",
                 Allowed.OWNER,
-                (parameters, replies) ->
-                        TaskLifecycleMethods.handleLiftStartsHold(
-                                context,
-                                parameters,
-                                replies,
-                                passes == null ? () -> {} : passes::nudge));
+                CallerMethod.bound(
+                        caller,
+                        (parameters, replies, called) ->
+                                TaskLifecycleMethods.handleLiftStartsHold(
+                                        context,
+                                        parameters,
+                                        replies,
+                                        called,
+                                        passes == null ? () -> {} : passes::nudge)));
         if (passes != null) {
             // At the sweep: a task waiting for the vault comes back after the unlock by itself.
             sweep.add(passes::nudge);
@@ -604,14 +609,17 @@ final class TaskStartMethods {
         server.method(
                 "Start",
                 Allowed.OWNER_OR_TASK,
-                refusingAnAgent(
-                        (parameters, replies) ->
-                                TaskStart.answer(
-                                        context,
-                                        signIns,
-                                        reviews,
-                                        certificates,
-                                        parameters,
-                                        replies)));
+                CallerMethod.bound(
+                        caller,
+                        refusingAnAgent(
+                                (parameters, replies, called) ->
+                                        TaskStart.answer(
+                                                context,
+                                                signIns,
+                                                reviews,
+                                                certificates,
+                                                parameters,
+                                                replies,
+                                                called))));
     }
 }

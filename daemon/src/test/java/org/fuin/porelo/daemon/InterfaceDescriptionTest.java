@@ -1209,6 +1209,11 @@ class InterfaceDescriptionTest {
                 signature.add(ReviewParts.class);
                 arguments.add(ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()));
             }
+            // The areas with a method told who calls it register for the server's caller.
+            if (Set.of("Task", "Vault", "Agent").contains(area)) {
+                signature.add(org.fuin.porelo.wire.varlink.Caller.class);
+                arguments.add(Callers.PERSON);
+            }
             registrar
                     .getDeclaredMethod("register", signature.toArray(Class<?>[]::new))
                     .invoke(null, arguments.toArray());

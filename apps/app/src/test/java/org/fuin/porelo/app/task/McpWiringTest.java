@@ -285,6 +285,96 @@ class McpWiringTest {
     }
 
     @Test
+    void twoTasksEachHaveTheirOwnRouteKeyAndDaemonSocketAndAResumeKeepsThem() throws Exception {
+        stand(RUNS);
+        final PoreloContext context = context();
+        final String other = "porelo-p-other";
+        Files.createDirectories(context.paths().tasks().containerState(other));
+        final Path runtime = context.paths().xdg().runtime();
+        // The daemon's socket of each task its own, as porelod opens one per task.
+        McpDaemonSockets.install(
+                new McpDaemonSockets.Opener() {
+                    @Override
+                    public Optional<Path> open(String task, String project) {
+                        opened.add(task + "@" + project);
+                        return Optional.of(runtime.resolve("porelo/mcp/" + task + ".daemon.sock"));
+                    }
+
+                    @Override
+                    public void close(String task) {
+                        closed.add(task);
+                    }
+                });
+        final java.util.Map<String, McpWiring.Endpoint> endpoints = new java.util.LinkedHashMap<>();
+        for (final String task : List.of(TASK, other)) {
+            endpoints.put(
+                    task,
+                    McpWiring.open(
+                                    context,
+                                    task,
+                                    PROJECT,
+                                    org.fuin.porelo.gate.review.TaskParts.ownWork())
+                            .orElseThrow());
+        }
+
+        try {
+            for (final String task : List.of(TASK, other)) {
+                final McpWiring.Endpoint endpoint = endpoints.get(task);
+                final Path route = runtime.resolve("mcp/" + task + ".sock");
+                final Path relay = runtime.resolve("porelo/mcp/" + task + ".daemon.sock");
+                assertThat(endpoint.socket()).as(task + ": its route's socket").isEqualTo(route);
+                assertThat(McpWiring.destination(endpoint.socket()).upstream())
+                        .as(task + ": the gateway reaches its own route")
+                        .isEqualTo("unix:" + route);
+                assertThat(org.fuin.porelo.app.model.TaskSecrets.mcpKeyEntry(task))
+                        .as(task + ": its key is kept under its own name")
+                        .contains(task);
+                assertThat(endpoint.daemonSocket())
+                        .as(task + ": its porelo-mcp is bound to its own daemon socket")
+                        .isEqualTo(relay);
+                McpWiring.start(context, endpoint);
+                assertThat(Files.readAllLines(dir.resolve("args")))
+                        .as(task + ": what its porelo-mcp is told")
+                        .containsSubsequence("--task", task, "--socket", route.toString())
+                        .containsSubsequence("--daemon-socket", relay.toString());
+                assertThat(Files.readString(dir.resolve("token")))
+                        .as(task + ": its own token")
+                        .isEqualTo(endpoint.token() + "\n");
+            }
+            assertThat(org.fuin.porelo.app.model.TaskSecrets.mcpKeyEntry(TASK))
+                    .isNotEqualTo(org.fuin.porelo.app.model.TaskSecrets.mcpKeyEntry(other));
+            assertThat(endpoints.get(TASK).token()).isNotEqualTo(endpoints.get(other).token());
+
+            // Brought back after the other started: the same route, key and daemon socket again.
+            McpWiring.stop(context, TASK);
+            assertThat(
+                            McpWiring.resume(
+                                    context,
+                                    TASK,
+                                    PROJECT,
+                                    () -> Optional.of(endpoints.get(TASK).token())))
+                    .as("it runs again")
+                    .isNull();
+
+            assertThat(Files.readAllLines(dir.resolve("args")))
+                    .as("a resume tells the task's own route and daemon socket again")
+                    .containsSubsequence(
+                            "--task", TASK, "--socket", endpoints.get(TASK).socket().toString())
+                    .containsSubsequence(
+                            "--daemon-socket", endpoints.get(TASK).daemonSocket().toString());
+            assertThat(Files.readString(dir.resolve("token")))
+                    .as("with the key kept for it, never the other's")
+                    .isEqualTo(endpoints.get(TASK).token() + "\n");
+            assertThat(opened)
+                    .as("each task's daemon socket opened for it alone, the resume's again")
+                    .containsExactly(
+                            TASK + "@" + PROJECT, other + "@" + PROJECT, TASK + "@" + PROJECT);
+        } finally {
+            TaskLifecycle.stopHelpers(context.paths().tasks().containerState(other));
+        }
+    }
+
+    @Test
     void theStartWaitsForReadyBeforeTheTaskCountsAsStartedWithIt() throws Exception {
         // Ready only after a second: a start that did not wait returns before the line is there.
         stand("sleep 1; " + RUNS);

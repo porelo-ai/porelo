@@ -1,0 +1,2 @@
+title: "A task's daemon socket answers only its own task, as long as that task's container is the one it was opened for, and ends a connection from anything else without an answer"
+type: security

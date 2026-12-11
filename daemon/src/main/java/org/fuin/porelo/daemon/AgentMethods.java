@@ -49,7 +49,8 @@ final class AgentMethods {
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control,
-            org.fuin.porelo.app.vault.AgentSignInRuns signIns) {
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
+            org.fuin.porelo.wire.varlink.Caller caller) {
 
         // The same rows 'porelo providers' prints, from the same class.
         server.method(
@@ -67,7 +68,10 @@ final class AgentMethods {
         server.method(
                 "Models",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(models(context, models, parameters)));
+                CallerMethod.bound(
+                        caller,
+                        (parameters, replies, called) ->
+                                replies.last(models(context, models, parameters, called))));
 
         server.method(
                 "Agents",
@@ -312,17 +316,20 @@ final class AgentMethods {
      * @param context The machine.
      * @param models The daemon's one keeper of lists.
      * @param parameters The call's.
+     * @param caller Who asks: a task's fresh ask takes what was kept.
      * @return The reply.
      */
     static Map<String, Object> models(
             final PoreloContext context,
             final org.fuin.porelo.app.agents.ModelLists models,
-            final Map<String, Object> parameters) {
+            final Map<String, Object> parameters,
+            final org.fuin.porelo.wire.varlink.Caller caller) {
         return models(
                 context.providers(),
                 context::readableCredentials,
                 models,
                 parameters,
+                caller,
                 name -> {
                     try (var installed = context.agents()) {
                         return installed.find(name).map(agent -> agent.definition()).orElse(null);
@@ -337,6 +344,7 @@ final class AgentMethods {
      * @param credentials What the vault holds, read only when a provider is asked.
      * @param models The daemon's one keeper of lists.
      * @param parameters The call's.
+     * @param caller Who asks: a task's fresh ask takes what was kept.
      * @return The reply.
      */
     static Map<String, Object> models(
@@ -345,8 +353,9 @@ final class AgentMethods {
                             java.util.Optional<Map<String, org.fuin.porelo.vault.VaultEntry>>>
                     credentials,
             final org.fuin.porelo.app.agents.ModelLists models,
-            final Map<String, Object> parameters) {
-        return models(providers, credentials, models, parameters, name -> null);
+            final Map<String, Object> parameters,
+            final org.fuin.porelo.wire.varlink.Caller caller) {
+        return models(providers, credentials, models, parameters, caller, name -> null);
     }
 
     /** Answers with the installed agent definitions supplied by the caller. */
@@ -357,6 +366,7 @@ final class AgentMethods {
                     credentials,
             final ModelLists models,
             final Map<String, Object> parameters,
+            final org.fuin.porelo.wire.varlink.Caller caller,
             final java.util.function.Function<String, @Nullable AgentDefinition> agents) {
         final Object requested = parameters.get("agent");
         final AgentModels declared;
@@ -384,7 +394,7 @@ final class AgentMethods {
         final List<AgentModels.Model> fallback = declared.providers().getOrDefault(name, List.of());
         try {
             // A task's agent takes what was kept: its fresh asks would spend the person's key.
-            final boolean fresh = flag(parameters, "fresh") && McpTaskSockets.caller() == null;
+            final boolean fresh = flag(parameters, "fresh") && CallerMethod.task(caller) == null;
             final ModelLists.Listing listing = models.list(provider, credentials, fresh);
             return "none".equals(listing.from()) && !fallback.isEmpty()
                     ? agentModels(fallback)

@@ -210,7 +210,10 @@ final class TaskLifecycleMethods {
         }
     }
 
-    static void done(final PoreloContext context, final Map<String, Object> parameters)
+    static void done(
+            final PoreloContext context,
+            final Map<String, Object> parameters,
+            final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
         final String task = text(parameters, "task");
         String invalid = null;
@@ -235,7 +238,7 @@ final class TaskLifecycleMethods {
                     .finish(
                             new org.fuin.porelo.app.task.TaskFinishing.Request(
                                     task,
-                                    McpTaskSockets.caller(),
+                                    CallerMethod.task(caller),
                                     outcome,
                                     whyValue instanceof String why ? why : "",
                                     invalid));
@@ -250,12 +253,14 @@ final class TaskLifecycleMethods {
 
     /** Keeps a report the socket's own task hands back, within its project's bound. */
     static Map<String, Object> report(
-            final PoreloContext context, final Map<String, Object> parameters)
+            final PoreloContext context,
+            final Map<String, Object> parameters,
+            final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
         final String task = text(parameters, "task");
         // For itself alone, as Done: a report under a child's or a sibling's name is words put in
         // its mouth for whoever started it.
-        if (!task.equals(McpTaskSockets.caller())
+        if (!task.equals(CallerMethod.task(caller))
                 || !(new org.fuin.porelo.app.base.TaskIdentities(context).lookup(task, null)
                         instanceof org.fuin.porelo.app.base.TaskIdentities.Found found)) {
             throw new VarlinkException(
@@ -399,11 +404,13 @@ final class TaskLifecycleMethods {
      * keeps and within its project's bounds.
      */
     static Map<String, Object> show(
-            final PoreloContext context, final Map<String, Object> parameters)
+            final PoreloContext context,
+            final Map<String, Object> parameters,
+            final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
         final String task = text(parameters, "task");
         // For itself alone, as Report: a picture under another's name is put before its person.
-        if (!task.equals(McpTaskSockets.caller())
+        if (!task.equals(CallerMethod.task(caller))
                 || !(new org.fuin.porelo.app.base.TaskIdentities(context).lookup(task, null)
                         instanceof org.fuin.porelo.app.base.TaskIdentities.Found found)) {
             throw new VarlinkException(
@@ -774,11 +781,12 @@ final class TaskLifecycleMethods {
     static void handleReport(
             PoreloContext context,
             java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
+            org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
 
         try {
-            replies.last(report(context, parameters));
+            replies.last(report(context, parameters, caller));
         } catch (java.io.IOException ex) {
             // Answered, so the task knows its report was not kept.
             throw new VarlinkException(
@@ -797,11 +805,12 @@ final class TaskLifecycleMethods {
     static void handleShow(
             PoreloContext context,
             java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
+            org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
 
         try {
-            replies.last(show(context, parameters));
+            replies.last(show(context, parameters, caller));
         } catch (java.io.IOException ex) {
             // Answered, so the task knows its picture was not kept.
             throw new VarlinkException(
@@ -992,15 +1001,17 @@ final class TaskLifecycleMethods {
      * @param context The machine.
      * @param parameters kind and id, as a List or Watch answered the hold.
      * @param replies Where the answer goes.
+     * @param caller Who asks: the person alone may lift a hold.
      * @throws java.io.IOException When the answer cannot be sent; a lift that cannot be kept is the
      *     contract's Failed.
      */
     static void handleLiftStartsHold(
             PoreloContext context,
             java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
+            org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
-        handleLiftStartsHold(context, parameters, replies, () -> {});
+        handleLiftStartsHold(context, parameters, replies, caller, () -> {});
     }
 
     /**
@@ -1009,6 +1020,7 @@ final class TaskLifecycleMethods {
      * @param context The machine.
      * @param parameters kind and id, as a List or Watch answered the hold.
      * @param replies Where the answer goes.
+     * @param caller Who asks: the person alone may lift a hold.
      * @param afterLift Starts a pass that brings the listed tasks back, without waiting for it.
      * @throws java.io.IOException When the answer cannot be sent; a lift that cannot be kept is the
      *     contract's Failed.
@@ -1017,9 +1029,10 @@ final class TaskLifecycleMethods {
             PoreloContext context,
             java.util.Map<String, Object> parameters,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
+            org.fuin.porelo.wire.varlink.Caller caller,
             Runnable afterLift)
             throws java.io.IOException {
-        if (McpTaskSockets.caller() != null) {
+        if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Owner)) {
             // The person's word alone: a task's endpoint never offers it, and this says so again.
             throw new VarlinkException(
                     INTERFACE + ".NotAllowed",
@@ -1179,7 +1192,8 @@ final class TaskLifecycleMethods {
             TaskInventory inventory,
             TaskControl control,
             ReadingSweep sweep,
-            ReviewParts reviews) {
+            ReviewParts reviews,
+            org.fuin.porelo.wire.varlink.Caller caller) {
         // The same question 'porelo task list' asks, answered by the same code. A second
         // implementation is how the two come to disagree about what is running.
         server.method(
@@ -1223,20 +1237,28 @@ final class TaskLifecycleMethods {
         server.method(
                 "Done",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> {
-                    done(context, parameters);
-                    replies.last(Map.of());
-                });
+                CallerMethod.bound(
+                        caller,
+                        (parameters, replies, called) -> {
+                            done(context, parameters, called);
+                            replies.last(Map.of());
+                        }));
 
         server.method(
                 "Report",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleReport(context, parameters, replies));
+                CallerMethod.bound(
+                        caller,
+                        (parameters, replies, called) ->
+                                handleReport(context, parameters, replies, called)));
 
         server.method(
                 "Show",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleShow(context, parameters, replies));
+                CallerMethod.bound(
+                        caller,
+                        (parameters, replies, called) ->
+                                handleShow(context, parameters, replies, called)));
 
         server.method(
                 "Shown",

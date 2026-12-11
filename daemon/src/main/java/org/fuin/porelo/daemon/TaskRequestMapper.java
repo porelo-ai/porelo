@@ -56,8 +56,19 @@ final class TaskRequestMapper {
                         context, text(parameters, "project"), repository);
     }
 
-    static LaunchRequest request(Map<String, Object> parameters, PoreloContext context) {
-        return request(parameters, context, unnamed(parameters, context));
+    /**
+     * Returns the request a start makes, naming an unnamed one as the start would.
+     *
+     * @param parameters The start's parameters.
+     * @param context The machine.
+     * @param caller Who asks.
+     * @return The request.
+     */
+    static LaunchRequest request(
+            Map<String, Object> parameters,
+            PoreloContext context,
+            org.fuin.porelo.wire.varlink.Caller caller) {
+        return request(parameters, context, unnamed(parameters, context), caller);
     }
 
     /**
@@ -66,12 +77,16 @@ final class TaskRequestMapper {
      * @param parameters The start's parameters.
      * @param context The machine.
      * @param unnamed What {@link #unnamed} chose for this start, once, or {@code null}.
+     * @param caller Who asks: a task is recorded as the started task's parent, and its start takes
+     *     no default for the minutes from the project's file.
      * @return The request.
      */
     static LaunchRequest request(
             Map<String, Object> parameters,
             PoreloContext context,
-            org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed) {
+            org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed,
+            org.fuin.porelo.wire.varlink.Caller caller) {
+        final @Nullable String parent = CallerMethod.task(caller);
         final String task = text(parameters, "task");
         final Path projectFile = projectFile(parameters, context);
         final String repository = repositoryKey(projectFile, parameters);
@@ -118,7 +133,7 @@ final class TaskRequestMapper {
                         org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(
                                 parameters, "maxTurns"))
                 .minutes(
-                        parameters.get("minutes") == null && McpTaskSockets.caller() == null
+                        parameters.get("minutes") == null && parent == null
                                 ? org.fuin.porelo.app.task.StartMinutes.defaultFor(projectFile)
                                 : minutes(parameters))
                 // Not defaulted here. A project is a unit of work over one or more repositories,
@@ -132,7 +147,7 @@ final class TaskRequestMapper {
                 .subagents(subagents(parameters))
                 .base(org.fuin.porelo.app.model.TaskBase.named(empty(parameters, "from")))
                 // The task whose MCP socket the call came over, never a field of the call.
-                .parent(McpTaskSockets.caller())
+                .parent(parent)
                 // The caller's own word only: a name the MCP endpoint settled for it is none.
                 .named(task.isEmpty() || parameters.get(UNNAMED) instanceof Own ? null : task)
                 .shortName(shortName(parameters))

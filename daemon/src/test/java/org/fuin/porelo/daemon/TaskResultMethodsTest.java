@@ -69,15 +69,7 @@ class TaskResultMethodsTest {
         assertThat(TaskLifecycleMethods.result(context, TASK))
                 .as("nothing is taken before the task's end")
                 .isEqualTo(Map.of("name", "idea.json", "state", "missing", "bytes", 0L));
-        McpTaskSockets.as(
-                TASK,
-                () -> {
-                    try {
-                        TaskLifecycleMethods.done(context, Map.of("task", TASK));
-                    } catch (java.io.IOException ex) {
-                        throw new java.io.UncheckedIOException(ex);
-                    }
-                });
+        TaskLifecycleMethods.done(context, Map.of("task", TASK), Callers.task(TASK));
 
         assertThat(TaskLifecycleMethods.result(context, TASK))
                 .as("the reply carries the content when it was handed back")
@@ -160,13 +152,15 @@ class TaskResultMethodsTest {
         assertThat(
                         TaskRequestMapper.request(
                                         Map.of("project", "uc", "task", "x", "result", "idea.json"),
-                                        context)
+                                        context,
+                                        Callers.PERSON)
                                 .resultRefusal())
                 .isNull();
         assertThat(
                         TaskRequestMapper.request(
                                         Map.of("project", "uc", "task", "x", "result", "idea.json"),
-                                        context)
+                                        context,
+                                        Callers.PERSON)
                                 .result())
                 .isEqualTo("idea.json");
         assertThat(
@@ -178,14 +172,17 @@ class TaskResultMethodsTest {
                                                 "x",
                                                 "result",
                                                 "../idea.json"),
-                                        context)
+                                        context,
+                                        Callers.PERSON)
                                 .resultRefusal())
                 .as("refused by the launch with exit 64")
                 .contains("--result");
         assertThatThrownBy(
                         () ->
                                 TaskRequestMapper.request(
-                                        Map.of("project", "uc", "task", "x", "result", 7), context))
+                                        Map.of("project", "uc", "task", "x", "result", 7),
+                                        context,
+                                        Callers.PERSON))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex ->
@@ -217,7 +214,8 @@ class TaskResultMethodsTest {
                                                 "shell",
                                                 "endWithAgent",
                                                 true),
-                                        context)
+                                        context,
+                                        Callers.PERSON)
                                 .sessionEndRefusal())
                 .as("a shell has no agent to end with")
                 .contains("--end-with-agent", "agent");
@@ -232,7 +230,8 @@ class TaskResultMethodsTest {
                                                 "go",
                                                 "endWithAgent",
                                                 true),
-                                        context)
+                                        context,
+                                        Callers.PERSON)
                                 .sessionEndRefusal())
                 .as("an unattended run has no session to end")
                 .contains("--end-with-agent");
@@ -247,7 +246,8 @@ class TaskResultMethodsTest {
                                                 "agent",
                                                 "endWithAgent",
                                                 true),
-                                        context)
+                                        context,
+                                        Callers.PERSON)
                                 .sessionEndRefusal())
                 .as("an agent session may end with its agent")
                 .isNull();

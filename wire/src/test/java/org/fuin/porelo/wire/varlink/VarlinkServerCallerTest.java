@@ -173,6 +173,30 @@ class VarlinkServerCallerTest {
     }
 
     @Test
+    void aServerRefusingAsNotFoundAnswersATaskTheSameForAMissingNameAndAnOwnersMethod()
+            throws Exception {
+        try (VarlinkServer server = served(bound(TASK)).refusingAsNotFound();
+                VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            for (final String method : List.of(INTERFACE + ".Missing", INTERFACE + ".Owners")) {
+                assertThatThrownBy(() -> client.call(method, Map.of()))
+                        .as(method)
+                        .isInstanceOfSatisfying(
+                                VarlinkException.class,
+                                ex -> {
+                                    assertThat(ex.getErrorName())
+                                            .isEqualTo("org.varlink.service.MethodNotFound");
+                                    assertThat(ex.getParameters())
+                                            .isEqualTo(Map.of("method", method));
+                                });
+            }
+            assertThat(client.call(INTERFACE + ".Tasks", Map.of()))
+                    .as("the connection is kept, and what a task may call is answered")
+                    .containsEntry("by", "Tasks");
+        }
+        assertThat(ran).as("the owner's method never ran").containsExactly("Tasks");
+    }
+
+    @Test
     void theOwnerCallingANameNobodyRegisteredIsToldItIsNotFound() throws Exception {
         try (VarlinkServer server = served(bound(OWNER));
                 VarlinkClient client = new VarlinkClient(server.socketPath())) {

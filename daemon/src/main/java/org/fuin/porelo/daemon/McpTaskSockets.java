@@ -22,16 +22,15 @@ import static org.fuin.porelo.daemon.TaskRightsPolicy.TASK_LISTS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.TASK_ROWS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.WRITING;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.againstRefused;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.fileAllows;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.namesPoreloRef;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.noSuchPush;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.readsTheRun;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.refusals;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.refuseBeyond;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.takingAProject;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.takingATask;
 
 import java.io.IOException;
+import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -61,6 +60,9 @@ import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
+import org.fuin.porelo.wire.varlink.Allowed;
+import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.wire.varlink.CallerSource;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -70,9 +72,9 @@ import org.jspecify.annotations.Nullable;
  * its project's signed file allows an endpoint.
  *
  * <p><strong>The caller is the socket.</strong> Each socket is bound to one task, and every call on
- * it runs as that task: the methods take the caller from {@link #caller()}, which only this sets,
- * never from a field a call carries. So what {@code porelo-mcp} says, or what the agent behind it
- * asks it to say, names no other task.
+ * it runs as that task: a method that needs its caller is handed {@link Caller.Task} of the
+ * socket's task and project, never a field a call carries. So what {@code porelo-mcp} says, or what
+ * the agent behind it asks it to say, names no other task.
  *
  * <p><strong>Only what the file allows.</strong> A socket carries the methods the file's {@code
  * mcp.methods} names at the task's last start or resume and no other, so a method not named answers
@@ -94,9 +96,6 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
 
     /** What a task's socket is called in it, after the task. */
     static final String SUFFIX = ".daemon.sock";
-
-    /** The task a call came in on, bound for the call's length on a task's socket alone. */
-    private static final ScopedValue<String> CALLER = ScopedValue.newInstance();
 
     /** What the file allowed when a call came in, read once and kept for the call's length. */
     private static final ScopedValue<McpEndpoint> ALLOWED = ScopedValue.newInstance();
@@ -126,6 +125,46 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     private record Served(TaskSocket server, Thread thread, ReadingSweep sweep) {}
 
     /**
+     * What a project's file lets a task's socket carry: the methods refused when the file is read,
+     * and whether the file allows a method, asked at each call.
+     */
+    interface EndpointPolicy {
+
+        /** The file's own rules, {@link TaskRightsPolicy}'s. */
+        EndpointPolicy FILE =
+                new EndpointPolicy() {
+                    @Override
+                    public List<String> refusals(final List<String> methods) {
+                        return TaskRightsPolicy.refusals(methods);
+                    }
+
+                    @Override
+                    public boolean allows(final McpEndpoint endpoint, final String method) {
+                        return TaskRightsPolicy.fileAllows(endpoint, method);
+                    }
+                };
+
+        /**
+         * Returns why the methods a file names cannot be carried.
+         *
+         * @param methods What the file's {@code mcp.methods} names.
+         * @return One line per method refused; empty when none is.
+         */
+        List<String> refusals(List<String> methods);
+
+        /**
+         * Tells whether a file's section allows a method.
+         *
+         * @param endpoint The section as it reads now.
+         * @param method The method, without the interface.
+         * @return Whether it does.
+         */
+        boolean allows(McpEndpoint endpoint, String method);
+    }
+
+    private final EndpointPolicy policy;
+
+    /**
      * Constructor.
      *
      * @param context The machine.
@@ -153,6 +192,24 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             PoreloContext context,
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReviewParts reviews) {
+        this(context, signIns, reviews, EndpointPolicy.FILE);
+    }
+
+    /**
+     * Constructor over the daemon's one set of the review's parts and what a file lets a socket
+     * carry.
+     *
+     * @param context The machine.
+     * @param signIns The daemon's one sign-in registry.
+     * @param reviews The daemon's one set of the review's parts.
+     * @param policy What a project's file lets a task's socket carry.
+     */
+    McpTaskSockets(
+            PoreloContext context,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
+            ReviewParts reviews,
+            EndpointPolicy policy) {
+        this.policy = policy;
         this.reviews = reviews;
         this.signIns = signIns;
         this.context = context;
@@ -167,25 +224,6 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      */
     PoreloContext context() {
         return context;
-    }
-
-    /**
-     * Returns the task whose socket the running call came in on.
-     *
-     * @return Its container name, or {@code null} on the person's own socket or outside a call.
-     */
-    static @Nullable String caller() {
-        return CALLER.isBound() ? CALLER.get() : null;
-    }
-
-    /**
-     * Runs something as a task's socket runs a call.
-     *
-     * @param task The caller.
-     * @param body What to run.
-     */
-    static void as(final String task, final Runnable body) {
-        ScopedValue.where(CALLER, task).run(body);
     }
 
     /**
@@ -229,21 +267,41 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         } catch (ProjectException ex) {
             throw new IOException(ex.getMessage(), ex);
         }
-        final List<String> refused = refusals(endpoint.methods());
+        final List<String> refused = policy.refusals(endpoint.methods());
         if (!refused.isEmpty()) {
             // Refused before anything changes: a served socket keeps what it allowed.
             throw new IOException(
                     "project '" + project + "' cannot give a task an endpoint: " + refused);
         }
+        // The container the socket answers for: recorded once the task is made, none before.
+        final @Nullable String id =
+                identity instanceof TaskIdentities.Found found
+                        ? found.identity().recordedId()
+                        : null;
         final Served served = open.get(task);
-        if (served != null) {
+        if (served != null && served.server().takes(project, id)) {
             served.server().allow(endpoint);
             return Optional.of(socketOf(task));
+        }
+        if (served != null) {
+            // Another task of the same name, or another project's: the old socket's connections
+            // answer nothing more, and the new task gets a socket of its own.
+            close(task);
         }
         final Path socket = socketOf(task);
         final TaskSocket server;
         try {
-            server = new TaskSocket(socket, task, project, endpoint, takingATask());
+            server =
+                    new TaskSocket(
+                            socket,
+                            new TaskCallers(
+                                    org.fuin.porelo.core.process.SocketPeer::read,
+                                    new Caller.Task(project, task),
+                                    () -> recordedId(task),
+                                    () -> claimed(task, project),
+                                    id),
+                            endpoint,
+                            takingATask());
         } catch (VarlinkException ex) {
             throw new IOException(ex.getMessage(), ex);
         }
@@ -253,16 +311,22 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         boolean opened = false;
         try {
             try {
-                server.allow(endpoint);
                 server.reporting(org.fuin.porelo.app.base.PoreloVersion.version());
                 PoreloDaemon.register(
-                        server, context, inventory, control, signIns, sweep, reviews, false);
-                // Registered on a task's own socket alone, and answered only while its file allows.
-                // The owner's: this socket's source names every caller it lets through the owner,
-                // so the task's porelo-mcp calls as the owner, and a task's kind would refuse it.
+                        server,
+                        context,
+                        inventory,
+                        control,
+                        signIns,
+                        sweep,
+                        reviews,
+                        false,
+                        server.caller());
+                // Registered on a task's own socket alone, for its task alone, and answered only
+                // while its file allows.
                 server.method(
                         "SignFor",
-                        org.fuin.porelo.wire.varlink.Allowed.OWNER,
+                        Allowed.TASK,
                         (parameters, replies) ->
                                 replies.last(
                                         signFor(
@@ -271,6 +335,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                                                 project,
                                                 ALLOWED.get(),
                                                 parameters)));
+                // Once every method is registered: its description names only what it may call.
+                server.allow(endpoint);
                 thread = Thread.ofPlatform().daemon().name("porelod-mcp-" + task).start(server);
             } catch (RuntimeException ex) {
                 // Bound and not served: the socket goes, as a stale one would.
@@ -299,6 +365,42 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         return served == null ? null : served.server();
     }
 
+    /**
+     * Returns the id a task's records name for its container, as its identity reads it: where the
+     * running task keeps it, else where it is kept across a reboot.
+     *
+     * @param task The task's container name.
+     * @return The id, or {@code null} when they name none.
+     */
+    private @Nullable String recordedId(final String task) {
+        final String running =
+                org.fuin.porelo.wire.Sidecar.recordedId(
+                        context.paths().tasks().containerState(task));
+        return running != null
+                ? running
+                : org.fuin.porelo.wire.Sidecar.recordedId(context.paths().tasks().taskRecord(task));
+    }
+
+    /**
+     * Tells whether a task with no container recorded is still one: its start holds the name, or
+     * its identity is found.
+     *
+     * @param task The task's container name.
+     * @param project Its project.
+     * @return Whether it is; {@code false} when that cannot be read.
+     */
+    private boolean claimed(final String task, final String project) {
+        if (new TaskIdentities(context).lookup(task, project) instanceof TaskIdentities.Found) {
+            return true;
+        }
+        try {
+            final var reserved = new TaskReservations(context).unmade(task);
+            return reserved != null && project.equals(reserved.project());
+        } catch (IOException | TaskReservations.ContainerNameTaken ex) {
+            return false;
+        }
+    }
+
     /** How long closing a task's socket waits for its thread to end. */
     static final java.time.Duration THREAD_END = java.time.Duration.ofSeconds(5);
 
@@ -318,6 +420,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         if (served == null) {
             return;
         }
+        // Before the socket goes: a call its connections send from now on dispatches nothing.
+        served.server().retire();
         try {
             served.server().close();
         } finally {
@@ -377,7 +481,9 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         // task is told are one value.
         final org.fuin.porelo.app.model.TaskNames.Chosen first =
                 unnamed ? TaskRequestMapper.unnamed(parameters, context) : null;
-        final LaunchRequest request = TaskRequestMapper.request(parameters, context, first);
+        final LaunchRequest request =
+                TaskRequestMapper.request(
+                        parameters, context, first, new Caller.Task(project, caller));
         final Object token = new Object();
         final Map<String, Object> held;
         synchronized (starting) {
@@ -737,12 +843,12 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      * Tells whether a task's endpoint carries a method as far as its recorded rights go: a writing
      * method only where its start recorded the right, every other one always.
      *
-     * @param task The task's container.
+     * @param caller The task, as its socket establishes it.
      * @param method The method, without the interface.
      * @return Whether its rights allow it.
      */
-    boolean carries(final String task, final String method) {
-        return !WRITING.contains(method) || EndpointRights.carries(partsOf(task), method);
+    boolean carries(final Caller.Task caller, final String method) {
+        return !WRITING.contains(method) || EndpointRights.carries(partsOf(caller.task()), method);
     }
 
     /** A method the endpoint does not carry, answered as one it does not have. */
@@ -1001,14 +1107,129 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     }
 
     /**
+     * Who calls on one task's socket, asked for every call: the socket's task, while the socket is
+     * the one open for it and the container it answers for is the one the task's records name, and
+     * no one otherwise. A connection of another account is no one either.
+     *
+     * <p>No one is answered nothing: the server closes the connection. So a connection made to a
+     * socket that was closed since, or to the socket of a task whose name a new task took, reaches
+     * no method, whatever it was connected to.
+     */
+    static final class TaskCallers implements CallerSource {
+
+        private final VarlinkServer.PeerReader peers;
+        private final Caller.Task caller;
+        private final java.util.function.Supplier<@Nullable String> recorded;
+
+        /** Whether the task is still reserved or found, asked while no container is recorded. */
+        private final java.util.function.BooleanSupplier claimed;
+
+        /** The container the socket answers for, once the task's records name one. */
+        private final java.util.concurrent.atomic.AtomicReference<@Nullable String> container;
+
+        private volatile boolean retired;
+
+        /**
+         * Constructor.
+         *
+         * @param peers Reads a connection's kernel credentials.
+         * @param caller The socket's task.
+         * @param recorded Reads the id the task's records name for its container now, {@code null}
+         *     when they name none.
+         * @param claimed Tells whether the task is still reserved or found, while none is recorded.
+         * @param container The container's id recorded when the socket was opened, or {@code null}
+         *     when the task was not made yet: then the first one recorded.
+         */
+        TaskCallers(
+                final VarlinkServer.PeerReader peers,
+                final Caller.Task caller,
+                final java.util.function.Supplier<@Nullable String> recorded,
+                final java.util.function.BooleanSupplier claimed,
+                final @Nullable String container) {
+            this.peers = peers;
+            this.caller = caller;
+            this.recorded = recorded;
+            this.claimed = claimed;
+            this.container = new java.util.concurrent.atomic.AtomicReference<>(container);
+        }
+
+        /**
+         * Returns the socket's task.
+         *
+         * @return It.
+         */
+        Caller.Task caller() {
+            return caller;
+        }
+
+        /**
+         * Takes a task opened again when it is this socket's: of the same project, and with the
+         * container the socket answers for, which a task made since it was opened becomes.
+         *
+         * @param project The project the task is opened for.
+         * @param id The container's recorded id, or {@code null} when the task was not made yet.
+         * @return Whether it is this socket's task.
+         */
+        boolean takes(final String project, final @Nullable String id) {
+            if (!caller.project().equals(project)) {
+                return false;
+            }
+            if (id == null) {
+                return container.get() == null;
+            }
+            final String bound = container.compareAndExchange(null, id);
+            return bound == null || bound.equals(id);
+        }
+
+        /** Answers no one from now on. */
+        void retire() {
+            retired = true;
+        }
+
+        @Override
+        public Caller of(final SocketChannel channel, final @Nullable Map<String, Object> call)
+                throws IOException {
+            if (retired) {
+                return new Caller.Unknown("the socket of " + caller.task() + " was closed");
+            }
+            if (!peers.read(channel).sameUser()) {
+                return new Caller.Unknown("The connection is not of the server's own user");
+            }
+            final String now = recorded.get();
+            final String bound =
+                    now == null ? container.get() : container.compareAndExchange(null, now);
+            if (bound != null && !bound.equals(now)) {
+                return new Caller.Unknown(
+                        "the container " + caller.task() + " this socket answered for is gone");
+            }
+            if (bound == null && now == null && !claimed.getAsBoolean()) {
+                // Not made yet, and its start gave the name up: no task is behind the socket.
+                return new Caller.Unknown("no task " + caller.task() + " is reserved or found");
+            }
+            return caller;
+        }
+
+        @Override
+        public boolean readsTheCall() {
+            return true;
+        }
+    }
+
+    /**
      * One task's socket: a server that keeps only the methods its file allows, each run as the
      * task, with a start held to the file, and a stop or any other call naming a task held to the
      * task's own.
+     *
+     * <p>A method registered for callers that are no task is answered as one the file does not
+     * name, before the file or the task's rights are asked, and never runs.
      */
     private final class TaskSocket extends VarlinkServer {
 
         private final String task;
         private final String project;
+
+        /** Who every call on this socket comes from. */
+        private final TaskCallers callers;
 
         /** What the file allowed at the socket's last open; each call reads it once, as ALLOWED. */
         private volatile McpEndpoint endpoint;
@@ -1018,17 +1239,44 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
 
         TaskSocket(
                 final Path socket,
-                final String task,
-                final String project,
+                final TaskCallers callers,
                 final McpEndpoint endpoint,
                 final Set<String> takingATask) {
-            super(socket, INTERFACE, org.fuin.porelo.core.process.SocketPeer::read);
-            this.task = task;
-            this.project = project;
+            super(socket, INTERFACE, callers);
+            this.task = callers.caller().task();
+            this.project = callers.caller().project();
+            this.callers = callers;
             this.endpoint = endpoint;
             this.takingATask = Set.copyOf(takingATask);
-            // Every method registered here names which callers it answers.
+            // Every method registered here names which callers it answers, and one its task may not
+            // call is answered as a name nobody registered: the same answer, the connection kept.
             requiringAllowed();
+            refusingAsNotFound();
+        }
+
+        /**
+         * Returns the socket's task.
+         *
+         * @return It.
+         */
+        Caller.Task caller() {
+            return callers.caller();
+        }
+
+        /**
+         * Takes a task opened again when it is this socket's.
+         *
+         * @param project The project the task is opened for.
+         * @param id The container's recorded id, or {@code null} when the task was not made yet.
+         * @return Whether it is this socket's task.
+         */
+        boolean takes(final String project, final @Nullable String id) {
+            return callers.takes(project, id);
+        }
+
+        /** Answers no one from now on, on connections made before too. */
+        void retire() {
+            callers.retire();
         }
 
         /**
@@ -1052,13 +1300,20 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             // before its socket is opened, and they stay for the task's life.
             final Set<String> kept = new HashSet<>();
             for (final String method : now.methods()) {
-                if (carries(task, method)) {
+                if (carries(caller(), method)) {
                     kept.add(method);
                 }
             }
             if (!now.signed().isEmpty()) {
                 kept.add(SIGN_FOR);
             }
+            // Nor a method registered for callers its task is not, which it is answered as not
+            // found, whatever the file names.
+            kept.removeIf(
+                    method ->
+                            !allowedOf(INTERFACE + "." + method)
+                                    .map(allowed -> allowed.admits(caller()))
+                                    .orElse(false));
             describedBy(cut(PoreloDaemon.description(), kept));
         }
 
@@ -1072,23 +1327,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         }
 
         @Override
-        public VarlinkServer method(final String name, final VarlinkServer.Method method) {
-            return super.method(name, guarded(name, method));
-        }
-
-        @Override
-        public VarlinkServer methodEndingWithItsCaller(
-                final String name, final VarlinkServer.Method method) {
-            // Review and ReviewPage come this way: unguarded, they answered past the file and
-            // read another project's gate.
-            return super.methodEndingWithItsCaller(name, guarded(name, method));
-        }
-
-        @Override
         public VarlinkServer method(
-                final String name,
-                final org.fuin.porelo.wire.varlink.Allowed allowed,
-                final VarlinkServer.Method method) {
+                final String name, final Allowed allowed, final VarlinkServer.Method method) {
             return super.method(name, allowed, guarded(name, method));
         }
 
@@ -1096,16 +1336,14 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         public VarlinkServer method(
                 final String iface,
                 final String name,
-                final org.fuin.porelo.wire.varlink.Allowed allowed,
+                final Allowed allowed,
                 final VarlinkServer.Method method) {
             return super.method(iface, name, allowed, guarded(name, method));
         }
 
         @Override
         public VarlinkServer methodEndingWithItsCaller(
-                final String name,
-                final org.fuin.porelo.wire.varlink.Allowed allowed,
-                final VarlinkServer.Method method) {
+                final String name, final Allowed allowed, final VarlinkServer.Method method) {
             return super.methodEndingWithItsCaller(name, allowed, guarded(name, method));
         }
 
@@ -1113,7 +1351,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         public VarlinkServer methodEndingWithItsCaller(
                 final String iface,
                 final String name,
-                final org.fuin.porelo.wire.varlink.Allowed allowed,
+                final Allowed allowed,
                 final VarlinkServer.Method method) {
             return super.methodEndingWithItsCaller(iface, name, allowed, guarded(name, method));
         }
@@ -1217,11 +1455,10 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 final McpEndpoint allowed = endpoint;
                 // The file's section is the project's bound; the task's recorded rights, read at
                 // each call, decide within it.
-                if (!fileAllows(allowed, name) || !carries(task, name)) {
+                if (!policy.allows(allowed, name) || !carries(caller(), name)) {
                     throw notCarried(name);
                 }
-                ScopedValue.where(CALLER, task)
-                        .where(ALLOWED, allowed)
+                ScopedValue.where(ALLOWED, allowed)
                         .call(
                                 () -> {
                                     held.call(parameters, replies);
@@ -1265,7 +1502,9 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         }
         try {
             ProjectReader.endpoint(new java.io.StringReader(text), "project.yml")
-                    .ifPresent(endpoint -> refused.addAll(refusals(endpoint.methods())));
+                    .ifPresent(
+                            endpoint ->
+                                    refused.addAll(TaskRightsPolicy.refusals(endpoint.methods())));
         } catch (ProjectException ex) {
             // Refused already, as the machine's check reads the same file.
         }

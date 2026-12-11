@@ -42,6 +42,7 @@ final class TaskStart {
     private final org.fuin.porelo.app.task.CertificateWaits certificates;
     private final Map<String, Object> parameters;
     private final VarlinkServer.Replies replies;
+    private final org.fuin.porelo.wire.varlink.Caller caller;
     private final Runnable begun;
     private final StartReplies progress;
     private final StartAnswer answer;
@@ -59,6 +60,7 @@ final class TaskStart {
             final org.fuin.porelo.app.task.CertificateWaits certificates,
             final Map<String, Object> parameters,
             final VarlinkServer.Replies replies,
+            final org.fuin.porelo.wire.varlink.Caller caller,
             final Runnable begun) {
         this.context = context;
         this.signIns = signIns;
@@ -66,6 +68,7 @@ final class TaskStart {
         this.certificates = certificates;
         this.parameters = parameters;
         this.replies = replies;
+        this.caller = caller;
         this.begun = begun;
         this.progress = new StartReplies(replies, flag(parameters, "steps"));
         this.answer =
@@ -86,6 +89,7 @@ final class TaskStart {
      * @param certificates The daemon's one set of certificate waits.
      * @param parameters The call's parameters.
      * @param replies Where the answer goes.
+     * @param caller Who asks: a task's start records it as the started task's parent.
      * @throws IOException If a reply cannot be sent.
      */
     static void answer(
@@ -94,9 +98,10 @@ final class TaskStart {
             final ReviewParts reviews,
             final org.fuin.porelo.app.task.CertificateWaits certificates,
             final Map<String, Object> parameters,
-            final VarlinkServer.Replies replies)
+            final VarlinkServer.Replies replies,
+            final org.fuin.porelo.wire.varlink.Caller caller)
             throws IOException {
-        answer(context, signIns, reviews, certificates, parameters, replies, () -> {});
+        answer(context, signIns, reviews, certificates, parameters, replies, caller, () -> {});
     }
 
     /**
@@ -109,6 +114,7 @@ final class TaskStart {
      * @param certificates The daemon's one set of certificate waits.
      * @param parameters The call's parameters.
      * @param replies Where the answer goes.
+     * @param caller Who asks: a task's start records it as the started task's parent.
      * @param begun Called on the run's own thread each time a run begins.
      * @throws IOException If a reply cannot be sent.
      */
@@ -119,9 +125,11 @@ final class TaskStart {
             final org.fuin.porelo.app.task.CertificateWaits certificates,
             final Map<String, Object> parameters,
             final VarlinkServer.Replies replies,
+            final org.fuin.porelo.wire.varlink.Caller caller,
             final Runnable begun)
             throws IOException {
-        new TaskStart(context, signIns, reviews, certificates, parameters, replies, begun).run();
+        new TaskStart(context, signIns, reviews, certificates, parameters, replies, caller, begun)
+                .run();
     }
 
     private void run() throws IOException {
@@ -138,7 +146,7 @@ final class TaskStart {
         final @Nullable String callerKey = callerKey(parameters);
         // Chosen once: the name the task runs under and the note about it are one value.
         final org.fuin.porelo.app.model.TaskNames.Chosen unnamed = unnamed(parameters, context);
-        final LaunchRequest asked = request(parameters, context, unnamed);
+        final LaunchRequest asked = request(parameters, context, unnamed, caller);
         final TaskLaunch launch = launchOf(asked, unnamed, callerKey);
         // A task that already exists is brought back, not created again - the same call the CLI
         // makes first, so a stopped task answers the same over the socket as at a terminal.

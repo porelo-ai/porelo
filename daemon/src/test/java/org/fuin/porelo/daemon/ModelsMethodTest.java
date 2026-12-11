@@ -53,7 +53,8 @@ class ModelsMethodTest {
                                 AgentMethods.models(
                                         context(),
                                         new ModelLists(LimitFactors.DEFAULT),
-                                        Map.of("provider", "nowhere")))
+                                        Map.of("provider", "nowhere"),
+                                        Callers.PERSON))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         failure -> {
@@ -133,14 +134,14 @@ class ModelsMethodTest {
                                                         "key", "api-key")));
         final Map<String, Object> fresh = Map.of("provider", "listing", "fresh", true);
 
-        AgentMethods.models(providers, credentials, models, Map.of("provider", "listing"));
+        AgentMethods.models(
+                providers, credentials, models, Map.of("provider", "listing"), Callers.PERSON);
         clock.now = clock.now.plus(java.time.Duration.ofMinutes(5));
-        McpTaskSockets.as(
-                "porelo-uc-lead", () -> AgentMethods.models(providers, credentials, models, fresh));
+        AgentMethods.models(providers, credentials, models, fresh, Callers.task("porelo-uc-lead"));
 
         assertThat(asked).as("a task's fresh ask takes what was kept").hasValue(1);
 
-        AgentMethods.models(providers, credentials, models, fresh);
+        AgentMethods.models(providers, credentials, models, fresh, Callers.PERSON);
 
         assertThat(asked).as("the person's fresh ask reads again").hasValue(2);
     }
@@ -211,6 +212,7 @@ class ModelsMethodTest {
                 credentials,
                 lists,
                 Map.of("provider", provider.name(), "agent", "example"),
+                Callers.PERSON,
                 name -> agent("large"));
     }
 
@@ -334,6 +336,7 @@ class ModelsMethodTest {
                                         },
                                         noAsk(),
                                         Map.of("provider", "listing", "agent", "absent"),
+                                        Callers.PERSON,
                                         name -> null))
                 .as("a misspelled agent must not silently choose provider models")
                 .isInstanceOfSatisfying(
@@ -355,7 +358,8 @@ class ModelsMethodTest {
                                 AgentMethods.models(
                                         context(),
                                         noAsk(),
-                                        Map.of("provider", "listing", "agent", "absent")))
+                                        Map.of("provider", "listing", "agent", "absent"),
+                                        Callers.PERSON))
                 .as("the machine path resolves the supplied agent too")
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -374,6 +378,7 @@ class ModelsMethodTest {
                                         stored(),
                                         noAsk(),
                                         Map.of("provider", "listing", "agent", "example"),
+                                        Callers.PERSON,
                                         name -> agent("large")))
                 .as("an undeclared provider is still refused")
                 .isInstanceOfSatisfying(
@@ -393,7 +398,8 @@ class ModelsMethodTest {
                                     throw new AssertionError("No listing needs no vault");
                                 },
                                 noAsk(),
-                                Map.of("provider", "listing")))
+                                Map.of("provider", "listing"),
+                                Callers.PERSON))
                 .as("the agent parameter remains optional")
                 .containsEntry("from", "none")
                 .containsEntry("models", List.of());
@@ -418,6 +424,7 @@ class ModelsMethodTest {
                         stored(),
                         lists,
                         Map.of("provider", "listing", "agent", "first"),
+                        Callers.PERSON,
                         name -> agent(name));
         final var second =
                 AgentMethods.models(
@@ -425,6 +432,7 @@ class ModelsMethodTest {
                         stored(),
                         lists,
                         Map.of("provider", "listing", "agent", "second"),
+                        Callers.PERSON,
                         name -> agent(name));
         assertThat(first.get("models"))
                 .as("the first agent keeps its own model ids")
