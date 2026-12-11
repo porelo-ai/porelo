@@ -420,10 +420,7 @@ class VarlinkServerCallerTest {
                                 channel -> new VarlinkServer.Peer(2000, 123, false))
                         .method("Who", Allowed.OWNER, answering("Who"))) {
             Thread.ofPlatform().daemon().start(server);
-            try (SocketChannel channel = connected(server.socketPath())) {
-                send(channel, INTERFACE + ".Who");
-                assertThat(bytesUntilEnd(channel)).isZero();
-            }
+            assertThat(bytesAnswered(server.socketPath(), INTERFACE + ".Who")).isZero();
         }
         assertThat(ran).isEmpty();
     }
