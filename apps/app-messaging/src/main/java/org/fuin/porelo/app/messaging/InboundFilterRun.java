@@ -44,7 +44,8 @@ final class InboundFilterRun {
                                 "--stabilityDelayMillis",
                                 "0"));
         arguments.addAll(List.of(extra));
-        return HelperEnvironment.chosen(Command.of(arguments));
+        return HelperEnvironment.chosen(
+                Command.of(org.fuin.porelo.wire.NoNewPrivileges.around(arguments)));
     }
 
     /**

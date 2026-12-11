@@ -15,6 +15,59 @@ import org.junit.jupiter.api.io.TempDir;
 /** Tests for {@link HookInstaller}. */
 class HookInstallerTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"porelo-hook-nft", "porelo-hook-reader", "porelo-hook-supervisor"})
+    void everyHookStartsWithTheKernelFlag(String name, @TempDir Path root) throws Exception {
+        final HookProbe result = hookProbe(name, root, "cat /proc/self/status");
+        assertThat(result.output()).containsPattern("(?m)^NoNewPrivs:\\s+1$");
+        assertThat(result.exit()).isZero();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"porelo-hook-nft", "porelo-hook-reader", "porelo-hook-supervisor"})
+    void everyHookMakesSudoRefuse(String name, @TempDir Path root) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.isExecutable(Path.of("/usr/bin/sudo")), "sudo is not installed");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                !"root".equals(System.getProperty("user.name")),
+                "sudo refusal requires an unprivileged user");
+        final HookProbe result = hookProbe(name, root, "/usr/bin/sudo -n true");
+        assertThat(result.output()).contains("sudo:", "no new privileges");
+        assertThat(result.exit()).isNotZero();
+    }
+
+    private record HookProbe(int exit, String output) {}
+
+    private HookProbe hookProbe(String name, Path root, String input) throws Exception {
+        final Path payload = Files.createDirectories(root.resolve("bin")).resolve(name);
+        Files.writeString(payload, "#!/bin/sh\nexec " + input + "\n");
+        Files.setPosixFilePermissions(
+                payload, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final List<?> arguments =
+                (List<?>)
+                        hook(installer(root).descriptors().get(name + "-createRuntime.json"))
+                                .get("args");
+        final ProcessBuilder builder =
+                new ProcessBuilder(arguments.stream().map(String::valueOf).toList());
+        assertThat(builder.command()).contains("--no-new-privs");
+        builder.environment().put("LC_ALL", "C");
+        final Process child = builder.redirectErrorStream(true).start();
+        try {
+            assertThat(child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return new HookProbe(
+                    child.exitValue(),
+                    new String(
+                            child.getInputStream().readAllBytes(),
+                            java.nio.charset.StandardCharsets.UTF_8));
+        } finally {
+            assertThat(child.destroyForcibly().waitFor(10, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("child cleaned up")
+                    .isTrue();
+        }
+    }
+
     private HookInstaller installer(Path root) {
         return new HookInstaller(root.resolve("containers/oci/hooks.d"), root.resolve("bin"));
     }
@@ -81,7 +134,27 @@ class HookInstallerTest {
         final String json = installer(root).descriptors().get("porelo-hook-nft-createRuntime.json");
 
         assertThat(hook(json).get("path"))
-                .isEqualTo(root.resolve("bin/porelo-hook-nft").toString());
+                .isEqualTo(org.fuin.porelo.wire.SystemProgram.find("setpriv").toString());
+        assertThat(hook(json).get("args"))
+                .asList()
+                .containsExactly(
+                        org.fuin.porelo.wire.SystemProgram.find("setpriv").toString(),
+                        "--no-new-privs",
+                        "--",
+                        root.resolve("bin/porelo-hook-nft").toString(),
+                        "createRuntime");
+    }
+
+    @Test
+    void everyHookAndItsLongRunningChildrenInheritNoNewPrivileges(@TempDir Path root) {
+        for (final String json : installer(root).descriptors().values()) {
+            assertThat(hook(json).get("args"))
+                    .asList()
+                    .startsWith(
+                            org.fuin.porelo.wire.SystemProgram.find("setpriv").toString(),
+                            "--no-new-privs",
+                            "--");
+        }
     }
 
     @Test

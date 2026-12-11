@@ -90,11 +90,11 @@ class MessagePassTest {
                 .run(mailbox, mail, () -> key, PeerKeys.NONE, undecided(dir));
 
         assertThat(runner.invocations())
-                .filteredOn(command -> command.program().equals(filter.toString()))
+                .filteredOn(command -> command.arguments().contains(filter.toString()))
                 .singleElement()
                 .satisfies(
                         command ->
-                                assertThat(command.arguments().subList(1, 3))
+                                assertThat(command.arguments().subList(4, 6))
                                         .containsExactly(
                                                 "--limits",
                                                 "services=1.0,machines=2.0,polling=1.0,retries=1.0"));

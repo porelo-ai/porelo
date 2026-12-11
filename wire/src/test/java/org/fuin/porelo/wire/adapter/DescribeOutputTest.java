@@ -24,6 +24,56 @@ class DescribeOutputTest {
     @TempDir private Path temp;
 
     @Test
+    void aDescribedChildHasTheKernelFlag() throws Exception {
+        final DescribePrivilegeProbe result = describePrivilegeProbe("cat", "/proc/self/status");
+        assertThat(result.output()).containsPattern("(?m)^NoNewPrivs:\\s+1$");
+        assertThat(result.exit()).isZero();
+    }
+
+    @Test
+    void aDescribedChildCannotUseSudo() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.isExecutable(Path.of("/usr/bin/sudo")), "sudo is not installed");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                !"root".equals(System.getProperty("user.name")),
+                "sudo refusal requires an unprivileged user");
+        final DescribePrivilegeProbe result = describePrivilegeProbe("/usr/bin/sudo", "-n", "true");
+        assertThat(result.output()).contains("sudo:", "no new privileges");
+        assertThat(result.exit()).isNotZero();
+    }
+
+    private record DescribePrivilegeProbe(int exit, String output) {}
+
+    private static DescribePrivilegeProbe describePrivilegeProbe(String... input) throws Exception {
+        final ProcessBuilder builder = new ProcessBuilder(DescribeOutput.inOwnSession(input));
+        assertThat(builder.command()).contains("--no-new-privs");
+        builder.environment().put("LC_ALL", "C");
+        final Process child = builder.redirectErrorStream(true).start();
+        try {
+            assertThat(child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return new DescribePrivilegeProbe(
+                    child.exitValue(),
+                    new String(
+                            child.getInputStream().readAllBytes(),
+                            java.nio.charset.StandardCharsets.UTF_8));
+        } finally {
+            assertThat(child.destroyForcibly().waitFor(10, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("child cleaned up")
+                    .isTrue();
+        }
+    }
+
+    @Test
+    void describingAnAdapterCannotGainPrivileges() {
+        assertThat(DescribeOutput.inOwnSession("echo", "marker"))
+                .startsWith(
+                        org.fuin.porelo.wire.SystemProgram.find("setpriv").toString(),
+                        "--no-new-privs",
+                        "--")
+                .endsWith("echo", "marker");
+    }
+
+    @Test
     void a_describe_a_child_writes_after_the_adapter_ended_is_read() throws IOException {
         final Path adapter = script("(sleep 0.2; cat <<'EOF'\n" + ANSWER + "\nEOF\n) &\nexit 0\n");
 

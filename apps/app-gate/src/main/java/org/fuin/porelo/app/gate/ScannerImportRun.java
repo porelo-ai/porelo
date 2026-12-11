@@ -119,14 +119,7 @@ public final class ScannerImportRun implements AutoCloseable {
 
     void run(ScannerTarget target, InputStream source, Consumer<byte[]> pages) throws IOException {
         final long deadline = System.nanoTime() + wall.toNanos();
-        final Path prlimit = Path.of("/usr/bin/prlimit");
-        if (!Files.isExecutable(prlimit)) {
-            throw new ScannerRefused("limits");
-        }
-        // No core file: a worker the CPU limit ends by SIGXCPU must not dump the report it held.
-        final List<String> command =
-                new ArrayList<>(List.of(prlimit.toString(), "--cpu=5:5", "--core=0:0", "--"));
-        command.addAll(arguments(executable, target));
+        final List<String> command = limited(arguments(executable, target));
         final String unit = "porelo-scanner-import-" + java.util.UUID.randomUUID() + ".scope";
         final List<String> scoped;
         try {
@@ -326,6 +319,19 @@ public final class ScannerImportRun implements AutoCloseable {
         builder.environment().clear();
         builder.environment().putAll(chosen.environment());
         return builder;
+    }
+
+    /** The worker's kernel restrictions, after namespace and scope bootstrapping. */
+    static List<String> limited(List<String> payload) throws ScannerRefused {
+        final Path prlimit = Path.of("/usr/bin/prlimit");
+        if (!Files.isExecutable(prlimit)) {
+            throw new ScannerRefused("limits");
+        }
+        // SIGXCPU must not dump the report the worker held.
+        final List<String> command =
+                new ArrayList<>(List.of(prlimit.toString(), "--cpu=5:5", "--core=0:0", "--"));
+        command.addAll(payload);
+        return org.fuin.porelo.wire.NoNewPrivileges.around(command);
     }
 
     /**

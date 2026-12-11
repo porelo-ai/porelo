@@ -229,10 +229,7 @@ public final class CredentialWiring {
         final Process broker;
         try {
             broker =
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
-                                            "porelo " + container + " " + REPOSITORY_BROKER,
-                                            command))
+                    builder(container, REPOSITORY_BROKER, command)
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve(REPOSITORY_BROKER + ".log")))
                             .start();
@@ -386,9 +383,7 @@ public final class CredentialWiring {
         final java.util.List<String> command = namespace.apply(process.get().pid(), relay);
         try {
             final ProcessBuilder builder =
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
-                                            "porelo " + container + " " + helper, command))
+                    builder(container, helper, command)
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve(helper + ".log")));
             if (!context.processes().holds(process.get())) {
@@ -807,9 +802,7 @@ public final class CredentialWiring {
                         java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
             }
             broker =
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
-                                            "porelo " + container + " vault", command))
+                    builder(container, "vault", command)
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve("vault.log")))
                             .start();
@@ -1094,5 +1087,13 @@ public final class CredentialWiring {
             }
         }
         return null;
+    }
+
+    /** The process boundary shared by both brokers and their namespace relays. */
+    static ProcessBuilder builder(String container, String helper, java.util.List<String> command) {
+        return new ProcessBuilder(
+                org.fuin.porelo.core.process.Scope.around(
+                        "porelo " + container + " " + helper,
+                        org.fuin.porelo.shield.NamespaceRunner.harden(command)));
     }
 }

@@ -123,6 +123,15 @@ The unit restarts the daemon when it fails. It deliberately leaves out three thi
 - **No `porelod.socket`, so no socket activation.** The first connection does not start the daemon by
   itself. Start it with `systemctl --user start porelod`, over ssh if need be.
 
+Host-side task helpers, message filters, adapters, MCP servers and OCI hooks start through the checked
+distribution `setpriv --no-new-privs`, so they and their descendants cannot gain privileges through
+setuid programs such as sudo. A missing launcher or a refused kernel flag prevents the helper from
+running. Podman and namespace entry run before this restriction; the daemon itself keeps the privileges
+its rootless container bootstrap needs. A messaging transport's pasta starts without the flag, since under it
+AppArmor cannot give pasta the profile that lets it make its user namespace where unprivileged ones are
+restricted; the transport inside starts through setpriv with the flag and without capabilities. On a host
+porelo-host sets up, this is what keeps a host admin's sudo out of reach of everything Porelo starts as them.
+
 ### After an update
 
 **Nothing to do.** The package starts nothing when it installs, so the daemon restarts itself: within a few

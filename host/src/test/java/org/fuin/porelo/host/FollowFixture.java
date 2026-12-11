@@ -57,6 +57,9 @@ final class FollowFixture {
                     });
     Function<List<String>, HostPrograms.Result> override = argv -> null;
 
+    /** Login shells other than /bin/bash, by login. */
+    final Map<String, String> shells = new java.util.HashMap<>();
+
     /** Each account's hold of the host's: its reasons, as the account's porelo keeps them. */
     final Map<String, List<String>> holds = new TreeMap<>();
 
@@ -662,7 +665,9 @@ final class FollowFixture {
                                             + gid(login)
                                             + "::/home/"
                                             + login
-                                            + ":/bin/bash\n"));
+                                            + ":"
+                                            + shells.getOrDefault(login, "/bin/bash")
+                                            + "\n"));
             return new HostPrograms.Result(0, result.toString());
         }
         if (name.equals("id")) {

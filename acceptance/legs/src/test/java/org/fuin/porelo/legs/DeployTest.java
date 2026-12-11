@@ -425,6 +425,16 @@ class DeployTest {
                         "/usr/libexec/porelo/hooks/porelo-hook-reader");
     }
 
+    @Test
+    void aHookStartedThroughSetprivNamesTheBinaryAfterItsSeparator() {
+        assertThat(
+                        Deploy.hookPaths(
+                                """
+                {"version":"1.0.0","hook":{"path":"/usr/bin/setpriv","args":["/usr/bin/setpriv","--no-new-privs","--","/home/alice/.local/bin/porelo-hook-nft","createRuntime"]}}
+                """))
+                .containsExactly("/home/alice/.local/bin/porelo-hook-nft");
+    }
+
     private void accountRunsItsOwn() {
         machine.answer("dpkg-query -W", "0.1.0~snapshot.182.1");
         machine.answer("echo \"$HOME\"", "/home/alice\n");

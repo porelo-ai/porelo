@@ -74,8 +74,10 @@ public class HookInstaller {
         // One descriptor per stage. The runtime does not tell a hook which stage fired, so the
         // stage has to be baked into the arguments - which means a separate file for each.
         final Map<String, Object> hook = new java.util.LinkedHashMap<>();
-        hook.put("path", executable.toString());
-        hook.put("args", List.of(binary, stage));
+        final List<String> arguments =
+                org.fuin.porelo.wire.NoNewPrivileges.around(List.of(executable.toString(), stage));
+        hook.put("path", arguments.getFirst());
+        hook.put("args", arguments);
         hook.put("timeout", Integer.valueOf(30));
 
         final Map<String, Object> when = new java.util.LinkedHashMap<>();

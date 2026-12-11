@@ -48,6 +48,8 @@ class OrgHostRefreshCommandTest {
     private String key;
     private Organization.Card card;
     private List<OrganizationQuestions.Host> hosts;
+    private @org.jspecify.annotations.Nullable String login = "alice";
+    private java.util.Set<String> adminOf = java.util.Set.of("build");
     private CommandLine cli;
     private PoreloContext context;
     private boolean open = true;
@@ -160,7 +162,8 @@ class OrgHostRefreshCommandTest {
                         .getSubcommands()
                         .get("refresh");
         assertThat(refresh).as("org host registers refresh beside carry and uncarry").isNotNull();
-        ((OrgHostRefreshCommand) refresh.getCommand()).reader = machine -> hosts;
+        ((OrgHostRefreshCommand) refresh.getCommand()).reader =
+                machine -> new OrgHostRefreshCommand.Hosts(hosts, login, adminOf);
         runner.answering("porelo-host org refresh", STATUS);
     }
 
@@ -218,7 +221,7 @@ class OrgHostRefreshCommandTest {
         if (json) {
             assertThat((Map<Object, Object>) Json.parse(out.toString()))
                     .as("stdout remains the single JSON handover answer")
-                    .isEqualTo(Map.of("handedOver", true, "answer", Json.parse(STATUS)));
+                    .isEqualTo(answer(true, Json.parse(STATUS), null));
         }
     }
 
@@ -230,7 +233,7 @@ class OrgHostRefreshCommandTest {
                 .isEqualTo(TOKEN.getBytes(StandardCharsets.US_ASCII));
         final Command ssh = runner.only("porelo-host");
         assertThat(ssh.arguments())
-                .as("isolated SSH, the card's address and port, direct root")
+                .as("isolated SSH, the card's address and port, the person's own login")
                 .contains(
                         "-F",
                         "/dev/null",
@@ -245,9 +248,13 @@ class OrgHostRefreshCommandTest {
                         "-p",
                         "2222")
                 .endsWith(
-                        "root@host.example.org",
-                        // A root SSH session carries pam_systemd's and sshd's names, which
-                        // porelo-host refuses: it starts with none but its own path and locale.
+                        "alice@host.example.org",
+                        // Root only through the person's sudo, never a password prompt; an SSH
+                        // session carries pam_systemd's and sshd's names and sudo keeps some,
+                        // which porelo-host refuses: it starts with none but its path and locale.
+                        "sudo",
+                        "-n",
+                        "--",
                         "env",
                         "-i",
                         "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
@@ -267,7 +274,7 @@ class OrgHostRefreshCommandTest {
         assertThat(out + err.toString()).as("no value in either answer").doesNotContain(TOKEN);
         assertThat((Map<Object, Object>) Json.parse(out.toString()))
                 .as("only handover and host answer")
-                .isEqualTo(Map.of("handedOver", true, "answer", Json.parse(STATUS)));
+                .isEqualTo(answer(true, Json.parse(STATUS), null));
         final String pin =
                 ssh.arguments().stream()
                         .filter(a -> a.startsWith("UserKnownHostsFile="))
@@ -283,6 +290,112 @@ class OrgHostRefreshCommandTest {
                         .doesNotContain(TOKEN);
             }
         }
+    }
+
+    private static Map<String, Object> answer(
+            boolean handedOver, Object answer, Map<String, String> refused) {
+        final Map<String, Object> expected = new java.util.HashMap<>();
+        expected.put("handedOver", handedOver);
+        expected.put("answer", answer);
+        expected.put("refused", refused);
+        return expected;
+    }
+
+    @Test
+    void theFirstTokenGoesInAsRootOnlyWhenNamed() {
+        assertThat(run("--json", "--first")).as(err.toString()).isZero();
+        assertThat(runner.only("porelo-host").arguments())
+                .endsWith(
+                        "root@host.example.org",
+                        "env",
+                        "-i",
+                        "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
+                        "LANG=C.UTF-8",
+                        "/usr/sbin/porelo-host",
+                        "org",
+                        "refresh")
+                .doesNotContain("sudo");
+    }
+
+    @Test
+    void aClosedRootLoginForTheFirstTokenNamesTheRefreshWithoutFirst() {
+        runner.failing(
+                "porelo-host org refresh",
+                255,
+                "root@host.example.org: Permission denied (publickey).");
+        assertThat(run("--json", "--first")).as(err.toString()).isEqualTo(77);
+        assertThat(err.toString())
+                .contains("porelo: build refused root: ssh said: ")
+                .contains("refresh build without --first")
+                .doesNotContain("porelo-host up");
+    }
+
+    @Test
+    void aPersonWhoIsNoAdminOfTheHostIsRefusedBeforeConnecting() {
+        adminOf = java.util.Set.of("another");
+        assertThat(run("--json")).as("no admin of build").isEqualTo(77);
+        assertThat(err.toString()).contains("alice is no admin of build");
+        assertThat(runner.invocations()).as("no connection, no root").isEmpty();
+    }
+
+    @Test
+    void aMachineWithoutACardIsRefusedBeforeConnecting() {
+        login = null;
+        assertThat(run("--json")).as("no login").isEqualTo(77);
+        assertThat(err.toString()).contains("is no admin of build");
+        assertThat(runner.invocations()).as("no connection, no root").isEmpty();
+    }
+
+    @Test
+    void aRefusedSudoIsSaidInSudosWordsWithoutFallingBackToRoot() {
+        runner.failing(
+                "porelo-host org refresh", 1, "sudo: I'm sorry alice. I'm afraid I can't do that");
+        assertThat(run("--json")).as(err.toString()).isEqualTo(77);
+        assertThat((Map<Object, Object>) Json.parse(out.toString()))
+                .isEqualTo(
+                        answer(
+                                false,
+                                null,
+                                Map.of(
+                                        "by",
+                                        "sudo",
+                                        "login",
+                                        "alice",
+                                        "said",
+                                        "sudo: I'm sorry alice. I'm afraid I can't do that")));
+        assertThat(err.toString())
+                .contains(
+                        "porelo: build refused root to alice: sudo said: sudo: I'm sorry alice. I'm afraid I can't do that");
+        assertThat(runner.invocations())
+                .as("one attempt, as alice, never as root")
+                .singleElement()
+                .satisfies(
+                        command ->
+                                assertThat(command.arguments())
+                                        .contains("alice@host.example.org")
+                                        .doesNotContain("root@host.example.org"));
+    }
+
+    @Test
+    void aRefusedLoginNamesTheFirstUpAndDoesNotTryRoot() {
+        runner.failing(
+                "porelo-host org refresh",
+                255,
+                "alice@host.example.org: Permission denied (publickey).");
+        assertThat(run("--json")).as(err.toString()).isEqualTo(77);
+        assertThat(((Map<?, ?>) Json.parse(out.toString())).get("refused"))
+                .isEqualTo(
+                        Map.of(
+                                "by",
+                                "ssh",
+                                "login",
+                                "alice",
+                                "said",
+                                "alice@host.example.org: Permission denied (publickey)."));
+        assertThat(err.toString())
+                .contains("porelo: build refused alice: ssh said: ")
+                .contains("run porelo-host up for build again");
+        assertThat(runner.invocations()).as("one attempt, never root").hasSize(1);
     }
 
     @Test

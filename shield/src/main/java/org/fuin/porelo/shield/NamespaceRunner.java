@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import org.fuin.porelo.wire.NoNewPrivileges;
 import org.fuin.porelo.wire.SystemProgram;
 
 /**
@@ -46,7 +47,35 @@ public final class NamespaceRunner {
                                 "--target",
                                 String.valueOf(containerPid),
                                 "--net"));
-        all.addAll(command);
+        all.addAll(NoNewPrivileges.around(command));
+        return List.copyOf(all);
+    }
+
+    /**
+     * Hardens a helper, including a recorded namespace command from an earlier start. Podman and
+     * nsenter establish the namespace first; the payload alone loses the ability to gain
+     * privileges. An unrecognized Podman command is refused rather than run with different
+     * privilege rules.
+     *
+     * @param command A helper's direct or recorded namespace command.
+     * @return The protected command.
+     */
+    public static List<String> harden(final List<String> command) {
+        if (command.isEmpty()
+                || !"podman".equals(Path.of(command.getFirst()).getFileName().toString())) {
+            return NoNewPrivileges.around(command);
+        }
+        if (command.size() < 7
+                || !"podman".equals(command.getFirst())
+                || !"unshare".equals(command.get(1))
+                || !SystemProgram.find("nsenter").toString().equals(command.get(2))
+                || !"--target".equals(command.get(3))
+                || !command.get(4).matches("[1-9][0-9]*")
+                || !"--net".equals(command.get(5))) {
+            throw new IllegalArgumentException("unrecognized helper namespace command");
+        }
+        final List<String> all = new ArrayList<>(command.subList(0, 6));
+        all.addAll(NoNewPrivileges.around(command.subList(6, command.size())));
         return List.copyOf(all);
     }
 }

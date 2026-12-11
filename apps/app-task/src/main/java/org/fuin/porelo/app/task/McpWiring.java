@@ -401,11 +401,7 @@ public final class McpWiring {
             Files.deleteIfExists(endpoint.socket());
             Files.deleteIfExists(state.resolve(OUT));
             process =
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
-                                            "porelo " + endpoint.container() + " " + HELPER,
-                                            command,
-                                            GateWiring.LIMITS))
+                    builder(endpoint.container(), command)
                             .redirectOutput(state.resolve(OUT).toFile())
                             .redirectError(
                                     ProcessBuilder.Redirect.appendTo(state.resolve(LOG).toFile()))
@@ -795,5 +791,14 @@ public final class McpWiring {
                 }
             }
         }
+    }
+
+    /** Builds this helper's protected process before any of its code executes. */
+    static ProcessBuilder builder(String container, java.util.List<String> command) {
+        return new ProcessBuilder(
+                org.fuin.porelo.core.process.Scope.around(
+                        "porelo " + container + " " + HELPER,
+                        org.fuin.porelo.wire.NoNewPrivileges.around(command),
+                        GateWiring.LIMITS));
     }
 }

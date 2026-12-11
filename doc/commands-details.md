@@ -1958,13 +1958,17 @@ A completed retry answers its receipt without inferring review from ignored opti
 
 ### org host refresh
 
-`porelo org host refresh HOST [--json]`
+`porelo org host refresh HOST [--first] [--json]`
 
-Hands the organization's forge token to `/usr/sbin/porelo-host org refresh` over direct root SSH, as root without `SUDO_USER` on the host, so the organization operator's key must be in root's `authorized_keys` there, at the address and port of the host's accepted card, trusting its host key alone. The token goes on standard input. A missing host, card, key or token, or a shut vault, refuses before SSH.
+Hands the organization's forge token to `/usr/sbin/porelo-host org refresh` over SSH as the invoking person's own login, `me.login` of `porelo org --json`, at the address and port of the host's accepted card, trusting its host key alone, and runs it as root with `sudo -n -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8`, so sudo never asks for a password and porelo-host sees no `SUDO_USER`. The token goes on standard input. A person who is not an admin of the host, or a machine without an identity card, is refused with 77 before SSH; a missing host, card, key or token, or a shut vault, refuses before SSH too.
 
-The token is the organization owner's admin token: the credential declared for git's `admin` function at the organization's instance; with none, refresh exits 69 naming the `porelo credentials declare` line. If fetching the organization would put that token in a process environment, refresh refuses and names the vault declaration to use. `--json` answers only `handedOver` and `answer`: the host's safe status object on success, otherwise `false` and `null`; diagnostics go to stderr.
+`--first` goes in as root instead, with root's own session: a freshly set up host admits no admin before its first token, since only that token adds the organization's read key, so its first refresh can only be root's. Without `--first` refresh never logs in as root, not even after a refusal.
 
-Host exits 64 (input), 65 (refused state), 69 (dependency) and 73 (file operation) keep their codes; a host without that program (127) or where it cannot run (126) is 69, naming the program and the porelo-host collection (0.5.13 or later) that installs it. A host refusing a caller that is not root (77) and SSH failure are 69; an unexpected exit or invalid answer is 70.
+A refusal is said in the refusing program's words, with exit 77: sudo's (exit 1, its last line beginning `sudo: `) as `HOST refused root to LOGIN: sudo said: <line>`, ssh's `Permission denied` (exit 255) as `HOST refused LOGIN: ssh said: <line>` with the hint that a host whose admins no follow has admitted yet takes them in porelo-host up's organization step.
+
+The token is the organization owner's admin token: the credential declared for git's `admin` function at the organization's instance; with none, refresh exits 69 naming the `porelo credentials declare` line. If fetching the organization would put that token in a process environment, refresh refuses and names the vault declaration to use. `--json` answers only `handedOver`, `answer` and `refused`: the host's safe status object on success, otherwise `false` and `null`; `refused` is `{"by": "sudo" or "ssh", "login", "said"}` for a refusal above, else `null`; diagnostics go to stderr.
+
+Host exits 64 (input), 65 (refused state), 69 (dependency) and 73 (file operation) keep their codes; a host without that program (127) or where it cannot run (126) is 69, naming the program and the porelo-host collection (0.5.13 or later) that installs it. A host refusing a caller that is not root (77) and any other SSH failure are 69; an unexpected exit or invalid answer is 70.
 
 Success confirms the host accepted the handover; its status describes the follow's result.
 

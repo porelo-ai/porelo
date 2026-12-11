@@ -146,7 +146,10 @@ class NftEgressEnforcementTest {
         assertThat(runner.only("nft").describe())
                 .isEqualTo(
                         "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " /usr/sbin/nft add element inet porelo allowed_v4 { 1.1.1.1 }");
+                                + " "
+                                + org.fuin.porelo.wire.SystemProgram.find("setpriv")
+                                + " --no-new-privs -- /usr/sbin/nft add element inet porelo"
+                                + " allowed_v4 { 1.1.1.1 }");
     }
 
     @Test
@@ -156,8 +159,10 @@ class NftEgressEnforcementTest {
         assertThat(runner.only("nft").describe())
                 .isEqualTo(
                         "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " /usr/sbin/nft delete element inet porelo allowed_v6"
-                                + " { 2606:50c0::1 }");
+                                + " "
+                                + org.fuin.porelo.wire.SystemProgram.find("setpriv")
+                                + " --no-new-privs -- /usr/sbin/nft delete element inet porelo"
+                                + " allowed_v6 { 2606:50c0::1 }");
     }
 
     @Test
@@ -265,7 +270,9 @@ class NftEgressEnforcementTest {
         assertThat(runner.only("nft").describe())
                 .isEqualTo(
                         "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " /usr/sbin/nft list ruleset");
+                                + " "
+                                + org.fuin.porelo.wire.SystemProgram.find("setpriv")
+                                + " --no-new-privs -- /usr/sbin/nft list ruleset");
     }
 
     @Test
@@ -305,7 +312,9 @@ class NftEgressEnforcementTest {
         assertThat(runner.only("nft").describe())
                 .isEqualTo(
                         "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " /usr/sbin/nft list ruleset");
+                                + " "
+                                + org.fuin.porelo.wire.SystemProgram.find("setpriv")
+                                + " --no-new-privs -- /usr/sbin/nft list ruleset");
     }
 
     @Test

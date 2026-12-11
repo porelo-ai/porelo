@@ -166,8 +166,11 @@ class InboundCheckTest {
                 .singleElement()
                 .satisfies(
                         command ->
-                                assertThat(command.arguments().subList(0, 4))
+                                assertThat(command.arguments().subList(1, 7))
+                                        .as("the filter starts without new privileges")
                                         .containsExactly(
+                                                "--no-new-privs",
+                                                "--",
                                                 filter.toString(),
                                                 "--limits",
                                                 "services=1.0,machines=1.0,polling=3.0,retries=1.0",

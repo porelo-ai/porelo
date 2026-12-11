@@ -202,9 +202,11 @@ class InboundCommentFilterTest {
                 .singleElement()
                 .satisfies(
                         command -> {
-                            assertThat(command.arguments().subList(0, 5))
-                                    .as("the factors first, then the check area")
+                            assertThat(command.arguments().subList(1, 8))
+                                    .as("without new privileges, the factors, then the check area")
                                     .containsExactly(
+                                            "--no-new-privs",
+                                            "--",
                                             FILTER.toString(),
                                             "--limits",
                                             LimitFactors.DEFAULT.line(),

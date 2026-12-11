@@ -33,6 +33,54 @@ class InstalledEcosystemTest {
     @TempDir Path directory;
 
     @Test
+    void theAdapterChildHasNoNewPrivileges() throws Exception {
+        final PrivilegeProbe result = privilegeProbe("cat /proc/self/status");
+        assertThat(result.output()).containsPattern("(?m)^NoNewPrivs:\\s+1$");
+        assertThat(result.exit()).isZero();
+    }
+
+    @Test
+    void theAdapterChildCannotUseSudo() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.isExecutable(Path.of("/usr/bin/sudo")), "sudo is not installed");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                !"root".equals(System.getProperty("user.name")),
+                "sudo refusal requires an unprivileged user");
+        final PrivilegeProbe result = privilegeProbe("/usr/bin/sudo -n true");
+        assertThat(result.output()).contains("sudo:", "no new privileges");
+        assertThat(result.exit()).isNotZero();
+    }
+
+    private record PrivilegeProbe(int exit, String output) {}
+
+    private PrivilegeProbe privilegeProbe(String input) throws Exception {
+        final Path payload = directory.resolve("privilege-probe");
+        Files.writeString(payload, "#!/bin/sh\nexec " + input + "\n");
+        Files.setPosixFilePermissions(payload, PosixFilePermissions.fromString("rwx------"));
+        final ProcessBuilder builder =
+                new ProcessBuilder(
+                        InstalledEcosystem.command(
+                                payload,
+                                directory.resolve("unused.sock"),
+                                org.fuin.porelo.wire.LimitFactors.DEFAULT));
+        assertThat(builder.command()).contains("--no-new-privs");
+        builder.environment().put("LC_ALL", "C");
+        final Process child = builder.redirectErrorStream(true).start();
+        try {
+            assertThat(child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return new PrivilegeProbe(
+                    child.exitValue(),
+                    new String(
+                            child.getInputStream().readAllBytes(),
+                            java.nio.charset.StandardCharsets.UTF_8));
+        } finally {
+            assertThat(child.destroyForcibly().waitFor(10, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("child cleaned up")
+                    .isTrue();
+        }
+    }
+
+    @Test
     void asksAPluginOverItsSocketAndHearsEveryAnswerAsItWasGiven() throws IOException {
         try (InstalledEcosystem plugin = new InstalledEcosystem(fake(), run())) {
 
@@ -315,7 +363,8 @@ class InstalledEcosystemTest {
                 InstalledEcosystem.forResolve(named("fake", DescribeOnly.class), run(), Map.of())) {
             assertThatThrownBy(() -> plugin.resolve(Path.of("/work/project"), HOME, List.of()))
                     .as(
-                            "a describe that leaves resolve out is never asked, and the function is named")
+                            "a describe that leaves resolve out is never asked, and the function is"
+                                    + " named")
                     .isInstanceOf(org.fuin.porelo.wire.adapter.FunctionNotSupported.class)
                     .hasMessageContaining("resolve");
         }
@@ -457,6 +506,9 @@ class InstalledEcosystemTest {
                                 Path.of("/run/p.sock"),
                                 org.fuin.porelo.wire.LimitFactors.parse("polling=2")))
                 .containsExactly(
+                        org.fuin.porelo.wire.SystemProgram.find("setpriv").toString(),
+                        "--no-new-privs",
+                        "--",
                         "/opt/fake",
                         "--limits",
                         "services=1.0,machines=1.0,polling=2.0,retries=1.0",
