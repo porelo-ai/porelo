@@ -148,13 +148,27 @@ public final class RunningEgress {
 
     private final PoreloContext context;
 
+    /** The task's block, which a withdrawal narrows. */
+    private final org.fuin.porelo.shield.EgressEnforcement enforcement;
+
     /**
      * Constructor with the context to act through.
      *
      * @param context Where the paths, the runtime and the project registry come from.
      */
     public RunningEgress(PoreloContext context) {
+        this(context, context.enforcement());
+    }
+
+    /**
+     * Constructor with the enforcement a withdrawal acts through.
+     *
+     * @param context The context to act through.
+     * @param enforcement The task's block.
+     */
+    RunningEgress(PoreloContext context, org.fuin.porelo.shield.EgressEnforcement enforcement) {
         this.context = context;
+        this.enforcement = enforcement;
     }
 
     /**
@@ -378,30 +392,102 @@ public final class RunningEgress {
             return new Withdrawal(Outcome.PREVIEWED, wanted, addresses.size(), false, null);
         }
 
+        // Rebuilt before anything changes: a task whose process cannot be found is refused with
+        // its records as they were. A container that stopped meanwhile has no block left to narrow.
+        final java.util.Optional<org.fuin.porelo.shield.Enforced> block;
+        final java.util.Map<String, List<org.fuin.porelo.shield.Destination>> destinations =
+                new java.util.LinkedHashMap<>();
         try {
-            unresolve(state, wanted);
+            block = enforcement.enforced(container);
             for (final String name : wanted) {
-                GrantedNames.remove(state, name);
+                destinations.put(
+                        name,
+                        org.fuin.porelo.wire.GrantedAddresses.forName(state, name).stream()
+                                .map(org.fuin.porelo.shield.Destination::host)
+                                .toList());
             }
-            new TaskState(context).save(container);
+        } catch (RuntimeException ex) {
+            return Withdrawal.refused(
+                    Outcome.FAILED, "cannot narrow " + container + ": " + ex.getMessage());
+        }
+
+        // Out of the firewall first, name by name: a name's records go only once each of its
+        // addresses is out, so a withdrawal the firewall refused keeps them, and asking again takes
+        // them out.
+        final List<String> withdrawn = new ArrayList<>();
+        String refused = null;
+        if (block.isPresent()) {
+            for (final var named : destinations.entrySet()) {
+                try {
+                    for (final org.fuin.porelo.shield.Destination destination : named.getValue()) {
+                        block.get().withdraw(destination);
+                    }
+                    withdrawn.add(named.getKey());
+                } catch (RuntimeException ex) {
+                    refused = ex.getMessage();
+                    break;
+                }
+            }
+            if (refused != null && stopped(container)) {
+                // Its container stopped under the withdrawal: it reaches nothing any more.
+                withdrawn.clear();
+                withdrawn.addAll(wanted);
+                refused = null;
+            }
+        } else {
+            withdrawn.addAll(wanted);
+        }
+
+        try {
+            if (!withdrawn.isEmpty()) {
+                unresolve(state, withdrawn);
+                for (final String name : withdrawn) {
+                    GrantedNames.remove(state, name);
+                }
+                new TaskState(context).save(container);
+            }
         } catch (IOException ex) {
             return Withdrawal.refused(
                     Outcome.FAILED, "cannot narrow " + container + ": " + ex.getMessage());
         }
 
-        final java.util.Optional<Long> pid = context.processes().pidOf(container);
-        if (pid.isPresent()) {
-            final org.fuin.porelo.shield.EgressPolicy policy =
-                    new org.fuin.porelo.shield.EgressPolicy(context.runner(), pid.get());
-            for (final String address : addresses) {
-                policy.withdraw(address);
-            }
+        if (refused != null) {
+            // An address the firewall still holds stays reachable: said, and never reported as
+            // narrowed.
+            final List<String> kept = new ArrayList<>(wanted);
+            kept.removeAll(withdrawn);
+            return Withdrawal.refused(
+                    Outcome.FAILED,
+                    "could not take the addresses of "
+                            + String.join(", ", kept)
+                            + " out of the firewall of "
+                            + container
+                            + ": "
+                            + refused
+                            + " - they stay granted, and withdrawing them again takes them out"
+                            + (withdrawn.isEmpty()
+                                    ? ""
+                                    : "; " + String.join(", ", withdrawn) + " were withdrawn"));
         }
 
         if (scope == Scope.RUN) {
             return new Withdrawal(Outcome.NARROWED, wanted, addresses.size(), false, null);
         }
         return unpersist(task, wanted, addresses.size());
+    }
+
+    /**
+     * Tells whether a task's container no longer runs, as its enforcement answers it.
+     *
+     * @param container The task's container.
+     * @return {@code true} when it does not run; {@code false} when it runs or that cannot be told.
+     */
+    private boolean stopped(String container) {
+        try {
+            return enforcement.enforced(container).isEmpty();
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 
     /**

@@ -15,6 +15,38 @@ public interface TaskProcesses {
     Optional<Long> pidOf(String container);
 
     /**
+     * Returns a running container's init process with the instant it started, the process id asked
+     * of the runtime as {@link #pidOf} asks it, and never read from a file.
+     *
+     * @param container Container name or id.
+     * @return The process, or empty if the container is not running or its process cannot be read.
+     */
+    default Optional<TaskPid> processOf(final String container) {
+        return pidOf(container)
+                .flatMap(
+                        pid ->
+                                ProcessHandle.of(pid)
+                                        .flatMap(handle -> handle.info().startInstant())
+                                        .map(started -> new TaskPid(pid, started)));
+    }
+
+    /**
+     * Tells whether a process found by {@link #processOf} is still the one it was: alive, with the
+     * start instant it had. A container that ended and a process id reused since both answer {@code
+     * false}.
+     *
+     * @param process The process as it was found.
+     * @return Whether it is still that process.
+     */
+    default boolean holds(final TaskPid process) {
+        return ProcessHandle.of(process.pid())
+                .filter(ProcessHandle::isAlive)
+                .flatMap(handle -> handle.info().startInstant())
+                .map(process.started()::equals)
+                .orElse(false);
+    }
+
+    /**
      * Lists the processes running in a container, each by the words of its command line, as the
      * host's process table shows them.
      *

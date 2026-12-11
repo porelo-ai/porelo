@@ -62,7 +62,7 @@ final class NetworkBlockCheck {
     private static final Pattern RULESET_RESOLVER =
             Pattern.compile("ip6? daddr (\\S+) meta skuid 0 udp dport 53 accept");
 
-    private final TaskNetwork network;
+    private final org.fuin.porelo.shield.EgressEnforcement enforcement;
 
     private final Path state;
 
@@ -75,19 +75,19 @@ final class NetworkBlockCheck {
     /**
      * Constructor.
      *
-     * @param network Probes the task.
+     * @param enforcement The task's block, which probes it.
      * @param state The task's state directory.
      * @param hostResolvers The resolvers this host uses.
      * @param arming Arms a rollback to run when this process ends before it is settled.
      * @param clock Times the probe's windows.
      */
     NetworkBlockCheck(
-            final TaskNetwork network,
+            final org.fuin.porelo.shield.EgressEnforcement enforcement,
             final Path state,
             final Supplier<List<String>> hostResolvers,
             final Function<Runnable, AutoCloseable> arming,
             final Clock clock) {
-        this.network = network;
+        this.enforcement = enforcement;
         this.state = state;
         this.hostResolvers = hostResolvers;
         this.arming = arming;
@@ -103,7 +103,7 @@ final class NetworkBlockCheck {
      */
     static NetworkBlockCheck of(final PoreloContext context, final String container) {
         return new NetworkBlockCheck(
-                context.runtime().network(),
+                context.enforcement(),
                 context.paths().tasks().containerState(container),
                 TaskRunner::hostResolvers,
                 Teardown::arm,
@@ -262,7 +262,7 @@ final class NetworkBlockCheck {
         try {
             final TaskNetwork.Target target = target(helpers);
             result =
-                    network.probe(
+                    enforcement.probe(
                             container,
                             target,
                             (listeners, canary) -> began.set(record(target, listeners)));
@@ -374,7 +374,7 @@ final class NetworkBlockCheck {
             final TaskNetwork.Target target, final List<TaskNetwork.Endpoint> listeners)
             throws IOException {
         final Instant from = clock.instant();
-        final Instant until = from.plus(network.deadline()).plus(SLACK);
+        final Instant until = from.plus(enforcement.deadline()).plus(SLACK);
         final List<ProbeWindows.Window> windows = new ArrayList<>();
         for (final TaskNetwork.Endpoint listener : listeners) {
             windows.add(

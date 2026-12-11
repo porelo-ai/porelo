@@ -1,0 +1,2 @@
+title: A task's network block is enforced through one interface whose nft implementation alone holds the container's process; an allow or withdrawal asks the container runtime for the process anew and refuses when it is not the one that started, and a withdrawal that cannot reach the firewall fails instead of reporting the names narrowed
+type: security

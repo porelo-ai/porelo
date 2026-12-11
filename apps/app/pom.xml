@@ -103,6 +103,14 @@
             <type>test-jar</type>
             <scope>test</scope>
         </dependency>
+        <!-- test: the network enforcement that records its calls. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-shield</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
         <!-- test: the adapter that writes its frames by hand, from the build API's tests. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>

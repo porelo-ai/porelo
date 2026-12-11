@@ -110,7 +110,7 @@ public final class CredentialWiring {
 
     /** Wraps a command so it runs in the task's network namespace; a test's runs where it is. */
     java.util.function.BiFunction<Long, java.util.List<String>, java.util.List<String>> namespace =
-            org.fuin.porelo.shield.EgressPolicy::inNamespace;
+            org.fuin.porelo.shield.NamespaceRunner::inNamespace;
 
     private void record(
             String name,

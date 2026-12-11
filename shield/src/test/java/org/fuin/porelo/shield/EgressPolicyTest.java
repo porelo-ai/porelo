@@ -8,7 +8,8 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests for {@link EgressPolicy}.
+ * Tests for {@link EgressPolicy}, the part of the nft enforcement that edits the live sets. What it
+ * refuses is refused when a {@link Destination} is made, and tested through the enforcement.
  *
  * <p>That an added element really unblocks the next attempt was verified against a running
  * container: blocked, added, open, with every other address still blocked. What is asserted here is
@@ -23,7 +24,7 @@ class EgressPolicyTest {
 
     @Test
     void theFirewallCommandUsesCheckedAbsolutePrograms() {
-        policy.allow("1.1.1.1");
+        policy.allow(Destination.host("1.1.1.1"));
         assertThat(runner.only("nft").arguments())
                 .as("PATH must not choose either program that changes the firewall")
                 .containsExactly(
@@ -45,7 +46,7 @@ class EgressPolicyTest {
     @Test
     void addsAnIpv4AddressToTheLiveSet() {
 
-        policy.allow("1.1.1.1");
+        policy.allow(Destination.host("1.1.1.1"));
 
         // Adding to the live set rather than reloading the ruleset: a reload drops conntrack state
         // and kills every connection the agent already had open.
@@ -59,7 +60,7 @@ class EgressPolicyTest {
     @Test
     void addsAnIpv6AddressToTheOtherSet() {
 
-        policy.allow("2606:50c0::1");
+        policy.allow(Destination.host("2606:50c0::1"));
 
         assertThat(runner.only("nft").describe())
                 .as("the requested address reaches the container firewall")
@@ -69,7 +70,7 @@ class EgressPolicyTest {
     @Test
     void entersTheContainersNetworkNamespace() {
 
-        policy.allow("1.1.1.1");
+        policy.allow(Destination.host("1.1.1.1"));
 
         // Without this the rule would land in the host's firewall instead of the container's.
         // 'podman unshare' is needed as well: a rootless container's namespaces belong to the
@@ -87,7 +88,7 @@ class EgressPolicyTest {
         // and it is.
         runner.failing("nft", 1, "Error: Could not process rule: File exists");
 
-        policy.allow("1.1.1.1");
+        policy.allow(Destination.host("1.1.1.1"));
     }
 
     @Test
@@ -95,33 +96,9 @@ class EgressPolicyTest {
 
         runner.failing("nft", 1, "Error: Could not process rule: No such file or directory");
 
-        assertThatThrownBy(() -> policy.allow("1.1.1.1"))
+        assertThatThrownBy(() -> policy.allow(Destination.host("1.1.1.1")))
                 .as("a failed firewall update must be reported")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("No such file or directory");
-    }
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {
-                "0.0.0.0/0",
-                "::/0",
-                "1.2.3.4 }; flush chain inet porelo output; add element inet porelo allowed_v4 { 5.6.7.8",
-                "example.org",
-                ""
-            })
-    void anythingButOneAddressIsRefusedBeforeTheFirewallSeesIt(final String address) {
-
-        // The set takes intervals, so a range opened everything, and nft reads ';' in its arguments
-        // as a next command.
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> policy.allow(address))
-                .as("an allow must not inject a firewall command")
-                .isInstanceOf(IllegalArgumentException.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> policy.withdraw(address))
-                .as("a withdrawal must not inject a firewall command")
-                .isInstanceOf(IllegalArgumentException.class);
-        org.assertj.core.api.Assertions.assertThat(runner.invocations())
-                .as("invalid addresses must not reach a process")
-                .isEmpty();
     }
 }

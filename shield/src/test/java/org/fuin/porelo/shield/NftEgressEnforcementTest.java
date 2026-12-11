@@ -1,0 +1,280 @@
+package org.fuin.porelo.shield;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.runtime.container.ProbeResult;
+import org.fuin.porelo.runtime.container.TaskNetwork;
+import org.fuin.porelo.runtime.recording.RecordingRuntime;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * Tests for {@link NftEgressEnforcement}: the interface's calls reach the firewall as the same
+ * command lines as before it existed, only through a handle rebuilt from the runtime's answer, and
+ * only while the task's process is the one that handle was made for.
+ */
+class NftEgressEnforcementTest {
+
+    private static final String CONTAINER = "porelo-uc-shell";
+
+    /** A guarded task's rules with a gate, a host service and one upstream. */
+    private static final EgressRules RULES =
+            new EgressRules(
+                    SecurityClass.GUARDED,
+                    "169.254.1.2",
+                    3000,
+                    List.of("forge.test"),
+                    List.of("192.168.1.1"),
+                    List.of("example.test"),
+                    List.of("refused.test"));
+
+    /**
+     * What {@code nft list table inet porelo} showed after loading {@link #RULES}' ruleset, in a
+     * namespace of its own ({@code unshare -rn}), with one address the resolver added since.
+     */
+    private static final String LISTED =
+            """
+            table inet porelo {
+            \tset allowed_v4 {
+            \t\ttype ipv4_addr
+            \t\tflags interval
+            \t\telements = { 203.0.113.9 }
+            \t}
+
+            \tset allowed_v6 {
+            \t\ttype ipv6_addr
+            \t\tflags interval
+            \t}
+
+            \tset allowed_ports {
+            \t\ttype inet_service
+            \t\telements = { 80, 443 }
+            \t}
+
+            \tchain output {
+            \t\ttype filter hook output priority filter; policy drop;
+            \t\tct state established,related accept
+            \t\toif "lo" accept
+            \t\tip daddr 127.0.0.0/8 accept
+            \t\tip daddr 169.254.1.2 tcp dport 3000 accept
+            \t\tip daddr 169.254.1.2 tcp dport 443 accept
+            \t\tip daddr 192.168.1.1 meta skuid 0 udp dport 53 accept
+            \t\tip daddr 192.168.1.1 meta skuid 0 tcp dport 53 accept
+            \t\tip daddr @allowed_v4 tcp dport @allowed_ports accept
+            \t\tip6 daddr @allowed_v6 tcp dport @allowed_ports accept
+            \t\tlog prefix "porelo-drop " group 1 queue-threshold 1
+            \t}
+            }
+            """;
+
+    @TempDir Path states;
+
+    private final FakeCommandRunner runner = new FakeCommandRunner();
+
+    private final RecordingRuntime runtime = new RecordingRuntime();
+
+    private NftEgressEnforcement enforcement;
+
+    @BeforeEach
+    void running() {
+        final RecordingRuntime.Task task = new RecordingRuntime.Task(CONTAINER, "c0ffee");
+        task.running = true;
+        task.pid = 4711;
+        runtime.state().tasks.put(CONTAINER, task);
+        enforcement =
+                new NftEgressEnforcement(
+                        runner, runtime, states::resolve, name -> Path.of("/usr/sbin", name));
+    }
+
+    @Test
+    void anAllowIsTheSameCommandLineAsBeforeTheInterface() {
+        handle().allow(Destination.host("1.1.1.1"));
+
+        assertThat(runner.only("nft").describe())
+                .isEqualTo(
+                        "podman unshare /usr/sbin/nsenter --target 4711 --net"
+                                + " /usr/sbin/nft add element inet porelo allowed_v4 { 1.1.1.1 }");
+    }
+
+    @Test
+    void aWithdrawalIsTheSameCommandLineAsBeforeTheInterface() {
+        handle().withdraw(Destination.host("2606:50c0::1"));
+
+        assertThat(runner.only("nft").describe())
+                .isEqualTo(
+                        "podman unshare /usr/sbin/nsenter --target 4711 --net"
+                                + " /usr/sbin/nft delete element inet porelo allowed_v6"
+                                + " { 2606:50c0::1 }");
+    }
+
+    @Test
+    void theHandleIsRebuiltFromTheRuntimesAnswerAboutTheContainer() {
+        assertThat(handle().container()).isEqualTo("c0ffee");
+        assertThat(runtime.state().asked).contains("processOf c0ffee");
+    }
+
+    @Test
+    void aRestartedContainerIsNotChangedThroughTheOldHandle() {
+        final Enforced handle = handle();
+        // The same container, started again: its process has another start instant, and may well
+        // have another process's id.
+        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+
+        assertThatThrownBy(() -> handle.allow(Destination.host("1.1.1.1")))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("not the one that started at 2026-01-01T00:00:00Z");
+        assertThat(runner.invocations()).as("nothing reached the firewall").isEmpty();
+    }
+
+    @Test
+    void aContainerThatDoesNotRunHasNoHandleAndNothingToChange() {
+        runtime.state().tasks.get(CONTAINER).running = false;
+
+        assertThat(enforcement.enforced(CONTAINER)).isEmpty();
+        assertThat(runner.invocations()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.0.0.0/0", "::/0", "1.2.3.4 }; echo marker", "example.org", ""})
+    void anythingButOneAddressIsRefusedBeforeTheFirewallSeesIt(final String address) {
+        // The sets take intervals, so a range opened everything, and nft reads ';' in its arguments
+        // as a next command.
+        final Enforced handle = handle();
+
+        assertThatThrownBy(() -> handle.allow(Destination.host(address)))
+                .as("an allow must not reach the firewall with more than one address")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> handle.withdraw(Destination.host(address)))
+                .as("a withdrawal must not reach the firewall with more than one address")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(runner.invocations()).as("invalid addresses reach no process").isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UDP 0", "TCP 443", "UDP 443"})
+    void aDestinationTheSetsCannotExpressIsRefusedAndNothingRuns(final String form) {
+        // The sets hold addresses, opened over TCP on each port the rules open: a protocol or a
+        // port of its own would be widened to that.
+        final String[] parts = form.split(" ");
+        final Destination destination =
+                new Destination(
+                        Destination.Protocol.valueOf(parts[0]),
+                        "198.51.100.7",
+                        Integer.parseInt(parts[1]));
+        final Enforced handle = handle();
+
+        assertThatThrownBy(() -> handle.allow(destination))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining(form.startsWith("UDP") ? "UDP" : "port 443");
+        assertThatThrownBy(() -> handle.withdraw(destination))
+                .isInstanceOf(EnforcementException.class);
+        assertThat(runner.invocations()).as("no nft ran").isEmpty();
+    }
+
+    @Test
+    void aProcessReplacedWhileTheFirewallChangedIsAFailedAllow() {
+        final RecordingRuntime.Task task = runtime.state().tasks.get(CONTAINER);
+        // The container is started again just as nft returns: the change may have reached the
+        // namespace of a process the handle was not made for.
+        final FakeCommandRunner restarting =
+                new FakeCommandRunner() {
+                    @Override
+                    public org.fuin.porelo.core.process.CommandResult run(
+                            final org.fuin.porelo.core.process.Command command) {
+                        final org.fuin.porelo.core.process.CommandResult result =
+                                super.run(command);
+                        task.started = Instant.parse("2026-06-01T00:00:00Z");
+                        return result;
+                    }
+                };
+        final Enforced handle =
+                new NftEgressEnforcement(
+                                restarting,
+                                runtime,
+                                states::resolve,
+                                name -> Path.of("/usr/sbin", name))
+                        .enforced(CONTAINER)
+                        .orElseThrow();
+
+        assertThatThrownBy(() -> handle.allow(Destination.host("198.51.100.7")))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("not the one that started at 2026-01-01T00:00:00Z");
+        assertThat(restarting.only("nft").describe()).contains("add element");
+    }
+
+    @Test
+    void theLoadedRulesAsNftShowsThemAreTheDecidedOnes() {
+        runner.answering("nft", LISTED);
+
+        assertThat(handle().verify(RULES))
+                .as("an address the resolver added since is no difference")
+                .isEmpty();
+        assertThat(runner.only("nft").describe())
+                .isEqualTo(
+                        "podman unshare /usr/sbin/nsenter --target 4711 --net"
+                                + " /usr/sbin/nft list ruleset");
+    }
+
+    @Test
+    void aRuleTheStartDidNotDecideOrOneMissingIsADifference() {
+        runner.answering(
+                "nft",
+                LISTED.replace(
+                                "\t\tip daddr 127.0.0.0/8 accept\n",
+                                "\t\tip daddr 127.0.0.0/8 accept\n\t\tip daddr 0.0.0.0/0 accept\n")
+                        .replace("\t\tip daddr 169.254.1.2 tcp dport 443 accept\n", ""));
+
+        assertThat(handle().verify(RULES))
+                .containsExactly(
+                        "missing: ip daddr 169.254.1.2 tcp dport 443 accept",
+                        "not decided: ip daddr 0.0.0.0/0 accept");
+    }
+
+    @Test
+    void noTableOfPorelosLoadedIsADifference() {
+        runner.answering("nft", "table inet other {\n}\n");
+
+        assertThat(handle().verify(RULES))
+                .containsExactly("no table of Porelo's is loaded in c0ffee");
+    }
+
+    @Test
+    void preparingWritesTheRulesAndTheResolverTheHooksLoad() throws Exception {
+        final Path state = Files.createDirectories(states.resolve(CONTAINER));
+
+        final EgressEnforcement.Prepared prepared = enforcement.prepare(state, RULES);
+
+        assertThat(Files.readString(prepared.rules())).isEqualTo(RULES.ruleset());
+        assertThat(prepared.resolver()).isEqualTo(state.resolve("dns.conf")).isRegularFile();
+        assertThat(runner.invocations()).as("nothing runs before the container exists").isEmpty();
+    }
+
+    @Test
+    void theProbeAndWhatWasRefusedAreTheRuntimesAndTheReadersOwn() {
+        runtime.state().probe = new ProbeResult.Open("192.0.2.1:443");
+
+        assertThat(
+                        enforcement.probe(
+                                CONTAINER,
+                                new TaskNetwork.Target(
+                                        null, null, 0, List.of("example.com"), List.of()),
+                                (listeners, canary) -> {}))
+                .isEqualTo(new ProbeResult.Open("192.0.2.1:443"));
+        assertThat(enforcement.blocked(CONTAINER))
+                .isEqualTo(states.resolve(CONTAINER).resolve("events.jsonl"));
+    }
+
+    private Enforced handle() {
+        return enforcement.enforced(CONTAINER).orElseThrow();
+    }
+}

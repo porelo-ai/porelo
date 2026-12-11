@@ -10,7 +10,8 @@ import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.wire.SystemProgram;
 
 /**
- * Changes a running container's egress policy without restarting it.
+ * Changes a running container's egress policy without restarting it: the part of {@link
+ * NftEgressEnforcement} that edits the live sets, and used by nothing else.
  *
  * <p>An allow decision has to take effect on the agent's next attempt, so the address is added to
  * the live nftables set rather than by regenerating and reloading the ruleset. Reloading would drop
@@ -19,7 +20,7 @@ import org.fuin.porelo.wire.SystemProgram;
  * <p>Only ever adds to the allow sets. There is no method here that opens the chain policy, and
  * there should not be: everything this class can do widens access by exactly one address.
  */
-public class EgressPolicy {
+final class EgressPolicy {
 
     /** What nft says about an element that is not in the set. */
     private static final String NOT_THERE = "No such file or directory";
@@ -39,7 +40,7 @@ public class EgressPolicy {
      * @param runner Runs external programs.
      * @param containerPid Host process id of the container's init process.
      */
-    public EgressPolicy(CommandRunner runner, long containerPid) {
+    EgressPolicy(CommandRunner runner, long containerPid) {
         this(runner, containerPid, SystemProgram::find);
     }
 
@@ -57,11 +58,11 @@ public class EgressPolicy {
      * kept running re-applies every decision it recorded, which would otherwise report each one as
      * an allow that did not take effect.
      *
-     * @param address IPv4 or IPv6 address.
+     * @param destination One address, parsed when it was made.
      */
-    public void allow(String address) {
-        address = literal(address);
-        final String set = address.contains(":") ? "allowed_v6" : "allowed_v4";
+    void allow(Destination destination) {
+        final String address = destination.address();
+        final String set = destination.v6() ? "allowed_v6" : "allowed_v4";
         final CommandResult result =
                 runner.run(
                         Command.of(
@@ -90,11 +91,11 @@ public class EgressPolicy {
      * <p>An address that is not in the set is the outcome asked for, not a failure: two withdrawals
      * of the same name, or a name whose address was never reached, both arrive here.
      *
-     * @param address IPv4 or IPv6 address.
+     * @param destination One address, parsed when it was made.
      */
-    public void withdraw(String address) {
-        address = literal(address);
-        final String set = address.contains(":") ? "allowed_v6" : "allowed_v4";
+    void withdraw(Destination destination) {
+        final String address = destination.address();
+        final String set = destination.v6() ? "allowed_v6" : "allowed_v4";
         final CommandResult result =
                 runner.run(
                         Command.of(
@@ -112,75 +113,19 @@ public class EgressPolicy {
     }
 
     /**
-     * Returns one address as nft reads it, refusing anything else.
-     *
-     * <p>The sets take intervals, so a range would open all of it; and nft reads a ';' in its
-     * arguments as the next command. One literal address - parsed, never resolved - is the only
-     * thing this widens by.
-     *
-     * @param address What was asked for.
-     * @return The address, as it was given.
-     * @throws IllegalArgumentException If it is not exactly one IPv4 or IPv6 address.
-     */
-    private static String literal(final String address) {
-        try {
-            java.net.InetAddress.ofLiteral(address.strip());
-            return address.strip();
-        } catch (final IllegalArgumentException ex) {
-            throw new IllegalArgumentException(
-                    "'"
-                            + address
-                            + "' is not one address; only a single IPv4 or IPv6"
-                            + " address can be allowed or withdrawn",
-                    ex);
-        }
-    }
-
-    /**
      * Returns the addresses currently allowed.
      *
      * @param set Set name, {@code allowed_v4} or {@code allowed_v6}.
      * @return Raw output of {@code nft list set}.
      */
-    public String list(String set) {
+    String list(String set) {
         return runner.runOrFail(Command.of(nsenter("nft", "list", "set", "inet", "porelo", set)))
                 .standardOutput();
-    }
-
-    /**
-     * Returns the command that runs the given program inside the container's network namespace.
-     *
-     * <p>{@code podman unshare} first, because a rootless container's namespaces belong to the
-     * operator's user namespace and {@code nsenter} cannot join them from outside it. {@code setns}
-     * is per-thread and the JVM gives no control over which thread runs what, so a child process is
-     * the only reliable way in either case.
-     *
-     * @param command Program and arguments to run inside the namespace.
-     * @param containerPid Host process id of the container's init process.
-     * @return Full argument list.
-     */
-    public static List<String> inNamespace(long containerPid, List<String> command) {
-        return inNamespace(containerPid, command, SystemProgram::find);
-    }
-
-    static List<String> inNamespace(
-            long containerPid, List<String> command, Function<String, Path> programs) {
-        final List<String> all =
-                new ArrayList<>(
-                        List.of(
-                                "podman",
-                                "unshare",
-                                programs.apply("nsenter").toString(),
-                                "--target",
-                                String.valueOf(containerPid),
-                                "--net"));
-        all.addAll(command);
-        return List.copyOf(all);
     }
 
     private List<String> nsenter(String... command) {
         final List<String> resolved = new ArrayList<>(List.of(command));
         resolved.set(0, programs.apply(command[0]).toString());
-        return inNamespace(containerPid, resolved, programs);
+        return NamespaceRunner.inNamespace(containerPid, resolved, programs);
     }
 }

@@ -86,8 +86,12 @@ public final class ClearanceWiring {
                                 project,
                                 "--task",
                                 task,
+                                // The reader's and the end's: the firewall is changed through
+                                // the container, whose process is asked of the runtime anew.
                                 "--pid",
                                 String.valueOf(pid),
+                                "--container",
+                                container,
                                 "--events",
                                 state.resolve(org.fuin.porelo.wire.ReaderEvents.FILE).toString(),
                                 "--socket",

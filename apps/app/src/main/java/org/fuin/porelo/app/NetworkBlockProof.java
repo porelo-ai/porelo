@@ -26,7 +26,8 @@ import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.shield.DnsPolicy;
-import org.fuin.porelo.shield.NftRuleset;
+import org.fuin.porelo.shield.EgressEnforcement;
+import org.fuin.porelo.shield.EgressRules;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
@@ -287,7 +288,7 @@ final class NetworkBlockProof {
         throwaway.recorded();
         runtime.containers().start(throwaway.container());
         final ProbeResult result =
-                runtime.network()
+                context.enforcement()
                         .probe(
                                 throwaway.container(),
                                 new TaskNetwork.Target(
@@ -325,18 +326,22 @@ final class NetworkBlockProof {
             final Path state, final String host, final int gatePort, final List<String> upstreams)
             throws IOException {
         Directories.create(state);
-        final NftRuleset rules =
-                new NftRuleset(SecurityClass.GUARDED).gate(host, gatePort).localV4("127.0.0.0/8");
-        final DnsPolicy dns = new DnsPolicy(SecurityClass.GUARDED);
-        for (final String upstream : upstreams) {
-            rules.resolver(upstream);
-            dns.upstream(upstream);
-        }
-        final Path ruleset = state.resolve("ruleset.nft");
-        Files.writeString(ruleset, rules.render(), StandardCharsets.UTF_8);
+        final EgressEnforcement.Prepared prepared =
+                context.enforcement()
+                        .prepare(
+                                state,
+                                new EgressRules(
+                                        SecurityClass.GUARDED,
+                                        host,
+                                        gatePort,
+                                        List.of(),
+                                        upstreams,
+                                        List.of(),
+                                        List.of()));
+        final Path ruleset = prepared.rules();
         Files.writeString(
                 state.resolve(TaskRunner.HOST_ADDRESS_FILE), host, StandardCharsets.UTF_8);
-        final Path dnsConfig = dns.writeTo(state.resolve("dns.conf"));
+        final Path dnsConfig = prepared.resolver();
         final Path sidecar = state.resolve("sidecar.json");
         new Sidecar(
                         Sidecar.VERSION,

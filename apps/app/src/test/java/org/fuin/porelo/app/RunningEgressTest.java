@@ -290,7 +290,8 @@ class RunningEgressTest {
         org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
         org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.8");
         org.fuin.porelo.wire.GrantedAddresses.add(state, "other.test", "198.51.100.1");
-        runner.answering("inspect", "4242\n");
+        // A live process: the firewall is changed only while the task's process is the one found.
+        runner.answering("inspect", ProcessHandle.current().pid() + "\n");
 
         final RunningEgress.Withdrawal taken = narrow(context, "example.test");
 
@@ -323,7 +324,8 @@ class RunningEgressTest {
                         false);
         org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
         org.fuin.porelo.wire.GrantedAddresses.add(state, "api.example.test", "203.0.113.9");
-        runner.answering("inspect", "4242\n");
+        // A live process: the firewall is changed only while the task's process is the one found.
+        runner.answering("inspect", ProcessHandle.current().pid() + "\n");
 
         final RunningEgress.Withdrawal taken = narrow(context, "example.test");
 

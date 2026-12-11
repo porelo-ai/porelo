@@ -8,12 +8,10 @@ import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.Terminal;
-import org.fuin.porelo.shield.NftRuleset;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
@@ -228,30 +226,28 @@ public class TaskRunner {
                     wiring.gateAddress(), "declared host services require the gate's address");
         }
 
-        // No class opens a port to the upstream: an online task's remote is its gate, like a
-        // guarded one's, and only the host reaches the upstream.
-        final Path ruleset = state.resolve("ruleset.nft");
-        Files.writeString(
-                ruleset,
-                rulesetFor(
-                        project,
-                        hostResolvers(),
-                        wiring.gateAddress(),
-                        wiring.gatePort(),
-                        hostServices),
-                StandardCharsets.UTF_8);
+        // Written before the container is created: the hooks load the rules and start the resolver
+        // while the container is coming up.
+        final org.fuin.porelo.shield.EgressEnforcement.Prepared prepared =
+                new org.fuin.porelo.shield.NftEgressEnforcement(
+                                commands, podman, paths.tasks()::containerState)
+                        .prepare(
+                                state,
+                                new org.fuin.porelo.shield.EgressRules(
+                                        project.securityClass(),
+                                        wiring.gateAddress(),
+                                        wiring.gatePort(),
+                                        hostServices,
+                                        hostResolvers(),
+                                        allowedDomains,
+                                        refused));
+        final Path ruleset = prepared.rules();
         out.println("policy    " + ruleset);
         if (wiring.gateAddress() != null) {
             Files.writeString(
                     state.resolve(HOST_ADDRESS_FILE), wiring.gateAddress(), StandardCharsets.UTF_8);
         }
-
-        // Written before the container is created, like the ruleset: the supervisor hook reads it
-        // while the container is coming up.
-        final Path dnsConfig = state.resolve("dns.conf");
-        final org.fuin.porelo.shield.DnsPolicy dns =
-                dnsPolicyFor(project, allowedDomains, hostServices, wiring.gateAddress());
-        dns.writeTo(dnsConfig);
+        final Path dnsConfig = prepared.resolver();
         out.println(
                 "resolver  "
                         + dnsConfig
@@ -519,33 +515,6 @@ public class TaskRunner {
         refused = java.util.List.copyOf(names);
     }
 
-    private org.fuin.porelo.shield.DnsPolicy dnsPolicyFor(
-            Project project,
-            java.util.List<String> allowedDomains,
-            List<String> hostServices,
-            @Nullable String gateAddress) {
-        final org.fuin.porelo.shield.DnsPolicy policy =
-                new org.fuin.porelo.shield.DnsPolicy(project.securityClass());
-        // Refused first in the reading, though the order does not decide it: dnsmasq takes the
-        // longest match, so a refused name wins over any allowance of it or of its parent.
-        refused.forEach(policy::refuse);
-        // Every allowed domain, not just the upstream. Resolving a name and being allowed to reach
-        // it are the same decision: a domain that resolves but is then dropped produces a clearance
-        // prompt for a host the definition already declared, which is a prompt about nothing. The
-        // prompt is for what an agent reached for that nobody declared.
-        allowedDomains.forEach(policy::autoAllow);
-        // The upstream resolvers the host itself uses. Anything the policy does not allow is
-        // NXDOMAIN before it ever reaches them.
-        hostResolvers().forEach(policy::upstream);
-        for (final String name : hostServices) {
-            policy.hostService(
-                    name,
-                    java.util.Objects.requireNonNull(
-                            gateAddress, "declared host services require the gate's address"));
-        }
-        return policy;
-    }
-
     /**
      * Returns the resolvers the host uses, so allowed queries go somewhere real.
      *
@@ -568,32 +537,6 @@ public class TaskRunner {
             // Fall through to the default below.
         }
         return found.isEmpty() ? java.util.List.of("8.8.8.8") : found;
-    }
-
-    private String rulesetFor(
-            Project project,
-            java.util.List<String> upstreamResolvers,
-            @Nullable String gateAddress,
-            int gatePort,
-            List<String> hostServices) {
-        final NftRuleset ruleset = new NftRuleset(project.securityClass());
-        if (gateAddress != null) {
-            // Before the security-class check on purpose: the gate is on this machine, and an
-            // offline project still has to be able to commit.
-            ruleset.gate(gateAddress, gatePort);
-            if (!hostServices.isEmpty()) {
-                ruleset.hostService(gateAddress);
-            }
-        }
-        if (project.securityClass() != SecurityClass.OFFLINE) {
-            ruleset.localV4("127.0.0.0/8");
-            // The resolver runs INSIDE this namespace, so its own upstream queries are subject to
-            // this ruleset. Without these rules dnsmasq answers every query with REFUSED and the
-            // container looks like it has no network at all - which is what happened the first time
-            // this was wired up.
-            upstreamResolvers.forEach(ruleset::resolver);
-        }
-        return ruleset.render();
     }
 
     /**

@@ -126,6 +126,9 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** The host's process id of its init process while it runs. */
         public long pid = 4242;
 
+        /** When its init process started; a restarted container has another. */
+        public java.time.Instant started = java.time.Instant.parse("2026-01-01T00:00:00Z");
+
         /** Its processes while it runs, each by the words of its command line. */
         public final List<List<String>> processes = new ArrayList<>();
 

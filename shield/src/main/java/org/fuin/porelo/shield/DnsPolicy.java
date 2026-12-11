@@ -340,7 +340,7 @@ public class DnsPolicy {
 
     static List<String> command(
             long containerPid, String configFile, Function<String, Path> programs) {
-        return EgressPolicy.inNamespace(
+        return NamespaceRunner.inNamespace(
                 containerPid,
                 // By a fixed path, as nsenter: a dnsmasq first on PATH would decide what the task's
                 // names resolve to.

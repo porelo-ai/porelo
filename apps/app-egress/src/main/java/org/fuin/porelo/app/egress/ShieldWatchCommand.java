@@ -22,9 +22,7 @@ import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.clearance.Decision;
 import org.fuin.porelo.clearance.DesktopPrompt;
 import org.fuin.porelo.clearance.Verdict;
-import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.shield.BlockedConnection;
-import org.fuin.porelo.shield.EgressPolicy;
 import org.fuin.porelo.shield.NftRuleset;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -84,6 +82,14 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             required = true,
             description = "Host process id of the container's init process.")
     private long containerPid;
+
+    @Option(
+            names = "--container",
+            paramLabel = "<name>",
+            description =
+                    "The task's container, whose block an allow changes. Without it an allow is"
+                            + " decided but not applied, and said so.")
+    private @Nullable String container;
 
     @Option(
             names = "--group",
@@ -153,13 +159,53 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
 
     @Spec private CommandSpec spec;
 
+    /** The task's block, where a test hands one; otherwise the machine's. */
+    private org.fuin.porelo.shield.@Nullable EgressEnforcement enforcement;
+
+    /**
+     * Acts on a task's block through the given enforcement instead of the machine's.
+     *
+     * @param enforcement The enforcement.
+     * @return This command.
+     */
+    ShieldWatchCommand enforcedBy(final org.fuin.porelo.shield.EgressEnforcement enforcement) {
+        this.enforcement = enforcement;
+        return this;
+    }
+
+    /**
+     * Lets the task reach one address more, through a handle rebuilt from the runtime's answer
+     * about its container: the process id this watcher was started with is its reader's, never the
+     * firewall's.
+     *
+     * @param address The address decided.
+     * @return What was allowed, its address as the firewall holds it.
+     * @throws RuntimeException If it is not one address, or the change did not take effect.
+     */
+    private org.fuin.porelo.shield.Destination allow(final String address) {
+        final org.fuin.porelo.shield.Destination destination =
+                org.fuin.porelo.shield.Destination.host(address);
+        final String task = container;
+        if (task == null) {
+            throw new org.fuin.porelo.shield.EnforcementException(
+                    "this watcher was not told its task's container");
+        }
+        final org.fuin.porelo.shield.EgressEnforcement by =
+                enforcement == null ? context.enforcement() : enforcement;
+        by.enforced(task)
+                .orElseThrow(
+                        () ->
+                                new org.fuin.porelo.shield.EnforcementException(
+                                        task + " is not running"))
+                .allow(destination);
+        return destination;
+    }
+
     @Override
     public Integer call() {
 
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
-
-        final EgressPolicy policy = new EgressPolicy(new ProcessCommandRunner(), containerPid);
 
         Process reader = null;
         try (AutoCloseable prompt = prompt()) {
@@ -199,7 +245,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                             },
                             (address, name) -> {
                                 try {
-                                    policy.allow(address);
+                                    final String allowed = allow(address).address();
                                     // Written down at the one moment both are known. Resolving the
                                     // name again later to find out what to withdraw was rejected: a
                                     // CDN, GeoDNS or plain round-robin answers Porelo and the
@@ -208,7 +254,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                                     if (name != null) {
                                         try {
                                             org.fuin.porelo.wire.GrantedAddresses.add(
-                                                    socketDirectory(), name, address);
+                                                    socketDirectory(), name, allowed);
                                         } catch (java.io.IOException ex) {
                                             // NOT the same failure as the allow not taking effect,
                                             // and it must not borrow that sentence: the host IS
@@ -721,7 +767,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                         .orElseThrow(
                                 () -> new IOException("Cannot determine the path of this binary"));
         final List<String> command =
-                EgressPolicy.inNamespace(
+                org.fuin.porelo.shield.NamespaceRunner.inNamespace(
                         containerPid,
                         List.of(
                                 self,

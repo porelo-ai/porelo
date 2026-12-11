@@ -19,10 +19,10 @@ import org.fuin.porelo.core.project.SecurityClass;
  *
  * <p><strong>A name in the allow set opens web ports, not the host.</strong> Addresses reach the
  * allow sets from two places that both name a <em>host</em> and never a port: the resolver, which
- * adds each answer as it answers, and {@link EgressPolicy}, which adds one address when an operator
- * approves it. Accepting every port to those addresses would grant far more than either caller
- * meant - notably git over ssh, which would let an agent push straight past the gate. The ports are
- * therefore matched explicitly, the way the gate and resolver rules already do.
+ * adds each answer as it answers, and {@link NftEgressEnforcement}, which adds one address when an
+ * operator approves it. Accepting every port to those addresses would grant far more than either
+ * caller meant - notably git over ssh, which would let an agent push straight past the gate. The
+ * ports are therefore matched explicitly, the way the gate and resolver rules already do.
  */
 public class NftRuleset {
 

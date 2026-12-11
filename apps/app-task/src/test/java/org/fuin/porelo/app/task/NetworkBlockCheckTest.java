@@ -17,6 +17,7 @@ import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.shield.ProbeWindows;
+import org.fuin.porelo.shield.recording.RecordingEnforcement;
 import org.fuin.porelo.wire.GrantedNames;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,6 +59,9 @@ class NetworkBlockCheckTest {
     }
 
     private final AtomicInteger rolledBack = new AtomicInteger();
+
+    /** The task's block, which records each call and answers what a test chose. */
+    private final RecordingEnforcement enforcement = new RecordingEnforcement(Path.of("states"));
 
     private final List<Runnable> hooks = new ArrayList<>();
 
@@ -365,15 +369,32 @@ class NetworkBlockCheckTest {
                 .doesNotContain("example.com", "example.net", "example.org");
     }
 
+    @Test
+    void theStepProbesThroughTheEnforcementAndAnswersWhatItChose() {
+        enforcement.probe = new ProbeResult.Open("192.0.2.7:443");
+
+        final NetworkBlockCheck.Checked checked =
+                checker(null).check(CONTAINER, GATED, rolledBack::incrementAndGet);
+
+        assertThat(enforcement.calls)
+                .as("the probe is the enforcement's, asked once for this task")
+                .containsExactly("probe " + CONTAINER);
+        assertThat(checked)
+                .isInstanceOfSatisfying(
+                        NetworkBlockCheck.Checked.Refused.class,
+                        refused ->
+                                assertThat(refused.line())
+                                        .contains("does not hold", "192.0.2.7:443"));
+    }
+
     private NetworkBlockCheck.Checked check(final TaskNetwork network) {
         return checker(network).check(CONTAINER, GATED, rolledBack::incrementAndGet);
     }
 
     private NetworkBlockCheck checker(final TaskNetwork network) {
+        enforcement.probing = network;
         return new NetworkBlockCheck(
-                network == null
-                        ? (container, target, listening) -> new ProbeResult.Holds()
-                        : network,
+                enforcement,
                 state,
                 () -> List.of("10.89.0.1"),
                 action -> {

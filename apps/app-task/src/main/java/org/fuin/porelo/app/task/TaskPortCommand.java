@@ -414,7 +414,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
                 // ends, the half in the task reads its end and goes too.
                 started =
                         new ProcessBuilder(
-                                        org.fuin.porelo.shield.EgressPolicy.inNamespace(
+                                        org.fuin.porelo.shield.NamespaceRunner.inNamespace(
                                                 containerPid, relay))
                                 .redirectErrorStream(true)
                                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()))
