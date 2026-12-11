@@ -29,6 +29,7 @@ class UsageReadingTest {
                         "{\"model\":\"asked\"}".getBytes(StandardCharsets.UTF_8),
                         false,
                         with,
+                        java.util.List.of(),
                         logs::add);
         reading.start(stream, 200);
         return reading;
@@ -160,7 +161,14 @@ class UsageReadingTest {
         final byte[] big = new byte[UsageReading.CALL_LIMIT];
         java.util.Arrays.fill(big, (byte) 'x');
         final UsageReading reading =
-                new UsageReading("test-adapter", "/v1/example", big, false, reader, logs::add);
+                new UsageReading(
+                        "test-adapter",
+                        "/v1/example",
+                        big,
+                        false,
+                        reader,
+                        java.util.List.of(),
+                        logs::add);
         reading.start(false, 200);
         feed(reading, "usage- input=3 output=4");
 
@@ -203,7 +211,7 @@ class UsageReadingTest {
         final UsageReading reading =
                 reading(
                         false,
-                        (target, request, stream, events) -> {
+                        (target, request, stream, events, status, headers) -> {
                             throw new IllegalStateException("PRIVATE_ANSWER_TEXT");
                         });
         feed(reading, "usage- input=3");
@@ -218,7 +226,7 @@ class UsageReadingTest {
 
     @Test
     void anAdapterThatReadsNothingOrIsAbsentLeavesUsageUnknown() {
-        final UsageReading none = reading(false, (t, r, s, e) -> null);
+        final UsageReading none = reading(false, (t, r, s, e, c, h) -> null);
         feed(none, "usage- input=3");
         assertThat(none.finish(null).get("input")).isNull();
 
@@ -289,8 +297,10 @@ class UsageReadingTest {
                         Map.of(),
                         "stop",
                         true,
-                        false);
-        final UsageReading reading = reading(false, (t, r, s, e) -> answer);
+                        false,
+                        null,
+                        null);
+        final UsageReading reading = reading(false, (t, r, s, e, c, h) -> answer);
         feed(reading, "{}");
 
         final var line = reading.finish(null);
@@ -305,5 +315,35 @@ class UsageReadingTest {
                 .containsEntry("reasoning", 5L)
                 .containsEntry("tools", Map.of("t", 2L))
                 .containsEntry("finish_reason", "stop");
+    }
+
+    @Test
+    void onlyTheDeclaredHeadersAndTheStatusReachTheAdapter() {
+        final java.util.List<String> seen = new ArrayList<>();
+        final UsageReading reading =
+                new UsageReading(
+                        "test-adapter",
+                        "/v1/example",
+                        new byte[0],
+                        false,
+                        (target, request, stream, events, status, headers) -> {
+                            seen.add(status + " " + new java.util.TreeMap<>(headers));
+                            return null;
+                        },
+                        List.of("retry-after", "x-limit-reset"),
+                        logs::add);
+        reading.start(false, 429);
+        reading.headers(
+                java.util.Map.of(
+                        "Retry-After", List.of("30"),
+                        "authorization", List.of("Bearer secret-marker"),
+                        "set-cookie", List.of("session=secret-marker"),
+                        "x-other", List.of("other")));
+        feed(reading, "{}");
+        reading.finish(null);
+
+        assertThat(seen)
+                .as("the status as the provider sent it, and of the headers only the declared one")
+                .containsExactly("429 {retry-after=30}");
     }
 }

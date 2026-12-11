@@ -26,13 +26,23 @@ class StubAgentTest {
                         "/v1/stub-answers",
                         "{}",
                         true,
-                        List.of("data: hello", "data: stub-usage input=12 output=34"));
+                        List.of("data: hello", "data: stub-usage input=12 output=34"),
+                        200,
+                        java.util.Map.of());
 
         assertThat(usage).isNotNull();
         assertThat(usage.input()).isEqualTo(12L);
         assertThat(usage.output()).isEqualTo(34L);
         assertThat(usage.reported()).containsExactly("input", "output");
-        assertThat(agent.readUsage("/v1/stub-answers", "{}", false, List.of("{}"))).isNull();
+        assertThat(
+                        agent.readUsage(
+                                "/v1/stub-answers",
+                                "{}",
+                                false,
+                                List.of("{}"),
+                                200,
+                                java.util.Map.of()))
+                .isNull();
     }
 
     @Test
@@ -1034,5 +1044,32 @@ class StubAgentTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> StubAgent.findings("SIGNED_IN"))
                 .as("rather than reporting less")
                 .isInstanceOf(org.fuin.porelo.agent.api.AgentException.class);
+    }
+
+    @Test
+    void theStubReadsAMarkedLimitOnlyFromA429() {
+        final var limit =
+                agent.readUsage(
+                        "/v1/stub-answers",
+                        "{}",
+                        false,
+                        List.of("{\"error\":\"stub-limit reached resets=2026-12-11T07:00:00Z\"}"),
+                        429,
+                        java.util.Map.of());
+
+        assertThat(limit).isNotNull();
+        assertThat(limit.limitReached()).isTrue();
+        assertThat(limit.limitResets()).isEqualTo("2026-12-11T07:00:00Z");
+        assertThat(limit.error()).isTrue();
+        assertThat(
+                        agent.readUsage(
+                                "/v1/stub-answers",
+                                "{}",
+                                false,
+                                List.of("{\"text\":\"stub-limit reached\"}"),
+                                200,
+                                java.util.Map.of()))
+                .as("generated text that says so on a 200 is no limit")
+                .isNull();
     }
 }

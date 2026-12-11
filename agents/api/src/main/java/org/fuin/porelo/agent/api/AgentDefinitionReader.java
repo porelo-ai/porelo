@@ -169,7 +169,7 @@ public final class AgentDefinitionReader {
         if (!(root.get("usage") instanceof Map<?, ?> section)) {
             throw new AgentException(origin + ": usage must be a mapping");
         }
-        only(section, List.of("paths", "rewrite"), origin, "usage");
+        only(section, List.of("paths", "rewrite", "headers"), origin, "usage");
         final List<String> paths = texts(section.get("paths"), origin, "usage.paths");
         final List<UsageRewrite> rewrites = new ArrayList<>();
         final Object declared = section.get("rewrite");
@@ -213,7 +213,12 @@ public final class AgentDefinitionReader {
             }
         }
         try {
-            return new UsageDeclaration(paths, rewrites);
+            return new UsageDeclaration(
+                    paths,
+                    rewrites,
+                    section.get("headers") == null
+                            ? List.of()
+                            : texts(section.get("headers"), origin, "usage.headers"));
         } catch (AgentException refused) {
             throw new AgentException(origin + ": " + refused.getMessage());
         }

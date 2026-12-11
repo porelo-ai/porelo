@@ -36,7 +36,12 @@ final class UsageAdapter implements AutoCloseable {
 
         /** Asks the adapter to read one answer. */
         @Nullable AnswerUsage read(
-                String target, String request, boolean stream, List<String> events);
+                String target,
+                String request,
+                boolean stream,
+                List<String> events,
+                int status,
+                java.util.Map<String, String> headers);
 
         @Override
         void close();
@@ -141,8 +146,13 @@ final class UsageAdapter implements AutoCloseable {
 
                     @Override
                     public @Nullable AnswerUsage read(
-                            String target, String request, boolean stream, List<String> events) {
-                        return agent.readUsage(target, request, stream, events);
+                            String target,
+                            String request,
+                            boolean stream,
+                            List<String> events,
+                            int status,
+                            java.util.Map<String, String> headers) {
+                        return agent.readUsage(target, request, stream, events, status, headers);
                     }
 
                     @Override

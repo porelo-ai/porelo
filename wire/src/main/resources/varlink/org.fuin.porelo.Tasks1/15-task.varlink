@@ -619,8 +619,31 @@ type Log (
 # attached is refused StartsHeld while one stands. Absent where it was not read; an empty list is none.
 # restartedAt is when the host last started, ISO-8601 UTC, read once per porelod process; absent where it
 # cannot be read.
+# usageReached names each agent and provider whose usage limit an answer said is reached, for one of the
+# account's credentials; an empty list is none, as a fresh account answers. Absent only when the account's
+# records exist but cannot be read; a caller then takes every agent as reached.
+# deputy says whether the account's deputy runs; NONE while the account has none.
 # x-mcp: true
-method List() -> (tasks: []Task, unrecognized: []string, startsHeld: ?[]StartsHold, restartedAt: ?string)
+method List() -> (tasks: []Task, unrecognized: []string, startsHeld: ?[]StartsHold, restartedAt: ?string, usageReached: ?[]UsageLimit, deputy: ?Deputy)
+
+# An agent's usage limit, reached for one of the account's credentials with a provider. agent and provider are
+# their names; since is when an answer first said so, until when the provider said it resets, both ISO-8601 UTC.
+# until is absent where the provider named no time (a spent paid balance among them): the entry then ends after
+# a fixed hour, and the next answer that is still limited records it again. Cleared by a positive answer of the
+# same agent, provider, credential and model.
+type UsageLimit (
+  agent: string,
+  provider: string,
+  since: string,
+  until: ?string
+)
+
+# The account's deputy. state is NONE (the account has none), LIVE (its task runs) or DOWN (it has one and its
+# task does not run); task names the deputy's task where state is LIVE or DOWN.
+type Deputy (
+  state: string,
+  task: ?string
+)
 
 # One thing that keeps the account's unattended starts back. kind is restart, after a restart of the host
 # until the person says Go on; emergency, after an emergency stop (Panic) until the person lifts it; host,
@@ -791,9 +814,10 @@ method VerifySignature(service: string, project: string, bytes: string, signatur
 # in state is deliberately not a change: it moves on its own, and a view that redrew for it
 # would redraw every second forever.
 #
-# startsHeld and restartedAt as List answers them; a hold set or lifted is a change.
+# startsHeld, restartedAt, usageReached and deputy as List answers them; a hold set or lifted, a limit
+# recorded, cleared or ended and a change of the deputy's state are each a change.
 # x-mcp: true
-method Watch() -> (tasks: []Task, unrecognized: []string, startsHeld: ?[]StartsHold, restartedAt: ?string)
+method Watch() -> (tasks: []Task, unrecognized: []string, startsHeld: ?[]StartsHold, restartedAt: ?string, usageReached: ?[]UsageLimit, deputy: ?Deputy)
 
 # The purposes a credential may serve: "git" and "any". "git" is the only one anything reads
 # today; a record with another is kept and used by nothing. When a second consumer appears it will

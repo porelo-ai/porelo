@@ -159,6 +159,7 @@ usage:                        # optional; the requests porelo observes for usage
     - path_suffix: /v1/example             # one of paths
       when_stream: true                    # only a request whose body says "stream": true
       set: {options.include_usage: true}   # dot-separated object keys, any JSON value
+  headers: [retry-after]                   # response headers read-usage receives; none that carries a credential
 
 provider:
   token_env:
@@ -220,6 +221,25 @@ created); a request that holds every value already, whose body is no JSON object
 came. Each `path_suffix` is one of `paths`. An agent without the section has no request observed. An agent written in
 Java may declare it in code with `YamlAgent(String name, UsageDeclaration usage)` instead, never in both: a file with
 the section beside a Java declaration is refused at load, naming the agent. Over the agent API the field is `usage`.
+
+**`read-usage` also tells Porelo that a usage limit is reached.** The call carries the answer's HTTP status as the
+provider sent it (a 429 stays 429 where Porelo withheld the body) and the response headers `usage.headers` names, by
+lower-case name; no other header reaches the adapter. A header that can carry a credential or a session is refused
+when the definition is read: `authorization`, `proxy-authorization`, `cookie`, `set-cookie`, `x-api-key` and any name
+ending in `-key` or `-token`; at most 16 names. The adapter answers `limitReached` true when the answer says the
+agent's limit for this credential is reached, told by the status, the declared headers and the error object only,
+never by generated text, and `limitResets` with the reset time, ISO-8601 in UTC ending in `Z`, where the provider names
+one; a spent paid balance (a 402, `insufficient_quota`) counts as reached and names no reset. It never answers
+`limitReached` false: an answer that says nothing of a limit leaves it absent.
+
+Porelo keeps each limit in the account's state (`usage-limits/` under its state directory), one record per agent,
+provider and credential, named by a digest of the three, holding the names, the model asked, since and until and
+nothing of the answer. A limit stands until its reset, capped at eight days, or for an hour where none was named; an
+answer still limited after that records it again. Only a positive answer clears it before: status 2xx, read whole,
+complete and without an error, of the same agent, provider, credential and model, begun after the limit was written,
+so a late success never clears a newer limit. `porelo` List and Watch name the agents and providers whose limit
+stands as `usageReached`, empty on a fresh account and absent only when the records cannot be read; an agent whose
+describe leaves out `read-usage` (`porelo agents --verbose` shows its functions) never reports a limit.
 
 **`models` is the agent's own menu, keyed by provider.** Each provider names a non-empty list of
 `{id, name}` entries, preserving provider and model order. Provider names follow the provider definition's name
@@ -554,7 +574,7 @@ constants are `AgentContracts.AGENT` in the agent API. `<agent> describe` prints
 | `tool-events` | no | `toolEvents(String)` |
 | `image-layer` | no | `imageLayer()` |
 | `headless` | no | `headless()` |
-| `read-usage` | no | `readUsage(String, String, boolean, List<String>)` |
+| `read-usage` | no | `readUsage(String, String, boolean, List<String>, int, Map<String, String>)` |
 
 An agent states its describe in `describe()`; no reflection finds the methods it overrides, so a native image needs no
 metadata for it. A mandatory function is an abstract method. An optional function is a default method that throws

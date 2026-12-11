@@ -199,6 +199,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
      *     {@code null} when it declares none: then no request is observed.
      * @param reader The agent adapter that reads an observed answer, or {@code null} when it
      *     cannot: then every usage is unknown.
+     * @param limits The account's directory of usage limits, which an answer saying the limit is
+     *     reached writes and a positive answer clears; {@code null} to keep none.
      */
     public record Usage(
             Path file,
@@ -206,7 +208,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
             @Nullable String provider,
             String credential,
             org.fuin.porelo.agent.api.@Nullable UsageDeclaration declaration,
-            @Nullable UsageReader reader) {}
+            @Nullable UsageReader reader,
+            @Nullable Path limits) {}
 
     private volatile boolean running = true;
 
@@ -834,6 +837,9 @@ public class VaultProxy implements AutoCloseable, Runnable {
                                         request.plain(),
                                         request.asked(),
                                         configured.reader(),
+                                        configured.declaration() == null
+                                                ? java.util.List.of()
+                                                : configured.declaration().headers(),
                                         log),
                                 configured,
                                 route.provider(),
@@ -1592,8 +1598,10 @@ public class VaultProxy implements AutoCloseable, Runnable {
         final InputStream upstreamBody = response.body();
         final boolean untyped = media(response).isEmpty();
         final CredentialScan scan = new CredentialScan();
-        if (observation != null)
+        if (observation != null) {
             observation.start(media(response).equals("text/event-stream"), response.statusCode());
+            observation.headers(response.headers().map());
+        }
         final byte[] peeked = peek(upstreamBody);
         final byte[] first = untyped && peeked.length > 0 ? decided(upstreamBody, peeked) : peeked;
         if (observation != null)

@@ -24,6 +24,7 @@ class UsageObservationTest {
                         new byte[0],
                         false,
                         new NeutralReader(),
+                        java.util.List.of(),
                         line -> {});
         final var observation = new UsageObservation(reading, result::set, jobs::add);
         observation.start(true, 200);
@@ -48,6 +49,7 @@ class UsageObservationTest {
                         new byte[0],
                         false,
                         new NeutralReader(),
+                        java.util.List.of(),
                         line -> {});
         final var observation =
                 new UsageObservation(
@@ -76,6 +78,7 @@ class UsageObservationTest {
                                 new byte[0],
                                 false,
                                 new NeutralReader(),
+                                java.util.List.of(),
                                 line -> {}),
                         result::set,
                         jobs::add);
@@ -102,6 +105,7 @@ class UsageObservationTest {
                         new byte[0],
                         false,
                         new NeutralReader(),
+                        java.util.List.of(),
                         line -> {});
         final var observation = new UsageObservation(reading, result::set, jobs::add);
         observation.start(true, 200);
@@ -127,6 +131,7 @@ class UsageObservationTest {
                                 new byte[0],
                                 false,
                                 new NeutralReader(),
+                                java.util.List.of(),
                                 line -> {}),
                         result::set,
                         jobs::add);
@@ -152,8 +157,9 @@ class UsageObservationTest {
                                 new byte[0],
                                 false,
                                 new NeutralReader(),
+                                java.util.List.of(),
                                 line -> {}),
-                        new VaultProxy.Usage(file, "a", "p", "c", null, null),
+                        new VaultProxy.Usage(file, "a", "p", "c", null, null, null),
                         "p",
                         "c",
                         "real",

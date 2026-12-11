@@ -549,7 +549,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                                 providerName,
                                                 credential,
                                                 adapter.declaration(),
-                                                adapter.reader()),
+                                                adapter.reader(),
+                                                context.paths().tasks().usageLimits()),
                                 context.limits());
                 // Closed by a signal too, not only on return: the proxy's close removes its
                 // socket, and a socket left behind reads as a live broker.

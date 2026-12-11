@@ -44,14 +44,20 @@ method Headless() -> (promptFlag: string, modelFlag: ?string, maxTurnsFlag: ?str
 # "input", "cacheRead", "cacheWrite", "output", "reasoning". tools: each tool name called, with its call count.
 # reportedCost: a cost the answer reports, by its name, as decimal text. finishReason: the answer's own.
 # complete: the format's own end mark was seen. error: the answer holds an error event or object.
-type Usage (format: string, modelAsked: ?string, modelAnswered: ?string, input: ?int, cacheRead: ?int, cacheWrite: ?int, output: ?int, reasoning: ?int, reported: []string, tools: [string]int, reportedCost: [string]string, finishReason: ?string, complete: bool, error: bool)
+# limitReached: true when the answer says the agent's usage limit for this credential is reached, told by the
+# answer's status, its declared headers and its error object, never by generated text; absent when it says nothing
+# of a limit, never false (Porelo clears a limit on a positive answer). limitResets: when the limit resets, ISO-8601
+# in UTC ending in Z, only with limitReached; absent when the provider names no time, as for a spent paid balance.
+type Usage (format: string, modelAsked: ?string, modelAnswered: ?string, input: ?int, cacheRead: ?int, cacheWrite: ?int, output: ?int, reasoning: ?int, reported: []string, tools: [string]int, reportedCost: [string]string, finishReason: ?string, complete: bool, error: bool, limitReached: ?bool, limitResets: ?string)
 
 # read-usage reads one answer's usage. target: the request's path and query. request: the request body as sent
 # upstream, after any rewrite, its content coding undone, as UTF-8 text. stream: whether the answer was an event
 # stream. events: the stream's event blocks in order, each with its event: and data: lines as received and
 # without its closing blank line, or one element holding the whole body of an answer not streamed. usage is
-# absent when the answer is none the adapter reads.
-method ReadUsage(target: string, request: string, stream: bool, events: []string) -> (usage: ?Usage)
+# absent when the answer is none the adapter reads. status: the answer's HTTP status as the provider sent it (a 429
+# stays 429 where Porelo withheld the body). headers: the answer's response headers the definition's usage section
+# names, by lower case name; a declared header the answer did not carry is absent, and no other header is passed.
+method ReadUsage(target: string, request: string, stream: bool, events: []string, status: int, headers: [string]string) -> (usage: ?Usage)
 
 # A function omitted from the describe is refused before calling the implementation.
 error NotSupported (function: string)

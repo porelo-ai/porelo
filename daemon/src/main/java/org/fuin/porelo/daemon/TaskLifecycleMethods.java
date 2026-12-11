@@ -51,7 +51,7 @@ final class TaskLifecycleMethods {
                 "tasks",
                 afterRestart(context, found, inventory.rows(found, TaskLifecycleMethods::logged)));
         answer.put("unrecognized", inventory.unrecognized(found));
-        held(context, answer);
+        held(context, answer, TaskLifecycleMethods::logged);
         return answer;
     }
 
@@ -72,13 +72,19 @@ final class TaskLifecycleMethods {
     }
 
     /**
-     * Puts the account's holds and the host's last start into a List or Watch answer: startsHeld
-     * always, an empty list being none, and restartedAt where it reads.
+     * Puts the account's holds, the host's last start, its agents' usage limits and its deputy into
+     * a List or Watch answer: startsHeld always, an empty list being none, restartedAt where it
+     * reads, usageReached where the limit records read (empty on a fresh account) and deputy
+     * always.
      *
      * @param context The machine.
      * @param answer The answer to add them to.
+     * @param skipped Told one line for each limit record that does not read.
      */
-    static void held(final PoreloContext context, final Map<String, Object> answer) {
+    static void held(
+            final PoreloContext context,
+            final Map<String, Object> answer,
+            final java.util.function.Consumer<String> skipped) {
         final org.fuin.porelo.app.task.StartsHolds holds =
                 new org.fuin.porelo.app.task.StartsHolds(context);
         answer.put(
@@ -90,6 +96,7 @@ final class TaskLifecycleMethods {
         if (at != null) {
             answer.put("restartedAt", at);
         }
+        org.fuin.porelo.app.task.UsageStanding.put(context, answer, skipped);
     }
 
     /** Writes a line to the daemon's log. */
@@ -1112,7 +1119,7 @@ final class TaskLifecycleMethods {
                     afterRestart(
                             context, found, inventory.rows(found, TaskLifecycleMethods::logged)));
             once.put("unrecognized", inventory.unrecognized(found));
-            held(context, once);
+            held(context, once, TaskLifecycleMethods::logged);
             replies.last(once);
             return;
         }
@@ -1137,8 +1144,11 @@ final class TaskLifecycleMethods {
             answer.put("tasks", rows);
             answer.put("unrecognized", unrecognized);
             // A hold set or lifted is a change; the host's last start moves with the clock only.
-            held(context, answer);
+            held(context, answer, unreadable::add);
             settled.add(String.valueOf(answer.get("startsHeld")));
+            // A limit recorded, cleared or ended, and the deputy's state, are changes too.
+            settled.add(String.valueOf(answer.get("usageReached")));
+            settled.add(String.valueOf(answer.get("deputy")));
             if (!settled.equals(previous)) {
                 replies.more(answer);
                 unreadable.forEach(TaskLifecycleMethods::logged);

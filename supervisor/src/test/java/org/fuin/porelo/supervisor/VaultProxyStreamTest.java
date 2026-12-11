@@ -550,7 +550,8 @@ class VaultProxyStreamTest {
                                 "test-provider",
                                 "test-key",
                                 new org.fuin.porelo.agent.api.UsageDeclaration(
-                                        List.of(declared), List.of()),
+                                        List.of(declared), List.of(), List.of()),
+                                null,
                                 null));
         Thread.ofPlatform().daemon().start(proxy);
         return proxy;

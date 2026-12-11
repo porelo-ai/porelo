@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 class UsageAdapterTest {
 
     private static final UsageDeclaration DECLARED =
-            new UsageDeclaration(List.of("/v1/example"), List.of());
+            new UsageDeclaration(List.of("/v1/example"), List.of(), List.of());
 
     /** An adapter as far as usage goes. */
     private static final class Fake implements UsageAdapter.Started {
@@ -43,7 +43,12 @@ class UsageAdapterTest {
 
         @Override
         public @Nullable AnswerUsage read(
-                String target, String request, boolean stream, List<String> events) {
+                String target,
+                String request,
+                boolean stream,
+                List<String> events,
+                int status,
+                java.util.Map<String, String> headers) {
             return null;
         }
 

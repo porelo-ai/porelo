@@ -964,14 +964,24 @@ public class InstalledAgent implements AutoCloseable {
      * @param request The request body as sent upstream, decoded.
      * @param stream Whether the answer was an event stream.
      * @param events The event blocks in order, or one element holding the whole body.
+     * @param status The answer's HTTP status as the provider sent it.
+     * @param headers The response headers the definition's usage section names, by lower case name;
+     *     no other.
      * @return The usage, or {@code null} when the agent reads no such answer.
      * @throws FunctionNotSupported When the agent's describe leaves {@code read-usage} out.
      * @throws AgentException When the agent does not answer in time, fails or answers out of shape.
      */
     public @Nullable AnswerUsage readUsage(
-            String target, String request, boolean stream, List<String> events) {
+            String target,
+            String request,
+            boolean stream,
+            List<String> events,
+            int status,
+            Map<String, String> headers) {
         return supported(
-                description, "read-usage", () -> usageCaller.read(target, request, stream, events));
+                description,
+                "read-usage",
+                () -> usageCaller.read(target, request, stream, events, status, headers));
     }
 
     static @Nullable AnswerUsage readUsage(
@@ -981,7 +991,9 @@ public class InstalledAgent implements AutoCloseable {
             final String target,
             final String request,
             final boolean stream,
-            final List<String> events) {
+            final List<String> events,
+            final int status,
+            final Map<String, String> headers) {
         final Map<String, Object> reply;
         try {
             reply =
@@ -995,7 +1007,11 @@ public class InstalledAgent implements AutoCloseable {
                                     "stream",
                                     Boolean.valueOf(stream),
                                     "events",
-                                    events),
+                                    events,
+                                    "status",
+                                    Long.valueOf(status),
+                                    "headers",
+                                    headers),
                             deadline);
         } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
             if (AgentProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {

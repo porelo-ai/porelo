@@ -136,7 +136,8 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
     /**
      * Answers the listing once as one JSON object, from this process's own inventory and the
      * account's own lasting state, with no daemon: tasks, unrecognized, startsHeld (an empty list
-     * being none) and restartedAt where it reads.
+     * being none), restartedAt where it reads, usageReached where the limit records read, and
+     * deputy.
      *
      * @param context The machine.
      * @param project The one project whose tasks are listed, or {@code null} for every task.
@@ -166,6 +167,7 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
         if (at != null) {
             answer.put("restartedAt", at);
         }
+        UsageStanding.put(context, answer, line -> err.println("porelo: " + line));
         err.flush();
         out.println(org.fuin.porelo.wire.Json.write(answer));
         out.flush();

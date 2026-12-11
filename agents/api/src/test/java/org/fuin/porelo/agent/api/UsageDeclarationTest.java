@@ -37,7 +37,8 @@ class UsageDeclarationTest {
                             new UsageRewrite(
                                     "/v1/example",
                                     true,
-                                    Map.of("options.include_usage", Boolean.TRUE))));
+                                    Map.of("options.include_usage", Boolean.TRUE))),
+                    List.of());
 
     @Test
     void aFileDeclaresPathsAndRewrites() {
@@ -71,6 +72,17 @@ class UsageDeclarationTest {
         assertThat(AgentDefinitionJson.write(read(MINIMAL))).doesNotContainKey("usage");
     }
 
+    @Test
+    void declaredHeadersCrossTheWireAndComeBackEqual() {
+        final UsageDeclaration withHeaders =
+                new UsageDeclaration(
+                        DECLARED.paths(), DECLARED.rewrite(), List.of("retry-after", "x-reset"));
+        final AgentDefinition declared = read(MINIMAL).withUsage(withHeaders);
+
+        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(declared)).usage())
+                .isEqualTo(withHeaders);
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
@@ -98,7 +110,7 @@ class UsageDeclarationTest {
         for (int i = 0; i <= UsageDeclaration.MOST_PATHS; i++) {
             paths.add("/p" + i);
         }
-        assertThatThrownBy(() -> new UsageDeclaration(paths, List.of()))
+        assertThatThrownBy(() -> new UsageDeclaration(paths, List.of(), List.of()))
                 .isInstanceOf(AgentException.class);
     }
 
@@ -170,7 +182,7 @@ class UsageDeclarationTest {
     @Test
     void aPathSuffixIsBoundedAndHoldsNoBlankControlCharacterQueryOrFragment() {
         final String longest = "/" + "a".repeat(UsageDeclaration.MOST_PATH_LENGTH - 1);
-        assertThat(new UsageDeclaration(List.of(longest), List.of()).paths())
+        assertThat(new UsageDeclaration(List.of(longest), List.of(), List.of()).paths())
                 .containsExactly(longest);
         for (final String bad :
                 List.of(
@@ -183,7 +195,7 @@ class UsageDeclarationTest {
                         "/a#b",
                         "a/b",
                         "a:b")) {
-            assertThatThrownBy(() -> new UsageDeclaration(List.of(bad), List.of()))
+            assertThatThrownBy(() -> new UsageDeclaration(List.of(bad), List.of(), List.of()))
                     .as("'%s'", bad.length() > 20 ? bad.substring(0, 20) + "..." : bad)
                     .isInstanceOf(AgentException.class);
         }
@@ -210,5 +222,54 @@ class UsageDeclarationTest {
                 .isInstanceOf(AgentException.class);
         assertThatThrownBy(() -> new UsageRewrite("/a", false, Map.of("a.", 1L)))
                 .isInstanceOf(AgentException.class);
+    }
+
+    @Test
+    void headersAreKeptInLowerCaseAndReadFromTheFile() {
+        assertThat(
+                        new UsageDeclaration(
+                                        List.of("/v1/example"),
+                                        List.of(),
+                                        List.of(
+                                                "Anthropic-RateLimit-Unified-Status",
+                                                "retry-after"))
+                                .headers())
+                .containsExactly("anthropic-ratelimit-unified-status", "retry-after");
+        assertThat(
+                        read(MINIMAL
+                                        + "usage:\n"
+                                        + "  paths: [/v1/example]\n"
+                                        + "  headers: [x-limit-reset]\n")
+                                .usage()
+                                .headers())
+                .containsExactly("x-limit-reset");
+    }
+
+    @Test
+    void aHeaderThatCanCarryACredentialOrASessionIsRefused() {
+        for (final String refused :
+                List.of(
+                        "Authorization",
+                        "proxy-authorization",
+                        "cookie",
+                        "Set-Cookie",
+                        "x-api-key",
+                        "x-goog-api-key",
+                        "x-session-token",
+                        "bad name",
+                        "")) {
+            assertThatThrownBy(
+                            () -> new UsageDeclaration(List.of("/a"), List.of(), List.of(refused)))
+                    .as(refused)
+                    .isInstanceOf(AgentException.class);
+        }
+        assertThatThrownBy(
+                        () ->
+                                new UsageDeclaration(
+                                        List.of("/a"),
+                                        List.of(),
+                                        List.of("retry-after", "Retry-After")))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("twice");
     }
 }

@@ -22,7 +22,8 @@ class UsageRequestTest {
                             new UsageRewrite(
                                     "/v1/example",
                                     true,
-                                    Map.of("options.include_usage", Boolean.TRUE))));
+                                    Map.of("options.include_usage", Boolean.TRUE))),
+                    List.of());
 
     private static UsageRequest prepare(String method, String target, byte[] body, String coding) {
         return UsageRequest.prepare(method, target, body, coding, DECLARED);
@@ -119,7 +120,8 @@ class UsageRequestTest {
         final UsageDeclaration always =
                 new UsageDeclaration(
                         List.of("/v1/example"),
-                        List.of(new UsageRewrite("/v1/example", false, Map.of("flag", 1L))));
+                        List.of(new UsageRewrite("/v1/example", false, Map.of("flag", 1L))),
+                        List.of());
 
         final var request =
                 UsageRequest.prepare("POST", "/v1/example", bytes("{\"a\":1}"), null, always);
@@ -183,7 +185,7 @@ class UsageRequestTest {
     /** A declaration of one path and no rewrite. */
     private static final class DeclaredNone {
         final UsageDeclaration declaration =
-                new UsageDeclaration(List.of("/v1/example"), List.of());
+                new UsageDeclaration(List.of("/v1/example"), List.of(), List.of());
     }
 
     @Test

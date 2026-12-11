@@ -36,6 +36,13 @@ import org.jspecify.annotations.Nullable;
  *     {@value #MOST_TEXT} characters without a control character.
  * @param complete Whether the format's own end mark was seen.
  * @param error Whether the answer holds an error event or object.
+ * @param limitReached {@code true} when the answer says the agent's usage limit for this credential
+ *     is reached, classified by the answer's status and error object only, never by generated text;
+ *     {@code null} when it says nothing of a limit. Never {@code false}: clearing a limit is
+ *     Porelo's, on a positive answer.
+ * @param limitResets When the provider says the limit resets, as ISO-8601 UTC ({@code
+ *     2026-12-11T06:00:00Z}, fractions of a second allowed, the zone {@code Z} only); {@code null}
+ *     when it names none. Only with {@code limitReached}.
  */
 public record AnswerUsage(
         String format,
@@ -51,7 +58,9 @@ public record AnswerUsage(
         Map<String, String> reportedCost,
         @Nullable String finishReason,
         boolean complete,
-        boolean error) {
+        boolean error,
+        @Nullable Boolean limitReached,
+        @Nullable String limitResets) {
 
     /** The kinds of count, as {@code reported} names them. */
     public static final List<String> KINDS =
@@ -137,9 +146,41 @@ public record AnswerUsage(
                 throw new IllegalArgumentException("A reported cost is decimal text");
             }
         }
+        if (Boolean.FALSE.equals(limitReached)) {
+            throw new IllegalArgumentException(
+                    "The usage's limitReached is true or absent, never false");
+        }
+        if (limitResets != null) {
+            if (limitReached == null) {
+                throw new IllegalArgumentException(
+                        "The usage names limitResets only with limitReached");
+            }
+            requireUtc(limitResets);
+        }
         reported = List.copyOf(reported);
         tools = Map.copyOf(tools);
         reportedCost = Map.copyOf(reportedCost);
+    }
+
+    /**
+     * Checks a reset time: ISO-8601 in UTC, ending in {@code Z}, as {@link java.time.Instant#parse}
+     * reads it.
+     *
+     * @param value The time.
+     * @throws IllegalArgumentException When it is longer than 64 characters, has another zone or
+     *     does not parse.
+     */
+    private static void requireUtc(String value) {
+        if (value.length() > 64 || !value.endsWith("Z")) {
+            throw new IllegalArgumentException(
+                    "The usage's limitResets is an ISO-8601 time in UTC, ending in 'Z'");
+        }
+        try {
+            java.time.Instant.parse(value);
+        } catch (java.time.format.DateTimeParseException ex) {
+            throw new IllegalArgumentException(
+                    "The usage's limitResets is an ISO-8601 time in UTC, ending in 'Z'", ex);
+        }
     }
 
     private static boolean hasControl(String value) {
@@ -184,6 +225,8 @@ public record AnswerUsage(
         put(map, "finishReason", finishReason);
         map.put("complete", Boolean.valueOf(complete));
         map.put("error", Boolean.valueOf(error));
+        put(map, "limitReached", limitReached);
+        put(map, "limitResets", limitResets);
         return map;
     }
 
@@ -231,7 +274,20 @@ public record AnswerUsage(
                 costs,
                 optionalText(said, "finishReason"),
                 flag(said, "complete"),
-                flag(said, "error"));
+                flag(said, "error"),
+                optionalFlag(said, "limitReached"),
+                optionalText(said, "limitResets"));
+    }
+
+    private static @Nullable Boolean optionalFlag(Map<?, ?> said, String member) {
+        final Object value = said.get(member);
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Boolean flag) {
+            return flag;
+        }
+        throw new IllegalArgumentException("The usage's " + member + " is true or false");
     }
 
     private static String text(@Nullable Object value, String member) {

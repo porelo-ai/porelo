@@ -31,7 +31,9 @@ class AgentReadUsageTest {
                     Map.of(),
                     "stop",
                     true,
-                    false);
+                    false,
+                    null,
+                    null);
 
     /** Names the function in its describe, or not, and records what it was asked. */
     private static class Reading extends TestAgent {
@@ -69,8 +71,15 @@ class AgentReadUsageTest {
 
         @Override
         public AnswerUsage readUsage(
-                String target, String request, boolean stream, List<String> events) {
-            seen.add(target + "|" + request + "|" + stream + "|" + events);
+                String target,
+                String request,
+                boolean stream,
+                List<String> events,
+                int status,
+                java.util.Map<String, String> headers) {
+            seen.add(
+                    target + "|" + request + "|" + stream + "|" + events + "|" + status + "|"
+                            + headers);
             return target.startsWith("/none") ? null : ANSWER;
         }
     }
@@ -109,14 +118,19 @@ class AgentReadUsageTest {
                                         "stream",
                                         Boolean.TRUE,
                                         "events",
-                                        List.of("data: one", "data: two")));
+                                        List.of("data: one", "data: two"),
+                                        "status",
+                                        429L,
+                                        "headers",
+                                        Map.of("retry-after", "30")));
 
                 assertThat(AnswerUsage.fromMap((Map<?, ?>) answered.get("usage")))
                         .as("the agent's own record")
                         .isEqualTo(ANSWER);
                 assertThat(agent.seen)
-                        .as("the four parameters as sent, the events in order")
-                        .containsExactly("/v1/example?x=1|{\"a\":1}|true|[data: one, data: two]");
+                        .as("the six parameters as sent, the events in order")
+                        .containsExactly(
+                                "/v1/example?x=1|{\"a\":1}|true|[data: one, data: two]|429|{retry-after=30}");
 
                 assertThat(
                                 client.call(
@@ -129,7 +143,11 @@ class AgentReadUsageTest {
                                                 "stream",
                                                 Boolean.FALSE,
                                                 "events",
-                                                List.of("{}"))))
+                                                List.of("{}"),
+                                                "status",
+                                                200L,
+                                                "headers",
+                                                Map.of())))
                         .as("an answer the agent does not read has no usage")
                         .doesNotContainKey("usage");
             }
@@ -170,7 +188,13 @@ class AgentReadUsageTest {
     void anAgentThatImplementsNothingReadsNoUsage() {
         assertThat(
                         TestAgent.of(new InFileProbe().definition())
-                                .readUsage("/v1/example", "", false, List.of()))
+                                .readUsage(
+                                        "/v1/example",
+                                        "",
+                                        false,
+                                        List.of(),
+                                        200,
+                                        java.util.Map.of()))
                 .isNull();
     }
 
@@ -201,7 +225,9 @@ class AgentReadUsageTest {
                                         "/v1/example",
                                         "{}",
                                         false,
-                                        List.of("{}")))
+                                        List.of("{}"),
+                                        200,
+                                        java.util.Map.of()))
                         .isEqualTo(ANSWER);
                 assertThat(
                                 InstalledAgent.readUsage(
@@ -211,7 +237,9 @@ class AgentReadUsageTest {
                                         "/none",
                                         "{}",
                                         false,
-                                        List.of("{}")))
+                                        List.of("{}"),
+                                        200,
+                                        java.util.Map.of()))
                         .as("an answer the agent does not read")
                         .isNull();
             }
@@ -226,7 +254,12 @@ class AgentReadUsageTest {
                 new Reading(true) {
                     @Override
                     public AnswerUsage readUsage(
-                            String target, String request, boolean stream, List<String> events) {
+                            String target,
+                            String request,
+                            boolean stream,
+                            List<String> events,
+                            int status,
+                            java.util.Map<String, String> headers) {
                         if (calls.incrementAndGet() == 1) {
                             try {
                                 Thread.sleep(1500);
@@ -234,7 +267,7 @@ class AgentReadUsageTest {
                                 Thread.currentThread().interrupt();
                             }
                         }
-                        return super.readUsage(target, request, stream, events);
+                        return super.readUsage(target, request, stream, events, status, headers);
                     }
                 };
         try (AgentServer server = new AgentServer(agent, dir.resolve("a.sock"))) {
@@ -244,11 +277,26 @@ class AgentReadUsageTest {
                             () -> new VarlinkClient(server.socketPath()),
                             Path.of("agent"),
                             java.time.Duration.ofMillis(300))) {
-                assertThatThrownBy(() -> caller.read("/v1/example", "{}", false, List.of("{}")))
+                assertThatThrownBy(
+                                () ->
+                                        caller.read(
+                                                "/v1/example",
+                                                "{}",
+                                                false,
+                                                List.of("{}"),
+                                                200,
+                                                java.util.Map.of()))
                         .as("late: a failure, never a hang")
                         .isInstanceOf(AgentException.class);
 
-                assertThat(caller.read("/v1/example", "{}", false, List.of("{}")))
+                assertThat(
+                                caller.read(
+                                        "/v1/example",
+                                        "{}",
+                                        false,
+                                        List.of("{}"),
+                                        200,
+                                        java.util.Map.of()))
                         .as("the next question is answered and counted")
                         .isEqualTo(ANSWER);
             }

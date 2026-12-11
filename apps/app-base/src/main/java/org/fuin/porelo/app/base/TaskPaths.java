@@ -123,6 +123,18 @@ public record TaskPaths(PoreloPaths paths) {
     }
 
     /**
+     * Returns the directory holding the account's usage limits: which agent, provider and
+     * credential an answer said has reached its limit, one file each, with a lock file beside it.
+     *
+     * <p>Under the state directory: a limit outlives the task whose answer said it.
+     *
+     * @return The directory.
+     */
+    public Path usageLimits() {
+        return paths.xdg().state().resolve("usage-limits");
+    }
+
+    /**
      * Returns the directory holding the tasks' work records.
      *
      * <p>Under the state directory and kept after a task is removed, as the usage records are: what

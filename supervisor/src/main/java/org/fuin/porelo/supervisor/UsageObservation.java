@@ -22,6 +22,7 @@ final class UsageObservation {
     private volatile boolean events;
     private volatile int status;
     private volatile String side = "provider";
+    private volatile Map<String, java.util.List<String>> headers = Map.of();
     private final java.util.concurrent.CompletableFuture<Void> written =
             new java.util.concurrent.CompletableFuture<>();
 
@@ -50,6 +51,7 @@ final class UsageObservation {
                         line.put("tools", Map.of());
                     }
                     append(usage, line);
+                    limits(usage, provider, credential, reading);
                 },
                 command -> Thread.ofVirtual().name("usage-observer").start(command));
     }
@@ -71,6 +73,7 @@ final class UsageObservation {
                         if (lost || !started) reading.invalidate();
                         // No status arrived before a shutdown: that is an abort, not an error.
                         if (started) reading.start(events, status);
+                        reading.headers(headers);
                         if (withheld) reading.withhold();
                         writer.accept(reading.finish(closedBy));
                     } catch (InterruptedException ex) {
@@ -84,6 +87,47 @@ final class UsageObservation {
                 });
     }
 
+    /**
+     * Keeps what the ended answer said of the agent's usage limit in the account's records: a limit
+     * reached is recorded, a positive answer of the same agent, provider, credential and model
+     * clears one written before it began, and anything else leaves the records alone. Never a
+     * failure of the relay: a record that cannot be written is left as it was, and one line says
+     * so.
+     */
+    static void limits(
+            VaultProxy.Usage usage,
+            @Nullable String provider,
+            String credential,
+            UsageReading reading) {
+        if (usage.limits() == null
+                || usage.agent() == null
+                || provider == null
+                || credential.isEmpty()
+                || reading.limitSaid() == UsageReading.LimitSaid.NOTHING) {
+            return;
+        }
+        try {
+            final org.fuin.porelo.core.UsageLimits records =
+                    new org.fuin.porelo.core.UsageLimits(usage.limits());
+            final org.fuin.porelo.core.UsageLimits.Key key =
+                    new org.fuin.porelo.core.UsageLimits.Key(usage.agent(), provider, credential);
+            if (reading.limitSaid() == UsageReading.LimitSaid.REACHED) {
+                records.reached(
+                        key, reading.limitModel(), java.time.Instant.now(), reading.limitResets());
+            } else {
+                records.answered(key, reading.limitModel(), reading.began());
+            }
+        } catch (java.io.IOException | RuntimeException ex) {
+            // Without the exception's words: a model name came from the request.
+            reading.say(
+                    reading.limitSaid() == UsageReading.LimitSaid.REACHED
+                            ? "usage limit -> not recorded: the account's limit record cannot be"
+                                    + " written"
+                            : "usage limit -> not cleared: the account's limit record cannot be"
+                                    + " changed");
+        }
+    }
+
     void start(boolean stream, int code) {
         events = stream;
         status = code;
@@ -92,6 +136,15 @@ final class UsageObservation {
 
     void withheld() {
         withheld = true;
+    }
+
+    /**
+     * Keeps the answer's response headers for the reading, which passes on only the declared ones.
+     *
+     * @param received Every response header, by name.
+     */
+    void headers(Map<String, java.util.List<String>> received) {
+        headers = Map.copyOf(received);
     }
 
     synchronized void accept(byte[] bytes, int length) {

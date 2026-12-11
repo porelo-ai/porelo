@@ -40,9 +40,10 @@ class UsageResponseTest {
                                         .getBytes(StandardCharsets.UTF_8),
                                 false,
                                 new NeutralReader(),
+                                java.util.List.of(),
                                 line -> {}),
                         new VaultProxy.Usage(
-                                file, "test-worker", "example", "test-entry", null, null),
+                                file, "test-worker", "example", "test-entry", null, null, null),
                         "example",
                         "test-entry",
                         "",

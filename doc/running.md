@@ -94,6 +94,9 @@ a start that runs an agent with nobody attached, by a prompt or from a task's in
 with `porelo lift restart`. A start you attend to runs as before, and so does every command that runs no agent.
 A refused start says so and names the lift; the daemon's `List` and `Watch` name the hold (`startsHeld`) and when
 the host started (`restartedAt`). A restart of the daemon, or of your account's service manager, holds nothing.
+They also name each agent whose usage limit an answer said is reached (`usageReached`), until the provider's reset or
+a positive answer of the same agent, provider, credential and model, so a program that starts tasks starts nothing
+that would stop at the limit.
 
 `porelo panic` holds them the same way, until you run `porelo lift emergency`: a program that keeps starting tasks
 cannot start the next one after you stopped everything. The hold stands across a restart of the daemon and of the

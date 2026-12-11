@@ -1212,6 +1212,10 @@ public final class MachineReadiness {
                                         context.limits()
                                                 .machines(ForgeListCommand.DESCRIBE_WAIT))));
         all.add(holds(context.paths().gate().reviewHolds()));
+        all.addAll(
+                within(
+                        () -> java.util.List.of(UsageLimitsProbe.of(context)),
+                        java.time.Duration.ofSeconds(10)));
         all.addAll(keepassxc());
         return java.util.List.copyOf(all);
     }

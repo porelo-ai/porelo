@@ -245,9 +245,25 @@ public class AgentServer implements AutoCloseable {
                     if (!(parameters.get("target") instanceof String target)
                             || !(parameters.get("request") instanceof String request)
                             || !(parameters.get("stream") instanceof Boolean stream)
-                            || !(parameters.get("events") instanceof List<?> blocks)) {
+                            || !(parameters.get("events") instanceof List<?> blocks)
+                            || !(parameters.get("status") instanceof Number number)
+                            || !(parameters.get("headers") instanceof Map<?, ?> given)) {
                         throw new AgentException(
-                                "ReadUsage needs a target, a request, a stream flag and events");
+                                "ReadUsage needs a target, a request, a stream flag, events, a"
+                                        + " status and headers");
+                    }
+                    final java.util.OptionalLong whole =
+                            org.fuin.porelo.wire.varlink.VarlinkNumbers.whole(number);
+                    if (whole.isEmpty() || whole.getAsLong() < 100 || whole.getAsLong() > 599) {
+                        throw new AgentException("ReadUsage takes an HTTP status of 100 to 599");
+                    }
+                    final Map<String, String> headers = new java.util.LinkedHashMap<>();
+                    for (final Map.Entry<?, ?> header : given.entrySet()) {
+                        if (!(header.getKey() instanceof String name)
+                                || !(header.getValue() instanceof String value)) {
+                            throw new AgentException("ReadUsage takes headers that are text");
+                        }
+                        headers.put(name, value);
                     }
                     final List<String> events = new ArrayList<>();
                     for (final Object block : blocks) {
@@ -256,7 +272,14 @@ public class AgentServer implements AutoCloseable {
                         }
                         events.add(text);
                     }
-                    final AnswerUsage usage = agent.readUsage(target, request, stream, events);
+                    final AnswerUsage usage =
+                            agent.readUsage(
+                                    target,
+                                    request,
+                                    stream,
+                                    events,
+                                    (int) whole.getAsLong(),
+                                    Map.copyOf(headers));
                     replies.last(usage == null ? Map.of() : Map.of("usage", usage.asMap()));
                 });
 

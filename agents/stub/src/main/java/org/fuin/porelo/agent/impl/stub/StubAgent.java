@@ -160,10 +160,42 @@ public final class StubAgent implements Agent {
     private static final java.util.regex.Pattern STUB_USAGE =
             java.util.regex.Pattern.compile("stub-usage input=([0-9]{1,15}) output=([0-9]{1,15})");
 
+    /**
+     * The stub provider's usage limit, as a test marks an answer: its status 429 and a line {@code
+     * stub-limit reached}, with {@code resets=<ISO-8601 UTC>} when the limit names its reset.
+     */
+    private static final java.util.regex.Pattern STUB_LIMIT =
+            java.util.regex.Pattern.compile("stub-limit reached(?: resets=([0-9TZ:.-]{1,40}))?");
+
     @Override
     public org.fuin.porelo.agent.api.@org.jspecify.annotations.Nullable AnswerUsage readUsage(
-            String target, String request, boolean stream, java.util.List<String> events) {
+            String target,
+            String request,
+            boolean stream,
+            java.util.List<String> events,
+            int status,
+            java.util.Map<String, String> headers) {
         for (final String event : events) {
+            final java.util.regex.Matcher limited = STUB_LIMIT.matcher(event);
+            if (status == 429 && limited.find()) {
+                return new org.fuin.porelo.agent.api.AnswerUsage(
+                        "stub",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        java.util.List.of(),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        null,
+                        true,
+                        true,
+                        Boolean.TRUE,
+                        limited.group(1));
+            }
             final java.util.regex.Matcher found = STUB_USAGE.matcher(event);
             if (found.find()) {
                 return new org.fuin.porelo.agent.api.AnswerUsage(
@@ -180,7 +212,9 @@ public final class StubAgent implements Agent {
                         java.util.Map.of(),
                         null,
                         true,
-                        false);
+                        false,
+                        null,
+                        null);
             }
         }
         return null;

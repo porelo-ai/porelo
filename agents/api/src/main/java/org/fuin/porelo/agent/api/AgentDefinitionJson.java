@@ -300,6 +300,7 @@ public final class AgentDefinitionJson {
             rewrites.add(one);
         }
         out.put("rewrite", rewrites);
+        out.put("headers", usage.headers());
         return out;
     }
 
@@ -341,7 +342,12 @@ public final class AgentDefinitionJson {
                                 suffix, Boolean.TRUE.equals(rule.get("whenStream")), values));
             }
         }
-        return new UsageDeclaration(texts(usage.get("paths"), "usage.paths"), rewrites);
+        return new UsageDeclaration(
+                texts(usage.get("paths"), "usage.paths"),
+                rewrites,
+                usage.get("headers") == null
+                        ? List.of()
+                        : texts(usage.get("headers"), "usage.headers"));
     }
 
     /**

@@ -170,10 +170,22 @@ public interface Agent {
      * @param events The stream's event blocks in order, each with its {@code event:} and {@code
      *     data:} lines as received and without its closing blank line; one element holding the
      *     whole body for an answer that was not streamed.
-     * @return The usage, or {@code null} when the answer is none this agent reads.
+     * @param status The answer's HTTP status as the provider sent it: a 429 stays 429, even where
+     *     Porelo withheld the body and answered the agent otherwise.
+     * @param headers The answer's response headers the definition's usage section names, by lower
+     *     case name, each with its value; a declared header the answer did not carry is absent, and
+     *     no other header is ever passed.
+     * @return The usage, or {@code null} when the answer is none this agent reads. A limit is
+     *     classified by {@code status}, {@code headers} and the answer's error object, never by
+     *     generated text.
      */
     default @org.jspecify.annotations.Nullable AnswerUsage readUsage(
-            String target, String request, boolean stream, List<String> events) {
+            String target,
+            String request,
+            boolean stream,
+            List<String> events,
+            int status,
+            java.util.Map<String, String> headers) {
         return null;
     }
 }

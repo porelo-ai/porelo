@@ -83,7 +83,8 @@ class VaultProxyUsageTest {
                                     "test-provider",
                                     "test-key",
                                     declaration,
-                                    reader))) {
+                                    reader,
+                                    dir.resolve("usage-limits")))) {
                 Thread.ofVirtual().start(proxy);
                 final byte[] body = request.getBytes(StandardCharsets.UTF_8);
                 final byte[] reply;
@@ -149,7 +150,8 @@ class VaultProxyUsageTest {
                             new UsageRewrite(
                                     "/v1/example",
                                     true,
-                                    Map.of("options.include_usage", Boolean.TRUE))));
+                                    Map.of("options.include_usage", Boolean.TRUE))),
+                    List.of());
 
     private static final String SSE =
             "event: a\ndata: usage- model=answered-model input=70 cache=30 tool=lookup\n\n"
@@ -294,7 +296,8 @@ class VaultProxyUsageTest {
     @Test
     void aPathOfNoKnownProviderIsObservedWhenTheAgentDeclaresIt(@TempDir Path dir)
             throws Exception {
-        final UsageDeclaration neutral = new UsageDeclaration(List.of("/v9/anything"), List.of());
+        final UsageDeclaration neutral =
+                new UsageDeclaration(List.of("/v9/anything"), List.of(), List.of());
 
         final Replay seen =
                 replay(
@@ -313,7 +316,8 @@ class VaultProxyUsageTest {
     @Test
     void aDeclarationWithNoRewriteLeavesTheRequestAlone(@TempDir Path dir) throws Exception {
         final String request = "{ \"stream\": true, \"model\": \"asked-model\" }";
-        final UsageDeclaration none = new UsageDeclaration(List.of("/v1/example"), List.of());
+        final UsageDeclaration none =
+                new UsageDeclaration(List.of("/v1/example"), List.of(), List.of());
 
         final Replay seen =
                 replay(
@@ -378,7 +382,7 @@ class VaultProxyUsageTest {
                         answer,
                         false,
                         DECLARED,
-                        (target, request, stream, events) -> {
+                        (target, request, stream, events, status, headers) -> {
                             throw new IllegalStateException("ANSWER_PRIVATE");
                         },
                         200);
@@ -404,5 +408,108 @@ class VaultProxyUsageTest {
         assertThat(new String(seen.answer(), StandardCharsets.UTF_8))
                 .doesNotContain("access_token");
         assertThat(seen.record().get("end")).isEqualTo("error");
+    }
+
+    @Test
+    void onlyTheDeclaredHeadersAndTheStatusReachTheAdapterThroughTheProxy(@TempDir Path dir)
+            throws Exception {
+        final List<String> seen = new CopyOnWriteArrayList<>();
+        final UsageReader recording =
+                (target, request, stream, events, status, headers) -> {
+                    seen.add(status + " " + new java.util.TreeMap<>(headers));
+                    return null;
+                };
+        replay(
+                dir.resolve("declared"),
+                "/v1/example",
+                "{}",
+                BODY.getBytes(StandardCharsets.UTF_8),
+                false,
+                new UsageDeclaration(DECLARED.paths(), DECLARED.rewrite(), List.of("x-private")),
+                recording,
+                429);
+        replay(
+                dir.resolve("none"),
+                "/v1/example",
+                "{}",
+                BODY.getBytes(StandardCharsets.UTF_8),
+                false,
+                DECLARED,
+                recording,
+                200);
+
+        assertThat(seen)
+                .as("the provider's status, and only a header the definition names")
+                .containsExactly("429 {x-private=HEADER_PRIVATE}", "200 {}");
+    }
+
+    @Test
+    void aLimitTheAdapterReadsIsRecordedForTheAccountAndAPositiveAnswerClearsIt(@TempDir Path dir)
+            throws Exception {
+        final org.fuin.porelo.agent.api.AnswerUsage limited =
+                new org.fuin.porelo.agent.api.AnswerUsage(
+                        "test-format",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        null,
+                        true,
+                        true,
+                        Boolean.TRUE,
+                        null);
+        final org.fuin.porelo.agent.api.AnswerUsage fine =
+                new org.fuin.porelo.agent.api.AnswerUsage(
+                        "test-format",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        null,
+                        true,
+                        false,
+                        null,
+                        null);
+        final org.fuin.porelo.core.UsageLimits limits =
+                new org.fuin.porelo.core.UsageLimits(dir.resolve("usage-limits"));
+
+        replay(
+                dir,
+                "/v1/example",
+                "{}",
+                BODY.getBytes(StandardCharsets.UTF_8),
+                false,
+                DECLARED,
+                (t, r, s, e, c, h) -> limited,
+                429);
+        assertThat(limits.standing(java.time.Instant.now(), line -> {}).orElseThrow())
+                .singleElement()
+                .extracting(org.fuin.porelo.core.UsageLimits.Limit::agent)
+                .isEqualTo("test-worker");
+        // The second request's own usage line; the account's limits stay.
+        java.nio.file.Files.delete(dir.resolve("usage.jsonl"));
+
+        replay(
+                dir,
+                "/v1/example",
+                "{}",
+                BODY.getBytes(StandardCharsets.UTF_8),
+                false,
+                DECLARED,
+                (t, r, s, e, c, h) -> fine,
+                200);
+        assertThat(limits.standing(java.time.Instant.now(), line -> {}).orElseThrow()).isEmpty();
     }
 }

@@ -35,6 +35,8 @@ final class UsageReading {
     private final byte[] request;
     private final boolean asked;
     private final @Nullable UsageReader reader;
+    private final List<String> declared;
+    private Map<String, String> answered = Map.of();
     private final java.util.function.Consumer<String> log;
     private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     private final List<String> events = new ArrayList<>();
@@ -47,6 +49,22 @@ final class UsageReading {
     private int lineBytes;
     private int status;
     private final String time = Instant.now().toString();
+    private LimitSaid limitSaid = LimitSaid.NOTHING;
+    private @Nullable String limitResets;
+    private @Nullable String limitModel;
+
+    /** What an ended answer said of the agent's usage limit. */
+    enum LimitSaid {
+        /** The adapter read the limit reached. */
+        REACHED,
+        /**
+         * A positive answer: status 2xx, read whole by the adapter, complete, without an error and
+         * without a limit.
+         */
+        POSITIVE,
+        /** Nothing: no reading, a failed or aborted answer, or one the adapter does not read. */
+        NOTHING
+    }
 
     /**
      * Starts the observation of one answer.
@@ -56,6 +74,8 @@ final class UsageReading {
      * @param request The request body as sent upstream, decoded; empty when it was not read.
      * @param asked Whether the request was rewritten to ask for its usage.
      * @param reader The task's agent adapter, or {@code null} when it cannot read usage.
+     * @param declared The response headers the agent's definition declares, in lower case; only
+     *     these reach the adapter.
      * @param log Where the one warning about a failed reading is said.
      */
     UsageReading(
@@ -64,12 +84,14 @@ final class UsageReading {
             byte[] request,
             boolean asked,
             @Nullable UsageReader reader,
+            List<String> declared,
             java.util.function.Consumer<String> log) {
         this.adapter = adapter;
         this.target = target;
         this.request = request;
         this.asked = asked;
         this.reader = reader;
+        this.declared = List.copyOf(declared);
         this.log = log;
     }
 
@@ -77,6 +99,23 @@ final class UsageReading {
         stream |= events;
         status = code;
         error |= code < 200 || code >= 300;
+    }
+
+    /**
+     * Keeps the answer's headers the agent declared, and no other: a header the definition does not
+     * name never reaches the adapter. A header given more than once is joined by {@code ", "}.
+     *
+     * @param all Every response header, by name as received.
+     */
+    void headers(Map<String, List<String>> all) {
+        final Map<String, String> kept = new LinkedHashMap<>();
+        for (final Map.Entry<String, List<String>> header : all.entrySet()) {
+            final String name = header.getKey().toLowerCase(java.util.Locale.ROOT);
+            if (declared.contains(name) && !header.getValue().isEmpty()) {
+                kept.merge(name, String.join(", ", header.getValue()), (a, b) -> a + ", " + b);
+            }
+        }
+        answered = Map.copyOf(kept);
     }
 
     /** Marks an answer the agent never got, whatever the provider's status said. */
@@ -182,6 +221,9 @@ final class UsageReading {
                     stream ? List.copyOf(events) : List.of(buffer.toString(StandardCharsets.UTF_8));
             String asking = new String(request, StandardCharsets.UTF_8);
             long size = encoded(target) + 64;
+            for (final Map.Entry<String, String> header : answered.entrySet()) {
+                size += encoded(header.getKey()) + encoded(header.getValue()) + 8;
+            }
             for (final String block : blocks) {
                 size += encoded(block) + 4;
             }
@@ -195,7 +237,7 @@ final class UsageReading {
                     asking = "";
                 }
                 try {
-                    usage = reader.read(target, asking, stream, blocks);
+                    usage = reader.read(target, asking, stream, blocks, status, answered);
                 } catch (RuntimeException | StackOverflowError ex) {
                     // One line, without the exception's words, which may hold the answer's bytes.
                     log.accept(
@@ -231,7 +273,56 @@ final class UsageReading {
                 "closed_by",
                 end.equals("aborted") ? closedBy == null ? "provider" : closedBy : null);
         line.put("status", status);
+        limitModel = usage == null ? null : usage.modelAsked();
+        if (usage != null && Boolean.TRUE.equals(usage.limitReached())) {
+            limitSaid = LimitSaid.REACHED;
+            limitResets = usage.limitResets();
+        } else if (usage != null
+                && !failed
+                && end.equals("complete")
+                && status >= 200
+                && status < 300) {
+            limitSaid = LimitSaid.POSITIVE;
+        }
         return line;
+    }
+
+    /**
+     * @return What the ended answer said of the agent's usage limit; {@link LimitSaid#NOTHING}
+     *     before {@link #finish}.
+     */
+    LimitSaid limitSaid() {
+        return limitSaid;
+    }
+
+    /**
+     * @return The reset time the adapter read with a reached limit, or {@code null}.
+     */
+    @Nullable String limitResets() {
+        return limitResets;
+    }
+
+    /**
+     * @return The model the request asked, as the adapter read it, or {@code null}.
+     */
+    @Nullable String limitModel() {
+        return limitModel;
+    }
+
+    /**
+     * Says one line where a failed reading is said, the agent adapter named.
+     *
+     * @param what What failed, without any of the answer's words.
+     */
+    void say(String what) {
+        log.accept(what + " for the agent adapter " + adapter);
+    }
+
+    /**
+     * @return When the answer's observation began, before its request went upstream.
+     */
+    Instant began() {
+        return Instant.parse(time);
     }
 
     /**

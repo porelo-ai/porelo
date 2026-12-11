@@ -43,6 +43,8 @@ final class UsageCaller implements AutoCloseable {
      * @param request The request body, or empty.
      * @param stream Whether the answer was an event stream.
      * @param events The event blocks, or one element holding the whole body.
+     * @param status The answer's HTTP status as the provider sent it.
+     * @param headers The declared response headers, by lower case name.
      * @return The usage, or {@code null} when the agent reads no such answer.
      * @throws AgentException When the agent does not answer in time, fails or answers out of shape;
      *     the next call then uses a new connection.
@@ -51,13 +53,15 @@ final class UsageCaller implements AutoCloseable {
             final String target,
             final String request,
             final boolean stream,
-            final List<String> events) {
+            final List<String> events,
+            final int status,
+            final java.util.Map<String, String> headers) {
         try {
             if (client == null) {
                 client = connect.get();
             }
             return InstalledAgent.readUsage(
-                    client, executable, deadline, target, request, stream, events);
+                    client, executable, deadline, target, request, stream, events, status, headers);
         } catch (RuntimeException failed) {
             drop();
             throw failed;

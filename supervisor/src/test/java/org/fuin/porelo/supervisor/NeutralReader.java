@@ -26,7 +26,12 @@ final class NeutralReader implements UsageReader {
 
     @Override
     public synchronized @Nullable AnswerUsage read(
-            String target, String request, boolean stream, List<String> events) {
+            String target,
+            String request,
+            boolean stream,
+            List<String> events,
+            int status,
+            java.util.Map<String, String> headers) {
         calls.add(new Call(target, request, stream, List.copyOf(events)));
         final String text = String.join("\n", events);
         if (!text.contains("usage-")) {
@@ -53,7 +58,9 @@ final class NeutralReader implements UsageReader {
                 cost.find() ? Map.of("cost", cost.group(1)) : Map.of(),
                 text(text, "stop"),
                 text.contains("usage-end"),
-                text.contains("usage-error"));
+                text.contains("usage-error"),
+                null,
+                null);
     }
 
     private static @Nullable Long count(String text, String key) {

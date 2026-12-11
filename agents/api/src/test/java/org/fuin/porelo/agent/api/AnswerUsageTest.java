@@ -26,7 +26,9 @@ class AnswerUsageTest {
                 Map.of("cost", "0.25"),
                 "stop",
                 true,
-                false);
+                false,
+                null,
+                null);
     }
 
     @Test
@@ -53,7 +55,9 @@ class AnswerUsageTest {
                         Map.of(),
                         null,
                         false,
-                        true);
+                        true,
+                        null,
+                        null);
 
         assertThat(none.asMap())
                 .as("a null member is absent on the wire, as the IDL's optional members are")
@@ -86,7 +90,9 @@ class AnswerUsageTest {
                                         Map.of(),
                                         null,
                                         true,
-                                        false))
+                                        false,
+                                        null,
+                                        null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("input");
     }
@@ -218,5 +224,63 @@ class AnswerUsageTest {
 
         assertThat(AnswerUsage.fromMap(with(full().asMap(), "reportedCost", most)).reportedCost())
                 .hasSize(AnswerUsage.MOST_COSTS);
+    }
+
+    private static AnswerUsage limited(Boolean reached, String resets) {
+        return new AnswerUsage(
+                "example-format",
+                "asked-model",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                Map.of(),
+                Map.of(),
+                null,
+                true,
+                true,
+                reached,
+                resets);
+    }
+
+    @Test
+    void aLimitReachedAndItsResetCrossTheWireAndComeBackEqual() {
+        final AnswerUsage limit = limited(Boolean.TRUE, "2026-12-11T06:00:00.250Z");
+
+        assertThat(limit.asMap())
+                .containsEntry("limitReached", Boolean.TRUE)
+                .containsEntry("limitResets", "2026-12-11T06:00:00.250Z");
+        assertThat(AnswerUsage.fromMap(limit.asMap())).isEqualTo(limit);
+        assertThat(AnswerUsage.fromMap(limited(Boolean.TRUE, null).asMap()).limitResets())
+                .as("a spent balance names no reset")
+                .isNull();
+    }
+
+    @Test
+    void aLimitIsTrueOrAbsentNeverFalse() {
+        assertThatThrownBy(() -> limited(Boolean.FALSE, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("never false");
+        assertThat(full().asMap()).doesNotContainKeys("limitReached", "limitResets");
+    }
+
+    @Test
+    void aResetIsUtcAndOnlyWithALimit() {
+        for (final String bad :
+                List.of(
+                        "2026-12-11T06:00:00+01:00",
+                        "2026-12-11",
+                        "tomorrow",
+                        "2026-13-11T06:00:00Z")) {
+            assertThatThrownBy(() -> limited(Boolean.TRUE, bad))
+                    .as(bad)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(() -> limited(null, "2026-12-11T06:00:00Z"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("only with limitReached");
     }
 }

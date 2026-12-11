@@ -207,7 +207,7 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | Command | What it does |
 |---|---|
 | `porelo task start [TASK]` | Creates a task, or brings back a stopped one with its workspace. |
-| `porelo task list [--json]` | Lists the tasks, with what each is doing and how long it has been in its state. `--json` answers a program once, as the daemon's `List` does and with no daemon: `tasks`, `unrecognized`, `startsHeld` (every hold of the account's unattended starts, `kind`, `id`, `since`, `by` and for kind `host` `reasons`; an empty list is none) and `restartedAt` where it reads; it does not go with `--watch` (exit 64). |
+| `porelo task list [--json]` | Lists the tasks, with what each is doing and how long it has been in its state. `--json` answers a program once, as the daemon's `List` does and with no daemon: `tasks`, `unrecognized`, `startsHeld` (every hold of the account's unattended starts, `kind`, `id`, `since`, `by` and for kind `host` `reasons`; an empty list is none), `restartedAt` where it reads, `usageReached` (each agent and provider whose usage limit stands, `agent`, `provider`, `since` and `until` where the provider named a reset; empty on a fresh account, absent only when the records cannot be read) and `deputy` (`state` `NONE` while the account has none); it does not go with `--watch` (exit 64). |
 | `porelo task status TASK [--json]` | Everything known about one task, including unpushed work; `--json` answers a program, `absent` for none. |
 | `porelo task records --project PROJECT --since TIME [--json]` | A project's task records whose task ended at `TIME` or later, or works still, removed tasks' among them, oldest first: what each worked on, from when to when, its tool calls and its reports. |
 | `porelo task shown TASK [--save DIR] [--json]` | The pictures a task showed its person with `Show`, a removed task's too, oldest first: each one's number, time, kind, size in pixels and bytes, and the name the agent gave, as display text only. `--save DIR` writes Porelo's own copies into an existing directory as `<task>-<number>.<kind>`, never under the agent's name and never over a file already there; `--json` answers as the daemon's `Shown`. |
@@ -2483,6 +2483,10 @@ An adapter whose describe is refused - it does not answer, names a contract or v
 describes another name than its directory's - is said as `not taken <file>` with the reason. A program left in a
 directory adapters were found in before (`agents/`, `ecosystems/`, `transports/`, `builds/`, `agents.d/`) is
 not found; it is said as `not used <file>` with the `mkdir` and `mv` command that moves it, and nothing is moved.
+
+The `usage limits` line names the installed agents that cannot tell Porelo a usage limit is reached, those whose
+describe leaves out `read-usage` as `porelo agents --verbose` shows it, or says `reported by every installed agent`; it
+is `OK` either way, since a program that starts tasks only cannot hold a start back for those agents' limits.
 
 The `projects` line is `DEGRADED` for a project whose file exists but does not read, and names the file's error on one line
 and the file to correct.

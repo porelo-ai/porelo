@@ -14,14 +14,35 @@ import java.util.Set;
  * @param paths Path suffixes, compared with the request target's path, its query left out; each
  *     starts with {@code /} or {@code :}, at most {@value #MOST_PATHS}, no duplicate.
  * @param rewrite The rewrites; empty for none. Each names one of {@code paths}.
+ * @param headers The response headers {@link Agent#readUsage} receives, by name, kept in lower
+ *     case; empty for none. At most {@value #MOST_HEADERS}, each a header name (letters, digits and
+ *     {@code !#$%&'*+-.^_`|~}, at most {@value #MOST_HEADER_NAME} characters), no duplicate. A name
+ *     that can carry a credential or a session is refused: {@code authorization}, {@code
+ *     proxy-authorization}, {@code cookie}, {@code set-cookie}, {@code x-api-key} and any name
+ *     ending in {@code -key} or {@code -token}, so a limit's status or reset is all an agent can
+ *     declare.
  */
-public record UsageDeclaration(List<String> paths, List<UsageRewrite> rewrite) {
+public record UsageDeclaration(
+        List<String> paths, List<UsageRewrite> rewrite, List<String> headers) {
 
     /** The most path suffixes one declaration holds. */
     public static final int MOST_PATHS = 32;
 
     /** The longest path suffix. */
     public static final int MOST_PATH_LENGTH = 256;
+
+    /** The most response headers one declaration names. */
+    public static final int MOST_HEADERS = 16;
+
+    /** The longest header name. */
+    public static final int MOST_HEADER_NAME = 128;
+
+    /** The header names that can carry a credential or a session, which no agent declares. */
+    public static final List<String> REFUSED_HEADERS =
+            List.of("authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key");
+
+    private static final java.util.regex.Pattern HEADER_NAME =
+            java.util.regex.Pattern.compile("[A-Za-z0-9!#$%&'*+.^_`|~-]+");
 
     /**
      * Checks the declaration and keeps its own copies of the lists.
@@ -47,8 +68,43 @@ public record UsageDeclaration(List<String> paths, List<UsageRewrite> rewrite) {
                                 + "', which is none of the declared paths");
             }
         }
+        if (headers.size() > MOST_HEADERS) {
+            throw new AgentException(
+                    "A usage declaration names at most " + MOST_HEADERS + " headers");
+        }
+        final List<String> names = new java.util.ArrayList<>();
+        for (final String header : headers) {
+            final String name = header.toLowerCase(java.util.Locale.ROOT);
+            requireHeader(name);
+            if (names.contains(name)) {
+                throw new AgentException(
+                        "A usage declaration names the header '" + name + "' twice");
+            }
+            names.add(name);
+        }
         paths = List.copyOf(paths);
         rewrite = List.copyOf(rewrite);
+        headers = List.copyOf(names);
+    }
+
+    /**
+     * Checks one header name, already in lower case.
+     *
+     * @param name The name.
+     * @throws AgentException When it is no header name, is too long, or can carry a credential or a
+     *     session.
+     */
+    static void requireHeader(String name) {
+        if (name.length() > MOST_HEADER_NAME || !HEADER_NAME.matcher(name).matches()) {
+            throw new AgentException(
+                    "A usage header is a header name of 1 to " + MOST_HEADER_NAME + " characters");
+        }
+        if (REFUSED_HEADERS.contains(name) || name.endsWith("-key") || name.endsWith("-token")) {
+            throw new AgentException(
+                    "A usage declaration cannot name the header '"
+                            + name
+                            + "': it can carry a credential or a session");
+        }
     }
 
     /**
