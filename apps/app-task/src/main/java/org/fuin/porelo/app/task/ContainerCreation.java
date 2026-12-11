@@ -102,6 +102,15 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
         @Nullable String heldNow();
 
         /**
+         * Returns what the container is made and first started through: for a start that runs an
+         * agent with nobody attached, a last look at the account's holds, under the lock an
+         * emergency stop sets its hold under.
+         *
+         * @return The gate.
+         */
+        org.fuin.porelo.app.base.TaskRunner.StartGate startGate();
+
+        /**
          * Writes what the task is, before its container runs.
          *
          * @param container The task's container name.
@@ -245,6 +254,7 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                         .progress(steps)
                         .task(request.task())
                         .shortName(request.shortName())
+                        .startGate(ports.startGate())
                         .build());
         if (request.reads()) {
             // What it reads cannot be written, so it holds nothing to hand on: said from the

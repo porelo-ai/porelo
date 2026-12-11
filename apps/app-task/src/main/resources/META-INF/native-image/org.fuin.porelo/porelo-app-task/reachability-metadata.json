@@ -75,6 +75,20 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.task.LiftCommand$Emergency",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.task.LiftCommand$Restart",
       "fields": [
         {

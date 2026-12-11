@@ -283,6 +283,13 @@ final class AgentRun {
                             + "could not record this run's time limit: "
                             + ex.getMessage());
         }
+        // Asked again as the last step before the run begins: a hold set since the run's first
+        // look, while its binary, log and session were settled, keeps it back too.
+        final String heldNow = ports.held();
+        if (heldNow != null) {
+            return new StartResult.Refused(
+                    StartRefusal.STARTS_HELD, java.util.List.of(heldNow), false);
+        }
         // Begun: its log is this run's and its limit open, so a start from now on finds it running.
         this.runBegun = true;
         ports.runBegins().run();

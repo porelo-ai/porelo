@@ -322,6 +322,28 @@ class PanicCommandTest {
     }
 
     @Test
+    void taskStopAllStopsEveryTaskAndHoldsNoStart(@TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir);
+        runner.answering("ps", "111111111111\trunning\n222222222222\trunning\n");
+        stateOf("porelo-uc-shell-1");
+        stateOf("porelo-uc-build-2");
+
+        assertThat(execute(context, "task", "stop", "--all")).as(err.toString()).isZero();
+
+        assertThat(runner.lines())
+                .anyMatch(line -> line.startsWith("podman stop") && line.endsWith("111111111111"))
+                .anyMatch(line -> line.startsWith("podman stop") && line.endsWith("222222222222"));
+        assertThat(out.toString())
+                .contains("stopped   2 of 2 tasks")
+                .doesNotContain("lift emergency")
+                .doesNotContain("held ");
+        assertThat(new org.fuin.porelo.app.task.StartsHolds(context).holds())
+                .as("only 'porelo panic' holds the starts")
+                .isEmpty();
+        assertThat(context.paths().tasks().startsEmergency()).doesNotExist();
+    }
+
+    @Test
     void aStopWithNothingRunningIsJournalledToo(@TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir);
         runner.answering("ps", "");
@@ -332,9 +354,10 @@ class PanicCommandTest {
                 .singleElement()
                 .asString()
                 .contains("stopped=none");
-        assertThat(context.paths().eventLog())
-                .as("a stop of nothing changed nothing, and is no event")
-                .doesNotExist();
+        assertThat(org.fuin.porelo.app.base.EventLog.of(context).entries(null))
+                .as("a stop of nothing stopped nothing; its one event is the hold it set")
+                .extracting(entry -> entry.get("kind"))
+                .containsExactly("starts-held");
     }
 
     @Test

@@ -29,6 +29,7 @@ import org.jspecify.annotations.Nullable;
  * @param progress Build and container transitions.
  * @param task The logical task its sidecar names.
  * @param shortName The task's original short spelling for its sidecar, or {@code null}.
+ * @param startGate What the container is made, recorded and first started through.
  */
 public record StartSpec(
         Project project,
@@ -42,7 +43,8 @@ public record StartSpec(
         PrintWriter out,
         TaskRunner.StartProgress progress,
         String task,
-        @Nullable String shortName) {
+        @Nullable String shortName,
+        TaskRunner.StartGate startGate) {
 
     /** Reports nothing: what a start that names no progress is given. */
     private static final TaskRunner.StartProgress NO_PROGRESS =
@@ -92,7 +94,8 @@ public record StartSpec(
                 .out(out)
                 .progress(progress)
                 .task(task)
-                .shortName(shortName);
+                .shortName(shortName)
+                .startGate(startGate);
     }
 
     /**
@@ -119,8 +122,20 @@ public record StartSpec(
         private @Nullable String task;
         private boolean taskGiven;
         private @Nullable String shortName;
+        private TaskRunner.StartGate startGate = TaskRunner.StartGate.OPEN;
 
         private Builder() {}
+
+        /**
+         * Sets {@code startGate}. Defaults to {@link TaskRunner.StartGate#OPEN}.
+         *
+         * @param value What the container is made, recorded and first started through.
+         * @return This builder.
+         */
+        public Builder startGate(final TaskRunner.StartGate value) {
+            this.startGate = Objects.requireNonNull(value, "startGate");
+            return this;
+        }
 
         /**
          * Sets {@code project}.
@@ -299,7 +314,8 @@ public record StartSpec(
                     taskGiven
                             ? Objects.requireNonNull(task, "task")
                             : ContainerName.taskIn(chosen.name(), named),
-                    shortName);
+                    shortName,
+                    startGate);
         }
     }
 }

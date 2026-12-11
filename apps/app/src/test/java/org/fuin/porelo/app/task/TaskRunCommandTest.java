@@ -15502,6 +15502,29 @@ public class TaskRunCommandTest {
     }
 
     @Test
+    void anAgentAttachedThroughPipesIsHeldLikeAnUnattendedStart(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        new TaskPanic(context).panic(false, "cli");
+        final TaskRunCommand start = new TaskRunCommand().refusingTo(refusedWith::add);
+        start.setContext(context);
+        start.terminal = () -> false;
+        final CommandLine cmd = new CommandLine(start);
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+
+        final int code =
+                cmd.execute("piped", "-p", projectFile(dir, MINIMAL), "--repository", "uc");
+
+        assertThat(code).as("said: %s", err).isEqualTo(75);
+        assertThat(err.toString()).contains("'porelo lift emergency' lets them go on");
+        assertThat(refusedWith).containsExactly(StartRefusal.STARTS_HELD);
+        assertThat(runner.lines())
+                .as("nothing is made")
+                .noneMatch(line -> line.contains("podman create") || line.contains("podman build"));
+    }
+
+    @Test
     void aBuildThatChecksNoStartsPartsRefusesEveryStartAsFailed(@TempDir Path dir)
             throws IOException {
         final PoreloContext context = context(dir, true);

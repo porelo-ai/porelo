@@ -33,6 +33,19 @@ public class PanicCommand implements Callable<Integer>, PoreloFactory.ContextAwa
 
     @Spec private CommandSpec spec;
 
+    /** Whether the stop holds unattended starts; 'task stop --all' stops only. */
+    private boolean holding = true;
+
+    /**
+     * Stops without holding the account's unattended starts, as 'task stop --all' does.
+     *
+     * @return This command.
+     */
+    PanicCommand stopOnly() {
+        holding = false;
+        return this;
+    }
+
     private PoreloContext context = PoreloContext.UNSET;
 
     @Override
@@ -49,7 +62,7 @@ public class PanicCommand implements Callable<Integer>, PoreloFactory.ContextAwa
         // The operation itself lives in TaskPanic, which the daemon serves too: this is the one
         // command somebody reaches for without knowing what is wrong, and two implementations of
         // "stop everything" is the last place a difference should be discovered.
-        final TaskPanic.Result result = new TaskPanic(context).panic(dryRun);
+        final TaskPanic.Result result = new TaskPanic(context).panic(dryRun, "cli", holding);
 
         if (result.tasks().isEmpty()) {
             out.println(
@@ -57,8 +70,7 @@ public class PanicCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                             + (result.journalled().isEmpty()
                                     ? ""
                                     : "; journalled in " + context.paths().stopJournal()));
-            out.flush();
-            return 0;
+            return held(result, out, err) ? 0 : 70;
         }
 
         if (dryRun) {
@@ -71,8 +83,7 @@ public class PanicCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                                                     + " ("
                                                     + task.helpers()
                                                     + " helpers)"));
-            out.flush();
-            return 0;
+            return held(result, out, err) ? 0 : 70;
         }
 
         result.tasks()
@@ -97,7 +108,7 @@ public class PanicCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                 result.journalled().isEmpty()
                         ? "journal   could not be written to " + context.paths().stopJournal()
                         : "journal   " + context.paths().stopJournal());
-        out.flush();
+        final boolean held = held(result, out, err);
 
         result.unrecorded().forEach(why -> err.println("porelo: " + why));
         err.flush();
@@ -107,6 +118,50 @@ public class PanicCommand implements Callable<Integer>, PoreloFactory.ContextAwa
             err.flush();
             return 70;
         }
-        return result.unrecorded().isEmpty() ? 0 : 70;
+        return result.unrecorded().isEmpty() && held ? 0 : 70;
+    }
+
+    /**
+     * Says what holds the account's unattended starts after the stop, or what a stop would hold.
+     *
+     * @return false when the hold, or its event, could not be written: the stop happened, and the
+     *     command says so with a non-zero exit.
+     */
+    private boolean held(
+            final TaskPanic.Result result, final PrintWriter out, final PrintWriter err) {
+        final StartsHolds.@org.jspecify.annotations.Nullable Hold hold = result.hold();
+        if (!holding) {
+            // 'task stop --all' holds nothing, so it says nothing of a hold either.
+            return true;
+        }
+        if (result.previewed()) {
+            out.println(
+                    hold == null
+                            ? "would hold every unattended start of this account until 'porelo"
+                                    + " lift emergency'"
+                            : "held      unattended starts of this account, since "
+                                    + hold.since()
+                                    + "; 'porelo lift emergency' lets them go on");
+            out.flush();
+            return true;
+        }
+        if (hold != null) {
+            out.println(
+                    "held      unattended starts of this account, since "
+                            + hold.since()
+                            + "; attended starts go on, and 'porelo lift emergency' lets them go"
+                            + " on");
+        }
+        out.flush();
+        final @org.jspecify.annotations.Nullable String failed = result.holdFailed();
+        if (failed == null) {
+            return true;
+        }
+        err.println(
+                hold == null
+                        ? "porelo: unattended starts are not held: " + failed
+                        : "porelo: unattended starts are held, but " + failed);
+        err.flush();
+        return false;
     }
 }

@@ -62,6 +62,9 @@ class StartSpecTest {
         return StartSpec.builder().project(PROJECT).container(CONTAINER).out(OUT);
     }
 
+    /** A gate other than the open one, kept once so two specs naming it are equal. */
+    private static final TaskRunner.StartGate GATE = start -> start.run();
+
     private static StartSpec full() {
         return required()
                 .repository(PROJECT.repository("backend"))
@@ -73,6 +76,7 @@ class StartSpecTest {
                 .progress(PROGRESS)
                 .task("explicit")
                 .shortName("bk")
+                .startGate(GATE)
                 .build();
     }
 
@@ -164,6 +168,7 @@ class StartSpecTest {
         final StartSpec reversed =
                 StartSpec.builder()
                         .shortName("bk")
+                        .startGate(GATE)
                         .task("explicit")
                         .progress(PROGRESS)
                         .out(OUT)

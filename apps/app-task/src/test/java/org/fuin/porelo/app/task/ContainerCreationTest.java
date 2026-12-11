@@ -167,6 +167,11 @@ class ContainerCreationTest {
                     }
 
                     @Override
+                    public org.fuin.porelo.app.base.TaskRunner.StartGate startGate() {
+                        return org.fuin.porelo.app.base.TaskRunner.StartGate.OPEN;
+                    }
+
+                    @Override
                     public void writeProfile(
                             final String container,
                             final @Nullable InstalledAgent selected,

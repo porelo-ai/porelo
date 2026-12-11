@@ -147,8 +147,15 @@ public final class RecordingContainers implements TaskContainers {
         return HeldTasks.find(state, container).map(task -> task.running).orElse(false);
     }
 
-    /** Fails a call as the runtime refuses it, where a test said it would. */
+    /**
+     * Runs what a test said happens meanwhile, then fails the call as the runtime refuses it, where
+     * a test said it would.
+     */
     private void refuse(final String method) {
+        final Runnable meanwhile = state.during.get(method);
+        if (meanwhile != null) {
+            meanwhile.run();
+        }
         final String refused = state.refusing.get(method);
         if (refused != null) {
             throw new ContainerException(refused);

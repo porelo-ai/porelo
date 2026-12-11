@@ -1609,6 +1609,54 @@ class PoreloDaemonTest {
     }
 
     @Test
+    void aPanicThroughTheDaemonHoldsUnattendedStartsAndTheLiftEndsIt(@TempDir Path dir)
+            throws Exception {
+        runner.answering("ps", "");
+        final PoreloContext context = context(dir);
+
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                        final Map<String, Object> reply =
+                                client.call(PoreloDaemon.INTERFACE + ".Panic", Map.of());
+                        assertThat(reply).doesNotContainKey("holdFailed");
+                        assertThat(reply.get("hold"))
+                                .isInstanceOfSatisfying(
+                                        Map.class,
+                                        hold -> {
+                                            assertThat(hold.get("kind")).isEqualTo("emergency");
+                                            assertThat(hold.get("by")).isEqualTo("person:socket");
+                                        });
+                        final Object id = ((Map<?, ?>) reply.get("hold")).get("id");
+
+                        final Map<String, Object> listed =
+                                client.call(PoreloDaemon.INTERFACE + ".List", Map.of());
+                        assertThat(String.valueOf(listed.get("startsHeld")))
+                                .contains("kind=emergency");
+
+                        assertThatThrownBy(
+                                        () ->
+                                                client.call(
+                                                        PoreloDaemon.INTERFACE + ".LiftStartsHold",
+                                                        Map.of("kind", "host", "id", "any")))
+                                .hasMessageContaining("NotLiftable");
+                        assertThat(
+                                        client.call(
+                                                PoreloDaemon.INTERFACE + ".LiftStartsHold",
+                                                Map.of("kind", "emergency", "id", id)))
+                                .containsEntry("listed", List.of());
+                        assertThat(
+                                        client.call(PoreloDaemon.INTERFACE + ".List", Map.of())
+                                                .get("startsHeld"))
+                                .asString()
+                                .doesNotContain("emergency");
+                    }
+                });
+    }
+
+    @Test
     void saysWhatStartingEachTaskWouldDo(@TempDir Path dir) throws Exception {
 
         // Answered per task in the listing rather than by a call per row: an interface drawing

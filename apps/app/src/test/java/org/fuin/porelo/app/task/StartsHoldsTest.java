@@ -183,6 +183,29 @@ class StartsHoldsTest {
     }
 
     @Test
+    void theHostsHoldNamesItsReasonsAndThatNoPersonLiftsIt(@TempDir Path dir) throws Exception {
+        final StartsHolds.Hold host =
+                new StartsHolds.Hold(
+                        StartsHolds.HOST,
+                        "host-1",
+                        "2026-12-10T08:00:00Z",
+                        "host:porelo-host",
+                        List.of("lock", "down"));
+
+        assertThat(StartsHolds.said(List.of(host)))
+                .isEqualTo(
+                        "unattended starts of this account are held by the host (lock, down);"
+                                + " nothing was made; the host's hold is lifted only by the"
+                                + " host's administration");
+        assertThat(host.asMap())
+                .containsEntry("kind", StartsHolds.HOST)
+                .containsEntry("by", "host:porelo-host")
+                .containsEntry("reasons", List.of("lock", "down"));
+        assertThat(new StartsHolds(context(dir)).lift(StartsHolds.HOST, host.id(), "person:cli"))
+                .isEqualTo(StartsHolds.Lifted.NOT_LIFTABLE);
+    }
+
+    @Test
     void anotherAccountsHoldStandsAfterTheLift(@TempDir Path dir) throws Exception {
         final PoreloContext mine = context(dir.resolve("mine"));
         final PoreloContext theirs = context(dir.resolve("theirs"));

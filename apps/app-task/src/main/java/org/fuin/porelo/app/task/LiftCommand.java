@@ -22,7 +22,7 @@ import picocli.CommandLine.Spec;
 @Command(
         name = "lift",
         mixinStandardHelpOptions = true,
-        subcommands = {LiftCommand.Restart.class},
+        subcommands = {LiftCommand.Restart.class, LiftCommand.Emergency.class},
         description = "Lets this account's held unattended starts go on.")
 public class LiftCommand implements Callable<Integer> {
 
@@ -32,6 +32,65 @@ public class LiftCommand implements Callable<Integer> {
     public Integer call() {
         spec.commandLine().usage(spec.commandLine().getErr());
         return 64;
+    }
+
+    /**
+     * After an emergency stop: lets the account's unattended starts go on. Needs neither porelod
+     * nor an open vault, and starts nothing the stop stopped.
+     */
+    @Command(
+            name = "emergency",
+            mixinStandardHelpOptions = true,
+            description =
+                    "After an emergency stop, lets this account's unattended starts go on; starts"
+                            + " nothing the stop stopped.")
+    public static class Emergency implements Callable<Integer>, PoreloFactory.ContextAware {
+
+        @Spec private CommandSpec spec;
+
+        private PoreloContext context = PoreloContext.UNSET;
+
+        @Override
+        public void setContext(final PoreloContext context) {
+            this.context = context;
+        }
+
+        @Override
+        public Integer call() {
+            final PrintWriter out = spec.commandLine().getOut();
+            final PrintWriter err = spec.commandLine().getErr();
+            final StartsHolds holds = new StartsHolds(context);
+            final StartsHolds.@org.jspecify.annotations.Nullable Hold hold = holds.emergency();
+            if (hold == null) {
+                out.println("no emergency stop holds this account's unattended starts");
+                out.flush();
+                return 0;
+            }
+            try {
+                switch (holds.lift(hold.kind(), hold.id(), "person:cli")) {
+                    case LIFTED -> {
+                        out.println("unattended starts of this account go on");
+                        out.flush();
+                        return 0;
+                    }
+                    case NOT_HELD -> {
+                        err.println("porelo: the hold changed while it was lifted; run it again");
+                        err.flush();
+                        return 75;
+                    }
+                    case NOT_LIFTABLE -> {
+                        err.println("porelo: an emergency stop's hold cannot be lifted here");
+                        err.flush();
+                        return 70;
+                    }
+                }
+            } catch (IOException ex) {
+                err.println("porelo: the lift could not be kept: " + ex.getMessage());
+                err.flush();
+                return 70;
+            }
+            return 70;
+        }
     }
 
     /** After a restart of the host: lets the account's unattended starts go on. */

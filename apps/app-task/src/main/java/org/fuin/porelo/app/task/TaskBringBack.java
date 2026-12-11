@@ -200,10 +200,9 @@ final class TaskBringBack {
 
         // A stopped task brought back to run its agent with nobody attached, by a prompt or from
         // its inbox, waits while the account's starts are held; one a person goes into does not.
-        final String heldBack =
-                ports.runsUnattended() || !goingIn && ports.continuesFromInbox(container)
-                        ? ports.held()
-                        : null;
+        final boolean unattended =
+                ports.runsUnattended() || !goingIn && ports.continuesFromInbox(container);
+        final String heldBack = unattended ? ports.held() : null;
         if (heldBack != null) {
             return refused(
                     reporter, container, project.name(), StartRefusal.STARTS_HELD, null, heldBack);
@@ -211,9 +210,7 @@ final class TaskBringBack {
         // Where a stopped unattended task resumes its certificate is read first: one that ended
         // does not come back to run on its word.
         final @Nullable String certificateEnded =
-                ports.runsUnattended() || !goingIn && ports.continuesFromInbox(container)
-                        ? new TaskState(context).certificateEnd(container)
-                        : null;
+                unattended ? new TaskState(context).certificateEnd(container) : null;
         if (certificateEnded != null) {
             return refused(
                     reporter,
@@ -269,7 +266,7 @@ final class TaskBringBack {
             return new BringBackOutcome.Refused(
                     container, project.name(), StartRefusal.MACHINE_UNSUPPORTED, null);
         }
-        return resumed(reporter, out, err, container, project, recorded);
+        return resumed(reporter, out, err, container, project, recorded, unattended);
     }
 
     /** What a running task is answered: gone into, run again, or refused for running. */
@@ -413,7 +410,8 @@ final class TaskBringBack {
             final PrintWriter err,
             final String container,
             final Project project,
-            final @Nullable String recorded)
+            final @Nullable String recorded,
+            final boolean unattended)
             throws java.io.IOException {
         // Into the project's conversations again: a task that existed before its project named a
         // transport, or before a machine took part in it, was never enrolled, and starting it again
@@ -489,7 +487,32 @@ final class TaskBringBack {
         steps.at(container);
         steps.started(StartStep.Step.HELPERS);
         try {
-            final TaskControl.Resumed resumed = new TaskControl(context).resume(container);
+            final java.util.concurrent.atomic.AtomicReference<@Nullable String> heldNow =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            final Optional<TaskControl.Resumed> started =
+                    unattended
+                            // Looked at again right before its container starts, under the lock
+                            // an emergency stop sets its hold under: a hold set since the first
+                            // look keeps it stopped, and a stop that comes now finds it running.
+                            ? new StartsHolds(context)
+                                    .unlessHeld(
+                                            () -> {
+                                                heldNow.set(ports.held());
+                                                return heldNow.get() != null
+                                                        ? Optional.<TaskControl.Resumed>empty()
+                                                        : Optional.of(
+                                                                new TaskControl(context)
+                                                                        .resume(container));
+                                            })
+                            : Optional.of(new TaskControl(context).resume(container));
+            if (started.isEmpty()) {
+                final String held = java.util.Objects.requireNonNullElse(heldNow.get(), "");
+                steps.reasoned(java.util.List.of(held));
+                steps.finish(StartRefusal.STARTS_HELD.exitCode());
+                return refused(
+                        reporter, container, project.name(), StartRefusal.STARTS_HELD, null, held);
+            }
+            final TaskControl.Resumed resumed = started.get();
             final int code =
                     ResumeLines.render(resumed, container, out, ports.reporting(err), null);
             if (code == 0) {

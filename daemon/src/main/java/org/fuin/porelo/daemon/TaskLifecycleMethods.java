@@ -992,6 +992,12 @@ final class TaskLifecycleMethods {
         answer.put("unrecorded", result.unrecorded());
         answer.put("previewed", result.previewed());
         answer.put("journalled", result.journalled());
+        if (result.hold() != null) {
+            answer.put("hold", result.hold().asMap());
+        }
+        if (result.holdFailed() != null) {
+            answer.put("holdFailed", result.holdFailed());
+        }
         replies.last(answer);
     }
 
@@ -1021,7 +1027,8 @@ final class TaskLifecycleMethods {
      * @param parameters kind and id, as a List or Watch answered the hold.
      * @param replies Where the answer goes.
      * @param caller Who asks: the person alone may lift a hold.
-     * @param afterLift Starts a pass that brings the listed tasks back, without waiting for it.
+     * @param afterLift Starts a pass that brings the listed tasks back, without waiting for it;
+     *     after a restart's lift alone.
      * @throws java.io.IOException When the answer cannot be sent; a lift that cannot be kept is the
      *     contract's Failed.
      */
@@ -1053,7 +1060,11 @@ final class TaskLifecycleMethods {
         switch (lifted) {
             case LIFTED -> {
                 replies.last(Map.of("listed", holds.listed()));
-                afterLift.run();
+                // A restart's lift brings back what the restart stopped; an emergency stop's
+                // starts nothing it stopped.
+                if (org.fuin.porelo.app.task.StartsHolds.RESTART.equals(kind)) {
+                    afterLift.run();
+                }
             }
             case NOT_HELD ->
                     throw new VarlinkException(

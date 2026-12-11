@@ -4316,6 +4316,43 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
+                                    public org.fuin.porelo.app.base.TaskRunner.StartGate
+                                            startGate() {
+                                        return new org.fuin.porelo.app.base.TaskRunner.StartGate() {
+                                            @Override
+                                            public String starting(final Start start)
+                                                    throws java.io.IOException {
+                                                if (!runsUnattended()) {
+                                                    return start.run();
+                                                }
+                                                return new StartsHolds(context)
+                                                        .unlessHeld(
+                                                                () -> {
+                                                                    refuseWhileHeld();
+                                                                    return start.run();
+                                                                });
+                                            }
+
+                                            // Without the lock: a stop either took it before
+                                            // this start did, or wrote its hold past its bound.
+                                            @Override
+                                            public void created(final String made) {
+                                                if (runsUnattended()) {
+                                                    refuseWhileHeld();
+                                                }
+                                            }
+
+                                            private void refuseWhileHeld() {
+                                                final String now = held();
+                                                if (now != null) {
+                                                    throw new StartsHolds.Refused(now);
+                                                }
+                                            }
+                                        };
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
                                     public void writeProfile(
                                             final String named,
                                             final @Nullable InstalledAgent selected,

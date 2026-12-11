@@ -107,6 +107,27 @@ class StartsHeldMethodsTest {
     }
 
     @Test
+    void liftingTheEmergencyHoldBringsNothingBack() throws Exception {
+        final PoreloContext context = context();
+        final StartsHolds.Hold hold =
+                java.util.Objects.requireNonNull(
+                        new StartsHolds(context).holdEmergency("person:cli").hold());
+        final java.util.concurrent.atomic.AtomicBoolean broughtBack =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+        TaskLifecycleMethods.handleLiftStartsHold(
+                context,
+                Map.of("kind", StartsHolds.EMERGENCY, "id", hold.id()),
+                replies,
+                Callers.PERSON,
+                () -> broughtBack.set(true));
+
+        assertThat(sent).containsExactly(Map.of("listed", List.of()));
+        assertThat(broughtBack).as("nothing the stop stopped is started again").isFalse();
+        assertThat(new StartsHolds(context).emergency()).isNull();
+    }
+
+    @Test
     void aTasksOwnCallIsRefusedEvenWhereItReachesTheLift() {
         final PoreloContext context = context();
 

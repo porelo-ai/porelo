@@ -28,6 +28,16 @@ public record TaskPaths(PoreloPaths paths) {
     }
 
     /**
+     * Returns where the account keeps the hold an emergency stop set, until the person lifts it; a
+     * lock file lies beside it.
+     *
+     * @return The file, in this account's lasting state.
+     */
+    public Path startsEmergency() {
+        return paths.xdg().state().resolve("starts-held-emergency.json");
+    }
+
+    /**
      * Returns where the account keeps the tasks a restart of the host interrupted, with the boot
      * they belong to and how each came back; a lock file lies beside it.
      *

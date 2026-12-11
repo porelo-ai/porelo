@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskLifecycle;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.wire.Directories;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Stops every task not confirmed inactive and every helper any of them started.
@@ -56,13 +57,19 @@ public final class TaskPanic {
      * @param previewed Whether this only listed what would happen.
      * @param journalled The journal's line, or empty.
      * @param unrecorded Why the end of a task's record could not be written, one line per task.
+     * @param hold The emergency hold that stands after the stop, or on a preview the one already
+     *     standing; {@code null} when none stands, it could not be written, or the stop holds
+     *     nothing.
+     * @param holdFailed Why the hold, or its event, could not be written; {@code null} when it was.
      */
     public record Result(
             List<Stopped> tasks,
             List<String> surviving,
             boolean previewed,
             String journalled,
-            List<String> unrecorded) {
+            List<String> unrecorded,
+            StartsHolds.@Nullable Hold hold,
+            @Nullable String holdFailed) {
 
         /**
          * @return How many tasks stopped with nothing left running.
@@ -103,6 +110,34 @@ public final class TaskPanic {
      *     could not be written.
      */
     public Result panic(boolean preview, String via) {
+        return panic(preview, via, true);
+    }
+
+    /**
+     * Stops every task not confirmed inactive, or reports what that would stop, and journals a stop
+     * - even of nothing; holding the account's unattended starts only when asked.
+     *
+     * <p>Only {@code porelo panic} holds: {@code task stop --all} stops, as {@code task stop} stops
+     * one, and leaves the starts as they are.
+     *
+     * @param preview Whether to list rather than stop.
+     * @param via What asked: {@code cli} or {@code daemon}.
+     * @param holding Whether the stop sets the emergency hold.
+     * @return What happened, or would have.
+     */
+    public Result panic(boolean preview, String via, boolean holding) {
+
+        // The hold first, before anything is listed: a start that begins while the tasks are
+        // stopped is held, and one that a hold could not be written for is stopped all the same.
+        final StartsHolds holds = new StartsHolds(context);
+        final StartsHolds.Setting setting;
+        if (!holding) {
+            setting = new StartsHolds.Setting(null, null);
+        } else if (preview) {
+            setting = new StartsHolds.Setting(holds.emergency(), null);
+        } else {
+            setting = holds.holdEmergency("person:" + ("daemon".equals(via) ? "socket" : via));
+        }
 
         final List<String> unrecorded = new ArrayList<>();
         final Map<String, ContainerState> running = reached(unrecorded);
@@ -124,7 +159,9 @@ public final class TaskPanic {
                     List.of(),
                     true,
                     "",
-                    List.copyOf(unrecorded));
+                    List.copyOf(unrecorded),
+                    setting.hold(),
+                    setting.failed());
         }
 
         final TaskControl control = new TaskControl(context);
@@ -166,7 +203,9 @@ public final class TaskPanic {
                 List.copyOf(surviving),
                 false,
                 journal(via, stopped.stream().map(Stopped::name).toList(), surviving),
-                List.copyOf(unrecorded));
+                List.copyOf(unrecorded),
+                setting.hold(),
+                setting.failed());
     }
 
     /**

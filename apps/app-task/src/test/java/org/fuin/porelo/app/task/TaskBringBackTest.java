@@ -258,6 +258,25 @@ class TaskBringBackTest {
     }
 
     @Test
+    void aHoldSetWhileAStoppedTaskIsBroughtBackKeepsItsContainerFromStarting(
+            @TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        ports.unattended = true;
+        ports.heldFromSecondLook = "held after an emergency stop";
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome =
+                bring(context(dir), request(dir).prompt("go on").build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.STARTS_HELD, null));
+        assertThat(ports.heldLooks).as("looked again right before the start").isEqualTo(2);
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" start "));
+    }
+
+    @Test
     void aStoppedTaskWhoseCredentialsAreRefusedAnswersTheReasonTheyGave(@TempDir final Path dir)
             throws Exception {
         final Ports ports = new Ports();
@@ -524,6 +543,11 @@ class TaskBringBackTest {
 
         @org.jspecify.annotations.Nullable String held;
 
+        /** What the holds answer from their second look on, or {@code null} for {@link #held}. */
+        @org.jspecify.annotations.Nullable String heldFromSecondLook;
+
+        int heldLooks;
+
         @org.jspecify.annotations.Nullable String opening;
 
         @org.jspecify.annotations.Nullable String broughtBackAt;
@@ -593,7 +617,8 @@ class TaskBringBackTest {
 
         @Override
         public @org.jspecify.annotations.Nullable String held() {
-            return held;
+            heldLooks++;
+            return heldLooks > 1 && heldFromSecondLook != null ? heldFromSecondLook : held;
         }
 
         @Override

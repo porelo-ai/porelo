@@ -20,6 +20,7 @@ class NativeTaskCommandsTest {
                     BuildCommand.class,
                     BuildStatusCommand.class,
                     LiftCommand.class,
+                    LiftCommand.Emergency.class,
                     LiftCommand.Restart.class,
                     PanicCommand.class,
                     TaskAttachCommand.class,

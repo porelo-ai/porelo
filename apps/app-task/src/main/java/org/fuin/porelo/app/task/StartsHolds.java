@@ -29,12 +29,21 @@ import org.jspecify.annotations.Nullable;
  * after Porelo came is no restart. A record that does not read, or one that cannot be written,
  * holds.
  *
+ * <p>An emergency stop sets a hold of kind {@value #EMERGENCY}, kept in a file of its own until the
+ * person lifts it; a file that does not read stands as held, named by a digest of what it holds.
+ *
  * <p>The hold is the account's own: no other account on the host reads or lifts it.
  */
 public final class StartsHolds {
 
     /** The kind of hold a restart of the host sets. */
     public static final String RESTART = "restart";
+
+    /** The kind of hold an emergency stop sets, until the person lifts it. */
+    public static final String EMERGENCY = "emergency";
+
+    /** The kind of hold the host's administration sets, which no person lifts. */
+    public static final String HOST = "host";
 
     /** The id of a hold whose present boot cannot be read. */
     static final String UNREADABLE = "unreadable";
@@ -62,12 +71,44 @@ public final class StartsHolds {
     /**
      * One hold.
      *
-     * @param kind {@value #RESTART}.
+     * @param kind {@value #RESTART}, {@value #EMERGENCY} or {@value #HOST}.
      * @param id Names this hold: a lift names it, and a hold set anew has another.
      * @param since When it began, ISO-8601 UTC, or "" where that cannot be read.
-     * @param by Who set it, or {@code null} for a restart.
+     * @param by Who set it, as {@code <kind>:<id>}, or {@code null} for a restart.
+     * @param reasons Why the host holds, for kind {@value #HOST} only; {@code null} otherwise.
      */
-    public record Hold(String kind, String id, String since, @Nullable String by) {
+    public record Hold(
+            String kind,
+            String id,
+            String since,
+            @Nullable String by,
+            @Nullable List<String> reasons) {
+
+        /**
+         * A hold without reasons, as every kind but {@value #HOST} is.
+         *
+         * @param kind Its kind.
+         * @param id Its id.
+         * @param since When it began, or "".
+         * @param by Who set it, or {@code null}.
+         */
+        public Hold(
+                final String kind, final String id, final String since, final @Nullable String by) {
+            this(kind, id, since, by, null);
+        }
+
+        /**
+         * Keeps the reasons as given, unchangeable.
+         *
+         * @param kind Its kind.
+         * @param id Its id.
+         * @param since When it began, or "".
+         * @param by Who set it, or {@code null}.
+         * @param reasons Its reasons, or {@code null}.
+         */
+        public Hold {
+            reasons = reasons == null ? null : List.copyOf(reasons);
+        }
 
         /**
          * Returns the hold as the contract's StartsHold.
@@ -81,6 +122,9 @@ public final class StartsHolds {
             map.put("since", since);
             if (by != null) {
                 map.put("by", by);
+            }
+            if (reasons != null) {
+                map.put("reasons", reasons);
             }
             return map;
         }
@@ -108,10 +152,44 @@ public final class StartsHolds {
      * @return What a person reads, naming the way on.
      */
     public static String said(final List<Hold> holds) {
-        final Hold first = holds.getFirst();
-        return "unattended starts of this account are held after a restart of the host"
-                + (first.since().isEmpty() ? "" : " (" + first.since() + ")")
-                + "; nothing was made, and 'porelo lift restart' lets them go on";
+        final List<String> why = new java.util.ArrayList<>();
+        final List<String> lifts = new java.util.ArrayList<>();
+        boolean host = false;
+        for (final Hold hold : holds) {
+            final String since = hold.since().isEmpty() ? "" : " (" + hold.since() + ")";
+            switch (hold.kind()) {
+                case RESTART -> {
+                    why.add("after a restart of the host" + since);
+                    lifts.add("'porelo lift restart'");
+                }
+                case EMERGENCY -> {
+                    why.add("after an emergency stop" + since);
+                    lifts.add("'porelo lift emergency'");
+                }
+                case HOST -> {
+                    why.add(
+                            "by the host"
+                                    + (hold.reasons() == null || hold.reasons().isEmpty()
+                                            ? ""
+                                            : " (" + String.join(", ", hold.reasons()) + ")"));
+                    host = true;
+                }
+                default -> why.add("by a hold of kind " + hold.kind() + since);
+            }
+        }
+        final StringBuilder said =
+                new StringBuilder("unattended starts of this account are held ")
+                        .append(String.join(" and ", why))
+                        .append("; nothing was made");
+        if (!lifts.isEmpty()) {
+            said.append(", and ")
+                    .append(String.join(" and ", lifts))
+                    .append(lifts.size() == 1 ? " lets them go on" : " let them go on");
+        }
+        if (host) {
+            said.append("; the host's hold is lifted only by the host's administration");
+        }
+        return said.toString();
     }
 
     /** What a lift came to. */
@@ -150,6 +228,16 @@ public final class StartsHolds {
      * @return The holds.
      */
     public List<Hold> holds() {
+        final List<Hold> holds = new java.util.ArrayList<>(restartHolds());
+        final Hold emergency = emergency();
+        if (emergency != null) {
+            holds.add(emergency);
+        }
+        return List.copyOf(holds);
+    }
+
+    /** The restart's hold, computed from the boot, as a list of none or one. */
+    private List<Hold> restartHolds() {
         try {
             return FileLocks.holding(
                     lock(),
@@ -183,6 +271,9 @@ public final class StartsHolds {
      *     nothing is lifted.
      */
     public Lifted lift(final String kind, final String id, final String by) throws IOException {
+        if (EMERGENCY.equals(kind)) {
+            return liftEmergency(id, by);
+        }
         if (!RESTART.equals(kind)) {
             return Lifted.NOT_LIFTABLE;
         }
@@ -252,6 +343,238 @@ public final class StartsHolds {
             bootedAt = at;
         }
         return at.isEmpty() ? null : at;
+    }
+
+    /**
+     * What setting the emergency hold came to.
+     *
+     * @param hold The hold that stands, or {@code null} when none could be written.
+     * @param failed Why the hold, or its event, could not be written, or {@code null}.
+     */
+    public record Setting(@Nullable Hold hold, @Nullable String failed) {}
+
+    /**
+     * Sets the emergency hold, or keeps the one that stands with its id and since: every start that
+     * runs an agent with nobody attached is held from now on, until the person lifts it. A start
+     * making its container holds the lock it is set under; past a bound the hold is written without
+     * it, so a start that hangs never keeps a stop back.
+     *
+     * @param by Who sets it, as {@code <kind>:<id>}.
+     * @return The hold that stands, or why it could not be written; an event that could not be
+     *     written is said beside a hold that stands.
+     */
+    public Setting holdEmergency(final String by) {
+        try {
+            final java.util.Optional<Setting> locked =
+                    FileLocks.holdingWithin(
+                            emergencyLock(),
+                            limits().machines(EMERGENCY_WAIT),
+                            limits(),
+                            () -> setEmergency(by));
+            if (locked.isPresent()) {
+                return locked.get();
+            }
+            // A start whose container does not come to be keeps the lock past the bound: the stop
+            // does not wait for it. The hold is written without the lock, replacing the file at
+            // once, and stands; the stop goes on.
+            return setEmergency(by);
+        } catch (IOException ex) {
+            return new Setting(null, "the hold could not be written: " + ex.getMessage());
+        }
+    }
+
+    /** How long a stop waits for a start that is making its container, before it holds anyway. */
+    static final java.time.Duration EMERGENCY_WAIT = java.time.Duration.ofSeconds(10);
+
+    /** How long a read of the holds waits for that lock, before it reads without it. */
+    static final java.time.Duration EMERGENCY_LOOK = java.time.Duration.ofSeconds(1);
+
+    /** Writes the emergency hold unless one stands, and its event. */
+    private Setting setEmergency(final String by) throws IOException {
+        final Hold standing = readEmergency();
+        if (standing != null) {
+            return new Setting(standing, null);
+        }
+        final Instant now = Instant.now();
+        final Hold hold =
+                new Hold(EMERGENCY, "emergency-" + now.toEpochMilli(), now.toString(), by);
+        writeEmergency(hold);
+        try {
+            EventLog.recordOrRefuse(
+                    context,
+                    EventLog.STARTS_HELD,
+                    "",
+                    "",
+                    "kind " + EMERGENCY + ", id " + hold.id() + ", by " + by);
+        } catch (IOException ex) {
+            return new Setting(hold, "its event could not be written: " + ex.getMessage());
+        }
+        return new Setting(hold, null);
+    }
+
+    /** The account's limit factors; settings that do not read wait as by default. */
+    private org.fuin.porelo.wire.LimitFactors limits() {
+        try {
+            return context.limits();
+        } catch (RuntimeException ex) {
+            return org.fuin.porelo.wire.LimitFactors.DEFAULT;
+        }
+    }
+
+    /**
+     * Returns the emergency hold that stands, read under its lock when that comes free within a
+     * moment and without it otherwise.
+     *
+     * @return The hold, or {@code null} when none stands; one that does not read stands as held.
+     */
+    public @Nullable Hold emergency() {
+        // No hold written: nothing to wait for, and asking makes no lock file, so a start refused
+        // later leaves no state behind. A hold written after this look is one a stop sets while
+        // the start runs, which the start gate catches.
+        if (java.nio.file.Files.notExists(
+                emergencyFile(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        try {
+            final java.util.Optional<java.util.Optional<Hold>> locked =
+                    FileLocks.holdingWithin(
+                            emergencyLock(),
+                            limits().machines(EMERGENCY_LOOK),
+                            limits(),
+                            () -> java.util.Optional.ofNullable(readEmergency()));
+            if (locked.isPresent()) {
+                return locked.get().orElse(null);
+            }
+            // A start holds the lock past the bound: read without it, as below, so a list of the
+            // tasks never waits on a podman that does not answer.
+            return readEmergency();
+        } catch (IOException ex) {
+            // A lock that cannot be had: the file is read without it, and a file that cannot be
+            // read stands as held.
+            try {
+                return readEmergency();
+            } catch (IOException unread) {
+                return new Hold(EMERGENCY, UNREADABLE, "", null);
+            }
+        }
+    }
+
+    /**
+     * Runs something while no emergency hold can be set: an emergency stop waits for it, and what
+     * it makes is there when the stop lists the tasks. The caller reads the holds inside it and
+     * refuses while one stands.
+     *
+     * @param <T> What it answers.
+     * @param locked What runs.
+     * @return Its answer.
+     * @throws IOException When the lock cannot be had, or what runs fails.
+     */
+    public <T> T unlessHeld(final FileLocks.Locked<T> locked) throws IOException {
+        return FileLocks.holding(emergencyLock(), locked);
+    }
+
+    private Lifted liftEmergency(final String id, final String by) throws IOException {
+        return FileLocks.holding(
+                emergencyLock(),
+                () -> {
+                    final Hold standing = readEmergency();
+                    if (standing == null || !standing.id().equals(id)) {
+                        return Lifted.NOT_HELD;
+                    }
+                    // The event first: a lift that cannot be traced does not happen.
+                    EventLog.recordOrRefuse(
+                            context,
+                            EventLog.STARTS_LIFTED,
+                            "",
+                            "",
+                            "kind " + EMERGENCY + ", id " + id + ", by " + by);
+                    try {
+                        Files.delete(emergencyFile());
+                    } catch (IOException ex) {
+                        // The log says it was lifted, and the file says it stands: the log is
+                        // told, as far as it can be, and the lift fails.
+                        EventLog.record(
+                                context,
+                                EventLog.STARTS_HELD,
+                                "",
+                                "",
+                                "kind "
+                                        + EMERGENCY
+                                        + ", id "
+                                        + id
+                                        + ", by "
+                                        + by
+                                        + ": the lift failed and the hold stands");
+                        throw new IOException(
+                                "the lift failed and the hold stands: " + ex.getMessage(), ex);
+                    }
+                    return Lifted.LIFTED;
+                });
+    }
+
+    /**
+     * Reads the emergency hold. One that does not read stands, named by a digest of what the file
+     * holds, so a lift of it never removes a newer hold written since.
+     */
+    private @Nullable Hold readEmergency() throws IOException {
+        final byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(emergencyFile());
+        } catch (NoSuchFileException ex) {
+            return null;
+        }
+        try {
+            if (Json.parseExact(new String(bytes, StandardCharsets.UTF_8)) instanceof Map<?, ?> map
+                    && map.get("id") instanceof String id
+                    && !id.isEmpty()
+                    && map.get("since") instanceof String since
+                    && map.get("by") instanceof String by) {
+                return new Hold(EMERGENCY, id, since, by);
+            }
+        } catch (RuntimeException ex) {
+            // Falls through to the unreadable hold below.
+        }
+        return new Hold(EMERGENCY, UNREADABLE + "-" + digest(bytes), "", null);
+    }
+
+    private void writeEmergency(final Hold hold) throws IOException {
+        final Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", hold.id());
+        map.put("since", hold.since());
+        map.put("by", java.util.Objects.requireNonNull(hold.by(), "an emergency hold names who"));
+        final Path file = emergencyFile();
+        Files.createDirectories(file.getParent());
+        // A name of its own: a stop that writes without the lock never shares one with another.
+        final Path staged =
+                Files.createTempFile(file.getParent(), file.getFileName() + ".", ".new");
+        try {
+            Files.writeString(staged, Json.write(map), StandardCharsets.UTF_8);
+            Files.move(
+                    staged,
+                    file,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(staged);
+        }
+    }
+
+    private static String digest(final byte[] bytes) {
+        try {
+            return java.util.HexFormat.of()
+                    .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
+                    .substring(0, 16);
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is part of every JDK", ex);
+        }
+    }
+
+    private Path emergencyFile() {
+        return context.paths().tasks().startsEmergency();
+    }
+
+    private Path emergencyLock() {
+        return emergencyFile().resolveSibling(emergencyFile().getFileName() + ".lock");
     }
 
     private String since() {

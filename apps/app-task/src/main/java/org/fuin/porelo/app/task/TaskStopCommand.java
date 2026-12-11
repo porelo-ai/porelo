@@ -76,8 +76,9 @@ public class TaskStopCommand implements Callable<Integer>, PoreloFactory.Context
                 return 2;
             }
             // The same operation as 'porelo panic', and the same words: one stop of everything,
-            // however it is asked.
-            final PanicCommand panic = new PanicCommand();
+            // however it is asked. Only the hold differs: 'panic' is the emergency stop that
+            // holds unattended starts, this stops as 'task stop' does and holds nothing.
+            final PanicCommand panic = new PanicCommand().stopOnly();
             panic.setContext(context);
             return new picocli.CommandLine(panic)
                     .setOut(spec.commandLine().getOut())

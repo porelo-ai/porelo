@@ -655,6 +655,8 @@ Porelo stops them and keeps their workspaces.
 It also reaches a task whose container a restart of the machine stopped but whose work record is still open,
 and writes that record's end.
 It exits 70 when a process survived or when an end cannot be written.
+`porelo panic` also holds every unattended start of your account until you run `porelo lift emergency`;
+`task stop --all` holds nothing.
 
 Use `porelo panic --dry-run` to preview the stops.
 
@@ -664,6 +666,8 @@ Use `porelo panic --dry-run` to preview the stops.
 
 You want your account's unattended starts to go on after a restart of the host.
 Run `porelo lift restart`. It needs neither the daemon nor an open vault.
+
+You want them to go on after an emergency stop. Run `porelo lift emergency`.
 
 [Options and behavior](commands-details.md#lift).
 

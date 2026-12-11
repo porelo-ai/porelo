@@ -25,7 +25,8 @@ would change the answer.
 | A forge is called only by the code that is a forge's | in the product's main code but the host tool and the hooks, no class depends on a forge client or calls over `java.net.http` but the named non-forge users, and a forge's address in a new source file or resource fails a scan; the build tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions | [entry](#a-forge-is-called-only-by-the-code-that-is-a-forges) |
 | Git, ssh and curl are started only by the designated classes | the gate, the mirror, the transport, the organization's Git adapter and the host program; every other file that starts one today is a frozen exception named by file, and the list only shrinks | [entry](#git-ssh-and-curl-are-started-only-by-the-designated-classes) |
 | Programs are found by their description | an agent, a build tool and a transport each answer the one describe (`org.fuin.porelo.Adapter1`) with their services, contracts, versions and functions; Porelo refuses by name and calls no function not named | [entry](#programs-are-found-by-their-description) |
-| A stop of every task keeps its tokens | `task stop --all` and `panic` stop as `task stop` does; revoking is `vault lock` or `vault remove`, a step of its own | [entry](#a-stop-of-every-task-keeps-its-tokens) |
+| A stop of every task keeps its tokens | `task stop --all` and `panic` stop as `task stop` does; revoking is `vault lock` or `vault remove`, a step of its own; `panic` also holds unattended starts, `task stop --all` does not | [entry](#a-stop-of-every-task-keeps-its-tokens) |
+| An emergency stop holds unattended starts until it is lifted | `panic` sets a hold before it stops anything; no start that runs an agent with nobody attached until `porelo lift emergency`; attended starts go on | [entry](#an-emergency-stop-holds-unattended-starts-until-it-is-lifted) |
 | Nested containers never in a guarded project | `guarded` never sets them; only on a task's own kernel where the assessment says so | [entry](#nested-containers-never-in-a-guarded-project) |
 | A devcontainer file's features are not fetched | its image or Dockerfile is used, each feature named as not installed; nothing runs at build that the project file does not name | [entry](#a-devcontainer-files-features-are-not-fetched) |
 | A repository's image comes from porelo.yml, taken whole, and its build keeps the host's network | superseded for what wins: a repository's file and the override now add to the project's image key by key, as porelo-project's decision "A repository of its own stays in Default and says what it needs" sets; `image` only, and the build's network, still hold | [entry](#a-repositorys-image-comes-from-poreloyml-taken-whole-and-its-build-keeps-the-hosts-network) |
@@ -1067,7 +1068,16 @@ first place as a change about money.
 the vault: a stopped task is brought back with its work, and a resume needs them. Ending what a token grants is a step
 of its own - `porelo vault lock`, and `porelo vault remove` of an entry, which revokes at the service where it can. Folding
 revocation into the stop would make the one command reached for in doubt destroy what a calm look afterwards would
-keep.
+keep. `porelo panic` also sets the emergency hold below; `task stop --all` stops only.
+
+## An emergency stop holds unattended starts until it is lifted
+
+`porelo panic` sets a hold of the account's unattended starts before it lists the tasks, and keeps it until the person
+runs `porelo lift emergency` or lifts it in the window: a program that keeps starting tasks would otherwise start the
+next one as soon as everything was stopped. Every start that runs an agent with nobody attached is held, whoever makes
+it; an attended start goes on, since the person is there. The hold is checked again right before a container is made,
+under the lock the stop sets the hold under, so a start in flight makes nothing. A host's own hold (kind `host`) is
+lifted only by the host, and each kind is lifted alone.
 
 ## Porelo offers what it would tell a person to type
 

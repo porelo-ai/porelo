@@ -95,6 +95,10 @@ with `porelo lift restart`. A start you attend to runs as before, and so does ev
 A refused start says so and names the lift; the daemon's `List` and `Watch` name the hold (`startsHeld`) and when
 the host started (`restartedAt`). A restart of the daemon, or of your account's service manager, holds nothing.
 
+`porelo panic` holds them the same way, until you run `porelo lift emergency`: a program that keeps starting tasks
+cannot start the next one after you stopped everything. The hold stands across a restart of the daemon and of the
+host, and the lift starts nothing again by itself.
+
 A restart of the machine stops the containers and ends no work record. `porelo task stop TASK` and
 `porelo panic` write the end of such a task's record as a stop of a running task does; when the end cannot be
 written, the stop says why and exits 70.

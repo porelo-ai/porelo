@@ -623,22 +623,27 @@ type Log (
 method List() -> (tasks: []Task, unrecognized: []string, startsHeld: ?[]StartsHold, restartedAt: ?string)
 
 # One thing that keeps the account's unattended starts back. kind is restart, after a restart of the host
-# until the person says Go on. id names this one hold: a lift names it, and a hold set anew (a second
-# restart) has another. since is when it began, ISO-8601 UTC. by names who set it where somebody did;
-# absent for a restart.
+# until the person says Go on; emergency, after an emergency stop (Panic) until the person lifts it; host,
+# set by the host's administration while it locks the person or is taken down, and lifted only by it. A
+# client shows a kind it does not know by its word, never as no hold. id names this one hold: a lift names
+# it, and a hold set anew (a second restart) has another. since is when it began, ISO-8601 UTC, "" where it
+# cannot be read. by names who set it, as "<kind>:<id>" (person:cli, person:socket, host:porelo-host);
+# absent for a restart. reasons, for kind host only: lock, down, or both.
 type StartsHold (
   kind: string,
   id: string,
   since: string,
-  by: ?string
+  by: ?string,
+  reasons: ?[]string
 )
 
 # The person's Go on: lifts the hold kind/id for this account alone; no other account on the host is
 # released. For kind restart it keeps the host's present boot as the one the person let go on, and every
 # unattended task of the account that the restart interrupted comes back with its own rights,
 # certificate and session (afterRestart on its row says how it fares); listed names those tasks.
-# A second lift of the same hold brings nothing back twice. NotHeld when kind/id no longer stands,
-# NotLiftable when kind is none a person lifts, NotAllowed (the project part's error) over a task's endpoint.
+# A second lift of the same hold brings nothing back twice. For kind emergency it ends that hold alone and
+# starts nothing again: listed is empty. NotHeld when kind/id no longer stands, NotLiftable when kind is none
+# a person lifts (host), NotAllowed (the project part's error) over a task's endpoint.
 # x-mcp: false the person's own decision to let unattended starts go on
 method LiftStartsHold(kind: string, id: string) -> (listed: []string)
 
@@ -1382,7 +1387,8 @@ type PanickedTask (
   surviving: []string
 )
 
-# Stops every running task and every helper any of them started.
+# Stops every running task and every helper any of them started, and holds the account's unattended
+# starts until the person lifts the hold (see hold below); a stop with nothing running holds them too.
 #
 # No task names, on purpose: somebody reaching for this is not in a position to list what is
 # running first, and a stop that needs an inventory is one they will get wrong.
@@ -1408,7 +1414,15 @@ method Panic(
   previewed: bool,
   # The line written to the account's stop journal, stops.log: when, who, from where, what stopped and what
   # survived. Empty for a dry run, or when it could not be written - the stop happened all the same.
-  journalled: string
+  journalled: string,
+  # The emergency hold that stands after the stop: written before the tasks are listed, or the one already
+  # standing, whose id and since a second stop keeps. It keeps back every start that runs an agent with
+  # nobody attached, whoever makes it, until the person lifts it (LiftStartsHold); an attended start goes
+  # on. On a dry run the one already standing. Absent when none stands or it could not be written.
+  hold: ?StartsHold,
+  # Absent when the hold was written (on a dry run: would be); otherwise why it could not be, in words. The
+  # tasks are stopped all the same.
+  holdFailed: ?string
 )
 
 # Drops the cached passphrase, device share and daemon-owned host share.

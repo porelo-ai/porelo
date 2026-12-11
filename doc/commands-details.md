@@ -2606,6 +2606,14 @@ is one line in `stops.log` in the state directory - when, who, from where (`cli`
 survived - written even when nothing ran; the daemon's `Panic` answers that line as `journalled`. Nothing is removed; everything can be
 started again.
 
+`porelo panic` (not `task stop --all`) first sets the account's emergency hold, before it lists the tasks: from then
+on every start that runs an agent with nobody attached is refused (exit 75, `StartsHeld`), whoever makes it, until the
+person runs `porelo lift emergency`; an attended start goes on. A stop with nothing running sets it too, and a second
+stop keeps the hold that stands. The hold lies in the account's own state (`starts-held-emergency.json`); one that does
+not read stands as held. A hold that cannot be written is said on standard error and the command ends 70, with the
+tasks stopped all the same. `--dry-run` sets nothing and says that a stop would hold. The daemon's `Panic` answers the
+hold as `hold` and a failure to write it as `holdFailed`.
+
 A stop ends 0 only when no task it stopped still has its container running: a container counts as stopped only when
 the runtime answers a stopped state for the id Porelo recorded, and anything else - stopping, paused, unknown, a failed
 question - counts as still running. `task stop`, `task stop --all`, `panic`, `task remove`, `clear` and `project
@@ -2617,6 +2625,11 @@ whatever of them still runs and waits up to 2 s more; without `--force` nothing 
 and only waits for its parent to reap it (a zombie) counts as stopped.
 
 ## lift
+
+`porelo lift emergency` is the person's Go on after an emergency stop: it ends that hold alone, starts nothing the stop
+stopped, needs neither porelod nor an open vault, and ends 0 also when nothing is held. A lift whose event cannot be
+written does not happen. Over the socket it is `LiftStartsHold("emergency", id)`; a hold of kind `host`, which the
+host's administration sets, is `NotLiftable`.
 
 `porelo lift restart` is the person's Go on after a restart of the host. After a restart, every start of the account
 that runs an agent with nobody attached is refused (exit 75, the daemon's `StartsHeld` naming the hold): a new task

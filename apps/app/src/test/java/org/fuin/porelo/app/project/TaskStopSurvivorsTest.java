@@ -346,7 +346,9 @@ class TaskStopSurvivorsTest {
                 .as("absence is claimed only after direct confirmation")
                 .contains("nothing is running");
         assertThat(runner.lines())
-                .as("selection uses one bulk identity inventory")
+                .filteredOn(line -> !line.startsWith("logger "))
+                .as(
+                        "selection uses one bulk identity inventory; the hold's event is anchored apart")
                 .containsExactly("podman ps --all --no-trunc --format {{.ID}}\t{{.State}}");
     }
 

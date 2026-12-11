@@ -87,6 +87,49 @@ public class TaskRunner {
     }
 
     /**
+     * What a start's container is made, recorded and first started through: the last thing between
+     * a start and its running container, after its image is built. A gate may hold a lock from
+     * before the container is made until it runs, or refuse by throwing, and then nothing is made.
+     */
+    @FunctionalInterface
+    public interface StartGate {
+
+        /** Lets every container be made and started. */
+        StartGate OPEN = Start::run;
+
+        /**
+         * Makes and starts the container through {@code start}, or refuses.
+         *
+         * @param start Makes, records and first starts the container, answering its id.
+         * @return The id.
+         * @throws IOException When it cannot be made or started.
+         */
+        String starting(Start start) throws IOException;
+
+        /**
+         * Looks again once the container is made and recorded, right before it is first started,
+         * and refuses by throwing: the start then removes the container it made, and nothing runs.
+         *
+         * @param container The container just made.
+         * @throws IOException When the start is refused.
+         */
+        default void created(final String container) throws IOException {}
+
+        /** Makes, records and first starts one container. */
+        @FunctionalInterface
+        interface Start {
+
+            /**
+             * Makes, records and starts it.
+             *
+             * @return Its id.
+             * @throws IOException When it cannot be made or started.
+             */
+            String run() throws IOException;
+        }
+    }
+
+    /**
      * Constructor with the default factors, for a test.
      *
      * @param runner Runs external programs.
@@ -353,13 +396,38 @@ public class TaskRunner {
         // The id podman gives back is what makes it Porelo's task, never its name: recorded before
         // it first starts, so every act on it after this, and its hooks, go to this container and
         // no other of the same name.
-        recordCreated(container, podman.containers().create(specification));
-        out.println("container " + container);
+        // Through the start's gate, which may ask once more whether it may be made at all: after
+        // the image's build, which can take minutes, and while the gate holds what a stop of every
+        // task waits on, so such a stop finds this container running, or it is never made. Made
+        // and first started in it: a stop that came between the two would not list a container
+        // that is not running yet, and it would start after the stop.
+        final StartGate gate = spec.startGate();
+        gate.starting(
+                () -> {
+                    final String id = podman.containers().create(specification);
+                    recordCreated(container, id);
+                    out.println("container " + container);
+                    // Asked once more with the container made: a stop that waited past
+                    // its bound for the gate wrote its hold without it while podman made
+                    // the container, and then this start removes it and runs nothing.
+                    try {
+                        gate.created(container);
+                    } catch (IOException | RuntimeException refused) {
+                        final String kept = podman.containers().forceRemove(container);
+                        if (kept != null) {
+                            refused.addSuppressed(
+                                    new IOException("the container made is not removed: " + kept));
+                        }
+                        throw refused;
+                    }
 
-        // If the nft hook fails, this is where it stops: the container never reaches running.
-        new TaskDone(paths).clear(container);
-        result.clear(container);
-        podman.containers().start(container);
+                    // If the nft hook fails, this is where it stops: the container never
+                    // reaches running.
+                    new TaskDone(paths).clear(container);
+                    result.clear(container);
+                    podman.containers().start(container);
+                    return id;
+                });
         if (authority != null) {
             trustCertificates(container);
         }

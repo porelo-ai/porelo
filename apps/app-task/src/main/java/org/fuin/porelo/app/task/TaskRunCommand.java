@@ -1367,6 +1367,20 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             }
         }
 
+        // An agent attached through pipes instead of a terminal is driven by a program, not
+        // attended by a person: held like a start with a prompt.
+        if (!dryRun
+                && prompt == null
+                && !noAgent
+                && !"shell".equals(attach)
+                && !detach
+                && !terminal.getAsBoolean()) {
+            final java.util.List<StartsHolds.Hold> holds = new StartsHolds(context).holds();
+            if (!holds.isEmpty()) {
+                return refused(err, StartRefusal.STARTS_HELD, StartsHolds.said(holds));
+            }
+        }
+
         // Argument checks, before any question or project taken. The start's builder throws for a
         // key or a name it cannot keep instead of ending with a result.
         final String unkeyable = callerKey == null ? null : TaskLaunch.callerKeyRefusal(callerKey);

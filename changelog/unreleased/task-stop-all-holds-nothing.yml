@@ -1,0 +1,2 @@
+title: "`porelo task stop --all` no longer holds unattended starts; only `porelo panic` does, so a stop of every task, the host's lock among them, leaves nothing to lift"
+type: fixed
