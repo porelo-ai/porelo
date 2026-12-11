@@ -35,6 +35,54 @@ class HostHoldTest {
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
+    // A hold's stop must see a container started under the same lock, or no container made.
+    @Test
+    void aHostHoldWaitsForTheContainerCreationGate(@TempDir Path dir) throws Exception {
+        final StartsHolds holds = new StartsHolds(context(dir));
+        final var entered = new CountDownLatch(1);
+        final var proceed = new CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            final var creating =
+                    executor.submit(
+                            () ->
+                                    holds.unlessHeld(
+                                            () -> {
+                                                entered.countDown();
+                                                try {
+                                                    if (!proceed.await(
+                                                            5,
+                                                            java.util.concurrent.TimeUnit.SECONDS))
+                                                        throw new IOException(
+                                                                "the test did not release its"
+                                                                        + " creation gate");
+                                                } catch (InterruptedException ex) {
+                                                    Thread.currentThread().interrupt();
+                                                    throw new IOException(ex);
+                                                }
+                                                return Boolean.TRUE;
+                                            }));
+            final java.util.concurrent.Future<StartsHolds.HostChange> holding;
+            try {
+                assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                holding =
+                        executor.submit(
+                                () ->
+                                        holds.changeHost(
+                                                java.util.Set.of(StartsHolds.DOWN),
+                                                java.util.Set.of()));
+                org.assertj.core.api.Assertions.assertThatThrownBy(
+                                () -> holding.get(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+                        .as("host changes use the container creation gate's lock")
+                        .isInstanceOf(java.util.concurrent.TimeoutException.class);
+            } finally {
+                proceed.countDown();
+            }
+            assertThat(creating.get(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(holding.get(5, java.util.concurrent.TimeUnit.SECONDS).reasons())
+                    .containsExactly(StartsHolds.DOWN);
+        }
+    }
+
     // Harm: a locked person's agent starts unattended while the host stops their tasks.
     @Test
     void anUnattendedStartIsRefusedByTheHostsHoldWithItsReasons(@TempDir Path dir)
@@ -59,8 +107,46 @@ class HostHoldTest {
                 .contains("by the host (lock, down)")
                 .contains("lifted only by the host's administration");
         assertThat(launcher(context, request(dir).build()).heldBeforeAnything())
-                .as("an attended start goes on")
+                .as("down holds an attended start too")
+                .isTrue();
+    }
+
+    // Down refuses a person's own start with the same hold the daemon answers.
+    @Test
+    void anAttendedLaunchIsRefusedForDownAndReleaseLeavesLockAlone(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        hostCommand(context, "hold-starts", "lock", "down");
+        final TaskLaunch launch = launcher(context, request(dir).build());
+        final var err = new StringWriter();
+        final StartResult result =
+                launch.launch(
+                        new PrintedNotices(
+                                new PrintWriter(new StringWriter()), new PrintWriter(err)),
+                        running -> {
+                            throw new AssertionError("a held task cannot start");
+                        });
+
+        assertThat(result)
+                .isInstanceOfSatisfying(
+                        StartResult.Refused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(StartRefusal.STARTS_HELD);
+                            assertThat(refused.exitCode()).isEqualTo(75);
+                            assertThat(refused.nothingCreated()).isTrue();
+                        });
+        assertThat(err.toString())
+                .contains("the host is being taken down", "starts go on after its up");
+        assertThat(launch.startsHeld()).containsExactly(new StartsHolds(context).host());
+        assertThat(runner.lines()).noneMatch(line -> line.contains("podman create"));
+
+        hostCommand(context, "release-starts", "down");
+        assertThat(launcher(context, request(dir).build()).heldBeforeAnything())
+                .as("lock alone still permits an attended start")
                 .isFalse();
+        assertThat(launcher(context, request(dir).prompt("go on").build()).heldBeforeAnything())
+                .as("lock still refuses an unattended start")
+                .isTrue();
     }
 
     // Harm: a down's release lets a locked person's starts go, or one change drops the other's

@@ -1,0 +1,2 @@
+title: A host going down waits for its follow, holds further follows and every task start, and stops its held persons' tasks, waiting until their user managers are gone, before checking their work
+type: changed

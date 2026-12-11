@@ -276,6 +276,46 @@ class TaskBringBackTest {
         assertThat(runner.lines()).noneMatch(line -> line.contains(" start "));
     }
 
+    // Going into a stopped task still starts it, so down applies to an attended bring-back.
+    @Test
+    void anAttendedBringBackIsRefusedWhileDownStands(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Ports ports = new Ports();
+        ports.holds = new StartsHolds(context);
+        ports.holds.changeHost(java.util.Set.of(StartsHolds.DOWN), java.util.Set.of());
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, true);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.STARTS_HELD, null));
+        assertThat(notices.lines)
+                .singleElement()
+                .asString()
+                .contains("the host is being taken down", "starts go on after its up");
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" start "));
+    }
+
+    @Test
+    void anAttendedBringBackChecksDownAgainBeforeResume(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Ports ports = new Ports();
+        ports.holds = new StartsHolds(context);
+        ports.downOnSecondLook = true;
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, true);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.STARTS_HELD, null));
+        assertThat(ports.heldLooks).isEqualTo(2);
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" start "));
+    }
+
     @Test
     void aStoppedTaskWhoseCredentialsAreRefusedAnswersTheReasonTheyGave(@TempDir final Path dir)
             throws Exception {
@@ -540,6 +580,8 @@ class TaskBringBackTest {
         boolean hooksReady = true;
 
         boolean unattended;
+        boolean downOnSecondLook;
+        @org.jspecify.annotations.Nullable StartsHolds holds;
 
         @org.jspecify.annotations.Nullable String held;
 
@@ -616,8 +658,14 @@ class TaskBringBackTest {
         }
 
         @Override
-        public @org.jspecify.annotations.Nullable String held() {
+        public @org.jspecify.annotations.Nullable String held(final boolean unattendedStart) {
             heldLooks++;
+            final StartsHolds current = holds;
+            if (current != null) {
+                final var standing = current.holds(unattendedStart);
+                return standing.isEmpty() ? null : StartsHolds.said(standing);
+            }
+            if (!unattendedStart) return null;
             return heldLooks > 1 && heldFromSecondLook != null ? heldFromSecondLook : held;
         }
 
@@ -660,6 +708,14 @@ class TaskBringBackTest {
 
         @Override
         public boolean hooksReady(final StartNotices notices) {
+            final StartsHolds current = holds;
+            if (downOnSecondLook && current != null) {
+                try {
+                    current.changeHost(java.util.Set.of(StartsHolds.DOWN), java.util.Set.of());
+                } catch (IOException ex) {
+                    throw new java.io.UncheckedIOException(ex);
+                }
+            }
             return hooksReady;
         }
 

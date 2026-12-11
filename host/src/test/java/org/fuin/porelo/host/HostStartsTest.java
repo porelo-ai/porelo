@@ -26,6 +26,11 @@ class HostStartsTest {
         return run(0, Map.of(), arguments);
     }
 
+    /** The runtime as the host's program hands it to a command: every step within a deadline. */
+    private ProjectRuntime bounded() {
+        return f.runtime.until(f.clock, f.now.plusSeconds(300));
+    }
+
     private HostReadFixture.Answer run(
             long uid, Map<String, String> environment, String... arguments) {
         final var out = new StringWriter();
@@ -42,14 +47,14 @@ class HostStartsTest {
                             throw new AssertionError("The starts commands have no sudo person");
                         },
                         new HostSweep(f.host),
-                        f.runtime.until(f.clock, f.now.plusSeconds(300)),
+                        bounded(),
                         InputStream.nullInputStream(),
                         f.clock);
         return new HostReadFixture.Answer(code, out.toString(), err.toString());
     }
 
     private void record(String login, String members, boolean locked, boolean pending)
-            throws Exception {
+            throws IOException {
         f.write(
                 "/etc/porelo-host/people/" + login + ".conf",
                 members
@@ -160,6 +165,272 @@ class HostStartsTest {
         assertThat(holdSteps()).as("neither reaches any account").isEmpty();
     }
 
+    // A down waits for an in-flight follow before changing any hold or recording down.
+    @Test
+    void aHoldWaitsForTheFollowFlockBeforeWritingDown() throws Exception {
+        f.write(HostFollowLock.PATH, "");
+        final var checked = new java.util.concurrent.CountDownLatch(1);
+        f.hostInspection =
+                path -> {
+                    if (path.equals(f.path(HostFollowLock.PATH))) checked.countDown();
+                };
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            final java.util.concurrent.Future<HostReadFixture.Answer> result;
+            try (var following = HostFollowLock.acquire(f.path(HostFollowLock.PATH))) {
+                result = executor.submit(() -> run("starts", "hold"));
+                assertThat(checked.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(result.isDone()).as("the follow still owns the flock").isFalse();
+                assertThat(f.path(HostStarts.DOWN_FILE)).doesNotExist();
+            }
+            final var answer = result.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(answer.code()).as(answer.err()).isZero();
+            assertThat(f.path(HostStarts.DOWN_FILE)).exists();
+            assertThat(f.holds).containsEntry("alice", List.of("down"));
+        }
+    }
+
+    // A wedged follow cannot leave a down hanging forever or partly holding its persons.
+    @Test
+    void aHoldNamesTheFollowWhenItsFlockBudgetExpires() throws Exception {
+        f.write(HostFollowLock.PATH, "");
+        final var err = new StringWriter();
+        try (var following = HostFollowLock.acquire(f.path(HostFollowLock.PATH))) {
+            final int code =
+                    new HostStarts(f.host, bounded(), f.clock)
+                            .hold(
+                                    new PrintWriter(f.journal),
+                                    new PrintWriter(err, true),
+                                    java.time.Duration.ofMillis(80));
+            assertThat(code).isEqualTo(1);
+        }
+        assertThat(err.toString()).contains("follow", HostFollowLock.PATH);
+        assertThat(f.holds).isEmpty();
+        assertThat(f.path(HostStarts.DOWN_FILE)).doesNotExist();
+    }
+
+    // Only a read-back hold permits a manager to start, and the person's rewrite is repaired.
+    @Test
+    void aHoldStopsOnlyReadBackPersonsAndRestoresTheirHoldBeforeStoppingTheManager()
+            throws Exception {
+        f.holdFailing.add("bob");
+        f.before =
+                argv -> {
+                    if (argv.contains("stop") && argv.contains("--all")) {
+                        final String login = argv.get(argv.indexOf("-u") + 1);
+                        assertThat(f.holds.get(login)).contains("down");
+                        assertThat(HostFollowLock.live(f.path(HostFollowLock.PATH))).isTrue();
+                        f.holds.remove(login);
+                    }
+                };
+
+        final var answer = run("starts", "hold");
+
+        assertThat(answer.code()).isEqualTo(1);
+        assertThat(answer.err()).contains("bob");
+        assertThat(f.commands)
+                .doesNotContain(
+                        List.of("loginctl", "enable-linger", "bob"),
+                        List.of(
+                                "systemctl",
+                                "start",
+                                "user@" + f.accounts.get("bob") + ".service"));
+        for (String login : List.of("alice", "charlie")) {
+            final var steps =
+                    f.commands.stream()
+                            .filter(
+                                    a ->
+                                            a.contains(login)
+                                                    || a.contains(
+                                                            "user@"
+                                                                    + f.accounts.get(login)
+                                                                    + ".service"))
+                            .filter(a -> !a.getFirst().endsWith("/getent"))
+                            .toList();
+            // The eighth step is the look after the manager's stop: the hold returns only once it
+            // answers inactive.
+            assertThat(steps).hasSize(8);
+            assertThat(steps.get(0)).contains("hold-starts", "down");
+            assertThat(steps.get(1)).containsExactly("loginctl", "enable-linger", login);
+            assertThat(steps.get(2))
+                    .containsExactly(
+                            "systemctl", "start", "user@" + f.accounts.get(login) + ".service");
+            assertThat(steps.get(3)).containsSequence("porelo", "task", "stop", "--all");
+            assertThat(steps.get(3)).containsSequence("runuser", "-u", login);
+            assertThat(steps.get(4)).contains("hold-starts", "down");
+            assertThat(steps.get(5)).containsExactly("loginctl", "disable-linger", login);
+            assertThat(steps.get(6))
+                    .containsExactly(
+                            "systemctl", "stop", "user@" + f.accounts.get(login) + ".service");
+            assertThat(steps.get(7))
+                    .containsExactly(
+                            "systemctl", "is-active", "user@" + f.accounts.get(login) + ".service");
+            assertThat(f.holds.get(login)).containsExactly("down");
+        }
+        assertThat(f.linger).isEmpty();
+    }
+
+    // One failed stop or read-back cannot be hidden by later persons' success.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"stop", "rehold"})
+    void aFailedStopOrReholdNamesThePersonAndStillCleansUp(String fault) throws Exception {
+        f.before =
+                argv -> {
+                    if (fault.equals("rehold")
+                            && argv.contains("stop")
+                            && argv.contains("--all")
+                            && argv.contains("bob")) f.holdFailing.add("bob");
+                };
+        f.override =
+                argv ->
+                        argv.contains("bob")
+                                        && argv.contains("stop")
+                                        && argv.contains("--all")
+                                        && fault.equals("stop")
+                                ? new HostPrograms.Result(70, "")
+                                : null;
+
+        final var answer = run("starts", "hold");
+
+        assertThat(answer.code()).isEqualTo(1);
+        assertThat(answer.err()).contains("porelo-host: starts hold: bob:");
+        assertThat(f.commands)
+                .contains(
+                        List.of("loginctl", "disable-linger", "bob"),
+                        List.of("systemctl", "stop", "user@" + f.accounts.get("bob") + ".service"));
+        assertThat(f.commands).anyMatch(a -> a.contains("charlie") && a.contains("--all"));
+    }
+
+    private long looks(String login) {
+        return f.commands.stream()
+                .filter(
+                        a ->
+                                a.equals(
+                                        List.of(
+                                                "systemctl",
+                                                "is-active",
+                                                "user@" + f.accounts.get(login) + ".service")))
+                .count();
+    }
+
+    // Harm: the person's first command after the down's hold finds their runtime half torn down
+    // (its RunRoot not writable, no OCI runtime), because the hold returned while their manager
+    // and the runtime directory it brought were still going.
+    @Test
+    void aHoldReturnsOnlyOnceEachStoppedManagerAndTheRuntimeItBroughtAreGone() throws Exception {
+        final String unit = "user@" + f.accounts.get("bob") + ".service";
+        final Path bob = f.path("/run/user/" + f.accounts.get("bob"));
+        final Path alice = f.path("/run/user/" + f.accounts.get("alice"));
+        Files.createDirectories(alice);
+        final var looked = new java.util.concurrent.atomic.AtomicInteger();
+        f.before =
+                argv -> {
+                    if (argv.equals(List.of("systemctl", "start", unit))) {
+                        Files.createDirectories(bob);
+                    }
+                    if (argv.equals(List.of("systemctl", "is-active", unit))
+                            && looked.incrementAndGet() == 4) {
+                        Files.delete(bob);
+                    }
+                };
+        f.override =
+                argv ->
+                        argv.equals(List.of("systemctl", "is-active", unit)) && looked.get() <= 2
+                                ? new HostPrograms.Result(3, "deactivating\n")
+                                : null;
+
+        final var answer = run("starts", "hold");
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(bob).as("the runtime the hold's manager brought is gone again").doesNotExist();
+        assertThat(looks("bob")).as("looked at until inactive and its runtime gone").isEqualTo(4);
+        assertThat(f.commands.indexOf(List.of("systemctl", "is-active", unit)))
+                .as("looked at only after the stop")
+                .isGreaterThan(f.commands.lastIndexOf(List.of("systemctl", "stop", unit)));
+        assertThat(alice).as("a runtime there before the hold stays").exists();
+        assertThat(looks("alice")).as("an inactive manager is looked at once").isEqualTo(1);
+    }
+
+    // Harm: a person whose manager or runtime never goes is left half torn down while the down
+    // goes on as though their state were as before.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"manager", "runtime"})
+    void aHeldPersonNotSettledByTheScaledDeadlineIsNamedWithExitOne(String left) throws Exception {
+        final String unit = "user@" + f.accounts.get("bob") + ".service";
+        final Path bob = f.path("/run/user/" + f.accounts.get("bob"));
+        f.before =
+                argv -> {
+                    if (left.equals("runtime")
+                            && argv.equals(List.of("systemctl", "start", unit))) {
+                        Files.createDirectories(bob);
+                    }
+                };
+        f.override =
+                argv ->
+                        left.equals("manager")
+                                        && argv.equals(List.of("systemctl", "is-active", unit))
+                                ? new HostPrograms.Result(0, "active\n")
+                                : null;
+        final var limits = org.fuin.porelo.wire.LimitFactors.parse("machines=0.1,polling=0.1");
+        final var err = new StringWriter();
+        final long started = System.nanoTime();
+
+        final int code =
+                new HostStarts(
+                                f.host,
+                                f.runtime.limited(limits).until(f.clock, f.now.plusSeconds(300)),
+                                f.clock)
+                        .hold(new PrintWriter(f.journal), new PrintWriter(err, true));
+
+        final var took = java.time.Duration.ofNanos(System.nanoTime() - started);
+        assertThat(code).as(err.toString()).isEqualTo(1);
+        assertThat(err.toString())
+                .contains(
+                        "porelo-host: starts hold: bob: ",
+                        left.equals("manager")
+                                ? "the user manager of bob (" + unit + ") is still active"
+                                : "/run/user/" + f.accounts.get("bob") + " of bob is still there")
+                .doesNotContain("alice", "charlie");
+        assertThat(took)
+                .as("waited the whole deadline, scaled by the machines factor")
+                .isGreaterThanOrEqualTo(limits.machines(HostRevocations.SETTLE));
+        assertThat(looks("bob")).as("looked at again, not once").isGreaterThan(1);
+    }
+
+    // Release must not wait for every task stop, nor may a late re-hold undo that release.
+    @Test
+    void releaseDuringTheStopsDoesNotWaitAndTheReholdDoesNotRestoreDown() throws Exception {
+        final var stopping = new java.util.concurrent.CountDownLatch(1);
+        final var proceed = new java.util.concurrent.CountDownLatch(1);
+        f.before =
+                argv -> {
+                    if (argv.contains("--all") && argv.contains("alice")) {
+                        stopping.countDown();
+                        try {
+                            if (!proceed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                                throw new IOException("the test did not release its stop");
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                            throw new IOException(ex);
+                        }
+                    }
+                };
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            final var holding = executor.submit(() -> run("starts", "hold"));
+            try {
+                assertThat(stopping.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                final var released =
+                        executor.submit(() -> run("starts", "release"))
+                                .get(2, java.util.concurrent.TimeUnit.SECONDS);
+                assertThat(released.code()).as(released.err()).isZero();
+                assertThat(f.path(HostStarts.DOWN_FILE)).doesNotExist();
+            } finally {
+                proceed.countDown();
+            }
+            assertThat(holding.get(5, java.util.concurrent.TimeUnit.SECONDS).code()).isZero();
+        }
+        assertThat(f.holds).as("release wins over the stop's later read-back").isEmpty();
+    }
+
     private void remove() {
         f.answer.put("projects", List.of());
         f.next("b");
@@ -212,8 +483,9 @@ class HostStartsTest {
         final var project = f.project();
         f.run();
         assertThat(run("starts", "hold").code()).isZero();
-        remove();
-        f.run();
+        final var records = new HostRecords(f.host).read();
+        new HostRevocations(f.host, bounded())
+                .lock("bob", Objects.requireNonNull(records.get("bob")), records);
         assertThat(f.holds.get("bob")).containsExactly("lock", "down");
 
         assertThat(run("starts", "release").code()).isZero();
@@ -227,7 +499,6 @@ class HostStartsTest {
     // Harm: an admission during a down lets the person's starts go before the host is up.
     @Test
     void anAdmissionDuringADownTakesTheLockAndKeepsTheDown() throws Exception {
-        final var project = f.project();
         f.run();
         remove();
         f.run();
@@ -235,9 +506,13 @@ class HostStartsTest {
         assertThat(f.holds.get("bob"))
                 .as("a finished lock is left to its own reason")
                 .containsExactly("lock");
-        readmit(project);
-
-        f.run();
+        new HostStarts(f.host, bounded(), f.clock)
+                .admit(
+                        "bob",
+                        () -> {
+                            record("bob", "member=alpha project-admin\n", false, false);
+                            return Boolean.TRUE;
+                        });
 
         assertThat(locked("bob")).isFalse();
         assertThat(f.holds.get("bob")).containsExactly("down");
@@ -274,84 +549,15 @@ class HostStartsTest {
         assertThat(f.holds).doesNotContainKey("bob");
     }
 
-    // Harm: a person admitted while the host is down has their starts go before it is up.
+    // A newly admitted account must be held before any step starts its manager.
     @Test
     void aPersonNewlyAdmittedDuringADownIsHeld() throws Exception {
-        f.run();
         assertThat(run("starts", "hold").code()).isZero();
-        final var dora = FollowFixture.project("beta");
-        dora.put(
-                "members",
-                List.of(HostJson.fields("login", "dora", "role", "developer", "locked", false)));
-        ((List<Object>) f.answer.get("persons")).add(FollowFixture.card("dora", 4));
-        f.answer.put("projects", List.of(f.project(), dora));
-        f.next("e");
+        f.accounts.put("dora", 4242L);
 
-        f.run();
+        new HostStarts(f.host, bounded(), f.clock).due("dora", false);
 
-        assertThat(f.accounts).containsKey("dora");
         assertThat(f.holds.get("dora")).containsExactly("down");
-        final int held =
-                f.commands.indexOf(
-                        f.commands.stream()
-                                .filter(a -> a.contains("hold-starts") && a.contains("dora"))
-                                .findFirst()
-                                .orElseThrow());
-        final int linger = f.commands.indexOf(List.of("loginctl", "enable-linger", "dora"));
-        assertThat(held).as("held before lingering brings the manager up").isLessThan(linger);
-    }
-
-    // Harm: a down waits on a slow admission, and the host goes down with nobody held.
-    @Test
-    void aHoldDoesNotWaitOnAnAdmissionsSlowStepsBetweenItsHolds() throws Exception {
-        f.run();
-        final var beta = FollowFixture.project("beta");
-        beta.put(
-                "members",
-                List.of(HostJson.fields("login", "dora", "role", "developer", "locked", false)));
-        ((List<Object>) f.answer.get("persons")).add(FollowFixture.card("dora", 4));
-        f.answer.put("projects", List.of(f.project(), beta));
-        f.next("e");
-        final var lingering = new java.util.concurrent.CountDownLatch(1);
-        final var release = new java.util.concurrent.CountDownLatch(1);
-        f.before =
-                argv -> {
-                    if (argv.contains("enable-linger") && argv.contains("dora")) {
-                        lingering.countDown();
-                        try {
-                            release.await();
-                        } catch (InterruptedException ex) {
-                            Thread.currentThread().interrupt();
-                        }
-                    }
-                };
-        final Thread admission =
-                Thread.ofPlatform()
-                        .start(
-                                () -> {
-                                    try {
-                                        f.run();
-                                    } catch (Exception ex) {
-                                        // The admission's own result is not what this pins.
-                                    }
-                                });
-        try {
-            assertThat(lingering.await(60, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            final long start = System.nanoTime();
-
-            final var held = run("starts", "hold");
-
-            assertThat(held.code()).as(held.err()).isZero();
-            assertThat((System.nanoTime() - start) / 1_000_000_000L)
-                    .as("not held up by the admission")
-                    .isLessThan(5);
-        } finally {
-            release.countDown();
-            admission.join(60_000);
-        }
-        assertThat(f.holds.get("dora"))
-                .as("the admission finds the down at its record")
-                .containsExactly("down");
     }
 
     // Harm: a down's hold waits forever on another run of the host's program.

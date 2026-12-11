@@ -20,7 +20,10 @@ import org.jspecify.annotations.Nullable;
 /** Root's timer and SSH window follow the signed organization through one exclusive lock. */
 final class HostFollow {
     /** A whole follow, for every verb but renew-pin. */
-    private static final java.time.Duration FOLLOW = java.time.Duration.ofSeconds(300);
+    static final java.time.Duration FOLLOW = java.time.Duration.ofSeconds(300);
+
+    /** What a follow refused while the host goes down says, in its receipt and to follow-now. */
+    static final String DOWN = "the host is being taken down; the next up lets follows run again";
 
     private final FollowContext context;
     private final ProjectMigration.Central central;
@@ -76,15 +79,17 @@ final class HostFollow {
                 if (verb.equals("renew-pin")) {
                     return renew(supplied);
                 }
-                final Path followLock = context.path(HostFollowLock.PATH);
-                if (!context.host.check(followLock, 69, false, false, 0600)) {
-                    context.write(followLock, "", 0600);
-                }
-                context.host.check(followLock, 69, true, false, 0600);
+                // Looked at first so that a down refused here writes nothing, and again under the
+                // flock, which the down's hold writes its record under.
+                refuseWhileDown();
+                // Made without replacing the inode, since the down's hold takes it without the
+                // configuration lock.
+                final Path followLock = HostFollowLock.prepare(context.host);
                 // A dead run's taking becomes what its repositories show, so the check below reads
                 // it.
                 clearProgress();
                 try (var following = HostFollowLock.acquire(followLock)) {
+                    refuseWhileDown();
                     final FollowContext bounded =
                             context.until(
                                     context.clock
@@ -145,6 +150,17 @@ final class HostFollow {
                                                 .equals(why)
                                         || (why instanceof String text
                                                 && text.startsWith("held on this host: ")));
+    }
+
+    /**
+     * Refuses while {@code starts hold} has recorded the host down: a follow then would take a
+     * newer signed state between the down's last check and its end. Exit 75: a skip, which the
+     * pass's receipt carries with this reason.
+     */
+    private void refuseWhileDown() {
+        if (new HostStarts(context.host, context.runtime, context.clock).down()) {
+            throw new HostRefusal(75, DOWN);
+        }
     }
 
     private void clearProgress() throws IOException {

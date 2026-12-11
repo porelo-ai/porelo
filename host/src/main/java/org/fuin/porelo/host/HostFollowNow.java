@@ -28,6 +28,12 @@ final class HostFollowNow {
     /** One systemd call, capped by what is left of the wait. */
     private static final Duration CALL = Duration.ofSeconds(10);
 
+    /** A pass that ran nothing and says why in its receipt, such as one refused while down. */
+    static final int SKIPPED = 75;
+
+    /** What a skipped pass's receipt may say: one line of printable ASCII. */
+    private static final String REASON = "[ -~]{1,4096}";
+
     private final HostFiles files;
     private final ProjectRuntime runtime;
     private final LongSupplier nanos;
@@ -48,10 +54,13 @@ final class HostFollowNow {
 
     record Entry(@Nullable Target active, @Nullable String latest) {}
 
-    record Completion(String invocation, int exitCode) {
+    record Completion(String invocation, int exitCode, String reason) {
         Map<String, @Nullable Object> answer() {
-            return HostJson.fields(
-                    "invocation", invocation, "completed", true, "exitCode", exitCode);
+            final var answer =
+                    HostJson.fields(
+                            "invocation", invocation, "completed", true, "exitCode", exitCode);
+            if (!reason.isEmpty()) answer.put("reason", reason);
+            return answer;
         }
     }
 
@@ -145,11 +154,59 @@ final class HostFollowNow {
     }
 
     void finish(Target target, int exitCode) throws IOException {
+        finish(target, exitCode, "");
+    }
+
+    /**
+     * Writes the pass's completion receipt: its exit status, and for a skipped pass the reason on a
+     * second line.
+     *
+     * @param target The root's pass.
+     * @param exitCode Its exit status.
+     * @param reason Why a skipped pass ran nothing, empty for every other status.
+     */
+    void finish(Target target, int exitCode, String reason) throws IOException {
         final String invocation =
                 Objects.requireNonNull(target.invocation(), "Root's pass has an invocation id");
         if (exitCode < 0 || exitCode > 255)
             throw unavailable("the follow answered an invalid exit status");
-        publish("invocations/" + invocation, exitCode + "\n", false);
+        if (exitCode == SKIPPED ? !reason.matches(REASON) : !reason.isEmpty())
+            throw unavailable("the follow answered an invalid refusal reason");
+        publish(
+                "invocations/" + invocation,
+                exitCode + "\n" + (reason.isEmpty() ? "" : reason + "\n"),
+                false);
+    }
+
+    /** Root's pass, as {@link #pass} runs it. */
+    @FunctionalInterface
+    interface Pass {
+        Map<String, @Nullable Object> run() throws IOException;
+    }
+
+    /**
+     * Runs root's pass and, when the service started it, writes its completion receipt: 0, the
+     * refusal's exit status with a skipped pass's reason, or 73 for any other failure.
+     *
+     * @param target The service's pass, from {@link #begin}, or {@code null} outside the service.
+     * @param pass The pass.
+     * @return The pass's answer.
+     */
+    Map<String, @Nullable Object> pass(@Nullable Target target, Pass pass) throws IOException {
+        int exit = 73;
+        String reason = "";
+        try {
+            final var answer = pass.run();
+            exit = 0;
+            return answer;
+        } catch (HostRefusal ex) {
+            exit = ex.exitCode();
+            // A skipped pass says why in its receipt, which org follow-now passes on.
+            if (exit == SKIPPED) reason = reason(ex.getMessage());
+            throw ex;
+        } finally {
+            if (target != null) finish(target, exit, reason);
+        }
     }
 
     private @Nullable Completion completion(Target target) {
@@ -162,10 +219,20 @@ final class HostFollowNow {
         }
         final String result = read("invocations/" + invocation);
         if (result == null) return null;
-        if (!result.matches("(0|[1-9][0-9]{0,2})\\n") || Integer.parseInt(result.strip()) > 255) {
+        final var rows = result.lines().toList();
+        if (!result.endsWith("\n")
+                || rows.isEmpty()
+                || rows.size() > 2
+                || !rows.getFirst().matches("0|[1-9][0-9]{0,2}")
+                || Integer.parseInt(rows.getFirst()) > 255) {
             throw unavailable("the completion receipt has an invalid exit status");
         }
-        return new Completion(invocation, Integer.parseInt(result.strip()));
+        final int code = Integer.parseInt(rows.getFirst());
+        final String reason = rows.size() == 2 ? rows.get(1) : "";
+        if (rows.size() == 2 && (code != SKIPPED || !reason.matches(REASON))
+                || code == SKIPPED && reason.isEmpty())
+            throw unavailable("the completion receipt has an invalid refusal reason");
+        return new Completion(invocation, code, reason);
     }
 
     private @Nullable Target observe() throws IOException {
@@ -301,6 +368,19 @@ final class HostFollowNow {
             throw unavailable("the service answered no valid invocation identity");
         }
         return invocation;
+    }
+
+    /**
+     * The reason a skipped pass writes into its receipt: its refusal's own sentence, or a fixed one
+     * when that is not one line of printable ASCII.
+     *
+     * @param message The refusal's message.
+     * @return One line the receipt can carry.
+     */
+    static String reason(@Nullable String message) {
+        return message != null && message.matches(REASON)
+                ? message
+                : "the follow was skipped and ran nothing";
     }
 
     private static HostRefusal unavailable(String reason) {

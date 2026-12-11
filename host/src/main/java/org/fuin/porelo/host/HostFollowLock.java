@@ -8,7 +8,12 @@ import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.VarHandle;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import org.fuin.porelo.wire.LimitFactors;
 
 /** The host follow's Linux flock, shared by its writer and read-only progress probes. */
 final class HostFollowLock implements AutoCloseable {
@@ -56,6 +61,66 @@ final class HostFollowLock implements AutoCloseable {
             throw new IOException("Cannot open the host follow lock", ex);
         }
         if (descriptor < 0) throw new IOException("Cannot open the host follow lock");
+    }
+
+    /** Creates the stable private inode once, without replacing a concurrent holder's file. */
+    static Path prepare(HostFiles files) throws IOException {
+        final Path path = files.path(PATH);
+        if (!files.check(path, 69, false, false, 0600)) {
+            files.directories(ProjectFiles.parent(path));
+            try {
+                Files.createFile(
+                        path,
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rw-------")));
+                Files.setAttribute(path, "unix:mode", 0600);
+            } catch (FileAlreadyExistsException ex) {
+                // Another writer created the stable inode first.
+            }
+        }
+        files.check(path, 69, true, false, 0600);
+        return path;
+    }
+
+    /** Takes an exclusive flock within one budget, with pauses following the polling factor. */
+    static HostFollowLock acquire(Path path, Duration budget, LimitFactors limits)
+            throws IOException {
+        final var lock = new HostFollowLock(path);
+        final long until = System.nanoTime() + budget.toNanos();
+        try {
+            while (true) {
+                final int error = lock.attempt(LOCK_EX | LOCK_NB);
+                if (error == 0) return lock;
+                if (error != EAGAIN && error != EINTR)
+                    throw new IOException(
+                            "Cannot acquire the host follow lock (errno " + error + ")");
+                final long remaining = until - System.nanoTime();
+                if (remaining <= 0)
+                    throw new IOException("Timed out waiting for the host follow lock");
+                Thread.sleep(
+                        Duration.ofNanos(
+                                Math.min(
+                                        remaining,
+                                        limits.polling(HostConfigurationLock.PAUSE).toNanos())));
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            final IOException error =
+                    new IOException("Interrupted while waiting for the host follow lock", ex);
+            try {
+                lock.close();
+            } catch (IOException closing) {
+                error.addSuppressed(closing);
+            }
+            throw error;
+        } catch (IOException ex) {
+            try {
+                lock.close();
+            } catch (IOException closing) {
+                ex.addSuppressed(closing);
+            }
+            throw ex;
+        }
     }
 
     /**

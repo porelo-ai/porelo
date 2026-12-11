@@ -15501,6 +15501,139 @@ public class TaskRunCommandTest {
                 .noneMatch(line -> line.contains("podman create") || line.contains("podman build"));
     }
 
+    // Harm: a person starts a task of their own while the host is taken down.
+    @Test
+    void anAttendedCommandIsHeldForDownBeforeReadingAProject(@TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        new StartsHolds(context).changeHost(java.util.Set.of(StartsHolds.DOWN), java.util.Set.of());
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "--attach",
+                        "shell",
+                        "-p",
+                        dir.resolve("missing-project.yml").toString());
+
+        assertThat(code).as(err.toString()).isEqualTo(75);
+        assertThat(refusedWith).containsExactly(StartRefusal.STARTS_HELD);
+        assertThat(err.toString())
+                .contains("the host is being taken down", "starts go on after its up");
+        assertThat(runner.lines()).noneMatch(line -> line.contains("podman create"));
+    }
+
+    // Harm: a lock alone, or a down already released, keeps a person's own start back.
+    @Test
+    void anAttendedCommandRunsWithLockAloneAndAfterDownIsReleased(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        final StartsHolds holds = new StartsHolds(context);
+        holds.changeHost(java.util.Set.of(StartsHolds.LOCK), java.util.Set.of());
+        final String project = projectFile(dir, MINIMAL);
+
+        assertThat(
+                        execute(
+                                context,
+                                "task",
+                                "start",
+                                "first",
+                                "--attach",
+                                "shell",
+                                "--detach",
+                                "-p",
+                                project))
+                .as(err.toString())
+                .isZero();
+        holds.changeHost(java.util.Set.of(StartsHolds.DOWN), java.util.Set.of());
+        holds.changeHost(java.util.Set.of(), java.util.Set.of(StartsHolds.DOWN));
+        assertThat(
+                        execute(
+                                context,
+                                "task",
+                                "start",
+                                "second",
+                                "--attach",
+                                "shell",
+                                "--detach",
+                                "-p",
+                                project))
+                .as(err.toString())
+                .isZero();
+        assertThat(runner.lines().stream().filter(line -> line.contains("podman create")))
+                .hasSize(2);
+    }
+
+    // Harm: a person brings a stopped task back while the host is taken down.
+    @Test
+    void anAttendedStoppedTaskRunsAfterTheDownIsReleased(@TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        final String id = "a".repeat(64);
+        TaskIdentityFixture.record(context.paths(), "porelo-uc_shell", "uc", "shell", id);
+        new TaskHelpers(List.of()).writeTo(context.paths().tasks().taskRecord("porelo-uc_shell"));
+        existing("porelo-uc_shell\tExited (0)\t\t\tuc\tguarded\tuc\t\t" + id + "\tshell\n");
+        runner.answering("{{.Id}}", id);
+        final StartsHolds holds = new StartsHolds(context);
+        holds.changeHost(java.util.Set.of(StartsHolds.LOCK, StartsHolds.DOWN), java.util.Set.of());
+        final String project = projectFile(dir, MINIMAL);
+
+        assertThat(startAt(context, true, "-p", project)).as(err.toString()).isEqualTo(75);
+        assertThat(execCalls).isEmpty();
+        holds.changeHost(java.util.Set.of(), java.util.Set.of(StartsHolds.DOWN));
+        assertThat(startAt(context, true, "-p", project)).as(err.toString()).isZero();
+        assertThat(execCalls).hasSize(1);
+        assertThat(runner.lines()).noneMatch(line -> line.contains("podman create"));
+    }
+
+    // A hold arriving during a long image build must be checked at the last creation gate.
+    @ParameterizedTest
+    @ValueSource(strings = {"build", "create"})
+    void anAttendedStartChecksDownAgainAtItsContainerGate(String during, @TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        final Path hold = context.paths().tasks().startsHost();
+        final var written = new java.util.concurrent.atomic.AtomicBoolean();
+        beforeEachCommand =
+                command -> {
+                    if (command.arguments().contains(during)
+                            && written.compareAndSet(false, true)) {
+                        try {
+                            // Direct file replacement also exercises a hold rewritten past the
+                            // gate's lock.
+                            Files.createDirectories(hold.getParent());
+                            Files.writeString(
+                                    hold,
+                                    "{\"id\":\"host-test\",\"since\":\"\",\"by\":\"host:porelo-host\",\"reasons\":[\"down\"]}");
+                        } catch (IOException ex) {
+                            throw new java.io.UncheckedIOException(ex);
+                        }
+                    }
+                };
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "--attach",
+                        "shell",
+                        "--detach",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(written).as("the image/container boundary was reached").isTrue();
+        assertThat(code).as(err.toString()).isEqualTo(75);
+        assertThat(refusedWith).containsExactly(StartRefusal.STARTS_HELD);
+        assertThat(err.toString()).contains("the host is being taken down");
+        assertThat(runner.lines()).noneMatch(line -> line.contains("podman start"));
+        if (during.equals("build")) {
+            assertThat(runner.lines()).noneMatch(line -> line.contains("podman create"));
+        } else {
+            assertThat(runner.lines()).anyMatch(line -> line.contains("rm --force"));
+        }
+    }
+
     @Test
     void anAgentAttachedThroughPipesIsHeldLikeAnUnattendedStart(@TempDir Path dir)
             throws IOException {

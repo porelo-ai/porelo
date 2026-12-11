@@ -169,7 +169,7 @@ final class HostIdentity {
      *
      * @param writes Whether the work writes; work that writes nothing makes no lock file.
      */
-    private <T> T locked(PrintWriter err, boolean writes, Locked<T> work) throws IOException {
+    private <T> T locked(boolean writes, Locked<T> work) throws IOException {
         final Path conf = host.path("/etc/porelo-host/forge.conf");
         host.check(conf, 69, true, false, -1);
         try (var lock = HostConfigurationLock.acquire(conf, false)) {
@@ -182,8 +182,8 @@ final class HostIdentity {
                     // own: no follow runs now or starts before this work ends.
                     return work.run();
                 }
-                new FollowContext(host, files, runtime, clock, err)
-                        .write(HostFollowLock.PATH, "", 0600);
+                // Made without replacing the inode a down's hold may hold already.
+                HostFollowLock.prepare(host);
             }
             host.check(followLock, 69, true, false, 0600);
             try (var following = HostFollowLock.acquire(followLock)) {
@@ -865,7 +865,7 @@ final class HostIdentity {
         public Integer call() throws IOException {
             refuseSudo("export", identity.environment);
             final PrintWriter err = spec.commandLine().getErr();
-            final Identity exported = identity.locked(err, false, () -> identity.export(err));
+            final Identity exported = identity.locked(false, () -> identity.export(err));
             final PrintWriter out = spec.commandLine().getOut();
             out.println(HostJson.write(exported.json()));
             out.flush();
@@ -895,7 +895,6 @@ final class HostIdentity {
                 final PrintWriter err = spec.commandLine().getErr();
                 final boolean changed =
                         identity.locked(
-                                err,
                                 true,
                                 () -> {
                                     identity.derive(parsed, err);

@@ -548,8 +548,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     }
 
     /**
-     * Has the reason of every start this command refuses itself told to a listener, as well as
-     * said: the words and the exit code do not tell one reason from another with the same code.
+     * Has the reason of every start this command or its launch refuses told to a listener, as well
+     * as said: the words and the exit code do not tell one reason from another with the same code.
      *
      * @param listener Told each reason once it has been said.
      * @return This command.
@@ -1010,6 +1010,13 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      * @return The code, {@link TaskLaunch#RETRY} when the next start is to go another way.
      */
     private int retried(final TaskLaunch launch, final StartResult result) {
+        // A start the launch refused, at its container's gate too, is told by its reason as one
+        // this command refuses itself: its code alone does not tell one reason from another.
+        if (result instanceof StartResult.Refused refusal) {
+            refusals.accept(refusal.reason());
+        } else if (result instanceof StartResult.Failed failure) {
+            refusals.accept(failure.reason());
+        }
         final int code = result.exitCode();
         final String chosen = launch.retry();
         final boolean another =
@@ -1368,14 +1375,16 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         }
 
         // An agent attached through pipes instead of a terminal is driven by a program, not
-        // attended by a person: held like a start with a prompt.
-        if (!dryRun
-                && prompt == null
-                && !noAgent
-                && !"shell".equals(attach)
-                && !detach
-                && !terminal.getAsBoolean()) {
-            final java.util.List<StartsHolds.Hold> holds = new StartsHolds(context).holds();
+        // attended by a person: held like a start with a prompt. The host's hold for the reason
+        // down holds every start, the person's own included.
+        if (!dryRun) {
+            final boolean piped =
+                    prompt == null
+                            && !noAgent
+                            && !"shell".equals(attach)
+                            && !detach
+                            && !terminal.getAsBoolean();
+            final java.util.List<StartsHolds.Hold> holds = new StartsHolds(context).holds(piped);
             if (!holds.isEmpty()) {
                 return refused(err, StartRefusal.STARTS_HELD, StartsHolds.said(holds));
             }

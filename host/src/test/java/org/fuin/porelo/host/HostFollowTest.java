@@ -148,6 +148,61 @@ class HostFollowTest {
                 .containsOnly(false);
     }
 
+    // Harm: a follow between a down's last check and its end takes a newer signed state.
+    @ParameterizedTest
+    @ValueSource(strings = {"follow", "refresh"})
+    void aFollowWhileDownFetchesAndWritesNothingAndOneAfterTheReleaseRuns(String verb)
+            throws Exception {
+        f.write(HostStarts.DOWN_FILE, "2026-11-04T00:00:00Z\n");
+        final String progress = "{\"alpha\":{\"state\":\"taking\",\"taking_done\":1}}\n";
+        f.write(FollowFixture.ORG + "host-projects.json", progress);
+
+        refused(
+                () -> f.follow().run(verb, Map.of(), InputStream.nullInputStream()),
+                75,
+                HostFollow.DOWN);
+
+        assertThat(f.commands).as("nothing was fetched or run").isEmpty();
+        assertThat(f.read(FollowFixture.ORG + "host-projects.json"))
+                .as("not even a dead run's progress was rewritten")
+                .isEqualTo(progress);
+        final var released = new StringWriter();
+        assertThat(
+                        new HostStarts(
+                                        f.host,
+                                        f.runtime.until(f.clock, f.now.plusSeconds(300)),
+                                        f.clock)
+                                .release(new PrintWriter(released), new PrintWriter(released)))
+                .as(released.toString())
+                .isZero();
+        f.run();
+        assertThat(f.commands)
+                .as("the follow after the release fetches")
+                .anyMatch(argv -> argv.contains("fetch"));
+    }
+
+    // Harm: a down recorded while a follow waited for its flock is missed by a check made before.
+    @Test
+    void aDownRecordedWhileTheFollowWaitsForItsFlockRefusesUnderTheFlock() throws Exception {
+        final var recorded = new java.util.concurrent.atomic.AtomicBoolean();
+        f.hostInspection =
+                path -> {
+                    if (path.equals(f.path(HostFollowLock.PATH))
+                            && recorded.compareAndSet(false, true)) {
+                        try {
+                            f.write(HostStarts.DOWN_FILE, "2026-11-04T00:00:00Z\n");
+                        } catch (IOException ex) {
+                            throw new UncheckedIOException(ex);
+                        }
+                    }
+                };
+
+        refused(() -> f.run(), 75, HostFollow.DOWN);
+
+        assertThat(recorded).as("the down came after the first look").isTrue();
+        assertThat(f.commands).as("nothing was fetched or run").isEmpty();
+    }
+
     @BeforeEach
     void host() throws Exception {
         f = new FollowFixture(directory);

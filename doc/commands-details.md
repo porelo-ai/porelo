@@ -2660,7 +2660,10 @@ The host's administration holds an account's unattended starts with a hold of ki
 while it locks the person (reason `lock`) or is taken down (reason `down`): `porelo-host starts hold` and `starts
 release` set and take `down`, and the person's lock and admission set and take `lock`. The host's program writes it as
 the account, in the account's state under `starts-host/hold.json`, beside its lock `hold.json.lock`, through a staged
-file there.
+file there. While `down` stands, every start is refused, including an attended start, a stopped task brought back
+and the person's own `porelo task start`. `StartsHeld` names the hold and says that the host is being taken down and
+starts go on after its up. Taking `down` allows attended starts again; `lock` alone holds only unattended starts.
+The creation gate checks under the hold's lock before making the container and checks again after it is made.
 
 The two steps it runs as the account are the host program's, hidden from the person's help and from the command
 list: `porelo host hold-starts <reason>...` sets the reasons given, making the hold where none stands, and `porelo

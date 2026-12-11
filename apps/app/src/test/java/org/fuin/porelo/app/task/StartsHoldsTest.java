@@ -194,9 +194,10 @@ class StartsHoldsTest {
 
         assertThat(StartsHolds.said(List.of(host)))
                 .isEqualTo(
-                        "unattended starts of this account are held by the host (lock, down);"
-                                + " nothing was made; the host's hold is lifted only by the"
-                                + " host's administration");
+                        "starts of this account are held by the host (lock, down); nothing was"
+                                + " made; the host's hold is lifted only by the host's"
+                                + " administration; the host is being taken down; starts go on"
+                                + " after its up");
         assertThat(host.asMap())
                 .containsEntry("kind", StartsHolds.HOST)
                 .containsEntry("by", "host:porelo-host")

@@ -718,20 +718,17 @@ public final class PoreloHost implements Callable<Integer> {
             final HostFollowNow service = new HostFollowNow(host.files, host.runtime);
             final var invocation =
                     spec.name().equals("follow") ? service.begin(host.environment) : null;
-            int exit = 73;
-            try {
-                final var answer =
-                        new HostFollow(host.files, host.runtime, spec.commandLine().getErr())
-                                .run(spec.name(), host.environment, System.in);
-                spec.commandLine().getOut().println(HostJson.write(answer));
-                exit = 0;
-                return exit;
-            } catch (HostRefusal ex) {
-                exit = ex.exitCode();
-                throw ex;
-            } finally {
-                if (invocation != null) service.finish(invocation, exit);
-            }
+            final var answer =
+                    service.pass(
+                            invocation,
+                            () ->
+                                    new HostFollow(
+                                                    host.files,
+                                                    host.runtime,
+                                                    spec.commandLine().getErr())
+                                            .run(spec.name(), host.environment, System.in));
+            spec.commandLine().getOut().println(HostJson.write(answer));
+            return 0;
         }
     }
 
@@ -756,6 +753,10 @@ public final class PoreloHost implements Callable<Integer> {
             final HostPerson person = host.sudoPerson("org follow-now");
             final var completion = service.follow(person, entry);
             spec.commandLine().getOut().println(HostJson.write(completion.answer()));
+            if (completion.exitCode() == HostFollowNow.SKIPPED) {
+                spec.commandLine().getErr().println("porelo-host: " + completion.reason());
+                spec.commandLine().getErr().flush();
+            }
             return completion.exitCode();
         }
     }

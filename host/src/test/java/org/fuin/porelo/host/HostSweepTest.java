@@ -64,6 +64,9 @@ class HostSweepTest {
         /** Whether the account's hold steps answer while other runuser calls fail. */
         boolean holdsAnswer = true;
 
+        /** How many looks a stopped user manager still answers deactivating. */
+        int deactivating;
+
         final List<String> holdSteps = new ArrayList<>();
 
         boolean holdStep(List<String> args) {
@@ -100,6 +103,11 @@ class HostSweepTest {
             }
             if (args.getFirst().equals(fail) && !(holdStep(args) && holdsAnswer)) {
                 return new HostPrograms.Result(7, "private failure body");
+            }
+            if (args.getFirst().equals("systemctl") && args.contains("is-active")) {
+                return deactivating-- > 0
+                        ? new HostPrograms.Result(3, "deactivating\n")
+                        : new HostPrograms.Result(3, "inactive\n");
             }
             if (holdStep(args)) {
                 holdSteps.add(args.get(args.indexOf("-u") + 1));
@@ -890,6 +898,29 @@ class HostSweepTest {
                 .as("the lock leaves the person without linger")
                 .isGreaterThan(
                         machine.calls.lastIndexOf(List.of("loginctl", "enable-linger", "bob")));
+    }
+
+    // Harm: the lock step reports a person finished while the manager it started for their task
+    // stop is still going down, so a command run as them meanwhile finds their runtime half gone.
+    @Test
+    void aLockWaitsUntilTheManagerItStartedForTheTaskStopIsInactive() throws Exception {
+        fixture.person("bob", "member=alpha developer\n", "lock=pending\n");
+        machine.missing.remove("porelo");
+        machine.deactivating = 2;
+        fixture.put("/etc/porelo-host/forge.conf", "account=\n");
+
+        final Answer answer = sweep();
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        final int lastStop =
+                machine.calls.lastIndexOf(List.of("systemctl", "stop", "user@1000.service"));
+        assertThat(machine.calls.subList(lastStop + 1, machine.calls.size()))
+                .as("looked at after the stop until it answers inactive")
+                .filteredOn(
+                        call -> call.equals(List.of("systemctl", "is-active", "user@1000.service")))
+                .hasSize(3);
+        assertThat(Files.readString(fixture.path("/etc/porelo-host/people/bob.conf")))
+                .doesNotContain("lock=pending");
     }
 
     // Harm: a lock brings a person's manager up while nothing holds their unattended starts.

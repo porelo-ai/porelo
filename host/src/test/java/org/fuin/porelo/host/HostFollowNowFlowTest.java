@@ -32,6 +32,67 @@ class HostFollowNowFlowTest {
     private int starts;
     private boolean finishOnObservation;
     private boolean interruptOnObservation;
+    private int finishAfterObservations;
+
+    // A skipped root pass must explain the down to every person waiting on its receipt.
+    @Test
+    void aDownRefusalTravelsFromTheRootReceiptToFollowNow() throws Exception {
+        activeJob = "42";
+        activeInvocation = FIRST;
+        fixture.put(HostStarts.DOWN_FILE, "held\n");
+        // Root's pass as org follow runs it, on this host's files rather than the machine's.
+        final var service = flow();
+        final var invocation = service.begin(Map.of("INVOCATION_ID", FIRST));
+        final var follow =
+                new HostFollow(
+                        files,
+                        files.projects(),
+                        runtime,
+                        java.time.Clock.systemUTC(),
+                        new PrintWriter(new StringWriter()),
+                        (origin, token) -> {
+                            throw new AssertionError("a refused follow opens no forge");
+                        });
+
+        final String reason = "the host is being taken down; the next up lets follows run again";
+        assertThatThrownBy(
+                        () ->
+                                service.pass(
+                                        invocation,
+                                        () ->
+                                                follow.run(
+                                                        "follow",
+                                                        Map.of(),
+                                                        java.io.InputStream.nullInputStream())))
+                .isInstanceOfSatisfying(
+                        HostRefusal.class,
+                        refusal -> {
+                            assertThat(refusal.exitCode()).isEqualTo(75);
+                            assertThat(refusal.getMessage()).isEqualTo(reason);
+                        });
+        assertThat(Files.readString(fixture.path(STATE + "invocations/" + FIRST)))
+                .isEqualTo("75\n" + reason + "\n");
+        finishAfterObservations = 2;
+        final var err = new StringWriter();
+        final var out = new StringWriter();
+        final int code =
+                PoreloHost.run(
+                        new String[] {"org", "follow-now"},
+                        Map.of("SUDO_USER", "alice"),
+                        () -> 0,
+                        new PrintWriter(out),
+                        new PrintWriter(err),
+                        files,
+                        env -> person(),
+                        new HostSweep(files),
+                        runtime,
+                        java.io.InputStream.nullInputStream(),
+                        java.time.Clock.systemUTC());
+
+        assertThat(code).as(err.toString()).isEqualTo(75);
+        assertThat(err.toString()).contains(reason);
+        assertThat(out.toString()).contains("\"reason\":\"" + reason + "\"");
+    }
 
     @BeforeEach
     void admitAPerson() throws Exception {
@@ -64,6 +125,7 @@ class HostFollowNowFlowTest {
             complete("42", FIRST, 65);
         }
         if (interruptOnObservation) Thread.currentThread().interrupt();
+        if (finishAfterObservations > 0 && --finishAfterObservations == 0) activeJob = "0";
         return new HostPrograms.Result(
                 0,
                 "LoadState=loaded\nType=oneshot\nActiveState="
@@ -178,7 +240,20 @@ class HostFollowNowFlowTest {
 
     // An absent or untrusted receipt cannot stand in for a completed privileged update.
     @ParameterizedTest
-    @ValueSource(strings = {"missing", "owner", "mode", "symlink", "identity", "status", "job"})
+    @ValueSource(
+            strings = {
+                "missing",
+                "owner",
+                "mode",
+                "symlink",
+                "identity",
+                "status",
+                "job",
+                "missing-reason",
+                "control-reason",
+                "extra-line",
+                "wrong-reason"
+            })
     void unavailableOrUntrustedCompletionsNeverBecomeSuccess(String fault) throws Exception {
         activate("42", FIRST);
         complete("42", FIRST, 65);
@@ -195,6 +270,12 @@ class HostFollowNowFlowTest {
         if (fault.equals("identity")) fixture.put(STATE + "jobs/42", SECOND + "\n");
         if (fault.equals("status")) fixture.put(STATE + "invocations/" + FIRST, "256\n");
         if (fault.equals("job")) fixture.put(STATE + "jobs/42", "../escape\n");
+        if (fault.equals("missing-reason")) fixture.put(STATE + "invocations/" + FIRST, "75\n");
+        if (fault.equals("control-reason"))
+            fixture.put(STATE + "invocations/" + FIRST, "75\nno\tway\n");
+        if (fault.equals("extra-line"))
+            fixture.put(STATE + "invocations/" + FIRST, "75\ndown\nextra\n");
+        if (fault.equals("wrong-reason")) fixture.put(STATE + "invocations/" + FIRST, "0\ndown\n");
         assertThatThrownBy(() -> flow().follow(person(), new HostFollowNow.Entry(target, null)))
                 .as("no unverified completion is returned for " + fault)
                 .isInstanceOf(HostRefusal.class);

@@ -199,10 +199,11 @@ final class TaskBringBack {
         }
 
         // A stopped task brought back to run its agent with nobody attached, by a prompt or from
-        // its inbox, waits while the account's starts are held; one a person goes into does not.
+        // its inbox, waits while the account's starts are held; one a person goes into waits only
+        // for the host's hold for the reason down.
         final boolean unattended =
                 ports.runsUnattended() || !goingIn && ports.continuesFromInbox(container);
-        final String heldBack = unattended ? ports.held() : null;
+        final String heldBack = ports.held(unattended);
         if (heldBack != null) {
             return refused(
                     reporter, container, project.name(), StartRefusal.STARTS_HELD, null, heldBack);
@@ -292,7 +293,7 @@ final class TaskBringBack {
         final boolean ended = runEnded.test(container);
         if (ended && (request.prompt() != null || ports.continuesFromInbox(container))) {
             // A run again in a container still up runs an agent with nobody attached too.
-            final String heldRerun = ports.held();
+            final String heldRerun = ports.held(true);
             if (heldRerun != null) {
                 return refused(
                         reporter,
@@ -489,22 +490,20 @@ final class TaskBringBack {
         try {
             final java.util.concurrent.atomic.AtomicReference<@Nullable String> heldNow =
                     new java.util.concurrent.atomic.AtomicReference<>();
+            // Looked at again right before its container starts, under the locks an emergency
+            // stop and the host's hold are set under: a hold set since the first look keeps it
+            // stopped, and a stop that comes now finds it running. An attended bring-back too,
+            // which the host's hold for the reason down holds.
             final Optional<TaskControl.Resumed> started =
-                    unattended
-                            // Looked at again right before its container starts, under the lock
-                            // an emergency stop sets its hold under: a hold set since the first
-                            // look keeps it stopped, and a stop that comes now finds it running.
-                            ? new StartsHolds(context)
-                                    .unlessHeld(
-                                            () -> {
-                                                heldNow.set(ports.held());
-                                                return heldNow.get() != null
-                                                        ? Optional.<TaskControl.Resumed>empty()
-                                                        : Optional.of(
-                                                                new TaskControl(context)
-                                                                        .resume(container));
-                                            })
-                            : Optional.of(new TaskControl(context).resume(container));
+                    new StartsHolds(context)
+                            .unlessHeld(
+                                    () -> {
+                                        heldNow.set(ports.held(unattended));
+                                        return heldNow.get() != null
+                                                ? Optional.<TaskControl.Resumed>empty()
+                                                : Optional.of(
+                                                        new TaskControl(context).resume(container));
+                                    });
             if (started.isEmpty()) {
                 final String held = java.util.Objects.requireNonNullElse(heldNow.get(), "");
                 steps.reasoned(java.util.List.of(held));

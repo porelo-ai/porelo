@@ -20,9 +20,9 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Spec;
 
 /**
- * The host's hold on its persons' unattended starts: the reasons {@value #LOCK} and {@value #DOWN},
- * set and taken in each person's own account by {@code porelo host hold-starts} and {@code porelo
- * host release-starts} run as that person, and the host-wide record that the host is down.
+ * The host's hold on its persons' starts: the reasons {@value #LOCK} and {@value #DOWN}, set and
+ * taken in each person's own account by {@code porelo host hold-starts} and {@code porelo host
+ * release-starts} run as that person, and the host-wide record that the host is down.
  *
  * <p>One root-owned lock file, {@value #LOCK_FILE}, serializes every change of a hold and of the
  * record within the host's program; it is taken once per process and thread, so a step that holds
@@ -323,30 +323,108 @@ final class HostStarts {
     }
 
     /**
-     * {@code starts hold}: records that the host is down, then sets {@value #DOWN} for every
-     * recorded person whose lock is not finished.
+     * {@code starts hold}: under the follow flock, so that no follow runs from here to the down's
+     * end, records that the host is down and sets {@value #DOWN} for every recorded person whose
+     * lock is not finished, under the starts lock; then, with the starts lock released and the
+     * follow flock still held, stops the tasks of every person whose hold was set and read back,
+     * and returns only once each one's manager and runtime directory are as before the stop.
+     *
+     * <p>The locks are taken in the one order every path keeps: the configuration lock (not taken
+     * here), the follow flock, the starts lock.
      *
      * @param out Where each person whose hold changed is named.
      * @param err Where each person it failed for is named.
-     * @return 0, or 1 when it failed for a person.
+     * @return 0, or 1 when a lock could not be had, or a hold or a stop failed for a person.
      */
     int hold(PrintWriter out, PrintWriter err) throws IOException {
-        return timed(
-                "hold",
-                err,
-                () -> {
-                    recordDown();
-                    boolean failed = false;
-                    for (var entry : new HostRecords(files).read().entrySet()) {
-                        final var record = entry.getValue();
-                        // A finished lock holds already, and its manager is stopped.
-                        if (record.locked() && !record.pending()) {
-                            continue;
-                        }
-                        failed |= !each("hold", entry.getKey(), Set.of(DOWN), Set.of(), out, err);
-                    }
-                    return failed ? 1 : 0;
-                });
+        return hold(out, err, runtime.limits().machines(HostFollow.FOLLOW.plus(WAIT)));
+    }
+
+    /**
+     * {@code starts hold}, waiting for the follow flock at most the time given.
+     *
+     * @param out Where each person whose hold changed is named.
+     * @param err Where each person it failed for is named.
+     * @param follow How long to wait for a follow under way: one whole pass and a margin.
+     * @return 0, or 1 when a lock could not be had, or a hold or a stop failed for a person.
+     */
+    int hold(PrintWriter out, PrintWriter err, Duration follow) throws IOException {
+        final HostFollowLock following;
+        try {
+            following =
+                    HostFollowLock.acquire(HostFollowLock.prepare(files), follow, runtime.limits());
+        } catch (IOException | HostRefusal ex) {
+            err.println(
+                    "porelo-host: starts hold: the host's follow lock "
+                            + HostFollowLock.PATH
+                            + " could not be had ("
+                            + ex.getMessage()
+                            + "); nobody's hold changed");
+            err.flush();
+            return 1;
+        }
+        try (following) {
+            final List<String> held = new ArrayList<>();
+            final int written =
+                    timed(
+                            "hold",
+                            err,
+                            () -> {
+                                recordDown();
+                                boolean failed = false;
+                                for (var entry : new HostRecords(files).read().entrySet()) {
+                                    final var record = entry.getValue();
+                                    // A finished lock holds already, and its manager is stopped.
+                                    if (record.locked() && !record.pending()) {
+                                        continue;
+                                    }
+                                    if (each(
+                                            "hold",
+                                            entry.getKey(),
+                                            Set.of(DOWN),
+                                            Set.of(),
+                                            out,
+                                            err)) {
+                                        held.add(entry.getKey());
+                                    } else {
+                                        failed = true;
+                                    }
+                                }
+                                return failed ? 1 : 0;
+                            });
+            // Outside the starts lock: a release, and the starts-lock users of a follow, wait for
+            // the holds' writing alone, never for every person's stop.
+            final boolean stopped = stopHeld(held, err);
+            return written == 0 && stopped ? 0 : 1;
+        }
+    }
+
+    /**
+     * Stops the tasks of every person whose hold was read back, as the lock step does, and names
+     * each person whose stop, hold set again or settling after the manager's stop failed.
+     *
+     * @return Whether every stop succeeded.
+     */
+    private boolean stopHeld(List<String> held, PrintWriter err) {
+        final var revocations = new HostRevocations(files, runtime);
+        boolean stopped = true;
+        for (String login : held) {
+            final List<HostRefusal> errors = new ArrayList<>();
+            try {
+                final var account = runtime.find(login);
+                if (account != null) {
+                    revocations.stopHeld(login, account, false, errors);
+                }
+            } catch (HostRefusal error) {
+                errors.add(error);
+            }
+            for (HostRefusal error : errors) {
+                err.println("porelo-host: starts hold: " + login + ": " + error.getMessage());
+            }
+            err.flush();
+            stopped &= errors.isEmpty();
+        }
+        return stopped;
     }
 
     /**

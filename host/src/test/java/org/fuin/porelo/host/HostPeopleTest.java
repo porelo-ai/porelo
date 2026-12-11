@@ -636,7 +636,14 @@ class HostPeopleTest {
     @Test
     void aManagerStillActiveBeforeUserdelLeavesThePersonPendingWithoutUserdel() throws Exception {
         due();
-        f.managersStayActive = true;
+        // Active only from the purge's own cleanup on: the lock step before it waits for its own
+        // stop of the manager to settle, and a manager that never stops would fail that first.
+        f.before =
+                argv -> {
+                    if (argv.contains("vault") && argv.contains("clear")) {
+                        f.managersStayActive = true;
+                    }
+                };
 
         final var answer = purge();
 

@@ -1324,8 +1324,8 @@ public final class TaskLaunch {
 
             /** {@inheritDoc} */
             @Override
-            public @Nullable String held() {
-                return TaskLaunch.this.held();
+            public @Nullable String held(final boolean unattended) {
+                return TaskLaunch.this.held(unattended);
             }
 
             /** {@inheritDoc} */
@@ -2467,11 +2467,11 @@ public final class TaskLaunch {
     }
 
     /**
-     * Refuses a new task's unattended run while the account's starts are held, before anything of
-     * it is made.
+     * Refuses a new task's run while a hold that applies to it stands, before anything of it is
+     * made: any hold for an unattended run, the host's hold for the reason down for every run.
      */
     private java.util.Optional<StartResult> heldStart(final LaunchReporter reporter) {
-        final String held = runsUnattended() ? held() : null;
+        final String held = held(runsUnattended());
         return held == null
                 ? CARRY_ON
                 : java.util.Optional.of(reporter.refuse(StartRefusal.STARTS_HELD, true, held));
@@ -2486,25 +2486,37 @@ public final class TaskLaunch {
     }
 
     /**
-     * Reads the account's holds; while one stands, keeps them for {@link #startsHeld()} and answers
-     * the line a refused start says.
-     *
-     * @return The line, or {@code null} when nothing is held.
-     */
-    /**
      * Checks, for a new task, whether the account's starts are held before anything is asked of the
      * network, the vault or a credential: a held start is refused for the hold, not for a locked
      * vault after the restart that set it.
      *
-     * @return true when this start runs an agent unattended and a hold stands; then {@link
-     *     #startsHeld()} names it.
+     * @return true when a hold that applies to this start stands, any hold for an unattended run
+     *     and the host's hold for the reason down for every run; then {@link #startsHeld()} names
+     *     it.
      */
     public boolean heldBeforeAnything() {
-        return runsUnattended() && held() != null;
+        return held(runsUnattended()) != null;
     }
 
+    /**
+     * Reads the account's holds for a run that has nobody attached.
+     *
+     * @return The line a refused start says, or {@code null} when nothing is held.
+     */
     private @Nullable String held() {
-        final java.util.List<StartsHolds.Hold> holds = new StartsHolds(context).holds();
+        return held(true);
+    }
+
+    /**
+     * Reads the account's holds that apply to a run; while one stands, keeps them for {@link
+     * #startsHeld()} and answers the line a refused start says.
+     *
+     * @param unattended Whether the run has nobody attached: every hold applies to it, and to an
+     *     attended run only the host's hold for the reason down.
+     * @return The line, or {@code null} when nothing is held.
+     */
+    private @Nullable String held(final boolean unattended) {
+        final java.util.List<StartsHolds.Hold> holds = new StartsHolds(context).holds(unattended);
         if (holds.isEmpty()) {
             return null;
         }
@@ -4311,7 +4323,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public @Nullable String heldNow() {
-                                        return runsUnattended() ? held() : null;
+                                        return held(runsUnattended());
                                     }
 
                                     /** {@inheritDoc} */
@@ -4322,9 +4334,8 @@ public final class TaskLaunch {
                                             @Override
                                             public String starting(final Start start)
                                                     throws java.io.IOException {
-                                                if (!runsUnattended()) {
-                                                    return start.run();
-                                                }
+                                                // Every start, attended too: the host's hold for
+                                                // the reason down holds them all.
                                                 return new StartsHolds(context)
                                                         .unlessHeld(
                                                                 () -> {
@@ -4337,13 +4348,11 @@ public final class TaskLaunch {
                                             // this start did, or wrote its hold past its bound.
                                             @Override
                                             public void created(final String made) {
-                                                if (runsUnattended()) {
-                                                    refuseWhileHeld();
-                                                }
+                                                refuseWhileHeld();
                                             }
 
                                             private void refuseWhileHeld() {
-                                                final String now = held();
+                                                final String now = held(runsUnattended());
                                                 if (now != null) {
                                                     throw new StartsHolds.Refused(now);
                                                 }

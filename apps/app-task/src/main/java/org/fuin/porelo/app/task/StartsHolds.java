@@ -18,8 +18,8 @@ import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What keeps this account's unattended starts back: after a restart of the host, every start that
- * runs an agent with nobody attached waits until the person says Go on.
+ * What keeps this account's starts back: after a restart of the host, every start that runs an
+ * agent with nobody attached waits until the person says Go on.
  *
  * <p>The account's lasting state keeps the boot the person last let go on, as the kernel's boot id
  * and the start of PID 1. A boot that differs from it, or one that cannot be read, is a hold of
@@ -175,6 +175,7 @@ public final class StartsHolds {
         final List<String> why = new java.util.ArrayList<>();
         final List<String> lifts = new java.util.ArrayList<>();
         boolean host = false;
+        final boolean down = holds.stream().anyMatch(StartsHolds::down);
         for (final Hold hold : holds) {
             final String since = hold.since().isEmpty() ? "" : " (" + hold.since() + ")";
             switch (hold.kind()) {
@@ -198,7 +199,9 @@ public final class StartsHolds {
             }
         }
         final StringBuilder said =
-                new StringBuilder("unattended starts of this account are held ")
+                new StringBuilder(
+                                (down ? "starts" : "unattended starts")
+                                        + " of this account are held ")
                         .append(String.join(" and ", why))
                         .append("; nothing was made");
         if (!lifts.isEmpty()) {
@@ -209,7 +212,30 @@ public final class StartsHolds {
         if (host) {
             said.append("; the host's hold is lifted only by the host's administration");
         }
+        if (down) {
+            said.append("; the host is being taken down; starts go on after its up");
+        }
         return said.toString();
+    }
+
+    private static boolean down(final Hold hold) {
+        final List<String> reasons = hold.reasons();
+        return HOST.equals(hold.kind()) && reasons != null && reasons.contains(DOWN);
+    }
+
+    /**
+     * Returns the holds that apply to a start: every hold to one that runs an agent with nobody
+     * attached, and only the host's hold for the reason {@value #DOWN} to an attended one.
+     *
+     * @param unattended Whether the start runs an agent with nobody attached.
+     * @return The holds that refuse this start, with their fields unchanged.
+     */
+    public List<Hold> holds(final boolean unattended) {
+        if (unattended) {
+            return holds();
+        }
+        final Hold host = host();
+        return host != null && down(host) ? List.of(host) : List.of();
     }
 
     /** What a lift came to. */
@@ -488,9 +514,9 @@ public final class StartsHolds {
     }
 
     /**
-     * Runs something while no emergency hold can be set: an emergency stop waits for it, and what
-     * it makes is there when the stop lists the tasks. The caller reads the holds inside it and
-     * refuses while one stands.
+     * Takes the emergency lock, then the host hold's lock: a stop waits for container creation, and
+     * what it makes is there when the stop lists the tasks. The caller reads the applicable holds
+     * inside and refuses while one stands.
      *
      * @param <T> What it answers.
      * @param locked What runs.
@@ -498,7 +524,7 @@ public final class StartsHolds {
      * @throws IOException When the lock cannot be had, or what runs fails.
      */
     public <T> T unlessHeld(final FileLocks.Locked<T> locked) throws IOException {
-        return FileLocks.holding(emergencyLock(), locked);
+        return FileLocks.holding(emergencyLock(), () -> FileLocks.holding(hostLock(), locked));
     }
 
     /**
@@ -521,14 +547,27 @@ public final class StartsHolds {
     }
 
     /**
-     * Returns the host's hold that stands, read under its lock.
+     * Returns the host's hold that stands, read under its lock when that comes free within a moment
+     * and without it otherwise.
      *
      * @return The hold, or {@code null} when none stands; one that does not read stands as held.
      */
     public @Nullable Hold host() {
+        // No hold written: nothing to wait for, and asking makes no lock file.
+        if (Files.notExists(hostFile(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
         try {
-            return FileLocks.holding(hostLock(), () -> java.util.Optional.ofNullable(readHost()))
-                    .orElse(null);
+            // A start making its container holds this lock: past a moment the file is read
+            // without it, as it is written whole, so a read never waits on a podman that does not
+            // answer, nor on a hook of the start's own.
+            final java.util.Optional<java.util.Optional<Hold>> locked =
+                    FileLocks.holdingWithin(
+                            hostLock(),
+                            limits().machines(EMERGENCY_LOOK),
+                            limits(),
+                            () -> java.util.Optional.ofNullable(readHost()));
+            return locked.isPresent() ? locked.get().orElse(null) : readHost();
         } catch (IOException ex) {
             // A lock that cannot be had: the file is read without it, and a file that cannot be
             // read stands as held.

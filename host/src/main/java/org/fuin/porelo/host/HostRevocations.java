@@ -1,12 +1,25 @@
 package org.fuin.porelo.host;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 /** Finishes pending local and forge locks, retaining intent until every owed step succeeds. */
 final class HostRevocations {
+    /**
+     * How long a person's user manager, and the runtime directory logind made for it, may take to
+     * go after the manager's stop.
+     */
+    static final Duration SETTLE = Duration.ofSeconds(30);
+
+    /** How long until a manager on its way down is looked at again. */
+    private static final Duration SETTLE_POLL = Duration.ofMillis(200);
+
     private final HostFiles files;
     private final ProjectRuntime runtime;
     private final HostStarts starts;
@@ -105,6 +118,159 @@ final class HostRevocations {
         }
     }
 
+    /**
+     * Stops a held person's tasks: their manager kept up by linger while {@code porelo task stop
+     * --all} runs as them, then their hold set again and read back, since their own processes ran
+     * meanwhile and could have rewritten it, then linger disabled and the manager stopped as
+     * before, and waited for until it is inactive and the runtime directory it brought is gone
+     * again. The caller has set and read back the hold; a person whose hold failed never comes
+     * here, so no manager is started for them.
+     *
+     * @param user The person.
+     * @param account The person's account.
+     * @param locking Whether this is the lock step's stop: the account's expiry is lifted for it
+     *     and set again after, and the hold set again is {@value HostStarts#LOCK}; otherwise the
+     *     hold set again is what is due, {@value HostStarts#DOWN} while the host is down.
+     * @param errors Where each failed step is added.
+     * @return Whether a step after the stop failed: setting the expiry again, disabling linger,
+     *     stopping the manager or waiting until the person's state is as before: the manager
+     *     inactive, and their runtime directory gone where it was absent before the manager's
+     *     start.
+     */
+    boolean stopHeld(
+            String user,
+            ProjectRuntime.Account account,
+            boolean locking,
+            List<HostRefusal> errors) {
+        final int[] after = {0};
+        attempt(
+                errors,
+                () -> {
+                    if (!runtime.available("porelo")) {
+                        return;
+                    }
+                    if (locking) {
+                        runtime.require(
+                                "runuser", "env", "porelo", "usermod", "systemctl", "loginctl");
+                    } else {
+                        runtime.require("runuser", "env", "porelo", "systemctl", "loginctl");
+                    }
+                    final boolean runtimeAbsent =
+                            !Files.exists(runtimeDirectory(account), LinkOption.NOFOLLOW_LINKS);
+                    try {
+                        if (locking) {
+                            runtime.command(List.of("usermod", "--expiredate", "", user));
+                        }
+                        // Kept up by linger while the tasks stop: a person without a session
+                        // or linger has the manager stopped by logind after its stop delay,
+                        // and the stop of their tasks then times out.
+                        runtime.command(List.of("loginctl", "enable-linger", user));
+                        runtime.command(
+                                List.of(
+                                        "systemctl",
+                                        "start",
+                                        "user@" + account.uid() + ".service"));
+                        runtime.command(
+                                runtime.switched(
+                                        runtime.required(user),
+                                        List.of("porelo", "task", "stop", "--all")));
+                        // Set again and read back before the last stop: the person's own
+                        // processes ran meanwhile and could have rewritten it.
+                        if (locking) {
+                            held(user);
+                        } else {
+                            starts.due(user, false);
+                        }
+                    } finally {
+                        final int failures = errors.size();
+                        if (locking) {
+                            attempt(
+                                    errors,
+                                    () -> local(List.of("usermod", "--expiredate", "1", user)));
+                        }
+                        attempt(errors, () -> local(List.of("loginctl", "disable-linger", user)));
+                        final int stopping = errors.size();
+                        attempt(
+                                errors,
+                                () ->
+                                        local(
+                                                List.of(
+                                                        "systemctl",
+                                                        "stop",
+                                                        "user@" + account.uid() + ".service")));
+                        if (errors.size() == stopping) {
+                            // The stop returns while the manager may still be going down, and
+                            // logind removes the runtime directory after it: a command of the
+                            // person's run meanwhile finds their runtime half gone.
+                            attempt(errors, () -> settled(user, account, runtimeAbsent));
+                        }
+                        after[0] = errors.size() - failures;
+                    }
+                });
+        return after[0] != 0;
+    }
+
+    private Path runtimeDirectory(ProjectRuntime.Account account) {
+        return files.path("/run/user/" + account.uid());
+    }
+
+    /**
+     * Waits until a person's state is as before their manager was started for the stop: the manager
+     * inactive or failed, and their runtime directory gone where it was absent before. Bounded by
+     * {@link #SETTLE} under the machines factor, looked at again after {@link #SETTLE_POLL} under
+     * the polling factor.
+     *
+     * @param user The person.
+     * @param account The person's account.
+     * @param runtimeAbsent Whether their runtime directory was absent before the manager's start.
+     * @throws HostRefusal Naming the person and what is left, when it is not so within the time.
+     */
+    private void settled(String user, ProjectRuntime.Account account, boolean runtimeAbsent) {
+        final String unit = "user@" + account.uid() + ".service";
+        final Path directory = runtimeDirectory(account);
+        final long until = System.nanoTime() + runtime.limits().machines(SETTLE).toNanos();
+        while (true) {
+            final String state =
+                    runtime.command(List.of("systemctl", "is-active", unit), 0, 3).strip();
+            final boolean stopped = state.equals("inactive") || state.equals("failed");
+            final boolean gone =
+                    !runtimeAbsent || !Files.exists(directory, LinkOption.NOFOLLOW_LINKS);
+            if (stopped && gone) {
+                return;
+            }
+            final long remaining = until - System.nanoTime();
+            if (remaining <= 0) {
+                throw new HostRefusal(
+                        69,
+                        stopped
+                                ? "the runtime directory /run/user/"
+                                        + account.uid()
+                                        + " of "
+                                        + user
+                                        + " is still there after the stop of their manager"
+                                : "the user manager of "
+                                        + user
+                                        + " ("
+                                        + unit
+                                        + ") is still "
+                                        + (state.matches("[a-z-]{1,32}") ? state : "not inactive")
+                                        + " after its stop");
+            }
+            try {
+                Thread.sleep(
+                        Duration.ofNanos(
+                                Math.min(
+                                        remaining,
+                                        runtime.limits().polling(SETTLE_POLL).toNanos())));
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new HostRefusal(
+                        69,
+                        "interrupted while waiting for the user manager of " + user + " to stop");
+            }
+        }
+    }
+
     private void locking(
             String user, HostRecords.Person record, Map<String, HostRecords.Person> records) {
         final var account = runtime.find(user);
@@ -147,58 +313,10 @@ final class HostRevocations {
                 new HostRecords.Person(record.members(), localRemoved, true, record.lockedOn()));
         attempt(errors, () -> files.writePerson(user, localRemoved, true));
         attempt(errors, () -> runtime.lock(user, () -> files.removeDelivery(user, runtime)));
-        if (account != null && localRemoved) {
-            attempt(
-                    errors,
-                    () -> {
-                        if (!runtime.available("porelo")) {
-                            return;
-                        }
-                        runtime.require(
-                                "runuser", "env", "porelo", "usermod", "systemctl", "loginctl");
-                        try {
-                            runtime.command(List.of("usermod", "--expiredate", "", user));
-                            // Kept up by linger while the tasks stop: a person without a session
-                            // or linger has the manager stopped by logind after its stop delay,
-                            // and the stop of their tasks then times out.
-                            runtime.command(List.of("loginctl", "enable-linger", user));
-                            runtime.command(
-                                    List.of(
-                                            "systemctl",
-                                            "start",
-                                            "user@" + account.uid() + ".service"));
-                            runtime.command(
-                                    runtime.switched(
-                                            runtime.required(user),
-                                            List.of("porelo", "task", "stop", "--all")));
-                            // Set again and read back before the last stop: the person's own
-                            // processes ran meanwhile and could have rewritten it.
-                            held(user);
-                        } finally {
-                            final int failures = errors.size();
-                            attempt(
-                                    errors,
-                                    () -> local(List.of("usermod", "--expiredate", "1", user)));
-                            attempt(
-                                    errors,
-                                    () -> local(List.of("loginctl", "disable-linger", user)));
-                            attempt(
-                                    errors,
-                                    () ->
-                                            local(
-                                                    List.of(
-                                                            "systemctl",
-                                                            "stop",
-                                                            "user@" + account.uid() + ".service")));
-                            if (errors.size() != failures) {
-                                records.put(
-                                        user,
-                                        new HostRecords.Person(
-                                                record.members(), false, true, record.lockedOn()));
-                                attempt(errors, () -> files.writePerson(user, false, true));
-                            }
-                        }
-                    });
+        if (account != null && localRemoved && stopHeld(user, account, true, errors)) {
+            records.put(
+                    user, new HostRecords.Person(record.members(), false, true, record.lockedOn()));
+            attempt(errors, () -> files.writePerson(user, false, true));
         }
         if (!errors.isEmpty()) {
             throw new HostRefusal(

@@ -92,11 +92,13 @@ interface BringBackPorts {
     boolean runsUnattended();
 
     /**
-     * Reads the account's holds on starts.
+     * Reads the account's holds on starts that apply to this one.
      *
+     * @param unattended Whether the start runs its agent with nobody attached: every hold applies
+     *     to it, and to an attended start only the host's hold for the reason down.
      * @return The line a refused start says, or {@code null} when nothing is held.
      */
-    @Nullable String held();
+    @Nullable String held(boolean unattended);
 
     /**
      * Reserves the task's name against another start.

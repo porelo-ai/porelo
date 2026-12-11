@@ -10,6 +10,51 @@ import org.junit.jupiter.api.io.TempDir;
 class HostFollowLockTest {
     @TempDir Path directory;
 
+    // A down must time out on contention without stealing or replacing the follow's flock.
+    @Test
+    void aTimedAcquireExhaustsItsBudgetAndLeavesTheWriterHeld() throws Exception {
+        final Path path = Files.writeString(directory.resolve("follow.lock"), "");
+        try (var writer = HostFollowLock.acquire(path)) {
+            assertThatThrownBy(
+                            () ->
+                                    HostFollowLock.acquire(
+                                            path,
+                                            java.time.Duration.ofMillis(30),
+                                            org.fuin.porelo.wire.LimitFactors.DEFAULT))
+                    .isInstanceOf(java.io.IOException.class)
+                    .hasMessageContaining("Timed out");
+            assertThat(HostFollowLock.live(path)).isTrue();
+        }
+        try (var acquired =
+                HostFollowLock.acquire(
+                        path, java.time.Duration.ZERO, org.fuin.porelo.wire.LimitFactors.DEFAULT)) {
+            assertThat(HostFollowLock.live(path)).isTrue();
+        }
+    }
+
+    // Cancellation must release the waiting descriptor and retain the interrupt flag.
+    @Test
+    void aTimedAcquirePreservesInterruption() throws Exception {
+        final Path path = Files.writeString(directory.resolve("follow.lock"), "");
+        try (var writer = HostFollowLock.acquire(path)) {
+            Thread.currentThread().interrupt();
+            try {
+                assertThatThrownBy(
+                                () ->
+                                        HostFollowLock.acquire(
+                                                path,
+                                                java.time.Duration.ofSeconds(1),
+                                                org.fuin.porelo.wire.LimitFactors.DEFAULT))
+                        .isInstanceOf(java.io.IOException.class)
+                        .hasMessageContaining("Interrupted");
+                assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            } finally {
+                Thread.interrupted();
+            }
+        }
+        assertThat(HostFollowLock.live(path)).isFalse();
+    }
+
     // Progress is live only while the writer holds its stable inode.
     @Test
     void aProbeSeesTheExclusiveWriterAndItsRelease() throws Exception {
