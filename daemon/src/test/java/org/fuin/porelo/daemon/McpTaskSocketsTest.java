@@ -552,6 +552,36 @@ class McpTaskSocketsTest {
     }
 
     @Test
+    void everyRegistrationNamingItsCallersIsHeldToTheFileAsTheOthersAre() throws IOException {
+        final Path socket = opened(HEAD + SECTION);
+        final org.fuin.porelo.wire.varlink.VarlinkServer server =
+                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
+        final AtomicInteger ran = new AtomicInteger();
+        final org.fuin.porelo.wire.varlink.VarlinkServer.Method answering =
+                (parameters, replies) -> {
+                    ran.incrementAndGet();
+                    replies.last(Map.of("answered", true));
+                };
+        // Methods the file does not name, one by each form that names its callers.
+        final org.fuin.porelo.wire.varlink.Allowed owner =
+                org.fuin.porelo.wire.varlink.Allowed.OWNER;
+        server.method("Projects", owner, answering)
+                .method(PoreloDaemon.INTERFACE, "Panic", owner, answering)
+                .methodEndingWithItsCaller("Review", owner, answering)
+                .methodEndingWithItsCaller(PoreloDaemon.INTERFACE, "ReviewPage", owner, answering);
+
+        for (final String method : List.of("Projects", "Panic", "Review", "ReviewPage")) {
+            refused(
+                    socket,
+                    method,
+                    Map.of(),
+                    "org.varlink.service.MethodNotFound",
+                    Map.of("method", PoreloDaemon.INTERFACE + "." + method));
+        }
+        assertThat(ran).as("no method the file does not name ran").hasValue(0);
+    }
+
+    @Test
     void aMethodNotAllowedIsNotFoundWhileAnAllowedOneAnswers() throws IOException {
         final Path socket = opened(HEAD + SECTION);
 

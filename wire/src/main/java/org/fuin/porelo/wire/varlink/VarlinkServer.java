@@ -27,6 +27,16 @@ import org.jspecify.annotations.Nullable;
  * caller's side of the connection ends, its thread is interrupted, what it throws then is not sent,
  * and the connection is closed. A call that has ended is never told, and an answer that finds the
  * connection closed is dropped, as for every other method.
+ *
+ * <p>Every call is answered only to a caller its {@link CallerSource} established: a source bound
+ * to the connection is asked once, before the connection's first call is read, and one that reads
+ * the call is asked for each call. A source that throws, or answers {@link Caller.Unknown}, has the
+ * connection closed with no answer, whatever was called. A caller of a kind the method's {@link
+ * Allowed} does not name has its connection closed with no answer too, before the method runs; a
+ * method registered without an {@code Allowed} is {@link Allowed#OWNER}'s, and the service's own
+ * methods are {@link Allowed#OWNER_OR_TASK}'s. A name nobody registered is answered {@code
+ * MethodNotFound} to the owner alone; any other caller has its connection closed with no answer, as
+ * at a method it may not call, so it cannot tell the two apart.
  */
 public class VarlinkServer implements AutoCloseable, Runnable {
 
@@ -103,10 +113,11 @@ public class VarlinkServer implements AutoCloseable, Runnable {
     private final String interfaceName;
 
     /**
-     * A registered method, and whether it ends with its caller: kept as one value, so a method
-     * registered again never runs with the flag of the one it replaced.
+     * A registered method, whether it ends with its caller, and which callers it answers: kept as
+     * one value, so a method registered again never runs with the flag or the callers of the one it
+     * replaced, and a call is checked against the same registration it runs.
      */
-    private record Registered(Method method, boolean endingWithCaller) {}
+    private record Registered(Method method, boolean endingWithCaller, Allowed allowed) {}
 
     /** The methods, fully qualified. */
     private final Map<String, Registered> methods = new ConcurrentHashMap<>();
@@ -124,7 +135,10 @@ public class VarlinkServer implements AutoCloseable, Runnable {
 
     private final ServerSocketChannel channel;
 
-    private final PeerReader peerReader;
+    private final CallerSource callers;
+
+    /** Whether a registration must name its {@link Allowed}. */
+    private volatile boolean requireAllowed;
 
     private volatile boolean running = true;
 
@@ -132,19 +146,47 @@ public class VarlinkServer implements AutoCloseable, Runnable {
     private volatile java.util.function.Consumer<String> log = System.err::println;
 
     /**
-     * Binds the socket.
+     * Binds the socket: a peer of this account is the {@link Caller.Owner}, named as the socket
+     * directory's owner is, every other one is refused.
+     *
+     * <p>The owner's login is the JDK's name for the directory's owner, taken as it comes: the
+     * uid's number when the system holds no login for it.
      *
      * @param socket Where to create it.
      * @param interfaceName Interface this service implements, for {@code GetInfo}.
      * @throws VarlinkException If the socket cannot be created.
      */
     public VarlinkServer(Path socket, String interfaceName) {
-        this(socket, interfaceName, null);
+        this(socket, interfaceName, null, null, VarlinkServer::ownUser);
     }
 
-    /** Binds a socket using the supplied kernel credential reader. */
+    /**
+     * Binds a socket using the supplied kernel credential reader: a peer of this account is the
+     * {@link Caller.Owner}, named as the socket directory's owner is, every other one is refused.
+     *
+     * <p>The owner's login is the JDK's name for the directory's owner, taken as it comes: the
+     * uid's number when the system holds no login for it.
+     *
+     * @param socket Where to create it.
+     * @param interfaceName Interface this service implements, for {@code GetInfo}.
+     * @param peerReader Reads a connection's kernel credentials, or {@code null} for the kernel's
+     *     own.
+     * @throws VarlinkException If the socket cannot be created.
+     */
     public VarlinkServer(Path socket, String interfaceName, @Nullable PeerReader peerReader) {
-        this(socket, interfaceName, peerReader, VarlinkServer::ownUser);
+        this(socket, interfaceName, peerReader, null, VarlinkServer::ownUser);
+    }
+
+    /**
+     * Binds a socket whose callers the given source establishes.
+     *
+     * @param socket Where to create it.
+     * @param interfaceName Interface this service implements, for {@code GetInfo}.
+     * @param callers Who calls, for each connection or each call.
+     * @throws VarlinkException If the socket cannot be created.
+     */
+    public VarlinkServer(Path socket, String interfaceName, CallerSource callers) {
+        this(socket, interfaceName, null, callers, VarlinkServer::ownUser);
     }
 
     /**
@@ -326,6 +368,15 @@ public class VarlinkServer implements AutoCloseable, Runnable {
 
     VarlinkServer(
             Path socket, String interfaceName, @Nullable PeerReader peerReader, UidReader ownUid) {
+        this(socket, interfaceName, peerReader, null, ownUid);
+    }
+
+    private VarlinkServer(
+            Path socket,
+            String interfaceName,
+            @Nullable PeerReader peerReader,
+            @Nullable CallerSource callers,
+            UidReader ownUid) {
         this.socket = socket;
         this.interfaceName = interfaceName;
         try {
@@ -351,7 +402,7 @@ public class VarlinkServer implements AutoCloseable, Runnable {
                 throw new IOException("The socket directory must belong to this uid");
             }
             final var owner = Files.getOwner(parent, java.nio.file.LinkOption.NOFOLLOW_LINKS);
-            this.peerReader =
+            final PeerReader peers =
                     peerReader != null
                             ? peerReader
                             : client ->
@@ -363,6 +414,11 @@ public class VarlinkServer implements AutoCloseable, Runnable {
                                                                     .SO_PEERCRED)
                                                     .user()
                                                     .equals(owner));
+            // The directory is this process's uid's, as checked above: its owner names the login.
+            this.callers =
+                    callers != null
+                            ? callers
+                            : new PeerCallerSource(peers, new Caller.Owner(owner.getName()));
             Files.setPosixFilePermissions(parent, PosixFilePermissions.fromString("rwx------"));
             if (Files.isSymbolicLink(socket)) {
                 throw new IOException("The socket must not be a symbolic link");
@@ -394,7 +450,8 @@ public class VarlinkServer implements AutoCloseable, Runnable {
                             info.put("interfaces", List.copyOf(interfaces));
                             replies.last(info);
                         },
-                        false));
+                        false,
+                        Allowed.OWNER_OR_TASK));
         methods.put(
                 "org.varlink.service.GetInterfaceDescription",
                 new Registered(
@@ -415,7 +472,8 @@ public class VarlinkServer implements AutoCloseable, Runnable {
                             }
                             replies.last(Map.of("description", idl));
                         },
-                        false));
+                        false,
+                        Allowed.OWNER_OR_TASK));
     }
 
     private static long ownUser() throws IOException {
@@ -478,7 +536,46 @@ public class VarlinkServer implements AutoCloseable, Runnable {
      * @return This instance.
      */
     public VarlinkServer method(String name, Method method) {
-        methods.put(interfaceName + "." + name, new Registered(method, false));
+        return put(interfaceName + "." + name, method, false, null);
+    }
+
+    /**
+     * Registers a method under the first interface, answered only to the callers given.
+     *
+     * @param name Method name without the interface prefix.
+     * @param allowed Which callers it answers.
+     * @param method What to run.
+     * @return This instance.
+     */
+    public VarlinkServer method(String name, Allowed allowed, Method method) {
+        return put(interfaceName + "." + name, method, false, allowed);
+    }
+
+    /**
+     * Makes every later registration name its {@link Allowed}: one that names none throws.
+     *
+     * @return This instance.
+     */
+    public VarlinkServer requiringAllowed() {
+        this.requireAllowed = true;
+        return this;
+    }
+
+    /**
+     * Keeps a registration, as {@link Allowed#OWNER}'s when it names none.
+     *
+     * @throws IllegalStateException If it names none and this server requires one.
+     */
+    private VarlinkServer put(
+            String qualified, Method method, boolean endingWithCaller, @Nullable Allowed allowed) {
+        if (allowed == null && requireAllowed) {
+            throw new IllegalStateException(
+                    qualified + " is registered without saying which callers it answers");
+        }
+        methods.put(
+                qualified,
+                new Registered(
+                        method, endingWithCaller, allowed == null ? Allowed.OWNER : allowed));
         return this;
     }
 
@@ -529,8 +626,22 @@ public class VarlinkServer implements AutoCloseable, Runnable {
      * @throws IllegalArgumentException If this server does not serve that interface.
      */
     public VarlinkServer method(String iface, String name, Method method) {
-        methods.put(served(iface) + "." + name, new Registered(method, false));
-        return this;
+        return put(served(iface) + "." + name, method, false, null);
+    }
+
+    /**
+     * Registers a method under a named interface, as {@link #method(String, String, Method)} does,
+     * answered only to the callers given.
+     *
+     * @param iface The interface's full name.
+     * @param name Method name without the interface prefix.
+     * @param allowed Which callers it answers.
+     * @param method What to run.
+     * @return This instance.
+     * @throws IllegalArgumentException If this server does not serve that interface.
+     */
+    public VarlinkServer method(String iface, String name, Allowed allowed, Method method) {
+        return put(served(iface) + "." + name, method, false, allowed);
     }
 
     /** Returns the interface if this server serves it, and refuses it otherwise. */
@@ -588,8 +699,20 @@ public class VarlinkServer implements AutoCloseable, Runnable {
      * @return This instance.
      */
     public VarlinkServer methodEndingWithItsCaller(String name, Method method) {
-        methods.put(interfaceName + "." + name, new Registered(method, true));
-        return this;
+        return put(interfaceName + "." + name, method, true, null);
+    }
+
+    /**
+     * Registers a method that ends with its caller, as {@link #methodEndingWithItsCaller(String,
+     * Method)} does, answered only to the callers given.
+     *
+     * @param name Method name without the interface prefix.
+     * @param allowed Which callers it answers.
+     * @param method What to run.
+     * @return This instance.
+     */
+    public VarlinkServer methodEndingWithItsCaller(String name, Allowed allowed, Method method) {
+        return put(interfaceName + "." + name, method, true, allowed);
     }
 
     /**
@@ -604,8 +727,23 @@ public class VarlinkServer implements AutoCloseable, Runnable {
      * @throws IllegalArgumentException If this server does not serve that interface.
      */
     public VarlinkServer methodEndingWithItsCaller(String iface, String name, Method method) {
-        methods.put(served(iface) + "." + name, new Registered(method, true));
-        return this;
+        return put(served(iface) + "." + name, method, true, null);
+    }
+
+    /**
+     * Registers a method that ends with its caller under a named interface, as {@link
+     * #methodEndingWithItsCaller(String, String, Method)} does, answered only to the callers given.
+     *
+     * @param iface The interface's full name.
+     * @param name Method name without the interface prefix.
+     * @param allowed Which callers it answers.
+     * @param method What to run.
+     * @return This instance.
+     * @throws IllegalArgumentException If this server does not serve that interface.
+     */
+    public VarlinkServer methodEndingWithItsCaller(
+            String iface, String name, Allowed allowed, Method method) {
+        return put(served(iface) + "." + name, method, true, allowed);
     }
 
     /**
@@ -654,8 +792,10 @@ public class VarlinkServer implements AutoCloseable, Runnable {
 
     private void serve(SocketChannel client) {
         try (VarlinkConnection connection = new VarlinkConnection(client)) {
-            final Peer peer = peerReader.read(client);
-            if (!peer.sameUser()) {
+            // Asked once, before a byte of the connection is read, when bound to it.
+            final boolean eachCall = callers.readsTheCall();
+            final @Nullable Caller bound = eachCall ? null : established(client, null);
+            if (!eachCall && bound == null) {
                 return;
             }
             while (running) {
@@ -663,7 +803,11 @@ public class VarlinkServer implements AutoCloseable, Runnable {
                 if (call == null) {
                     return;
                 }
-                if (!handle(connection, call, peer)) {
+                final @Nullable Caller caller = eachCall ? established(client, call) : bound;
+                if (caller == null) {
+                    return;
+                }
+                if (!handle(connection, call, caller)) {
                     // An error in a call leaves nothing on this connection to trust.
                     return;
                 }
@@ -673,6 +817,38 @@ public class VarlinkServer implements AutoCloseable, Runnable {
         } catch (Error ex) {
             report(interfaceName, "serving a connection", ex);
             throw ex;
+        }
+    }
+
+    /**
+     * Asks the source who calls.
+     *
+     * @param call The call, or {@code null} for the connection before any call of it.
+     * @return The caller, or {@code null} when it cannot be established: the source answered {@link
+     *     Caller.Unknown} or failed, which the log says, and nothing is answered.
+     */
+    private @Nullable Caller established(
+            final SocketChannel client, final @Nullable Map<String, Object> call) {
+        final Caller caller;
+        try {
+            caller = callers.of(client, call);
+        } catch (IOException | RuntimeException ex) {
+            report(interfaceName, "establishing a caller", ex);
+            return null;
+        }
+        if (caller instanceof Caller.Unknown unknown) {
+            say(interfaceName + ": a caller was refused: " + unknown.why());
+            return null;
+        }
+        return caller;
+    }
+
+    /** Puts one line into the log. */
+    private void say(final String line) {
+        try {
+            log.accept(line);
+        } catch (RuntimeException | Error lost) {
+            // The log is where this would have gone; nothing is left to say it with.
         }
     }
 
@@ -717,10 +893,12 @@ public class VarlinkServer implements AutoCloseable, Runnable {
     /**
      * Answers one call.
      *
-     * @return Whether the connection serves further calls: not after an error in the call.
+     * @param caller Who calls, as its source established it.
+     * @return Whether the connection serves further calls: not after an error in the call, nor
+     *     after a call its caller may not make, which is answered with nothing.
      */
     @SuppressWarnings("unchecked")
-    private boolean handle(VarlinkConnection connection, Map<String, Object> call, Peer peer)
+    private boolean handle(VarlinkConnection connection, Map<String, Object> call, Caller caller)
             throws IOException {
 
         final Object name = call.get("method");
@@ -733,8 +911,21 @@ public class VarlinkServer implements AutoCloseable, Runnable {
         }
         final Registered registered = methods.get(methodName);
         if (registered == null) {
+            if (!(caller instanceof Caller.Owner)) {
+                // Refused as an owner's method is: told apart, the two would name the owner's.
+                say(
+                        methodName
+                                + ": refused to a caller of kind "
+                                + caller.getClass().getSimpleName());
+                return false;
+            }
             error(connection, "org.varlink.service.MethodNotFound", Map.of("method", methodName));
             return true;
+        }
+        if (!registered.allowed().admits(caller)) {
+            // As a foreign peer is: the connection ends, with no answer.
+            say(methodName + ": refused to a caller of kind " + caller.getClass().getSimpleName());
+            return false;
         }
 
         final Object raw = call.get("parameters");

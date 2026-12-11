@@ -211,12 +211,37 @@ public final class PoreloDaemon {
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews) {
+        return serving(supplied, socket, peers, null, suppliedSignIns, sweep, reviews);
+    }
+
+    /**
+     * Serves the methods to the owner the daemon's start read, or, without one, to the account that
+     * owns the socket's directory.
+     *
+     * @param supplied Where podman and the paths come from.
+     * @param socket Where to bind.
+     * @param peers The kernel peer check.
+     * @param caller The owner, read once at the daemon's start, or {@code null} for the socket
+     *     directory's owner.
+     * @param suppliedSignIns The sign-in registry, or {@code null} for the context's own.
+     * @param sweep What releases the kept readings once their keep time has passed.
+     * @param reviews The review's parts, or {@code null} for a set of this server's own.
+     * @return The server, not yet running.
+     */
+    static VarlinkServer serving(
+            PoreloContext supplied,
+            Path socket,
+            VarlinkServer.PeerReader peers,
+            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner caller,
+            org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
+            ReadingSweep sweep,
+            @Nullable ReviewParts reviews) {
         // A server that cannot be made, its socket taken or a method that fails to register,
         // leaves no sweep on the shared timer for the life of the process; an Error neither.
         boolean served = false;
         try {
             final VarlinkServer server =
-                    made(supplied, socket, peers, suppliedSignIns, sweep, reviews);
+                    made(supplied, socket, peers, caller, suppliedSignIns, sweep, reviews);
             served = true;
             return server;
         } finally {
@@ -230,6 +255,7 @@ public final class PoreloDaemon {
             PoreloContext supplied,
             Path socket,
             VarlinkServer.PeerReader peers,
+            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner caller,
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews) {
@@ -245,20 +271,15 @@ public final class PoreloDaemon {
                 context.paths().xdg().state().resolve("birth-probe"),
                 context.paths().xdg().runtime().resolve("birth-probe"));
         final VarlinkServer server =
-                new VarlinkServer(socket, INTERFACE, peers) {
-                    @Override
-                    public void close() {
-                        try {
-                            super.close();
-                        } finally {
-                            try {
-                                sweep.close();
-                            } finally {
-                                owner.close();
-                            }
-                        }
-                    }
-                }.describedBy(ownDescription())
+                (caller == null
+                                ? new DaemonSocket(socket, peers, sweep, owner)
+                                : new DaemonSocket(
+                                        socket,
+                                        new org.fuin.porelo.wire.varlink.PeerCallerSource(
+                                                peers, caller),
+                                        sweep,
+                                        owner))
+                        .describedBy(ownDescription())
                         .reporting(org.fuin.porelo.app.base.PoreloVersion.version());
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
@@ -908,10 +929,69 @@ public final class PoreloDaemon {
                         PoreloContext.real(
                                 org.fuin.porelo.app.model.OldForgeEntries.hook(),
                                 org.fuin.porelo.app.Composition.RUNTIMES));
+        // Who the person's socket answers, named once: a daemon that cannot name it stops here.
+        final org.fuin.porelo.wire.varlink.Caller.Owner caller =
+                ownerOrExit(context.paths().daemonSocket());
         try (Watches watches = watches(context, every, messages)) {
-            serve(watches, every, messages);
+            serve(watches, every, messages, caller);
         } catch (RuntimeException ex) {
             exitWith(70, ex);
+        }
+    }
+
+    /** The person's socket: its close stops the sweep and closes the vault's owner after it. */
+    private static final class DaemonSocket extends VarlinkServer {
+
+        private final ReadingSweep sweep;
+
+        private final org.fuin.porelo.app.base.HostVaultOwner owner;
+
+        /** Answers the account that owns the socket's directory. */
+        DaemonSocket(
+                final Path socket,
+                final VarlinkServer.PeerReader peers,
+                final ReadingSweep sweep,
+                final org.fuin.porelo.app.base.HostVaultOwner owner) {
+            super(socket, INTERFACE, peers);
+            this.sweep = sweep;
+            this.owner = owner;
+        }
+
+        /** Answers the callers the source establishes. */
+        DaemonSocket(
+                final Path socket,
+                final org.fuin.porelo.wire.varlink.CallerSource callers,
+                final ReadingSweep sweep,
+                final org.fuin.porelo.app.base.HostVaultOwner owner) {
+            super(socket, INTERFACE, callers);
+            this.sweep = sweep;
+            this.owner = owner;
+        }
+
+        @Override
+        public void close() {
+            try {
+                super.close();
+            } finally {
+                try {
+                    sweep.close();
+                } finally {
+                    owner.close();
+                }
+            }
+        }
+    }
+
+    /**
+     * Names the owner by the owner of the socket's directory, as this process's uid, or stops the
+     * daemon when it cannot: a daemon that cannot name its owner does not serve.
+     */
+    private static org.fuin.porelo.wire.varlink.Caller.Owner ownerOrExit(final Path socket) {
+        try {
+            return OwnerAccount.of(socket, org.fuin.porelo.core.process.SocketPeer.ownUid());
+        } catch (java.io.IOException ex) {
+            exitWith(78, new java.io.UncheckedIOException(ex.getMessage(), ex));
+            throw new IllegalStateException("exited", ex);
         }
     }
 
@@ -941,7 +1021,8 @@ public final class PoreloDaemon {
     private static void serve(
             final Watches watches,
             final java.time.Duration every,
-            final java.time.Duration messages) {
+            final java.time.Duration messages,
+            final org.fuin.porelo.wire.varlink.Caller.Owner caller) {
         final PoreloContext owned = watches.context();
         final Path socket = owned.paths().daemonSocket();
         final org.fuin.porelo.app.vault.AgentSignInRuns signIns =
@@ -951,6 +1032,7 @@ public final class PoreloDaemon {
                                 owned,
                                 socket,
                                 org.fuin.porelo.core.process.SocketPeer::read,
+                                caller,
                                 signIns,
                                 new ReadingSweep(owned.limits().polling(ReadingSweep.EVERY)),
                                 watches.reviews());

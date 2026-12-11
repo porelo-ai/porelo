@@ -284,6 +284,18 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         return Optional.of(socket);
     }
 
+    /**
+     * Returns the server of a task's open socket, for a test that registers on it as {@link
+     * PoreloDaemon#register} does.
+     *
+     * @param task The task.
+     * @return Its server, or {@code null} when it has no open socket.
+     */
+    synchronized @Nullable VarlinkServer served(final String task) {
+        final Served served = open.get(task);
+        return served == null ? null : served.server();
+    }
+
     /** How long closing a task's socket waits for its thread to end. */
     static final java.time.Duration THREAD_END = java.time.Duration.ofSeconds(5);
 
@@ -1065,6 +1077,40 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             // Review and ReviewPage come this way: unguarded, they answered past the file and
             // read another project's gate.
             return super.methodEndingWithItsCaller(name, guarded(name, method));
+        }
+
+        @Override
+        public VarlinkServer method(
+                final String name,
+                final org.fuin.porelo.wire.varlink.Allowed allowed,
+                final VarlinkServer.Method method) {
+            return super.method(name, allowed, guarded(name, method));
+        }
+
+        @Override
+        public VarlinkServer method(
+                final String iface,
+                final String name,
+                final org.fuin.porelo.wire.varlink.Allowed allowed,
+                final VarlinkServer.Method method) {
+            return super.method(iface, name, allowed, guarded(name, method));
+        }
+
+        @Override
+        public VarlinkServer methodEndingWithItsCaller(
+                final String name,
+                final org.fuin.porelo.wire.varlink.Allowed allowed,
+                final VarlinkServer.Method method) {
+            return super.methodEndingWithItsCaller(name, allowed, guarded(name, method));
+        }
+
+        @Override
+        public VarlinkServer methodEndingWithItsCaller(
+                final String iface,
+                final String name,
+                final org.fuin.porelo.wire.varlink.Allowed allowed,
+                final VarlinkServer.Method method) {
+            return super.methodEndingWithItsCaller(iface, name, allowed, guarded(name, method));
         }
 
         /** Wraps a method in the file's check first, then in what holds it to the caller. */
