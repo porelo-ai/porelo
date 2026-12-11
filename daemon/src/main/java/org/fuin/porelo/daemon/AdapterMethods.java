@@ -55,7 +55,7 @@ final class AdapterMethods {
         server.method(
                 "Adapters",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 Map.of(
                                         "adapters",

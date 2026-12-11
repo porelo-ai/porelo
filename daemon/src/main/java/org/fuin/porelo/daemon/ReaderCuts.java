@@ -42,24 +42,25 @@ final class ReaderCuts {
      * for a task that works on its own.
      *
      * @param context The machine.
-     * @param caller The calling task's container.
+     * @param caller The calling task, as its socket established it for the call.
      * @param method The method, without the interface; one of {@link #METHODS}.
      * @param replies Where the cut replies go.
      * @return The replies to answer through.
      */
     static VarlinkServer.Replies of(
             final PoreloContext context,
-            final String caller,
+            final org.fuin.porelo.wire.varlink.Caller.Task caller,
             final String method,
             final VarlinkServer.Replies replies) {
+        final String task = caller.task();
         return new VarlinkServer.Replies() {
             @Override
             public void more(final Map<String, Object> parameters) throws IOException {
-                if (!reads(context, caller)) {
+                if (!reads(context, task)) {
                     replies.more(parameters);
                     return;
                 }
-                final Map<String, Object> cut = cut(context, caller, method, parameters);
+                final Map<String, Object> cut = cut(context, task, method, parameters);
                 if (cut != null) {
                     replies.more(cut);
                 }
@@ -67,11 +68,11 @@ final class ReaderCuts {
 
             @Override
             public void last(final Map<String, Object> parameters) throws IOException {
-                if (!reads(context, caller)) {
+                if (!reads(context, task)) {
                     replies.last(parameters);
                     return;
                 }
-                final Map<String, Object> cut = cut(context, caller, method, parameters);
+                final Map<String, Object> cut = cut(context, task, method, parameters);
                 replies.last(cut != null ? cut : Map.of());
             }
 

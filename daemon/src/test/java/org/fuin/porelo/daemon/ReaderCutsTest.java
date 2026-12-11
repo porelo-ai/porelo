@@ -153,7 +153,7 @@ class ReaderCutsTest {
         reader(context, new RunPlace.Pin(HEAD, BASE, null, PUSHED_BY));
         final Sent sent = new Sent();
 
-        ReaderCuts.of(context, READER, "List", sent).last(threeTasks());
+        ReaderCuts.of(context, Callers.task(READER), "List", sent).last(threeTasks());
 
         assertThat(sent.last).hasSize(1);
         assertThat(rows(sent.last.getFirst().get("tasks")))
@@ -171,7 +171,7 @@ class ReaderCutsTest {
         final VarlinkServer.Replies replies =
                 ReaderCuts.of(
                         context,
-                        READER,
+                        Callers.task(READER),
                         "Watch",
                         ReplyFilters.ownProject(context, "uc", true, sent));
 
@@ -194,7 +194,8 @@ class ReaderCutsTest {
         final PoreloContext context = context();
         reader(context, new RunPlace.Pin(HEAD, BASE, null, PUSHED_BY));
         final Sent sent = new Sent();
-        final VarlinkServer.Replies replies = ReaderCuts.of(context, READER, "Events", sent);
+        final VarlinkServer.Replies replies =
+                ReaderCuts.of(context, Callers.task(READER), "Events", sent);
         final Map<String, Object> own =
                 Map.of("kind", "clearance", "project", "uc", "task", READER, "detail", "allowed");
         final Map<String, Object> others =
@@ -237,7 +238,7 @@ class ReaderCutsTest {
         final Map<String, Object> pinned = Map.of("verdict", "accepted", "commit", HEAD);
         final Map<String, Object> based = Map.of("verdict", "migrated", "commit", BASE);
 
-        ReaderCuts.of(context, READER, "Arrivals", sent)
+        ReaderCuts.of(context, Callers.task(READER), "Arrivals", sent)
                 .last(
                         Map.of(
                                 "state",
@@ -266,13 +267,13 @@ class ReaderCutsTest {
                         "entries",
                         List.of(Map.of("verdict", "accepted", "commit", HEAD)));
 
-        ReaderCuts.of(context, READER, "Arrivals", unpinned).last(answer);
+        ReaderCuts.of(context, Callers.task(READER), "Arrivals", unpinned).last(answer);
 
         assertThat(unpinned.last.getFirst())
                 .isEqualTo(Map.of("state", "read", "entries", List.of()));
 
         final Sent cannotSay = new Sent();
-        ReaderCuts.of(context, READER, "Arrivals", cannotSay)
+        ReaderCuts.of(context, Callers.task(READER), "Arrivals", cannotSay)
                 .last(
                         Map.of(
                                 "state",
@@ -290,7 +291,8 @@ class ReaderCutsTest {
         reader(context, new RunPlace.Pin(HEAD, BASE, null, PUSHED_BY));
         for (final String method : List.of("Prompts", "Talk", "Authorizations")) {
             final Sent sent = new Sent();
-            final VarlinkServer.Replies replies = ReaderCuts.of(context, READER, method, sent);
+            final VarlinkServer.Replies replies =
+                    ReaderCuts.of(context, Callers.task(READER), method, sent);
 
             replies.more(Map.of("task", READER, "project", "uc", "key", "mine"));
             replies.more(Map.of("task", OWN, "project", "uc", "key", "theirs"));
@@ -307,8 +309,8 @@ class ReaderCutsTest {
         own(context);
         final Sent sent = new Sent();
 
-        ReaderCuts.of(context, OWN, "List", sent).last(threeTasks());
-        ReaderCuts.of(context, OWN, "Events", sent)
+        ReaderCuts.of(context, Callers.task(OWN), "List", sent).last(threeTasks());
+        ReaderCuts.of(context, Callers.task(OWN), "Events", sent)
                 .more(Map.of("kind", "clearance", "project", "uc", "task", OTHER, "detail", "x"));
 
         assertThat(sent.last).containsExactly(threeTasks());
@@ -324,7 +326,7 @@ class ReaderCutsTest {
                 state(context, READER).resolve("run-place"), "{ not json", StandardCharsets.UTF_8);
         final Sent sent = new Sent();
 
-        ReaderCuts.of(context, READER, "List", sent).last(threeTasks());
+        ReaderCuts.of(context, Callers.task(READER), "List", sent).last(threeTasks());
 
         assertThat(rows(sent.last.getFirst().get("tasks")))
                 .containsExactly(task(READER, "review it"));
@@ -335,7 +337,8 @@ class ReaderCutsTest {
         final PoreloContext context = context();
         own(context);
         final Sent sent = new Sent();
-        final VarlinkServer.Replies replies = ReaderCuts.of(context, OWN, "Watch", sent);
+        final VarlinkServer.Replies replies =
+                ReaderCuts.of(context, Callers.task(OWN), "Watch", sent);
 
         replies.more(threeTasks());
         reader(context, new RunPlace.Pin(HEAD, BASE, null, PUSHED_BY));
@@ -357,7 +360,7 @@ class ReaderCutsTest {
         final PoreloContext context = context();
         final Sent sent = new Sent();
 
-        ReaderCuts.of(context, READER, "List", sent).last(threeTasks());
+        ReaderCuts.of(context, Callers.task(READER), "List", sent).last(threeTasks());
 
         assertThat(sent.last).hasSize(1);
         assertThat(rows(sent.last.getFirst().get("tasks")))
@@ -373,8 +376,9 @@ class ReaderCutsTest {
         final Map<String, Object> reply = new java.util.HashMap<>(threeTasks());
         reply.put("other", "names " + OWN);
 
-        ReaderCuts.of(context, READER, "List", sent).last(reply);
-        ReaderCuts.of(context, READER, "Watch", sent).last(Map.of("tasks", "not a list"));
+        ReaderCuts.of(context, Callers.task(READER), "List", sent).last(reply);
+        ReaderCuts.of(context, Callers.task(READER), "Watch", sent)
+                .last(Map.of("tasks", "not a list"));
 
         assertThat(sent.last.getFirst().keySet())
                 .containsExactlyInAnyOrder("tasks", "unrecognized");
@@ -388,7 +392,7 @@ class ReaderCutsTest {
         reader(context, new RunPlace.Pin(HEAD, BASE, null, PUSHED_BY));
         final Sent sent = new Sent();
 
-        ReaderCuts.of(context, READER, "Arrivals", sent)
+        ReaderCuts.of(context, Callers.task(READER), "Arrivals", sent)
                 .last(Map.of("state", "read", "other", "names " + OWN, "entries", "not a list"));
 
         assertThat(sent.last.getFirst()).isEqualTo(Map.of("state", "read", "entries", List.of()));
@@ -442,7 +446,8 @@ class ReaderCutsTest {
                         "previous",
                         "h2");
 
-        final VarlinkServer.Replies replies = ReaderCuts.of(context, READER, "Events", sent);
+        final VarlinkServer.Replies replies =
+                ReaderCuts.of(context, Callers.task(READER), "Events", sent);
         replies.more(started);
         replies.more(clearance);
         replies.more(place);
@@ -462,7 +467,7 @@ class ReaderCutsTest {
         reader(context, new RunPlace.Pin(HEAD, BASE, null, PUSHED_BY));
         final Sent sent = new Sent();
 
-        ReaderCuts.of(context, READER, "Events", sent)
+        ReaderCuts.of(context, Callers.task(READER), "Events", sent)
                 .more(Map.of("kind", "rejected", "project", "uc", "task", PUSH, "detail", OWN));
 
         assertThat(sent.more)
@@ -477,14 +482,14 @@ class ReaderCutsTest {
                 state(context, READER).resolve("run-place"), "{ not json", StandardCharsets.UTF_8);
         final Sent sent = new Sent();
 
-        ReaderCuts.of(context, READER, "Arrivals", sent)
+        ReaderCuts.of(context, Callers.task(READER), "Arrivals", sent)
                 .last(
                         Map.of(
                                 "state",
                                 "read",
                                 "entries",
                                 List.of(Map.of("verdict", "accepted", "commit", HEAD))));
-        ReaderCuts.of(context, READER, "Events", sent)
+        ReaderCuts.of(context, Callers.task(READER), "Events", sent)
                 .more(Map.of("kind", "arrived", "project", "uc", "task", PUSH, "detail", "x"));
 
         assertThat(sent.last.getFirst()).isEqualTo(Map.of("state", "read", "entries", List.of()));
@@ -503,7 +508,7 @@ class ReaderCutsTest {
                 .writeTo(state(context, READER));
         final Sent sent = new Sent();
 
-        ReaderCuts.of(context, READER, "Arrivals", sent)
+        ReaderCuts.of(context, Callers.task(READER), "Arrivals", sent)
                 .last(
                         Map.of(
                                 "state",
@@ -530,7 +535,7 @@ class ReaderCutsTest {
                         "signer",
                         Map.of("principal", "pushed@example.org"));
 
-        ReaderCuts.of(context, READER, "Arrivals", sent)
+        ReaderCuts.of(context, Callers.task(READER), "Arrivals", sent)
                 .last(
                         Map.of(
                                 "state",
@@ -562,7 +567,8 @@ class ReaderCutsTest {
         final PoreloContext context = context();
         reader(context, new RunPlace.Pin(HEAD, null, null, PUSHED_BY));
         final Sent sent = new Sent();
-        final VarlinkServer.Replies replies = ReaderCuts.of(context, READER, "Arrivals", sent);
+        final VarlinkServer.Replies replies =
+                ReaderCuts.of(context, Callers.task(READER), "Arrivals", sent);
         final Map<String, Object> answer =
                 Map.of(
                         "state",

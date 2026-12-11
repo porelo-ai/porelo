@@ -35,7 +35,7 @@ final class KeyStockMethods {
         server.method(
                 "KeyStock",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 refusing(
                                         () -> {
@@ -60,7 +60,7 @@ final class KeyStockMethods {
         server.method(
                 "CertifyStock",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 refusing(
                                         () ->
@@ -73,7 +73,7 @@ final class KeyStockMethods {
         server.method(
                 "EndStock",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 refusing(
                                         () -> {
@@ -85,7 +85,7 @@ final class KeyStockMethods {
         server.method(
                 "StockLeft",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 refusing(
                                         () ->

@@ -33,7 +33,7 @@ final class EventMethods {
         server.method(
                 "Events",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final String since = VarlinkParameters.text(parameters, "since");
                     final Instant from;
                     try {
@@ -56,7 +56,7 @@ final class EventMethods {
         server.method(
                 "VerifyEvents",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final EventLog.Verification found;
                     try {
                         found = EventLog.of(context).verify();

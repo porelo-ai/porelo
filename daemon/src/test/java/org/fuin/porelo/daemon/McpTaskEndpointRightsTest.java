@@ -133,8 +133,8 @@ class McpTaskEndpointRightsTest {
         return start;
     }
 
-    private static final VarlinkServer.Method NEVER =
-            (parameters, replies) -> {
+    private static final VarlinkServer.CallerMethod NEVER =
+            (caller, parameters, replies) -> {
                 throw new AssertionError("a child was started");
             };
 
@@ -232,7 +232,7 @@ class McpTaskEndpointRightsTest {
         final McpEndpoint endpoint =
                 new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
 
-        assertThatThrownBy(() -> sockets.start(LEAD, "uc", endpoint, start(), null, NEVER))
+        assertThatThrownBy(() -> sockets.start(Callers.task(LEAD), endpoint, start(), null, NEVER))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> {
@@ -255,7 +255,7 @@ class McpTaskEndpointRightsTest {
         final McpEndpoint endpoint =
                 new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
 
-        assertThatThrownBy(() -> sockets.start(LEAD, "uc", endpoint, start(), null, NEVER))
+        assertThatThrownBy(() -> sockets.start(Callers.task(LEAD), endpoint, start(), null, NEVER))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> {
@@ -283,7 +283,7 @@ class McpTaskEndpointRightsTest {
         final Map<String, Object> asked = start();
         asked.putAll(named);
 
-        assertThatThrownBy(() -> sockets.start(LEAD, "uc", STARTS, asked, null, NEVER))
+        assertThatThrownBy(() -> sockets.start(Callers.task(LEAD), STARTS, asked, null, NEVER))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> {
@@ -304,12 +304,11 @@ class McpTaskEndpointRightsTest {
         final List<Map<String, Object>> started = new java.util.ArrayList<>();
 
         sockets.start(
-                LEAD,
-                "uc",
+                Callers.task(LEAD),
                 STARTS,
                 asked,
                 null,
-                (parameters, replies) -> started.add(Map.copyOf(parameters)));
+                (caller, parameters, replies) -> started.add(Map.copyOf(parameters)));
 
         assertThat(started).hasSize(1);
         assertThat(started.getFirst())
@@ -367,7 +366,7 @@ class McpTaskEndpointRightsTest {
         final Map<String, Object> asked = start();
         asked.put("writeAs", "author");
 
-        assertThatThrownBy(() -> sockets.start(LEAD, "uc", STARTS, asked, null, NEVER))
+        assertThatThrownBy(() -> sockets.start(Callers.task(LEAD), STARTS, asked, null, NEVER))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> {

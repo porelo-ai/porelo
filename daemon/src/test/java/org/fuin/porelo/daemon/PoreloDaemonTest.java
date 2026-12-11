@@ -882,7 +882,7 @@ class PoreloDaemonTest {
         final PoreloContext context = hooked(dir);
         projectFile(dir);
         runner.answering("ps", "");
-        final java.util.concurrent.atomic.AtomicReference<VarlinkServer.Method> start =
+        final java.util.concurrent.atomic.AtomicReference<VarlinkServer.CallerMethod> start =
                 new java.util.concurrent.atomic.AtomicReference<>();
         final VarlinkServer capturing =
                 new VarlinkServer(dir.resolve("unused.sock"), PoreloDaemon.INTERFACE) {
@@ -890,7 +890,7 @@ class PoreloDaemonTest {
                     public VarlinkServer method(
                             String name,
                             org.fuin.porelo.wire.varlink.Allowed allowed,
-                            Method method) {
+                            CallerMethod method) {
                         if ("Start".equals(name)) {
                             start.set(method);
                         }
@@ -904,12 +904,12 @@ class PoreloDaemonTest {
                 org.fuin.porelo.app.model.TaskInventory.deriving(context),
                 new org.fuin.porelo.app.task.TaskControl(context),
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
-                sweep,
-                Callers.PERSON);
+                sweep);
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
         start.get()
                 .call(
+                        Callers.PERSON,
                         Map.of(
                                 "project",
                                 PROJECT,

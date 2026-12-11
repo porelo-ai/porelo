@@ -143,6 +143,6 @@ final class McpMethods {
         server.method(
                 "McpMethods",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> replies.last(answer()));
+                (caller, parameters, replies) -> replies.last(answer()));
     }
 }

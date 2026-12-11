@@ -550,29 +550,24 @@ final class VaultMethods {
      * @param context The machine.
      * @param inventory The daemon's one task inventory.
      * @param control The daemon's one task control.
-     * @param caller Who every call of the server comes from.
      */
     @SuppressWarnings("unused")
     static void register(
             VarlinkServer server,
             PoreloContext context,
             TaskInventory inventory,
-            TaskControl control,
-            org.fuin.porelo.wire.varlink.Caller caller) {
-        registerVaultShares(server, context, caller);
+            TaskControl control) {
+        registerVaultShares(server, context);
         registerCredentialsAndSshKeys(server, context, inventory);
         registerAuthorizationsAndDestinations(server, context);
     }
 
-    private static void registerVaultShares(
-            VarlinkServer server,
-            PoreloContext context,
-            org.fuin.porelo.wire.varlink.Caller caller) {
+    private static void registerVaultShares(VarlinkServer server, PoreloContext context) {
 
         server.method(
                 "HostVaultShare",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 Map.of(
                                         "open",
@@ -582,7 +577,7 @@ final class VaultMethods {
         server.method(
                 "KeepHostVaultShare",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     keepHostVaultShare(context, parameters);
                     replies.last(Map.of());
                 });
@@ -590,56 +585,49 @@ final class VaultMethods {
         server.method(
                 "ReadHostVaultShare",
                 Allowed.OWNER,
-                (parameters, replies) -> handleReadHostVaultShare(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleReadHostVaultShare(context, parameters, replies));
 
         server.method(
                 "ForgetHostVaultShare",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(Map.of("wasHeld", forgetHostVault(context, parameters))));
 
         // A host's identity: the person's own socket alone, never a task's.
         server.method(
                 "HostIdentityKeep",
                 Allowed.OWNER,
-                CallerMethod.bound(
-                        caller,
-                        (parameters, replies, called) ->
-                                replies.last(hostIdentityKeep(context, parameters, called))));
+                (caller, parameters, replies) ->
+                        replies.last(hostIdentityKeep(context, parameters, caller)));
 
         server.method(
                 "HostIdentityRead",
                 Allowed.OWNER,
-                CallerMethod.bound(
-                        caller,
-                        (parameters, replies, called) ->
-                                replies.last(hostIdentity(context, parameters, true, called))));
+                (caller, parameters, replies) ->
+                        replies.last(hostIdentity(context, parameters, true, caller)));
 
         server.method(
                 "HostIdentityPublic",
                 Allowed.OWNER,
-                CallerMethod.bound(
-                        caller,
-                        (parameters, replies, called) ->
-                                replies.last(hostIdentity(context, parameters, false, called))));
+                (caller, parameters, replies) ->
+                        replies.last(hostIdentity(context, parameters, false, caller)));
 
         server.method(
                 "HostIdentities",
                 Allowed.OWNER,
-                CallerMethod.bound(
-                        caller,
-                        (parameters, replies, called) ->
-                                replies.last(hostIdentities(context, called))));
+                (caller, parameters, replies) -> replies.last(hostIdentities(context, caller)));
 
         server.method(
                 "VaultClear",
                 Allowed.OWNER,
-                (parameters, replies) -> handleVaultClear(context, parameters, replies));
+                (caller, parameters, replies) -> handleVaultClear(context, parameters, replies));
 
         server.method(
                 "ImportCredential",
                 Allowed.OWNER,
-                (parameters, replies) -> handleImportCredential(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleImportCredential(context, parameters, replies));
 
         // A vault entry carried to a host's daemon sealed to a key that daemon made for one copy:
         // the window between the two carries ciphertext only. One set of receiving keys per
@@ -650,23 +638,25 @@ final class VaultMethods {
         server.method(
                 "CredentialReceiver",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(receiving.receiver(context)));
+                (caller, parameters, replies) -> replies.last(receiving.receiver(context)));
 
         server.method(
                 "SealCredential",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(CredentialCarrying.seal(context, parameters)));
 
         server.method(
                 "ReceiveCredential",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(receiving.receive(context, parameters)));
+                (caller, parameters, replies) ->
+                        replies.last(receiving.receive(context, parameters)));
 
         server.method(
                 "ImportableCredentials",
                 Allowed.OWNER,
-                (parameters, replies) -> handleImportableCredentials(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleImportableCredentials(context, parameters, replies));
     }
 
     private static void registerCredentialsAndSshKeys(
@@ -675,7 +665,7 @@ final class VaultMethods {
         server.method(
                 "Credentials",
                 Allowed.OWNER,
-                (parameters, replies) -> handleCredentials(context, parameters, replies));
+                (caller, parameters, replies) -> handleCredentials(context, parameters, replies));
 
         // The four keyslot verbs. The daemon can open the vault with a share where it cannot with a
         // passphrase: a share arrives from a device over this socket, and a passphrase would need a
@@ -683,55 +673,58 @@ final class VaultMethods {
         server.method(
                 "Keyslots",
                 Allowed.OWNER,
-                (parameters, replies) -> handleKeyslots(context, parameters, replies));
+                (caller, parameters, replies) -> handleKeyslots(context, parameters, replies));
 
         server.method(
                 "EnrollDevice",
                 Allowed.OWNER,
-                (parameters, replies) -> handleEnrollDevice(context, parameters, replies));
+                (caller, parameters, replies) -> handleEnrollDevice(context, parameters, replies));
 
         server.method(
                 "RevokeKeyslot",
                 Allowed.OWNER,
-                (parameters, replies) -> handleRevokeKeyslot(context, parameters, replies));
+                (caller, parameters, replies) -> handleRevokeKeyslot(context, parameters, replies));
 
         server.method(
                 "UnlockWithShare",
                 Allowed.OWNER,
-                (parameters, replies) -> handleUnlockWithShare(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleUnlockWithShare(context, parameters, replies));
 
         server.method(
                 "CredentialDeclare",
                 Allowed.OWNER,
-                (parameters, replies) -> handleCredentialDeclare(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleCredentialDeclare(context, parameters, replies));
 
         server.method(
                 "CredentialForget",
                 Allowed.OWNER,
-                (parameters, replies) -> handleCredentialForget(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleCredentialForget(context, parameters, replies));
 
         // The same change 'vault remove' and 'vault put' make; the value is in no reply or error.
         server.method(
                 "CredentialRemove",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handleCredentialRemove(context, inventory, parameters, replies));
 
         server.method(
                 "CredentialReplace",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handleCredentialReplace(context, inventory, parameters, replies));
 
         server.method(
                 "SshKeys",
                 Allowed.OWNER,
-                (parameters, replies) -> handleSshKeys(context, parameters, replies));
+                (caller, parameters, replies) -> handleSshKeys(context, parameters, replies));
 
         server.method(
                 "CredentialCheck",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     replies.last(
                             new org.fuin.porelo.app.model.CredentialNeeds(context)
                                     .check(needOf(parameters)));
@@ -748,34 +741,37 @@ final class VaultMethods {
         server.method(
                 "Authorizations",
                 Allowed.OWNER,
-                (parameters, replies) -> handleAuthorizations(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleAuthorizations(context, parameters, replies));
 
         server.method(
                 "Authorize",
                 Allowed.OWNER,
-                (parameters, replies) -> handleAuthorize(context, parameters, replies));
+                (caller, parameters, replies) -> handleAuthorize(context, parameters, replies));
 
         // Destinations are files; these read and write the same files a person edits by hand.
         server.method(
                 "Destinations",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(Map.of("destinations", destinations(context))));
 
         server.method(
                 "Destination",
                 Allowed.OWNER,
-                (parameters, replies) -> handleDestination(context, parameters, replies));
+                (caller, parameters, replies) -> handleDestination(context, parameters, replies));
 
         server.method(
                 "WriteDestination",
                 Allowed.OWNER,
-                (parameters, replies) -> handleWriteDestination(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleWriteDestination(context, parameters, replies));
 
         server.method(
                 "RemoveDestination",
                 Allowed.OWNER,
-                (parameters, replies) -> handleRemoveDestination(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleRemoveDestination(context, parameters, replies));
     }
 
     /** Answers {@code ReadHostVaultShare}. */

@@ -86,7 +86,8 @@ final class TaskRequestMapper {
             PoreloContext context,
             org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed,
             org.fuin.porelo.wire.varlink.Caller caller) {
-        final @Nullable String parent = CallerMethod.task(caller);
+        final @Nullable String parent =
+                caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own ? own.task() : null;
         final String task = text(parameters, "task");
         final Path projectFile = projectFile(parameters, context);
         final String repository = repositoryKey(projectFile, parameters);

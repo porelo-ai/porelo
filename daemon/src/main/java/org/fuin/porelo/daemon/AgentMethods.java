@@ -49,14 +49,13 @@ final class AgentMethods {
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control,
-            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
-            org.fuin.porelo.wire.varlink.Caller caller) {
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns) {
 
         // The same rows 'porelo providers' prints, from the same class.
         server.method(
                 "Providers",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 org.fuin.porelo.app.agents.ProviderInventory.list(context)
                                         .asMap()));
@@ -68,33 +67,32 @@ final class AgentMethods {
         server.method(
                 "Models",
                 Allowed.OWNER,
-                CallerMethod.bound(
-                        caller,
-                        (parameters, replies, called) ->
-                                replies.last(models(context, models, parameters, called))));
+                (caller, parameters, replies) ->
+                        replies.last(models(context, models, parameters, caller)));
 
         server.method(
                 "Agents",
                 Allowed.OWNER,
-                (parameters, replies) -> handleAgents(context, parameters, replies));
+                (caller, parameters, replies) -> handleAgents(context, parameters, replies));
 
         // One per agent on the machine, kept for the daemon's life so a wait after a sign-in
         // ended hears how it ended.
         server.method(
                 "AgentSignIns",
                 Allowed.OWNER,
-                (parameters, replies) -> handleAgentSignIns(context, signIns, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleAgentSignIns(context, signIns, parameters, replies));
 
         server.method(
                 "AgentSignInStart",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handleAgentSignInStart(context, signIns, parameters, replies));
 
         server.method(
                 "AgentSignInWait",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final org.fuin.porelo.app.vault.AgentSignInRuns.Ended ended =
                             signIns.await(text(parameters, "agent"));
                     replies.last(Map.of("stored", ended.stored(), "reason", ended.reason()));
@@ -106,12 +104,12 @@ final class AgentMethods {
         server.method(
                 "Ecosystems",
                 Allowed.OWNER,
-                (parameters, replies) -> handleEcosystems(firstStart, parameters, replies));
+                (caller, parameters, replies) -> handleEcosystems(firstStart, parameters, replies));
 
         server.method(
                 "Installable",
                 Allowed.OWNER,
-                (parameters, replies) -> handleInstallable(context, parameters, replies));
+                (caller, parameters, replies) -> handleInstallable(context, parameters, replies));
     }
 
     /** Answers {@code Agents}. */
@@ -394,7 +392,9 @@ final class AgentMethods {
         final List<AgentModels.Model> fallback = declared.providers().getOrDefault(name, List.of());
         try {
             // A task's agent takes what was kept: its fresh asks would spend the person's key.
-            final boolean fresh = flag(parameters, "fresh") && CallerMethod.task(caller) == null;
+            final boolean fresh =
+                    flag(parameters, "fresh")
+                            && !(caller instanceof org.fuin.porelo.wire.varlink.Caller.Task);
             final ModelLists.Listing listing = models.list(provider, credentials, fresh);
             return "none".equals(listing.from()) && !fallback.isEmpty()
                     ? agentModels(fallback)

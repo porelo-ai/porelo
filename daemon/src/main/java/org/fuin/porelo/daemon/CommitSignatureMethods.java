@@ -25,7 +25,7 @@ final class CommitSignatureMethods {
         server.method(
                 "VerifyCommitSignature",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(verify(parameters)));
+                (caller, parameters, replies) -> replies.last(verify(parameters)));
     }
 
     /**

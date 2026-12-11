@@ -109,7 +109,7 @@ final class MessagingMethods {
         server.method(
                 "MessageKey",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(messageKey(context)));
+                (caller, parameters, replies) -> replies.last(messageKey(context)));
 
         // One daemon's readings: a page is of the membership its first reply read.
         final RoomMemberPages roomMemberPages = new RoomMemberPages(java.time.Instant::now);
@@ -119,13 +119,13 @@ final class MessagingMethods {
         server.method(
                 "RoomMembers",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(roomMembers(context, roomMemberPages, parameters)));
 
         server.method(
                 "RoomMembersPage",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handleRoomMembersPage(roomMemberPages, parameters, replies));
 
         // The five message verbs. They are the same objects 'porelo talk' shows, through the same
@@ -133,37 +133,37 @@ final class MessagingMethods {
         server.method(
                 "Peers",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handlePeers(context, parameters, replies));
+                (caller, parameters, replies) -> handlePeers(context, parameters, replies));
 
         server.method(
                 "Talk",
                 Allowed.OWNER,
-                (parameters, replies) -> handleTalk(context, parameters, replies));
+                (caller, parameters, replies) -> handleTalk(context, parameters, replies));
 
         server.method(
                 "Say",
                 Allowed.OWNER,
-                (parameters, replies) -> handleSay(context, parameters, replies));
+                (caller, parameters, replies) -> handleSay(context, parameters, replies));
 
         server.method(
                 "Tell",
                 Allowed.OWNER,
-                (parameters, replies) -> handleTell(context, parameters, replies));
+                (caller, parameters, replies) -> handleTell(context, parameters, replies));
 
         server.method(
                 "ReadHeld",
                 Allowed.OWNER,
-                (parameters, replies) -> handleReadHeld(context, parameters, replies));
+                (caller, parameters, replies) -> handleReadHeld(context, parameters, replies));
 
         server.method(
                 "Held",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleHeld(context, parameters, replies));
+                (caller, parameters, replies) -> handleHeld(context, parameters, replies));
 
         server.method(
                 "Release",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handleRelease(
                                 context,
                                 parameters,
@@ -177,12 +177,12 @@ final class MessagingMethods {
         server.method(
                 "SetUpMessages",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(setUpMessages(context, parameters)));
+                (caller, parameters, replies) -> replies.last(setUpMessages(context, parameters)));
 
         server.method(
                 "JoinMessages",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(joinMessages(context, parameters)));
+                (caller, parameters, replies) -> replies.last(joinMessages(context, parameters)));
     }
 
     private static void registerMessagesAndModeration(VarlinkServer server, PoreloContext context) {
@@ -191,27 +191,29 @@ final class MessagingMethods {
         server.method(
                 "AdmitMachine",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(admitMachine(context, parameters)));
+                (caller, parameters, replies) -> replies.last(admitMachine(context, parameters)));
 
         server.method(
                 "DismissMachine",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(dismissMachine(context, parameters)));
+                (caller, parameters, replies) -> replies.last(dismissMachine(context, parameters)));
 
         server.method(
                 "RemoveMessageMember",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(removeMessageMember(context, parameters)));
+                (caller, parameters, replies) ->
+                        replies.last(removeMessageMember(context, parameters)));
 
         server.method(
                 "MessageMembers",
                 Allowed.OWNER,
-                (parameters, replies) -> handleMessageMembers(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleMessageMembers(context, parameters, replies));
 
         server.method(
                 "Moderate",
                 Allowed.OWNER,
-                (parameters, replies) -> handleModerate(context, parameters, replies));
+                (caller, parameters, replies) -> handleModerate(context, parameters, replies));
     }
 
     /** Answers {@code RoomMembersPage}. */

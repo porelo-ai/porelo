@@ -24,7 +24,6 @@ final class TaskMethods {
      * @param control The daemon's one task control.
      * @param signIns The daemon's one sign-in registry.
      * @param sweep What releases this server's kept readings once their keep time has passed.
-     * @param caller Who every call of the server comes from.
      */
     static void register(
             VarlinkServer server,
@@ -32,8 +31,7 @@ final class TaskMethods {
             TaskInventory inventory,
             TaskControl control,
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
-            ReadingSweep sweep,
-            org.fuin.porelo.wire.varlink.Caller caller) {
+            ReadingSweep sweep) {
         register(
                 server,
                 context,
@@ -42,8 +40,7 @@ final class TaskMethods {
                 signIns,
                 sweep,
                 ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
-                false,
-                caller);
+                null);
     }
 
     /**
@@ -57,9 +54,8 @@ final class TaskMethods {
      * @param signIns The daemon's one sign-in registry.
      * @param sweep What releases this server's kept readings once their keep time has passed.
      * @param reviews The daemon's one set of the review's parts.
-     * @param bringingBack Whether this is the person's server, which brings tasks back once for the
-     *     daemon; a task's own socket never does.
-     * @param caller Who every call of the server comes from.
+     * @param bringingBack The person, on the person's server, which brings their tasks back once
+     *     for the daemon; {@code null} on a task's own socket, which never does.
      */
     static void register(
             VarlinkServer server,
@@ -69,11 +65,11 @@ final class TaskMethods {
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep,
             ReviewParts reviews,
-            boolean bringingBack,
-            org.fuin.porelo.wire.varlink.Caller caller) {
-        TaskLifecycleMethods.register(server, context, inventory, control, sweep, reviews, caller);
+            org.fuin.porelo.wire.varlink.Caller.@org.jspecify.annotations.Nullable Owner
+                    bringingBack) {
+        TaskLifecycleMethods.register(server, context, inventory, control, sweep, reviews);
         TaskLogMethods.register(server, context);
         TaskUploadMethods.register(server, context);
-        TaskStartMethods.register(server, context, signIns, reviews, sweep, bringingBack, caller);
+        TaskStartMethods.register(server, context, signIns, reviews, sweep, bringingBack);
     }
 }

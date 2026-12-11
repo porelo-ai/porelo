@@ -473,12 +473,12 @@ final class GateMethods {
         server.method(
                 "PushToCentral",
                 Allowed.OWNER,
-                (parameters, replies) -> handlePushToCentral(context, parameters, replies));
+                (caller, parameters, replies) -> handlePushToCentral(context, parameters, replies));
 
         server.method(
                 "Arrivals",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 org.fuin.porelo.app.gate.HostArrivalLedger.read(
                                         text(parameters, "project"),
@@ -487,30 +487,31 @@ final class GateMethods {
         server.method(
                 "PullRequests",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handlePullRequests(context, pullRequestPages, parameters, replies));
 
         server.method(
                 "PullRequestsPage",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handlePullRequestsPage(pullRequestPages, parameters, replies));
 
         server.method(
                 "WatchPullRequests",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handleWatchPullRequests(context, pullRequestPages, parameters, replies));
 
         server.method(
                 "CredentialTryPush",
                 Allowed.OWNER,
-                (parameters, replies) -> handleCredentialTryPush(context, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleCredentialTryPush(context, parameters, replies));
 
         server.method(
                 "Pending",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handlePending(context, parameters, replies));
+                (caller, parameters, replies) -> handlePending(context, parameters, replies));
 
         // The rest of a review too large for one message, page by page, read as Review read it.
         // Both end with their caller: git's reads for a review nobody waits for any more stop,
@@ -518,13 +519,14 @@ final class GateMethods {
         server.methodEndingWithItsCaller(
                 "ReviewPage",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handleReviewPage(context, keptReviews, parameters, replies));
 
         server.methodEndingWithItsCaller(
                 "Review",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleReview(context, keptReviews, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleReview(context, keptReviews, parameters, replies));
     }
 
     private static void registerPendingBundle(
@@ -535,7 +537,7 @@ final class GateMethods {
         server.method(
                 "Approve",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 approve(
                                         parameters,
@@ -548,17 +550,17 @@ final class GateMethods {
         server.method(
                 "PendingBundle",
                 Allowed.OWNER,
-                (parameters, replies) -> handlePendingBundle(context, parameters, replies));
+                (caller, parameters, replies) -> handlePendingBundle(context, parameters, replies));
 
         server.method(
                 "Landed",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(landed(parameters, context)));
+                (caller, parameters, replies) -> replies.last(landed(parameters, context)));
 
         server.method(
                 "Reject",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         replies.last(
                                 // The same store and writer the review's own calls use.
                                 reject(
@@ -1047,27 +1049,27 @@ final class GateMethods {
         server.method(
                 "Comment",
                 Allowed.OWNER,
-                (parameters, replies) -> handleComment(parts, parameters, replies));
+                (caller, parameters, replies) -> handleComment(parts, parameters, replies));
 
         server.method(
                 "Reply",
                 Allowed.OWNER,
-                (parameters, replies) -> handleReply(parts, parameters, replies));
+                (caller, parameters, replies) -> handleReply(parts, parameters, replies));
 
         server.method(
                 "Comments",
                 Allowed.OWNER,
-                (parameters, replies) -> handleComments(parts, parameters, replies));
+                (caller, parameters, replies) -> handleComments(parts, parameters, replies));
 
         server.method(
                 "ResolveThread",
                 Allowed.OWNER,
-                (parameters, replies) -> handleResolveThread(parts, parameters, replies));
+                (caller, parameters, replies) -> handleResolveThread(parts, parameters, replies));
 
         server.method(
                 "ReviewSummary",
                 Allowed.OWNER,
-                (parameters, replies) -> handleReviewSummary(parts, parameters, replies));
+                (caller, parameters, replies) -> handleReviewSummary(parts, parameters, replies));
     }
 
     /** Answers {@code Comment}. */
@@ -1233,7 +1235,7 @@ final class GateMethods {
         server.method(
                 "ReviewOpen",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final org.fuin.porelo.app.gate.ReviewOpen.Place place = place(parameters);
                     final String task = optionalName(parameters, "task");
                     // A pull request's open points are its asking task's: its side and its held
@@ -1310,7 +1312,7 @@ final class GateMethods {
         server.method(
                 "HeldItems",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final String task = optionalName(parameters, "task");
                     if (task != null && !task.matches(org.fuin.porelo.gate.review.Task.NAME)) {
                         throw invalid("task");
@@ -1345,7 +1347,7 @@ final class GateMethods {
         server.method(
                 "DecideItem",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final String task = text(parameters, "task");
                     if (!task.matches(org.fuin.porelo.gate.review.Task.NAME)) {
                         throw invalid("task");

@@ -60,13 +60,14 @@ class McpTaskSocketsTest {
 
     /** Holds preflight at the callback boundary after the start has reserved its place. */
     private static final class HeldStart
-            implements org.fuin.porelo.wire.varlink.VarlinkServer.Method {
+            implements org.fuin.porelo.wire.varlink.VarlinkServer.CallerMethod {
         private final CountDownLatch release = new CountDownLatch(1);
         private final AtomicInteger held = new AtomicInteger();
         private final CountDownLatch entered = new CountDownLatch(1);
 
         @Override
         public void call(
+                final org.fuin.porelo.wire.varlink.Caller caller,
                 final Map<String, Object> parameters,
                 final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
                 throws IOException {
@@ -256,14 +257,18 @@ class McpTaskSocketsTest {
         child(context, "porelo-other-work", LEAD);
         for (boolean reading : List.of(false, true)) {
             assertThatThrownBy(
-                            () -> sockets.own(LEAD, Map.of("task", "porelo-other-work"), reading))
+                            () ->
+                                    sockets.own(
+                                            Callers.task(LEAD),
+                                            Map.of("task", "porelo-other-work"),
+                                            reading))
                     .isInstanceOf(VarlinkException.class)
                     .hasMessageContaining("NotItsOwn");
         }
         final Path state = context.paths().tasks().containerState(LEAD);
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().taskRecord(LEAD), "b".repeat(64));
-        assertThatThrownBy(() -> sockets.own(LEAD, Map.of("task", LEAD), true))
+        assertThatThrownBy(() -> sockets.own(Callers.task(LEAD), Map.of("task", LEAD), true))
                 .isInstanceOf(VarlinkException.class)
                 .hasMessageContaining("NotItsOwn");
     }
@@ -301,12 +306,11 @@ class McpTaskSocketsTest {
         assertThatThrownBy(
                         () ->
                                 sockets.start(
-                                        LEAD,
-                                        "uc",
+                                        Callers.task(LEAD),
                                         endpoint,
                                         named("work", start("alpha", null, 30)),
                                         null,
-                                        (parameters, replies) -> {
+                                        (caller, parameters, replies) -> {
                                             throw new AssertionError("a sibling was started");
                                         }))
                 .isInstanceOf(VarlinkException.class)
@@ -331,15 +335,14 @@ class McpTaskSocketsTest {
                         List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
         final var selected = new java.util.ArrayList<String>();
         sockets.start(
-                LEAD,
-                "uc",
+                Callers.task(LEAD),
                 endpoint,
                 named("work", start("alpha", null, 30)),
                 null,
-                (parameters, replies) -> selected.add((String) parameters.get("task")));
+                (caller, parameters, replies) -> selected.add((String) parameters.get("task")));
         assertThat(selected).containsExactly(actual);
-        sockets.own(LEAD, Map.of("task", actual), false);
-        sockets.own(LEAD, Map.of("task", actual), true);
+        sockets.own(Callers.task(LEAD), Map.of("task", actual), false);
+        sockets.own(Callers.task(LEAD), Map.of("task", actual), true);
     }
 
     @Test
@@ -557,13 +560,13 @@ class McpTaskSocketsTest {
         final org.fuin.porelo.wire.varlink.VarlinkServer server =
                 java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
         final AtomicInteger ran = new AtomicInteger();
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method answering =
-                (parameters, replies) -> {
+        final org.fuin.porelo.wire.varlink.VarlinkServer.CallerMethod answering =
+                (caller, parameters, replies) -> {
                     ran.incrementAndGet();
                     replies.last(Map.of("answered", true));
                 };
-        // Methods the file does not name, one by each form that names its callers; under names of
-        // their own, since a name is registered once.
+        // Methods the file does not name, one by each form that names its callers and is handed
+        // its caller; under names of their own, since a name is registered once.
         final org.fuin.porelo.wire.varlink.Allowed owner =
                 org.fuin.porelo.wire.varlink.Allowed.OWNER;
         server.method("Plain", owner, answering)
@@ -581,6 +584,137 @@ class McpTaskSocketsTest {
                     Map.of("method", PoreloDaemon.INTERFACE + "." + method));
         }
         assertThat(ran).as("no method the file does not name ran").hasValue(0);
+    }
+
+    @Test
+    void aTasksSocketRefusesEveryRegistrationNotHandedItsCaller() throws IOException {
+        // Such a method would pass by the guards, which read the caller each call is handed.
+        opened(HEAD + SECTION);
+        final org.fuin.porelo.wire.varlink.VarlinkServer server =
+                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
+        final org.fuin.porelo.wire.varlink.VarlinkServer.Method twoArguments =
+                (parameters, replies) -> replies.last(Map.of());
+        final org.fuin.porelo.wire.varlink.Allowed task = org.fuin.porelo.wire.varlink.Allowed.TASK;
+
+        final List<org.assertj.core.api.ThrowableAssert.ThrowingCallable> forms =
+                List.of(
+                        () -> server.method("Plain", task, twoArguments),
+                        () -> server.method(PoreloDaemon.INTERFACE, "Named", task, twoArguments),
+                        () -> server.methodEndingWithItsCaller("Watched", task, twoArguments),
+                        () ->
+                                server.methodEndingWithItsCaller(
+                                        PoreloDaemon.INTERFACE,
+                                        "NamedWatched",
+                                        task,
+                                        twoArguments));
+        for (final var form : forms) {
+            assertThatThrownBy(form)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("not handed its caller");
+        }
+        assertThat(server.methodNames())
+                .noneMatch(
+                        name ->
+                                name.endsWith(".Plain")
+                                        || name.endsWith(".Named")
+                                        || name.endsWith(".Watched")
+                                        || name.endsWith(".NamedWatched"));
+    }
+
+    @Test
+    void everyMethodOnATasksSocketIsHandedItsCaller() throws IOException {
+        opened(HEAD + SECTION);
+        final org.fuin.porelo.wire.varlink.VarlinkServer server =
+                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
+
+        assertThat(server.methodNames())
+                .as("the scan sees the task's own SignFor")
+                .contains(PoreloDaemon.INTERFACE + "." + TaskRightsPolicy.SIGN_FOR);
+        assertThat(RegisteredCallersTest.notHandedTheirCaller(server))
+                .as("methods registered in the form that is not handed its caller")
+                .isEmpty();
+    }
+
+    @Test
+    void aMethodOnATasksSocketIsHandedTheTaskItsSocketEstablished() throws IOException {
+        final Path socket = openedNamingAll(new EveryMethod(), "[\"Start\"]");
+        final org.fuin.porelo.wire.varlink.VarlinkServer server =
+                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
+        final List<org.fuin.porelo.wire.varlink.Caller> seen =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+        server.method(
+                "Probe",
+                org.fuin.porelo.wire.varlink.Allowed.TASK,
+                (caller, parameters, replies) -> {
+                    seen.add(caller);
+                    replies.last(Map.of());
+                });
+
+        call(socket, "Probe", Map.of("task", "porelo-uc-child", "project", "elsewhere"));
+
+        assertThat(seen)
+                .as("the socket's task, never one a parameter names")
+                .containsExactly(Callers.task(LEAD));
+    }
+
+    @Test
+    void aRunningCallKeepsItsCallerAndARetiredSocketsNextCallReachesNoHandler() throws Exception {
+        final Path socket = openedNamingAll(new EveryMethod(), "[\"Start\"]");
+        final org.fuin.porelo.wire.varlink.VarlinkServer server =
+                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicInteger ran = new AtomicInteger();
+        final List<org.fuin.porelo.wire.varlink.Caller> seen =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+        server.method(
+                "Probe",
+                org.fuin.porelo.wire.varlink.Allowed.TASK,
+                (caller, parameters, replies) -> {
+                    ran.incrementAndGet();
+                    entered.countDown();
+                    try {
+                        release.await(10, TimeUnit.SECONDS);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                    // Read after the socket was retired: the one this call was handed.
+                    seen.add(caller);
+                    replies.last(Map.of());
+                });
+        final String probe = PoreloDaemon.INTERFACE + ".Probe";
+
+        try (var running = connected(socket);
+                var later = connected(socket)) {
+            assertThat(ask(later, "org.varlink.service.GetInfo", Map.of()))
+                    .as("the later connection is answered while the socket is open")
+                    .isNotNull();
+            final CompletableFuture<Map<String, Object>> answer =
+                    CompletableFuture.supplyAsync(
+                            () -> {
+                                try {
+                                    return ask(running, probe, Map.of());
+                                } catch (IOException ex) {
+                                    throw new java.io.UncheckedIOException(ex);
+                                }
+                            });
+            assertThat(entered.await(10, TimeUnit.SECONDS)).as("the call runs").isTrue();
+
+            sockets.close(LEAD);
+            release.countDown();
+
+            assertThat(answer.get(10, TimeUnit.SECONDS))
+                    .as("the running call ends as it began")
+                    .isNotNull()
+                    .doesNotContainKey("error");
+            assertThat(ask(later, probe, Map.of()))
+                    .as("the retired socket's next call is answered nothing")
+                    .isNull();
+        }
+        assertThat(seen)
+                .as("the caller the running call began with")
+                .containsExactly(Callers.task(LEAD));
+        assertThat(ran).as("the call after the socket was retired reached no handler").hasValue(1);
     }
 
     /** A file that names every method and refuses none, counting what each call asks of it. */
@@ -1849,11 +1983,12 @@ class McpTaskSocketsTest {
 
     /** Keeps what the start handed on to the daemon's own Start. */
     private static final class SeenStart
-            implements org.fuin.porelo.wire.varlink.VarlinkServer.Method {
+            implements org.fuin.porelo.wire.varlink.VarlinkServer.CallerMethod {
         private volatile Map<String, Object> seen = Map.of();
 
         @Override
         public void call(
+                final org.fuin.porelo.wire.varlink.Caller caller,
                 final Map<String, Object> parameters,
                 final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
                 throws IOException {
@@ -1968,8 +2103,8 @@ class McpTaskSocketsTest {
         context(HEAD + SECTION);
         final CountDownLatch answered = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method answersThenLingers =
-                (parameters, replies) -> {
+        final org.fuin.porelo.wire.varlink.VarlinkServer.CallerMethod answersThenLingers =
+                (caller, parameters, replies) -> {
                     replies.last(Map.of("exitCode", 0));
                     answered.countDown();
                     try {
@@ -2633,7 +2768,7 @@ class McpTaskSocketsTest {
 
     private CompletableFuture<Object> attempt(
             final Map<String, Object> parameters,
-            final org.fuin.porelo.wire.varlink.VarlinkServer.Method preflight) {
+            final org.fuin.porelo.wire.varlink.VarlinkServer.CallerMethod preflight) {
         return CompletableFuture.supplyAsync(
                 () -> {
                     final Map<String, Object> answer = new java.util.LinkedHashMap<>();
@@ -2643,8 +2778,7 @@ class McpTaskSocketsTest {
                                                 dir.resolve("project.yml"))
                                         .orElseThrow();
                         sockets.start(
-                                LEAD,
-                                "uc",
+                                Callers.task(LEAD),
                                 endpoint,
                                 parameters,
                                 new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {

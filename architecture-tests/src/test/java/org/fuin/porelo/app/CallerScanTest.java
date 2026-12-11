@@ -79,6 +79,14 @@ class CallerScanTest {
             Pattern.compile(
                     "\\s*(?:org\\.fuin\\.porelo\\.wire\\.varlink\\.)?Allowed\\s*\\.\\s*[A-Z_]+\\s*");
 
+    /** The method that is not handed its caller, named: in a helper's type, a cast or an import. */
+    private static final Pattern WITHOUT_CALLER_NAMED =
+            Pattern.compile("\\bVarlinkServer\\s*\\.\\s*Method\\b");
+
+    /** A handler of two parameters, the form that is not handed its caller. */
+    private static final Pattern TWO_PARAMETERS =
+            Pattern.compile("^\\s*\\(\\s*\\w+\\s*,\\s*\\w+\\s*\\)\\s*->");
+
     @Test
     void onlyTheNamedPlacesReadAPeersCredentials() {
         final List<String> found = peerReaders(RepositoryFiles.root());
@@ -107,6 +115,43 @@ class CallerScanTest {
         assertThat(registrations(root, true))
                 .as("the daemon's registrations that name no callers, by file")
                 .isEmpty();
+    }
+
+    @Test
+    void noDaemonClassRegistersOrNamesAMethodNotHandedItsCaller() {
+        final Path root = RepositoryFiles.root();
+
+        assertThat(registrations(root, false))
+                .as("the scan sees the daemon's registrations")
+                .containsKey("TaskStartMethods.java");
+        assertThat(withoutCaller(root))
+                .as("daemon files that register or name a method not handed its caller")
+                .isEmpty();
+    }
+
+    @Test
+    void aPlantedHelperTakingAMethodOrATwoParameterHandlerIsFound(@TempDir final Path root) {
+        plant(
+                root,
+                DAEMON + "PlantedHelper.java",
+                "class PlantedHelper { static Object wrapped(org.fuin.porelo.wire.varlink"
+                        + ".VarlinkServer.Method method) { return method; } }\n");
+        plant(
+                root,
+                DAEMON + "PlantedMethods.java",
+                "class PlantedMethods { static void register(Server server) {"
+                        + " server.method(\"Told\", Allowed.OWNER, (caller, parameters, replies) ->"
+                        + " replies.last()); server.method(\"Plain\", Allowed.OWNER,"
+                        + " (parameters, replies) -> replies.last()); } }\n");
+        plant(
+                root,
+                "apps/app-task" + MAIN + "org/fuin/porelo/app/task/Elsewhere.java",
+                "class Elsewhere { VarlinkServer.Method kept; }\n");
+
+        assertThat(withoutCaller(root))
+                .containsExactly(
+                        DAEMON + "PlantedHelper.java: names it",
+                        DAEMON + "PlantedMethods.java: registers one");
     }
 
     @Test
@@ -256,6 +301,34 @@ class CallerScanTest {
             }
         }
         return counts;
+    }
+
+    /**
+     * Every daemon main source file that names the method not handed its caller, or registers a
+     * handler of two parameters, each with what it does.
+     */
+    private static List<String> withoutCaller(final Path root) {
+        final List<String> found = new ArrayList<>();
+        for (final Path file : javaFiles(root)) {
+            final String name = name(root, file);
+            if (!name.startsWith("daemon" + MAIN)) {
+                continue;
+            }
+            final String code = code(source(file));
+            if (WITHOUT_CALLER_NAMED.matcher(code).find()) {
+                found.add(name + ": names it");
+            }
+            final Matcher call = REGISTRATION.matcher(code);
+            while (call.find()) {
+                final List<String> arguments = arguments(code, call.end());
+                if (TWO_PARAMETERS.matcher(arguments.getLast()).find()) {
+                    found.add(name + ": registers one");
+                    break;
+                }
+            }
+        }
+        found.sort(null);
+        return found;
     }
 
     /** The top-level arguments of a call whose opening parenthesis ends before {@code start}. */

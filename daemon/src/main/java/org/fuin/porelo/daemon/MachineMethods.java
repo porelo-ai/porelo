@@ -40,7 +40,7 @@ final class MachineMethods {
         server.method(
                 "Doctor",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     // The same probes the CLI prints, through the same object, so a machine cannot
                     // be called ready here and unready there.
                     final var result = new org.fuin.porelo.app.MachineReadiness(context).assess();
@@ -70,7 +70,7 @@ final class MachineMethods {
         server.method(
                 "Node",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     // Minted on first ask and kept. A client cannot work this out: a hostname has
                     // many spellings and a forwarded socket looks nothing like your own tunnel to
                     // the same place, so the same node can sit twice in a list of machines and
@@ -85,7 +85,7 @@ final class MachineMethods {
         server.method(
                 "Process",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     // Asked of the daemon: it is not dumpable, so /proc/<pid>/exe is root's to
                     // read, while a process always reads its own.
                     replies.last(
@@ -99,7 +99,7 @@ final class MachineMethods {
         server.method(
                 "Limits",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final org.fuin.porelo.wire.LimitFactors limits = context.limits();
                     replies.last(
                             Map.of(
@@ -113,7 +113,7 @@ final class MachineMethods {
         server.method(
                 "AccountSettings",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final org.fuin.porelo.app.base.AccountConfig account = context.account();
                     replies.last(
                             Map.of(
@@ -138,7 +138,7 @@ final class MachineMethods {
         server.method(
                 "Tighten",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     final Tightening.Outcome outcome;
                     try {
                         outcome = Tightening.of(context.paths().xdg(), flag(parameters, "dryRun"));

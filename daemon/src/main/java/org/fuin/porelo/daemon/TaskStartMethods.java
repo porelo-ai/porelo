@@ -497,10 +497,10 @@ final class TaskStartMethods {
      * @param method The method.
      * @return It, its refusal of an agent mapped.
      */
-    static CallerMethod refusingAnAgent(final CallerMethod method) {
-        return (parameters, replies, caller) -> {
+    static VarlinkServer.CallerMethod refusingAnAgent(final VarlinkServer.CallerMethod method) {
+        return (caller, parameters, replies) -> {
             try {
-                method.call(parameters, replies, caller);
+                method.call(caller, parameters, replies);
             } catch (org.fuin.porelo.app.model.NoAgent refused) {
                 throw new VarlinkException(INTERFACE + ".NoAgent", Map.of("task", refused.task()));
             }
@@ -517,27 +517,26 @@ final class TaskStartMethods {
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReviewParts reviews,
             ReadingSweep sweep,
-            boolean bringingBack,
-            org.fuin.porelo.wire.varlink.Caller caller) {
+            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner bringingBack) {
         server.method(
                 "Prepare",
                 Allowed.OWNER,
-                (parameters, replies) -> handlePrepare(context, parameters, replies));
+                (caller, parameters, replies) -> handlePrepare(context, parameters, replies));
 
         server.method(
                 "ImageSettings",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleImageSettings(context, parameters, replies));
+                (caller, parameters, replies) -> handleImageSettings(context, parameters, replies));
 
         server.method(
                 "CanStart",
                 Allowed.OWNER,
-                (parameters, replies) -> handleCanStart(context, parameters, replies));
+                (caller, parameters, replies) -> handleCanStart(context, parameters, replies));
 
         server.method(
                 "AllowSettings",
                 Allowed.OWNER,
-                (parameters, replies) -> handleAllowSettings(context, parameters, replies));
+                (caller, parameters, replies) -> handleAllowSettings(context, parameters, replies));
 
         final org.fuin.porelo.app.task.CertificateWaits certificates =
                 new org.fuin.porelo.app.task.CertificateWaits(context.limits());
@@ -548,17 +547,18 @@ final class TaskStartMethods {
         server.method(
                 "FirstStart",
                 Allowed.OWNER,
-                (parameters, replies) -> handleFirstStart(firstStart, parameters, replies));
+                (caller, parameters, replies) -> handleFirstStart(firstStart, parameters, replies));
 
         server.method(
                 "ConfirmFirstStart",
                 Allowed.OWNER,
-                (parameters, replies) -> handleConfirmFirstStart(firstStart, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleConfirmFirstStart(firstStart, parameters, replies));
 
         server.method(
                 "Certify",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(certified(certificates, parameters)));
+                (caller, parameters, replies) -> replies.last(certified(certificates, parameters)));
 
         KeyStockMethods.register(server, context);
 
@@ -566,12 +566,13 @@ final class TaskStartMethods {
         server.method(
                 "BeginRun",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(reviews.begun(text(parameters, "task"))));
+                (caller, parameters, replies) ->
+                        replies.last(reviews.begun(text(parameters, "task"))));
 
         // Only the person's server brings tasks back, once for the daemon: a task's own socket
         // never makes one, whose pass would be a second at the same time.
         final @Nullable RestartPasses passes =
-                bringingBack && caller instanceof org.fuin.porelo.wire.varlink.Caller.Owner person
+                bringingBack != null
                         ? new RestartPasses(
                                 context,
                                 (parameters, replies, begun) ->
@@ -582,21 +583,19 @@ final class TaskStartMethods {
                                                 certificates,
                                                 parameters,
                                                 replies,
-                                                person,
+                                                bringingBack,
                                                 begun))
                         : null;
         server.method(
                 "LiftStartsHold",
                 Allowed.OWNER,
-                CallerMethod.bound(
-                        caller,
-                        (parameters, replies, called) ->
-                                TaskLifecycleMethods.handleLiftStartsHold(
-                                        context,
-                                        parameters,
-                                        replies,
-                                        called,
-                                        passes == null ? () -> {} : passes::nudge)));
+                (caller, parameters, replies) ->
+                        TaskLifecycleMethods.handleLiftStartsHold(
+                                context,
+                                parameters,
+                                replies,
+                                caller,
+                                passes == null ? () -> {} : passes::nudge));
         if (passes != null) {
             // At the sweep: a task waiting for the vault comes back after the unlock by itself.
             sweep.add(passes::nudge);
@@ -609,17 +608,15 @@ final class TaskStartMethods {
         server.method(
                 "Start",
                 Allowed.OWNER_OR_TASK,
-                CallerMethod.bound(
-                        caller,
-                        refusingAnAgent(
-                                (parameters, replies, called) ->
-                                        TaskStart.answer(
-                                                context,
-                                                signIns,
-                                                reviews,
-                                                certificates,
-                                                parameters,
-                                                replies,
-                                                called))));
+                refusingAnAgent(
+                        (caller, parameters, replies) ->
+                                TaskStart.answer(
+                                        context,
+                                        signIns,
+                                        reviews,
+                                        certificates,
+                                        parameters,
+                                        replies,
+                                        caller)));
     }
 }

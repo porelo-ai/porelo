@@ -238,7 +238,9 @@ final class TaskLifecycleMethods {
                     .finish(
                             new org.fuin.porelo.app.task.TaskFinishing.Request(
                                     task,
-                                    CallerMethod.task(caller),
+                                    caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own
+                                            ? own.task()
+                                            : null,
                                     outcome,
                                     whyValue instanceof String why ? why : "",
                                     invalid));
@@ -260,7 +262,8 @@ final class TaskLifecycleMethods {
         final String task = text(parameters, "task");
         // For itself alone, as Done: a report under a child's or a sibling's name is words put in
         // its mouth for whoever started it.
-        if (!task.equals(CallerMethod.task(caller))
+        if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own)
+                || !task.equals(own.task())
                 || !(new org.fuin.porelo.app.base.TaskIdentities(context).lookup(task, null)
                         instanceof org.fuin.porelo.app.base.TaskIdentities.Found found)) {
             throw new VarlinkException(
@@ -410,7 +413,8 @@ final class TaskLifecycleMethods {
             throws java.io.IOException {
         final String task = text(parameters, "task");
         // For itself alone, as Report: a picture under another's name is put before its person.
-        if (!task.equals(CallerMethod.task(caller))
+        if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own)
+                || !task.equals(own.task())
                 || !(new org.fuin.porelo.app.base.TaskIdentities(context).lookup(task, null)
                         instanceof org.fuin.porelo.app.base.TaskIdentities.Found found)) {
             throw new VarlinkException(
@@ -1203,14 +1207,13 @@ final class TaskLifecycleMethods {
             TaskInventory inventory,
             TaskControl control,
             ReadingSweep sweep,
-            ReviewParts reviews,
-            org.fuin.porelo.wire.varlink.Caller caller) {
+            ReviewParts reviews) {
         // The same question 'porelo task list' asks, answered by the same code. A second
         // implementation is how the two come to disagree about what is running.
         server.method(
                 "Usage",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleUsage(context, parameters, replies));
+                (caller, parameters, replies) -> handleUsage(context, parameters, replies));
 
         // The same answer as 'porelo task records', from the same code; never the files. A run of
         // pages reads the record files once.
@@ -1230,112 +1233,109 @@ final class TaskLifecycleMethods {
         server.method(
                 "Records",
                 Allowed.OWNER,
-                (parameters, replies) -> handleRecords(recordReadings, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleRecords(recordReadings, parameters, replies));
 
         // The rest of a record too large alone for one reply, for the record as it was answered.
         server.method(
                 "RecordCalls",
                 Allowed.OWNER,
-                (parameters, replies) -> handleRecordCalls(context, parameters, replies));
+                (caller, parameters, replies) -> handleRecordCalls(context, parameters, replies));
 
         server.method(
                 "List",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     replies.last(list(context, inventory));
                 });
 
         server.method(
                 "Done",
                 Allowed.OWNER_OR_TASK,
-                CallerMethod.bound(
-                        caller,
-                        (parameters, replies, called) -> {
-                            done(context, parameters, called);
-                            replies.last(Map.of());
-                        }));
+                (caller, parameters, replies) -> {
+                    done(context, parameters, caller);
+                    replies.last(Map.of());
+                });
 
         server.method(
                 "Report",
                 Allowed.OWNER_OR_TASK,
-                CallerMethod.bound(
-                        caller,
-                        (parameters, replies, called) ->
-                                handleReport(context, parameters, replies, called)));
+                (caller, parameters, replies) ->
+                        handleReport(context, parameters, replies, caller));
 
         server.method(
                 "Show",
                 Allowed.OWNER_OR_TASK,
-                CallerMethod.bound(
-                        caller,
-                        (parameters, replies, called) ->
-                                handleShow(context, parameters, replies, called)));
+                (caller, parameters, replies) -> handleShow(context, parameters, replies, caller));
 
         server.method(
                 "Shown",
                 Allowed.OWNER,
-                (parameters, replies) -> handleShown(context, parameters, replies));
+                (caller, parameters, replies) -> handleShown(context, parameters, replies));
 
         server.method(
                 "ShownContent",
                 Allowed.OWNER,
-                (parameters, replies) -> handleShownContent(context, parameters, replies));
+                (caller, parameters, replies) -> handleShownContent(context, parameters, replies));
 
         server.method(
                 "VerifySignature",
                 Allowed.OWNER,
-                (parameters, replies) -> replies.last(verifySignature(context, parameters)));
+                (caller, parameters, replies) ->
+                        replies.last(verifySignature(context, parameters)));
 
         server.method(
                 "Reports",
                 Allowed.OWNER,
-                (parameters, replies) -> handleReports(context, parameters, replies));
+                (caller, parameters, replies) -> handleReports(context, parameters, replies));
 
         server.method(
                 "Result",
                 Allowed.OWNER,
-                (parameters, replies) -> {
+                (caller, parameters, replies) -> {
                     replies.last(result(context, text(parameters, "task")));
                 });
 
         server.method(
                 "RefreshTask",
                 Allowed.OWNER,
-                (parameters, replies) -> handleRefreshTask(context, parameters, replies));
+                (caller, parameters, replies) -> handleRefreshTask(context, parameters, replies));
 
         server.method(
                 "Stop",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleStop(control, reviews, parameters, replies));
+                (caller, parameters, replies) -> handleStop(control, reviews, parameters, replies));
 
         server.method(
                 "Remove",
                 Allowed.OWNER,
-                (parameters, replies) -> handleRemove(control, reviews, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleRemove(control, reviews, parameters, replies));
 
         server.method(
                 "Label",
                 Allowed.OWNER,
-                (parameters, replies) -> handleLabel(control, parameters, replies));
+                (caller, parameters, replies) -> handleLabel(control, parameters, replies));
 
         server.method(
                 "Panic",
                 Allowed.OWNER,
-                (parameters, replies) -> handlePanic(context, parameters, replies));
+                (caller, parameters, replies) -> handlePanic(context, parameters, replies));
 
         server.method(
                 "Lock",
                 Allowed.OWNER,
-                (parameters, replies) -> handleLock(context, parameters, replies));
+                (caller, parameters, replies) -> handleLock(context, parameters, replies));
 
         server.method(
                 "Watch",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleWatch(context, inventory, parameters, replies));
+                (caller, parameters, replies) ->
+                        handleWatch(context, inventory, parameters, replies));
 
         server.method(
                 "WorkHeld",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleWorkHeld(context, parameters, replies));
+                (caller, parameters, replies) -> handleWorkHeld(context, parameters, replies));
     }
 }

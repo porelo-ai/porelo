@@ -203,6 +203,49 @@ class RegisteredCallersTest {
         }
     }
 
+    /**
+     * Returns the methods of a server registered in the form that is not handed its caller.
+     *
+     * @param server The server, its methods registered.
+     * @return Their qualified names, sorted.
+     */
+    static Set<String> notHandedTheirCaller(final VarlinkServer server) {
+        final Set<String> found = new TreeSet<>();
+        for (final String name : server.methodNames()) {
+            if (!server.takesItsCaller(name).orElseThrow()) {
+                found.add(name);
+            }
+        }
+        return found;
+    }
+
+    @Test
+    void everyMethodThePersonsSocketRegistersIsHandedItsCaller(@TempDir final Path dir) {
+        try (VarlinkServer server =
+                PoreloDaemon.serving(context(dir), dir.resolve("porelod.sock"))) {
+            assertThat(server.methodNames())
+                    .as("every area registered, the task area's Start among them")
+                    .contains(PoreloDaemon.INTERFACE + ".Start", PoreloDaemon.INTERFACE + ".List");
+            assertThat(notHandedTheirCaller(server))
+                    .as("methods registered in the form that is not handed its caller")
+                    .isEmpty();
+
+            // And none can be added: a registration in the old form is refused as it is made.
+            final VarlinkServer.Method twoArguments =
+                    (parameters, replies) -> replies.last(Map.of());
+            assertThatThrownBy(() -> server.method("Planted", Allowed.OWNER, twoArguments))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("not handed its caller");
+            assertThatThrownBy(
+                            () ->
+                                    server.methodEndingWithItsCaller(
+                                            "Planted", Allowed.OWNER, twoArguments))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("not handed its caller");
+            assertThat(server.methodNames()).noneMatch(name -> name.endsWith(".Planted"));
+        }
+    }
+
     @Test
     void thePersonsSocketRefusesARegistrationThatNamesNoCallers(@TempDir final Path dir) {
         try (VarlinkServer server =
@@ -270,8 +313,8 @@ class RegisteredCallersTest {
     void thePersonsSocketNamesItsOwnUserTheOwnerAndNeverATask(@TempDir final Path dir)
             throws Exception {
         final AtomicInteger ran = new AtomicInteger();
-        final VarlinkServer.Method probe =
-                (parameters, replies) -> {
+        final VarlinkServer.CallerMethod probe =
+                (caller, parameters, replies) -> {
                     ran.incrementAndGet();
                     replies.last(Map.of("answered", true));
                 };

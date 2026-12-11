@@ -81,37 +81,37 @@ final class EgressMethods {
         server.method(
                 "Sets",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleSets(context, parameters, replies));
+                (caller, parameters, replies) -> handleSets(context, parameters, replies));
 
         server.method(
                 "Egress",
                 Allowed.OWNER,
-                (parameters, replies) -> handleEgress(context, parameters, replies));
+                (caller, parameters, replies) -> handleEgress(context, parameters, replies));
 
         server.method(
                 "SetEgress",
                 Allowed.OWNER,
-                (parameters, replies) -> handleSetEgress(context, parameters, replies));
+                (caller, parameters, replies) -> handleSetEgress(context, parameters, replies));
 
         server.method(
                 "NarrowTask",
                 Allowed.OWNER,
-                (parameters, replies) -> handleNarrowTask(context, parameters, replies));
+                (caller, parameters, replies) -> handleNarrowTask(context, parameters, replies));
 
         server.method(
                 "WidenTask",
                 Allowed.OWNER,
-                (parameters, replies) -> handleWidenTask(context, parameters, replies));
+                (caller, parameters, replies) -> handleWidenTask(context, parameters, replies));
 
         server.method(
                 "Reach",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleReach(context, parameters, replies));
+                (caller, parameters, replies) -> handleReach(context, parameters, replies));
 
         server.method(
                 "SetClearance",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handleSetClearance(
                                 context,
                                 parameters,
@@ -121,12 +121,13 @@ final class EgressMethods {
         server.method(
                 "Prompts",
                 Allowed.OWNER,
-                (parameters, replies) -> handlePrompts(context, inventory, parameters, replies));
+                (caller, parameters, replies) ->
+                        handlePrompts(context, inventory, parameters, replies));
 
         server.method(
                 "Decide",
                 Allowed.OWNER,
-                (parameters, replies) ->
+                (caller, parameters, replies) ->
                         handleDecide(
                                 context,
                                 parameters,

@@ -139,16 +139,16 @@ final class TaskUploadMethods {
         server.method(
                 "HandIn",
                 Allowed.OWNER,
-                (parameters, replies) -> handleHandIn(context, parameters, replies));
+                (caller, parameters, replies) -> handleHandIn(context, parameters, replies));
 
         server.method(
                 "TakeBack",
                 Allowed.OWNER,
-                (parameters, replies) -> handleTakeBack(context, parameters, replies));
+                (caller, parameters, replies) -> handleTakeBack(context, parameters, replies));
 
         server.method(
                 "HandIns",
                 Allowed.OWNER_OR_TASK,
-                (parameters, replies) -> handleHandIns(context, parameters, replies));
+                (caller, parameters, replies) -> handleHandIns(context, parameters, replies));
     }
 }

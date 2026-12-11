@@ -281,7 +281,10 @@ public final class PoreloDaemon {
                                         owner))
                         .describedBy(ownDescription())
                         .reporting(org.fuin.porelo.app.base.PoreloVersion.version())
-                        .requiringAllowed();
+                        .requiringAllowed()
+                        // Every method is handed the caller its call came from, none a form
+                        // without.
+                        .requiringItsCaller();
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
         final TaskInventory inventory = TaskInventory.deriving(context);
@@ -308,7 +311,6 @@ public final class PoreloDaemon {
                 reviews == null
                         ? ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns())
                         : reviews,
-                true,
                 caller != null ? caller : directoryOwner(socket));
         return server;
     }
@@ -322,7 +324,8 @@ public final class PoreloDaemon {
      * {@code x-mcp: true}, {@link org.fuin.porelo.wire.varlink.Allowed#OWNER} for every other one.
      * That is the kind gate alone, never what a task may reach: the person's socket names every
      * caller it lets through the owner, and a task's socket holds each call to the project's file
-     * and the task's own, as {@link McpTaskSockets} says.
+     * and the task's own, as {@link McpTaskSockets} says. Every method is registered in the form
+     * that is handed its caller, the one the server established for each call.
      *
      * @param server Where.
      * @param context The machine.
@@ -331,10 +334,8 @@ public final class PoreloDaemon {
      * @param signIns The daemon's one sign-in registry.
      * @param sweep What releases this server's kept readings once their keep time has passed.
      * @param reviews The daemon's one set of the review's parts.
-     * @param bringingBack Whether this is the person's server, which brings back what a restart of
-     *     the host interrupted; a task's own socket does not.
-     * @param caller Who every call of the server comes from: the person's server answers its owner,
-     *     a task's socket its task.
+     * @param bringingBack The person, on the person's server, which brings back what a restart of
+     *     the host interrupted as theirs; {@code null} on a task's own socket, which does not.
      */
     static void register(
             VarlinkServer server,
@@ -344,14 +345,13 @@ public final class PoreloDaemon {
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep,
             ReviewParts reviews,
-            boolean bringingBack,
-            org.fuin.porelo.wire.varlink.Caller caller) {
+            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner bringingBack) {
         // Each area registers its own methods, from its own file.
         TaskMethods.register(
-                server, context, inventory, control, signIns, sweep, reviews, bringingBack, caller);
+                server, context, inventory, control, signIns, sweep, reviews, bringingBack);
         ProjectMethods.register(server, context, inventory, control);
         EgressMethods.register(server, context, inventory, control);
-        VaultMethods.register(server, context, inventory, control, caller);
+        VaultMethods.register(server, context, inventory, control);
         // The review's parts, the same the command line and a pass by hand use.
         GateMethods.register(
                 server,
@@ -361,7 +361,7 @@ public final class PoreloDaemon {
                 sweep,
                 org.fuin.porelo.app.gate.CommentIntake.Parts.of(context),
                 reviews);
-        AgentMethods.register(server, context, inventory, control, signIns, caller);
+        AgentMethods.register(server, context, inventory, control, signIns);
         MessagingMethods.register(server, context, inventory, control, sweep);
         MachineMethods.register(server, context, inventory, control);
         EventMethods.register(server, context, inventory, control);

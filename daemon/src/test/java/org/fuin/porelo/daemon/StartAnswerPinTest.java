@@ -159,14 +159,14 @@ class StartAnswerPinTest {
         final PoreloContext context = hooked(dir);
         projectFile(dir);
         runner.answering("ps", "");
-        final AtomicReference<VarlinkServer.Method> start = new AtomicReference<>();
+        final AtomicReference<VarlinkServer.CallerMethod> start = new AtomicReference<>();
         final VarlinkServer capturing =
                 new VarlinkServer(dir.resolve("unused.sock"), PoreloDaemon.INTERFACE) {
                     @Override
                     public VarlinkServer method(
                             String name,
                             org.fuin.porelo.wire.varlink.Allowed allowed,
-                            Method method) {
+                            CallerMethod method) {
                         if ("Start".equals(name)) {
                             start.set(method);
                         }
@@ -180,12 +180,12 @@ class StartAnswerPinTest {
                 org.fuin.porelo.app.model.TaskInventory.deriving(context),
                 new org.fuin.porelo.app.task.TaskControl(context),
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
-                sweep,
-                Callers.PERSON);
+                sweep);
         final List<Map<String, Object>> sent = new ArrayList<>();
         try {
             start.get()
                     .call(
+                            Callers.PERSON,
                             asked,
                             new VarlinkServer.Replies() {
                                 @Override
