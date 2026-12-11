@@ -82,7 +82,7 @@ class GateApprovingTest {
                 .containsExactly(
                         "forward t onto porelo/t at c0ffee signed=false",
                         "recorded uc t: forwarded onto porelo/t, reviewed at c0ffee, through the"
-                                + " daemon",
+                                + " daemon, by person",
                         "ended uc t c0ffee porelo/t");
     }
 
@@ -91,7 +91,9 @@ class GateApprovingTest {
         new GateApproving(parts).approve(request(true, GateCaller.TERMINAL));
 
         assertThat(parts.calls)
-                .contains("recorded uc t: signed and forwarded onto porelo/t, reviewed at c0ffee");
+                .contains(
+                        "recorded uc t: signed and forwarded onto porelo/t, reviewed at c0ffee,"
+                                + " by person");
     }
 
     @Test
@@ -116,7 +118,15 @@ class GateApprovingTest {
     }
 
     private GateApproving.Request request(final boolean signed, final String through) {
-        return new GateApproving.Request("uc", gate, "t", "porelo/t", "c0ffee", signed, through);
+        return new GateApproving.Request(
+                "uc",
+                gate,
+                "t",
+                "porelo/t",
+                "c0ffee",
+                signed,
+                through,
+                new org.fuin.porelo.wire.varlink.Caller.Owner("person"));
     }
 
     /** Records every call in order. */
@@ -143,8 +153,20 @@ class GateApprovingTest {
         }
 
         @Override
-        public void recorded(final String project, final String name, final String detail) {
-            calls.add("recorded " + project + " " + name + ": " + detail);
+        public void recorded(
+                final String project,
+                final String name,
+                final String detail,
+                final org.fuin.porelo.wire.varlink.Caller by) {
+            calls.add(
+                    "recorded "
+                            + project
+                            + " "
+                            + name
+                            + ": "
+                            + detail
+                            + ", by "
+                            + org.fuin.porelo.app.base.EventLog.by(by));
         }
 
         @Override

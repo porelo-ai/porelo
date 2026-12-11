@@ -128,7 +128,11 @@ class GateTerminalSafetyTest {
     @Test
     void aCutCheckoutReviewNamesItsCapturedCommitBaseProjectAndTask() {
         final int code =
-                new CheckoutApproval(context, new PrintWriter(out), new PrintWriter(err))
+                new CheckoutApproval(
+                                context,
+                                new PrintWriter(out),
+                                new PrintWriter(err),
+                                new org.fuin.porelo.wire.varlink.Caller.Owner("person"))
                         .run(dir.resolve("checkout"), "writer", null, false, question -> "n");
 
         assertThat(code).as(err.toString()).isEqualTo(CheckoutApproval.NOT_MOVED);
@@ -195,7 +199,11 @@ class GateTerminalSafetyTest {
         final List<String> questions = new ArrayList<>();
 
         final int code =
-                new CheckoutApproval(context, new PrintWriter(out), new PrintWriter(err))
+                new CheckoutApproval(
+                                context,
+                                new PrintWriter(out),
+                                new PrintWriter(err),
+                                new org.fuin.porelo.wire.varlink.Caller.Owner("person"))
                         .run(
                                 dir.resolve("checkout"),
                                 name,

@@ -7,6 +7,7 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -16,6 +17,8 @@ import org.fuin.porelo.clearance.Decision;
 import org.fuin.porelo.clearance.Verdict;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.varlink.Caller;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -68,12 +71,64 @@ class EventsCommandTest {
                         "tcp",
                         "example.org:443",
                         Verdict.ALLOW,
-                        Decision.PROMPT));
+                        Decision.PROMPT,
+                        null));
 
         assertThat(dir.resolve("clearance.jsonl")).exists();
         assertThat(Files.readString(context.paths().eventLog()))
                 .contains("\"kind\":\"clearance\"")
                 .contains("allow tcp example.org:443 (prompt)");
+    }
+
+    @Test
+    void aClientsAnswerNamesItsCallerAndWhatNobodyAnsweredNamesNobody() throws Exception {
+        final PoreloContext context = context();
+        final ClearanceJournal journal =
+                ShieldWatchCommand.eventLogged(
+                        new ClearanceJournal(dir.resolve("clearance.jsonl")), context);
+
+        journal.record(decision(Decision.CLIENT, new Caller.Owner("person")));
+        journal.record(decision(Decision.LIMIT, null));
+
+        final List<String> lines = Files.readAllLines(context.paths().eventLog());
+        assertThat(lines.get(0)).contains("\"by\":\"person\"");
+        assertThat(lines.get(1)).doesNotContain("\"by\"");
+        assertThat(Files.readString(dir.resolve("clearance.jsonl")))
+                .as("the task's own clearance journal is unchanged")
+                .doesNotContain("person");
+    }
+
+    @Test
+    void theListingOfALineThatNamesItsCallerIsTheListingOfOneThatDoesNot() throws Exception {
+        final PoreloContext context = context();
+        EventLog.record(
+                context, EventLog.APPROVED, "uc", "fix", "onto main", new Caller.Owner("person"));
+        final Path log = context.paths().eventLog();
+        final String named = Files.readString(log);
+        assertThat(execute(context, "events")).isZero();
+        final String shownNamed = out.toString();
+
+        Files.writeString(log, named.replace("\"by\":\"person\",", ""), StandardCharsets.UTF_8);
+        assertThat(Files.readString(log)).isNotEqualTo(named);
+        out.getBuffer().setLength(0);
+        assertThat(execute(context, "events")).isZero();
+
+        assertThat(shownNamed).isEqualTo(out.toString()).doesNotContain("person");
+    }
+
+    private static Decision decision(final String source, final Caller.@Nullable Owner by) {
+        return new Decision(
+                java.time.Instant.now(),
+                "uc",
+                "fix",
+                "tcp/example.org/443",
+                "example.org",
+                443,
+                "tcp",
+                "example.org:443",
+                Verdict.ALLOW,
+                source,
+                by);
     }
 
     @Test

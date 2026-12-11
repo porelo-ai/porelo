@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.wire.varlink.Caller;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The clearance hub, reachable over varlink.
@@ -22,7 +24,11 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
  *       reader, and the events are interesting to more than one. Both the questions and the answers
  *       go out on it; an answer is the same event carrying a {@code verdict}.
  *   <li>{@code Verdict} lets a subscriber answer, so a decision can come from somewhere other than
- *       the notification that Porelo itself raised.
+ *       the notification that Porelo itself raised. Its optional {@code by} names who answered, as
+ *       the daemon's own connection established them; see {@link #by(Caller)}. The watcher takes
+ *       {@code by} as the request carries it and records it so: it trusts the daemon's word because
+ *       only the account reaches this socket, which lies owner-only in an owner-only directory and
+ *       admits only a connection of the account's own user.
  * </ul>
  */
 public class ClearanceService implements AutoCloseable {
@@ -132,7 +138,8 @@ public class ClearanceService implements AutoCloseable {
                     hub.decide(
                             key,
                             String.valueOf(parameters.get("address")),
-                            allow ? Verdict.ALLOW : Verdict.DENY);
+                            allow ? Verdict.ALLOW : Verdict.DENY,
+                            caller(parameters.get("by")));
                     replies.last(Map.of("ok", Boolean.TRUE));
                 });
     }
@@ -152,6 +159,40 @@ public class ClearanceService implements AutoCloseable {
      */
     public static String key(String protocol, String destination, int port) {
         return protocol + "/" + destination + "/" + port;
+    }
+
+    /**
+     * Returns a caller as {@code Verdict}'s {@code by} parameter carries it: an owner as {@code
+     * {"owner": login}}, a task as {@code {"project": ..., "task": container}}, a caller nobody
+     * established as {@code {"unknown": why}}.
+     *
+     * @param caller Who answered.
+     * @return The parameter's value.
+     */
+    public static Map<String, Object> by(Caller caller) {
+        return switch (caller) {
+            case Caller.Owner owner -> Map.of("owner", owner.login());
+            case Caller.Task task -> Map.of("project", task.project(), "task", task.task());
+            case Caller.Unknown unknown -> Map.of("unknown", unknown.why());
+        };
+    }
+
+    /** The caller {@code by} names, or {@code null} when the call names none it can read. */
+    private static @Nullable Caller caller(@Nullable Object by) {
+        if (!(by instanceof Map<?, ?> fields)) {
+            return null;
+        }
+        if (fields.get("owner") instanceof String login) {
+            return new Caller.Owner(login);
+        }
+        if (fields.get("project") instanceof String project
+                && fields.get("task") instanceof String task) {
+            return new Caller.Task(project, task);
+        }
+        if (fields.get("unknown") instanceof String why) {
+            return new Caller.Unknown(why);
+        }
+        return null;
     }
 
     /**

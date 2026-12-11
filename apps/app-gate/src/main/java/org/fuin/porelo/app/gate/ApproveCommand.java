@@ -7,6 +7,7 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.jspecify.annotations.Nullable;
@@ -66,7 +67,8 @@ public class ApproveCommand implements Callable<Integer>, PoreloFactory.ContextA
         final BufferedReader in =
                 new BufferedReader(
                         new InputStreamReader(context.input().stream(), StandardCharsets.UTF_8));
-        return new CheckoutApproval(context, out, spec.commandLine().getErr())
+        return new CheckoutApproval(
+                        context, out, spec.commandLine().getErr(), AccountOwner.current())
                 .run(
                         Path.of("."),
                         task,

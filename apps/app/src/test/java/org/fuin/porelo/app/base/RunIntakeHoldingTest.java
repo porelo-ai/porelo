@@ -157,7 +157,7 @@ class RunIntakeHoldingTest {
                                 holds,
                                 // The daemon's one sending path, run here at once.
                                 sender::send,
-                                (kind, project, task, detail) -> {
+                                (kind, project, task, detail, by) -> {
                                     if (!logWritten) {
                                         throw new java.io.IOException("no space left");
                                     }

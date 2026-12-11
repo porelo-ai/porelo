@@ -3,6 +3,7 @@ package org.fuin.porelo.app.task;
 import java.io.PrintWriter;
 import java.util.List;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Suggests;
@@ -67,7 +68,7 @@ public class TaskClearanceCommand
         final PrintWriter err = spec.commandLine().getErr();
 
         final RunningClearance.Result result =
-                RunningClearance.set(context, task, mode, dryRun, out);
+                RunningClearance.set(context, task, mode, dryRun, out, AccountOwner.current());
         out.flush();
 
         switch (result.outcome()) {

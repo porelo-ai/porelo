@@ -9,6 +9,7 @@ import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.review.ReviewStore;
 import org.fuin.porelo.gate.review.ReviewWriter;
+import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -65,6 +66,7 @@ public final class GateRejecting {
          * @param detail What the event log says of it.
          * @param rejected The review read before the discard.
          * @param reason The person's words, or {@code null}.
+         * @param by Who rejected it.
          * @return What was kept and told.
          */
         PushRejection.Outcome kept(
@@ -72,7 +74,8 @@ public final class GateRejecting {
                 String name,
                 String detail,
                 PersonNote.Rejected rejected,
-                @Nullable String reason);
+                @Nullable String reason,
+                Caller by);
     }
 
     /**
@@ -85,6 +88,7 @@ public final class GateRejecting {
      * @param force Whether work already upstream is discarded anyway.
      * @param reason The person's words for the task, or {@code null}.
      * @param through How the event log names where it came from, a {@link GateCaller} name.
+     * @param by Who rejected it, as the event log names them.
      */
     public record Request(
             Project project,
@@ -93,7 +97,8 @@ public final class GateRejecting {
             String name,
             boolean force,
             @Nullable String reason,
-            String through) {
+            String through,
+            Caller by) {
 
         /** Checks what the record holds. */
         public Request {
@@ -102,6 +107,7 @@ public final class GateRejecting {
             Objects.requireNonNull(gate, "gate");
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(through, "through");
+            Objects.requireNonNull(by, "by");
         }
     }
 
@@ -170,9 +176,11 @@ public final class GateRejecting {
                             final String name,
                             final String detail,
                             final PersonNote.Rejected rejected,
-                            final @Nullable String reason) {
+                            final @Nullable String reason,
+                            final Caller by) {
                         return PushRejection.byOwner(
-                                context, project, name, detail, rejected, reason, store, writer);
+                                context, project, name, detail, rejected, reason, by, store,
+                                writer);
                     }
                 });
     }
@@ -212,7 +220,8 @@ public final class GateRejecting {
                         (upstreamHas ? "discarded, already upstream" : "discarded")
                                 + request.through(),
                         rejected,
-                        request.reason());
+                        request.reason(),
+                        request.by());
         return new Discarded(outcome);
     }
 }

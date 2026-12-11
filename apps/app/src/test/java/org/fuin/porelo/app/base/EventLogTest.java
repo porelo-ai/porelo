@@ -7,9 +7,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -80,6 +82,122 @@ class EventLogTest {
         log.append(EventLog.CLEARANCE, "uc", "porelo-uc-fix", "allowed example.org");
         log.append(EventLog.HAND_IN, "uc", "porelo-uc-fix", "gave notes.txt");
         return log;
+    }
+
+    /** A line as a log wrote it before callers were named: five fields, no {@code by}. */
+    private static final String FIVE_FIELD_LINE =
+            "{\"at\":\"2026-11-01T10:00:00Z\",\"kind\":\"approved\",\"project\":\"uc\","
+                    + "\"task\":\"porelo-uc-fix\","
+                    + "\"detail\":\"forwarded onto main, reviewed at c0ffee\",\"previous\":\"\","
+                    + "\"hash\":"
+                    + "\"537e7e7e8c577b33d2471fca7fcc2b843b429bbf2a331e6d2e0ce88756a8442f\"}";
+
+    private static final String FIVE_FIELD_HASH =
+            "537e7e7e8c577b33d2471fca7fcc2b843b429bbf2a331e6d2e0ce88756a8442f";
+
+    private static final Caller.Owner PERSON = new Caller.Owner("person");
+
+    private Map<String, Object> lineOf(final int number) throws Exception {
+        final String line = Files.readAllLines(dir.resolve("events.jsonl")).get(number - 1);
+        final Map<String, Object> read = new java.util.LinkedHashMap<>();
+        ((Map<?, ?>) Json.parse(line))
+                .forEach((key, value) -> read.put(String.valueOf(key), value));
+        return read;
+    }
+
+    @Test
+    void aDecisionsLineNamesItsCallerAndStillHolds() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), journal);
+
+        log.append(EventLog.APPROVED, "uc", "porelo-uc-fix", "onto main at abc123", PERSON);
+        log.append(
+                EventLog.REJECTED,
+                "uc",
+                "porelo-uc-other",
+                "discarded",
+                new Caller.Task("uc", "porelo-uc_review-1"));
+        log.append(EventLog.HAND_IN, "uc", "porelo-uc-fix", "gave notes.txt");
+
+        assertThat(lineOf(1)).as("an owner, by login").containsEntry("by", "person");
+        assertThat(lineOf(2))
+                .as("a task, by its project and container")
+                .containsEntry("by", "task uc/porelo-uc_review-1");
+        assertThat(lineOf(3)).as("an event nobody decided names nobody").doesNotContainKey("by");
+        assertThat(log.verify().holds()).isTrue();
+        assertThat(log.entries(null))
+                .as("what is shown keeps its seven fields")
+                .allSatisfy(
+                        entry ->
+                                assertThat(entry.keySet())
+                                        .containsExactly(
+                                                "at",
+                                                "kind",
+                                                "project",
+                                                "task",
+                                                "detail",
+                                                "hash",
+                                                "previous"));
+    }
+
+    @Test
+    void anOwnerWithABlankLoginIsNamedUnknownAndNeverLeftOut() throws Exception {
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), new Kept());
+
+        log.append(EventLog.APPROVED, "uc", "porelo-uc-fix", "onto main", new Caller.Owner(""));
+        log.append(EventLog.APPROVED, "uc", "porelo-uc-fix", "onto main", new Caller.Owner(" "));
+
+        assertThat(lineOf(1)).containsEntry("by", "unknown");
+        assertThat(lineOf(2)).containsEntry("by", "unknown");
+        assertThat(log.verify().holds()).isTrue();
+    }
+
+    @Test
+    void aCallerTakenOutOfItsLineBreaksTheChainAtThatLine() throws Exception {
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), new Kept());
+        log.append(EventLog.HAND_IN, "uc", "porelo-uc-fix", "gave notes.txt");
+        log.append(EventLog.APPROVED, "uc", "porelo-uc-fix", "onto main at abc123", PERSON);
+        final Path file = dir.resolve("events.jsonl");
+        Files.writeString(
+                file,
+                Files.readString(file).replace("\"by\":\"person\",", ""),
+                StandardCharsets.UTF_8);
+        assertThat(Files.readString(file)).doesNotContain("person");
+
+        assertThat(log.verify().firstBroken()).isEqualTo(2);
+    }
+
+    @Test
+    void aCallerAddedToALineThatHadNoneBreaksTheChainAtThatLine() throws Exception {
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), new Kept());
+        log.append(EventLog.HAND_IN, "uc", "porelo-uc-fix", "gave notes.txt");
+        final Path file = dir.resolve("events.jsonl");
+        Files.writeString(
+                file,
+                Files.readString(file).replace("\"previous\":", "\"by\":\"person\",\"previous\":"),
+                StandardCharsets.UTF_8);
+
+        assertThat(log.verify().firstBroken()).isEqualTo(1);
+    }
+
+    @Test
+    void aLogWrittenBeforeCallersWereNamedStillVerifiesAndGoesOn() throws Exception {
+        final Kept journal = new Kept();
+        journal.hashes.add(
+                new EventLog.Anchored(
+                        FIVE_FIELD_HASH, java.time.Instant.parse("2026-11-01T10:00:01Z")));
+        final Path file = dir.resolve("events.jsonl");
+        Files.writeString(file, FIVE_FIELD_LINE + "\n", StandardCharsets.UTF_8);
+        final EventLog log = new EventLog(file, journal);
+
+        assertThat(log.verify().holds()).as("the old line alone").isTrue();
+
+        log.append(EventLog.APPROVED, "uc", "porelo-uc-fix", "onto main at abc123", PERSON);
+
+        final EventLog.Verification verified = log.verify();
+        assertThat(verified.firstBroken()).as("the old line and the new one").isZero();
+        assertThat(verified.holds()).isTrue();
+        assertThat(lineOf(2)).containsEntry("previous", FIVE_FIELD_HASH);
     }
 
     @Test

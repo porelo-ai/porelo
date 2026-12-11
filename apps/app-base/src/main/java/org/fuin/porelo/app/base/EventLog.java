@@ -17,6 +17,7 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -195,6 +196,32 @@ public final class EventLog {
     }
 
     /**
+     * Appends an event a caller decided, naming the caller, and never fails the act it records: an
+     * event that cannot be written is said on standard error and the act goes on.
+     *
+     * @param context The machine.
+     * @param kind One of the constants here.
+     * @param project The project, or "".
+     * @param task The task's container, or "".
+     * @param detail What happened, in words and values; never a secret.
+     * @param by Who decided it.
+     */
+    public static void record(
+            final PoreloContext context,
+            final String kind,
+            final String project,
+            final String task,
+            final String detail,
+            final Caller by) {
+        try {
+            of(context).append(kind, project, task, detail, by);
+        } catch (IOException | RuntimeException ex) {
+            System.err.println(
+                    "porelo: the event log could not record '" + kind + "': " + ex.getMessage());
+        }
+    }
+
+    /**
      * Appends an event whose act must not happen untraced: the act waits for it, and does not
      * happen when it cannot be written.
      *
@@ -216,6 +243,45 @@ public final class EventLog {
     }
 
     /**
+     * Appends an event a caller decided, naming the caller, whose act must not happen untraced: the
+     * act waits for it, and does not happen when it cannot be written.
+     *
+     * @param context The machine.
+     * @param kind One of the constants here.
+     * @param project The project, or "".
+     * @param task The task's container, or "".
+     * @param detail What happened, in words and values; never a secret.
+     * @param by Who decided it.
+     * @throws IOException If the log cannot be written; the caller then refuses the act.
+     */
+    public static void recordOrRefuse(
+            final PoreloContext context,
+            final String kind,
+            final String project,
+            final String task,
+            final String detail,
+            final Caller by)
+            throws IOException {
+        of(context).append(kind, project, task, detail, by);
+    }
+
+    /**
+     * Returns how a line's {@code by} field names a caller: an owner by its login, a task as {@code
+     * task <project>/<container>}, a caller nobody established, and an owner whose login is blank,
+     * as {@code unknown}: a decision never loses its field because a name could not be read.
+     *
+     * @param caller The caller.
+     * @return The name.
+     */
+    public static String by(final Caller caller) {
+        return switch (caller) {
+            case Caller.Owner owner -> owner.login().isBlank() ? "unknown" : owner.login();
+            case Caller.Task task -> "task " + task.project() + "/" + task.task();
+            case Caller.Unknown unknown -> "unknown";
+        };
+    }
+
+    /**
      * Appends an event.
      *
      * @param kind One of the constants here.
@@ -227,6 +293,37 @@ public final class EventLog {
     public void append(
             final String kind, final String project, final String task, final String detail)
             throws IOException {
+        appendBy(kind, project, task, detail, "");
+    }
+
+    /**
+     * Appends an event a caller decided; its line names the caller in a {@code by} field, which its
+     * hash covers.
+     *
+     * @param kind One of the constants here.
+     * @param project The project, or "".
+     * @param task The task's container, or "".
+     * @param detail What happened; never a secret.
+     * @param by Who decided it.
+     * @throws IOException If the log cannot be written.
+     */
+    public void append(
+            final String kind,
+            final String project,
+            final String task,
+            final String detail,
+            final Caller by)
+            throws IOException {
+        appendBy(kind, project, task, detail, by(by));
+    }
+
+    private void appendBy(
+            final String kind,
+            final String project,
+            final String task,
+            final String detail,
+            final String by)
+            throws IOException {
         // Read and written under one lock: two commands at once read the same last hash, and the
         // log then said it had been changed when nobody had.
         // Anchored under the lock too, so a verification never sees a line whose hash is still on
@@ -234,7 +331,7 @@ public final class EventLog {
         FileLocks.holding(
                 lock(),
                 () -> {
-                    anchor.send(appendHeld(kind, project, task, detail), kind);
+                    anchor.send(appendHeld(kind, project, task, detail, by), kind);
                     return Boolean.TRUE;
                 });
     }
@@ -244,17 +341,24 @@ public final class EventLog {
     }
 
     private String appendHeld(
-            final String kind, final String project, final String task, final String detail)
+            final String kind,
+            final String project,
+            final String task,
+            final String detail,
+            final String by)
             throws IOException {
         final String previous = lastHash();
         final String at = Instant.now().toString();
-        final String hash = HashChain.link(previous, List.of(at, kind, project, task, detail));
+        final String hash = hash(previous, at, kind, project, task, detail, by);
         final Map<String, Object> line = new LinkedHashMap<>();
         line.put("at", at);
         line.put("kind", kind);
         line.put("project", project);
         line.put("task", task);
         line.put("detail", detail);
+        if (!by.isEmpty()) {
+            line.put("by", by);
+        }
         line.put("previous", previous);
         line.put("hash", hash);
         Directories.create(file.getParent());
@@ -305,14 +409,14 @@ public final class EventLog {
         for (int number = 1; number <= lines.size(); number++) {
             final Map<String, Object> line = lines.get(number - 1);
             final String expected =
-                    HashChain.link(
+                    hash(
                             previous,
-                            List.of(
-                                    text(line, "at"),
-                                    text(line, "kind"),
-                                    text(line, "project"),
-                                    text(line, "task"),
-                                    text(line, "detail")));
+                            text(line, "at"),
+                            text(line, "kind"),
+                            text(line, "project"),
+                            text(line, "task"),
+                            text(line, "detail"),
+                            text(line, "by"));
             if (broken == 0
                     && (!expected.equals(text(line, "hash"))
                             || !previous.equals(text(line, "previous")))) {
@@ -366,6 +470,24 @@ public final class EventLog {
             }
         }
         return new Verification(lines.size(), broken, notAnchored, missing, true, beforeAnchor);
+    }
+
+    private static String hash(
+            final String previous,
+            final String at,
+            final String kind,
+            final String project,
+            final String task,
+            final String detail,
+            final String by) {
+        // Only when there is one: a line written before callers were named keeps the hash it was
+        // written with, so the chain of an existing log still verifies. A caller is covered as the
+        // rest is, so a line cannot lose it, or gain one, unseen.
+        final List<String> fields = new ArrayList<>(List.of(at, kind, project, task, detail));
+        if (!by.isEmpty()) {
+            fields.add(by);
+        }
+        return HashChain.link(previous, fields);
     }
 
     private static @Nullable Instant instant(final String text) {

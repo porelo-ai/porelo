@@ -26,7 +26,8 @@ class DecisionTest {
                 "tcp",
                 "example.org:443 (1.2.3.4)",
                 Verdict.ALLOW,
-                Decision.PROMPT);
+                Decision.PROMPT,
+                null);
     }
 
     @Test

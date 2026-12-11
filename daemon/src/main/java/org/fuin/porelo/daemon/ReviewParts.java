@@ -178,9 +178,9 @@ final class ReviewParts {
                                         () -> pass(sending, sender),
                                         // The only trace of an item that goes unheld: none goes
                                         // untraced.
-                                        (kind, project, task, detail) ->
+                                        (kind, project, task, detail, by) ->
                                                 EventLog.recordOrRefuse(
-                                                        context, kind, project, task, detail)))
+                                                        context, kind, project, task, detail, by)))
                         .rejecting(TaskReject.of(context, role, comments)::judge),
                 sender,
                 sending,

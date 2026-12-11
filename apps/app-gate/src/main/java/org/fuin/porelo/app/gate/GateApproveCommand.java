@@ -3,6 +3,7 @@ package org.fuin.porelo.app.gate;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -219,7 +220,8 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
                                             onto,
                                             bound,
                                             signed,
-                                            GateCaller.TERMINAL));
+                                            GateCaller.TERMINAL,
+                                            AccountOwner.current()));
             out.println(
                     TerminalText.line(
                             signed

@@ -175,7 +175,7 @@ class RunIntakeReaderTest {
                                 parts.intake(),
                                 holds,
                                 sender::send,
-                                (kind, project, task, detail) ->
+                                (kind, project, task, detail, by) ->
                                         events.add(kind + " " + task + " " + detail)));
         runs.put(READER, new Run(PLACE, new Pinned(WAITING, null), holds.startRun(READER, PLACE)));
     }

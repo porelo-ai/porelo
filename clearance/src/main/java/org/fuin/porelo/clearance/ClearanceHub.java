@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -118,6 +119,20 @@ public class ClearanceHub {
      */
     public void holdFor(java.time.Duration hold) {
         this.hold = hold;
+    }
+
+    /** Who answers at this hub's own prompt, or {@code null} when nobody does. */
+    private volatile @Nullable Caller promptAnswerer;
+
+    /**
+     * Says who answers at this hub's own prompt: the person at the account's desktop, whose click
+     * is their own answer. A prompt that answers by itself, or none at all, names nobody, and
+     * neither does a question that ran out.
+     *
+     * @param answerer Who clicks the notification.
+     */
+    public void promptAnsweredBy(Caller answerer) {
+        this.promptAnswerer = answerer;
     }
 
     /**
@@ -241,7 +256,12 @@ public class ClearanceHub {
             if (verdict.allows()) {
                 allow.accept(blocked.destination(), blocked.name());
             }
-            announce(blocked, verdict, Decision.PROMPT);
+            // A real answer is the person's who clicked it; one that ran out is nobody's.
+            announce(
+                    blocked,
+                    verdict,
+                    Decision.PROMPT,
+                    verdict == Verdict.TIMEOUT ? null : promptAnswerer);
             return verdict;
         }
     }
@@ -327,8 +347,11 @@ public class ClearanceHub {
      * @param key Deduplication key for the destination.
      * @param address Address to allow if the verdict allows it.
      * @param verdict What was decided.
+     * @param by Who answered, as the connection that brought the answer established them, or {@code
+     *     null} when none did; named only with the decision it makes, never with an answer that
+     *     comes too late to decide anything.
      */
-    public void decide(String key, String address, Verdict verdict) {
+    public void decide(String key, String address, Verdict verdict, @Nullable Caller by) {
         // Whole under the lock a held question waits on: woken before the verdict was in, it read
         // the stand-in deny and wrote that over the person's allow.
         synchronized (answers) {
@@ -357,7 +380,7 @@ public class ClearanceHub {
                     // reached by is not part of that call.
                     allow.accept(address, null);
                 }
-                announce(blocked, verdict, Decision.CLIENT);
+                announce(blocked, verdict, Decision.CLIENT, by);
             } finally {
                 answers.notifyAll();
             }
@@ -419,6 +442,10 @@ public class ClearanceHub {
     }
 
     private void announce(Blocked blocked, Verdict verdict, String source) {
+        announce(blocked, verdict, source, null);
+    }
+
+    private void announce(Blocked blocked, Verdict verdict, String source, @Nullable Caller by) {
         final Decision decision =
                 new Decision(
                         Instant.now(),
@@ -430,7 +457,8 @@ public class ClearanceHub {
                         blocked.protocol(),
                         blocked.shown(),
                         verdict,
-                        source);
+                        source,
+                        by);
         listeners.forEach(listener -> listener.accept(decision));
     }
 

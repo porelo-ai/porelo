@@ -34,6 +34,10 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class CheckoutApprovalTest {
 
+    /** The account's owner who brings the work back. */
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner OWNER =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+
     @TempDir Path dir;
 
     private final CommandRunner runner = NoTasks.over(new ProcessCommandRunner());
@@ -103,6 +107,16 @@ class CheckoutApprovalTest {
         assertThat(approve(null, false)).as(err.toString()).isZero();
 
         assertThat(git(checkout, "rev-parse", "porelo/writer")).isEqualTo(work);
+        assertThat(
+                        java.nio.file.Files.readAllLines(context.paths().eventLog()).stream()
+                                .map(org.fuin.porelo.wire.Json::parse)
+                                .filter(line -> line instanceof java.util.Map<?, ?>)
+                                .map(line -> (java.util.Map<?, ?>) line)
+                                .filter(line -> "approved".equals(line.get("kind")))
+                                .map(line -> (Object) line.get("by"))
+                                .toList())
+                .as("the approval names who brought it back, by the owner's login")
+                .containsExactly("person");
         assertThat(git(checkout, "symbolic-ref", "--short", "HEAD"))
                 .as("the branch checked out")
                 .isEqualTo("main");
@@ -239,7 +253,10 @@ class CheckoutApprovalTest {
         err.getBuffer().setLength(0);
         final int code =
                 new CheckoutApproval(
-                                context, new PrintWriter(out, true), new PrintWriter(err, true))
+                                context,
+                                new PrintWriter(out, true),
+                                new PrintWriter(err, true),
+                                OWNER)
                         .run(other, null, null, true, question -> "y");
 
         assertThat(code).isNotZero();
@@ -285,7 +302,10 @@ class CheckoutApprovalTest {
 
         final int code =
                 new CheckoutApproval(
-                                withTask, new PrintWriter(out, true), new PrintWriter(err, true))
+                                withTask,
+                                new PrintWriter(out, true),
+                                new PrintWriter(err, true),
+                                OWNER)
                         .run(checkout, null, null, true, question -> null);
 
         assertThat(code).isNotZero();
@@ -453,7 +473,8 @@ class CheckoutApprovalTest {
     private int approve(final String task, final String commit, final boolean yes) {
         out.getBuffer().setLength(0);
         err.getBuffer().setLength(0);
-        return new CheckoutApproval(context, new PrintWriter(out, true), new PrintWriter(err, true))
+        return new CheckoutApproval(
+                        context, new PrintWriter(out, true), new PrintWriter(err, true), OWNER)
                 .run(
                         checkout,
                         task,

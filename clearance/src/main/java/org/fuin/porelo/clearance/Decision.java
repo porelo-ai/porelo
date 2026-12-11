@@ -3,6 +3,8 @@ package org.fuin.porelo.clearance;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.fuin.porelo.wire.varlink.Caller;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What was decided about one blocked destination, and by whom.
@@ -22,6 +24,11 @@ import java.util.Map;
  * @param verdict What was decided.
  * @param source Where the answer came from: {@link #PROMPT}, {@link #CLIENT}, or why nobody was
  *     asked: {@link #GRANTED}, {@link #LIMIT} or {@link #HOST}.
+ * @param by Who answered: from a client, as the connection that brought the answer established
+ *     them; at the notification, the person its hub was told answers there. {@code null} for an
+ *     answer no caller gave: one nobody was asked for, one that ran out, a fixed answer, or one
+ *     read back from the journal. Neither the journal nor the event a subscriber receives carries
+ *     it; the account's event log does.
  */
 public record Decision(
         Instant at,
@@ -33,7 +40,8 @@ public record Decision(
         String protocol,
         String shown,
         Verdict verdict,
-        String source) {
+        String source,
+        @Nullable Caller by) {
 
     /** The answer came from the prompt Porelo raised on this machine. */
     public static final String PROMPT = "prompt";

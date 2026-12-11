@@ -28,6 +28,10 @@ import org.junit.jupiter.api.io.TempDir;
 @org.junit.jupiter.api.extension.ExtendWith(OwnPorelo.class)
 class RunningClearanceTest {
 
+    /** Who changes the mode. */
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner OWNER =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
     private final StringWriter out = new StringWriter();
@@ -78,7 +82,7 @@ class RunningClearanceTest {
 
     private RunningClearance.Result set(Path dir, String mode, boolean dryRun) {
         return RunningClearance.set(
-                context(dir), CONTAINER, mode, dryRun, new PrintWriter(out, true));
+                context(dir), CONTAINER, mode, dryRun, new PrintWriter(out, true), OWNER);
     }
 
     @Test
@@ -132,7 +136,9 @@ class RunningClearanceTest {
             assertThat(java.nio.file.Files.readString(context(dir).paths().eventLog()))
                     .as("a change of what the task may reach is in the account's event log")
                     .contains("\"kind\":\"clearance\"")
-                    .contains("mode prompt to off");
+                    .contains("mode prompt to off")
+                    .as("named as the change of whoever made it")
+                    .contains("\"by\":\"person\"");
             assertThat(runner.invocations())
                     .anySatisfy(
                             command ->
@@ -237,7 +243,8 @@ class RunningClearanceTest {
                                             actual,
                                             "deny",
                                             false,
-                                            new PrintWriter(out, true))
+                                            new PrintWriter(out, true),
+                                            OWNER)
                                     .outcome())
                     .as(out.toString())
                     .isEqualTo(RunningClearance.Outcome.CHANGED);

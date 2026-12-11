@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.wire.varlink.Caller;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -80,7 +81,7 @@ class ClearanceServiceTest {
             service.start();
             service.publish(question("tcp/1.1.1.1/443", "1.1.1.1"));
             service.publish(question("tcp/9.9.9.9/443", "9.9.9.9"));
-            hub.decide("tcp/9.9.9.9/443", "9.9.9.9", Verdict.DENY);
+            hub.decide("tcp/9.9.9.9/443", "9.9.9.9", Verdict.DENY, null);
 
             subscribe(dir, events, 1);
         }
@@ -99,6 +100,77 @@ class ClearanceServiceTest {
         question.put("protocol", "tcp");
         question.put("port", 443);
         return question;
+    }
+
+    @Test
+    void aVerdictNamesItsCallerWithTheDecisionItMakesAndALaterOneNamesNobody(@TempDir Path dir)
+            throws Exception {
+        final ClearanceHub hub =
+                new ClearanceHub("uc", "shell", request -> Verdict.DENY, (address, name) -> {});
+        final List<Decision> decided = new CopyOnWriteArrayList<>();
+        hub.onDecision(decided::add);
+        try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
+            service.start();
+            try (VarlinkClient client = new VarlinkClient(dir.resolve("c.sock"))) {
+                for (final String login : List.of("person", "latecomer")) {
+                    client.call(
+                            ClearanceService.INTERFACE + ".Verdict",
+                            Map.of(
+                                    "key",
+                                    ClearanceService.key("tcp", "1.1.1.1", 443),
+                                    "address",
+                                    "1.1.1.1",
+                                    "allow",
+                                    true,
+                                    "by",
+                                    ClearanceService.by(new Caller.Owner(login))));
+                }
+            }
+        }
+
+        assertThat(decided)
+                .as(
+                        "the first answer decides, and names who gave it; the later one records nothing")
+                .singleElement()
+                .satisfies(
+                        decision -> {
+                            assertThat(decision.source()).isEqualTo(Decision.CLIENT);
+                            assertThat(decision.by()).isEqualTo(new Caller.Owner("person"));
+                        });
+        assertThat(decided.getFirst().event())
+                .as("what a subscriber is told carries no caller")
+                .doesNotContainKey("by");
+    }
+
+    @Test
+    void theCallerAVerdictCarriesIsTheOneItsDecisionNames(@TempDir Path dir) throws Exception {
+        final ClearanceHub hub =
+                new ClearanceHub("uc", "shell", request -> Verdict.DENY, (address, name) -> {});
+        final List<Decision> decided = new CopyOnWriteArrayList<>();
+        hub.onDecision(decided::add);
+        final Caller task = new Caller.Task("uc", "porelo-uc-lead");
+        try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
+            service.start();
+            try (VarlinkClient client = new VarlinkClient(dir.resolve("c.sock"))) {
+                client.call(
+                        ClearanceService.INTERFACE + ".Verdict",
+                        Map.of(
+                                "key",
+                                ClearanceService.key("tcp", "9.9.9.9", 53),
+                                "address",
+                                "9.9.9.9",
+                                "allow",
+                                false,
+                                "by",
+                                ClearanceService.by(task)));
+            }
+        }
+
+        assertThat(decided)
+                .as("the watcher records the by its Verdict carried, as it came")
+                .singleElement()
+                .extracting(Decision::by)
+                .isEqualTo(task);
     }
 
     /** Takes what arrives within a second, at most this many events. */

@@ -107,7 +107,7 @@ class RunIntakeTest {
                             () -> {
                                 throw new UnsupportedOperationException("nothing goes at once");
                             },
-                            (kind, project, task, detail) -> {
+                            (kind, project, task, detail, by) -> {
                                 throw new UnsupportedOperationException("nothing goes at once");
                             }));
 

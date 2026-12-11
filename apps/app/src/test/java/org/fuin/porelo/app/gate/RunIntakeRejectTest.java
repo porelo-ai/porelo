@@ -170,7 +170,7 @@ class RunIntakeRejectTest {
                                         commentParts.intake(),
                                         holds,
                                         sender::send,
-                                        (kind, project, task, detail) ->
+                                        (kind, project, task, detail, by) ->
                                                 events.add(kind + " " + task + " " + detail)))
                         .rejecting(
                                 new TaskReject(rights, recorded::get, owners, pushes, gate)::judge);

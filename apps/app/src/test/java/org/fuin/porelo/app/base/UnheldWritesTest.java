@@ -88,6 +88,8 @@ class UnheldWritesTest {
 
     private int passes;
 
+    private final List<org.fuin.porelo.wire.varlink.Caller> recordedBy = new ArrayList<>();
+
     private UnheldWrites writes;
 
     @BeforeEach
@@ -105,7 +107,7 @@ class UnheldWritesTest {
                             passes++;
                             holds.look("the sending pass");
                         },
-                        (kind, project, task, detail) -> {});
+                        (kind, project, task, detail, by) -> recordedBy.add(by));
     }
 
     @Test
@@ -136,6 +138,22 @@ class UnheldWritesTest {
                                     .isEqualTo(PINNED.project());
                         });
         assertThat(passes).as("one sending pass started").isEqualTo(1);
+    }
+
+    @Test
+    void eachItemsEntryNamesTheTaskThatSentItInThatCall() throws Exception {
+        final Run run = new Run(PULL_REQUEST, new Pinned(PINNED, FACTS), 1);
+        journal.startRun(TASK, PULL_REQUEST);
+        journal.startRun("porelo-uc_shop-3", PULL_REQUEST);
+
+        writes.write(HoldingRule.Way.FORGE, run, TASK, List.of(COMMENT), false);
+        writes.write(HoldingRule.Way.FORGE, run, "porelo-uc_shop-3", List.of(REPLY), false);
+
+        assertThat(recordedBy)
+                .as("the sender of each call, never one held over from an earlier submission")
+                .containsExactly(
+                        new org.fuin.porelo.wire.varlink.Caller.Task("uc", TASK),
+                        new org.fuin.porelo.wire.varlink.Caller.Task("uc", "porelo-uc_shop-3"));
     }
 
     @Test

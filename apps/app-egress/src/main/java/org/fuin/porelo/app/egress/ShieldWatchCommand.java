@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -252,6 +253,11 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             final org.fuin.porelo.wire.Waiting waiting =
                     new org.fuin.porelo.wire.Waiting(socketDirectory());
             hub.onAsking(waiting::asking, waiting::answered);
+            if (prompt instanceof DesktopPrompt) {
+                // A click at the account's desktop is its owner's own answer; a fixed answer, or
+                // no desktop at all, names nobody.
+                hub.promptAnsweredBy(AccountOwner.current());
+            }
             hub.holdFor(Duration.ofSeconds(Math.max(0, timeoutSeconds)));
 
             hub.onDecision(
@@ -748,7 +754,8 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
 
     /**
      * Returns the journal writing each decision into the account's event log as well: a connection
-     * allowed or denied while the task ran is a change of what it may reach.
+     * allowed or denied while the task ran is a change of what it may reach. A decision a caller
+     * answered names them there.
      *
      * @param journal The task's clearance journal.
      * @param context The machine.
@@ -760,11 +767,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             @Override
             public void record(final org.fuin.porelo.clearance.Decision decision) {
                 super.record(decision);
-                EventLog.record(
-                        context,
-                        EventLog.CLEARANCE,
-                        decision.project(),
-                        decision.task(),
+                final String detail =
                         decision.verdict().name().toLowerCase(java.util.Locale.ROOT)
                                 + " "
                                 + decision.protocol()
@@ -773,7 +776,25 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                                 + (decision.port() == 0 ? "" : ":" + decision.port())
                                 + " ("
                                 + decision.source()
-                                + ")");
+                                + ")";
+                // Named only when a caller gave the answer; what nobody answered names nobody.
+                final org.fuin.porelo.wire.varlink.Caller by = decision.by();
+                if (by == null) {
+                    EventLog.record(
+                            context,
+                            EventLog.CLEARANCE,
+                            decision.project(),
+                            decision.task(),
+                            detail);
+                } else {
+                    EventLog.record(
+                            context,
+                            EventLog.CLEARANCE,
+                            decision.project(),
+                            decision.task(),
+                            detail,
+                            by);
+                }
             }
         };
     }

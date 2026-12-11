@@ -11,6 +11,7 @@ import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.wire.TaskProfile;
+import org.fuin.porelo.wire.varlink.Caller;
 
 /**
  * Turns enforcement on or off on a task that is already running.
@@ -119,10 +120,16 @@ public final class RunningClearance {
      * @param mode prompt, allow, deny or off.
      * @param dryRun Says what would happen and changes nothing.
      * @param out Where progress goes.
+     * @param by Who changed it, as the event log names them.
      * @return What happened.
      */
     public static Result set(
-            PoreloContext context, String container, String mode, boolean dryRun, PrintWriter out) {
+            PoreloContext context,
+            String container,
+            String mode,
+            boolean dryRun,
+            PrintWriter out,
+            Caller by) {
 
         if (!MODES.contains(mode)) {
             return new Result(
@@ -214,7 +221,8 @@ public final class RunningClearance {
                     EventLog.CLEARANCE,
                     sidecar.project(),
                     container,
-                    "mode " + (was.isEmpty() ? "unrecorded" : was) + " to " + mode);
+                    "mode " + (was.isEmpty() ? "unrecorded" : was) + " to " + mode,
+                    by);
             out.flush();
             new TaskState(context).save(container);
             return new Result(Outcome.CHANGED, was, mode, "");

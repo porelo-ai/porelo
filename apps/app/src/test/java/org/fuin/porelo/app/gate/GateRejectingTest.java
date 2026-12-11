@@ -97,7 +97,8 @@ class GateRejectingTest {
                         "upstream t",
                         "waiting t",
                         "discard t upstream=true force=true",
-                        "kept t: discarded, already upstream, through the daemon; reason=why");
+                        "kept t: discarded, already upstream, through the daemon; reason=why;"
+                                + " by=person");
     }
 
     @Test
@@ -111,7 +112,7 @@ class GateRejectingTest {
                         "upstream t",
                         "waiting t",
                         "discard t upstream=false force=false",
-                        "kept t: discarded; reason=why");
+                        "kept t: discarded; reason=why; by=person");
     }
 
     @Test
@@ -127,7 +128,7 @@ class GateRejectingTest {
                         "upstream t",
                         "waiting t",
                         "discard t upstream=false force=false",
-                        "kept t: discarded; reason=why");
+                        "kept t: discarded; reason=why; by=person");
         assertThat(parts.told)
                 .as("the task is told with a review that says it could not be read")
                 .isNotNull();
@@ -147,7 +148,15 @@ class GateRejectingTest {
     }
 
     private GateRejecting.Request request(final boolean force, final String through) {
-        return new GateRejecting.Request(project, repository, gate, "t", force, "why", through);
+        return new GateRejecting.Request(
+                project,
+                repository,
+                gate,
+                "t",
+                force,
+                "why",
+                through,
+                new org.fuin.porelo.wire.varlink.Caller.Owner("person"));
     }
 
     /** Records every call in order; the upstream's answer and the review are set by each test. */
@@ -194,8 +203,17 @@ class GateRejectingTest {
                 final String name,
                 final String detail,
                 final PersonNote.Rejected rejected,
-                final @Nullable String reason) {
-            calls.add("kept " + name + ": " + detail + "; reason=" + reason);
+                final @Nullable String reason,
+                final org.fuin.porelo.wire.varlink.Caller by) {
+            calls.add(
+                    "kept "
+                            + name
+                            + ": "
+                            + detail
+                            + "; reason="
+                            + reason
+                            + "; by="
+                            + org.fuin.porelo.app.base.EventLog.by(by));
             told = rejected;
             return outcome != null ? outcome : new PushRejection.Outcome(true, null, null);
         }

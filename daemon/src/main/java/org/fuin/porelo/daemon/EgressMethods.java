@@ -98,14 +98,25 @@ final class EgressMethods {
 
         server.method(
                 "SetClearance",
-                (parameters, replies) -> handleSetClearance(context, parameters, replies));
+                (parameters, replies) ->
+                        handleSetClearance(
+                                context,
+                                parameters,
+                                replies,
+                                org.fuin.porelo.app.base.AccountOwner.current()));
 
         server.method(
                 "Prompts",
                 (parameters, replies) -> handlePrompts(context, inventory, parameters, replies));
 
         server.method(
-                "Decide", (parameters, replies) -> handleDecide(context, parameters, replies));
+                "Decide",
+                (parameters, replies) ->
+                        handleDecide(
+                                context,
+                                parameters,
+                                replies,
+                                org.fuin.porelo.app.base.AccountOwner.current()));
     }
 
     /** Answers {@code Sets}. */
@@ -298,11 +309,12 @@ final class EgressMethods {
         replies.last(Map.of("rows", rows.stream().map(EgressMethods::row).toList()));
     }
 
-    /** Answers {@code SetClearance}. */
+    /** Answers {@code SetClearance}, recording the change as its caller's. */
     private static void handleSetClearance(
             PoreloContext context,
             java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
+            org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
 
         final java.io.StringWriter said = new java.io.StringWriter();
@@ -312,7 +324,8 @@ final class EgressMethods {
                         text(parameters, "task"),
                         text(parameters, "mode"),
                         flag(parameters, "dryRun"),
-                        new PrintWriter(said, true));
+                        new PrintWriter(said, true),
+                        caller);
         replies.last(
                 Map.of(
                         "outcome",
@@ -362,11 +375,12 @@ final class EgressMethods {
         }
     }
 
-    /** Answers {@code Decide}. */
+    /** Answers {@code Decide}, handing the watcher its caller with the verdict. */
     private static void handleDecide(
             PoreloContext context,
             java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
+            org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
 
         final String task = text(parameters, "task");
@@ -387,7 +401,9 @@ final class EgressMethods {
                                     "address",
                                     text(parameters, "address"),
                                     "allow",
-                                    flag(parameters, "allow")));
+                                    flag(parameters, "allow"),
+                                    "by",
+                                    ClearanceService.by(caller)));
             replies.last(Map.of("ok", Boolean.TRUE.equals(answer.get("ok"))));
         }
     }

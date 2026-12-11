@@ -522,7 +522,13 @@ final class GateMethods {
             org.fuin.porelo.app.gate.CommentIntake.Parts comments) {
 
         server.method(
-                "Approve", (parameters, replies) -> replies.last(approve(parameters, context)));
+                "Approve",
+                (parameters, replies) ->
+                        replies.last(
+                                approve(
+                                        parameters,
+                                        context,
+                                        org.fuin.porelo.app.base.AccountOwner.current())));
 
         // For work merged elsewhere: the interface takes it as a bundle, a person merges and signs
         // it on their own computer and pushes it, and Landed clears it once the upstream holds it
@@ -538,7 +544,12 @@ final class GateMethods {
                 (parameters, replies) ->
                         replies.last(
                                 // The same store and writer the review's own calls use.
-                                reject(parameters, context, comments.store(), comments.writer())));
+                                reject(
+                                        parameters,
+                                        context,
+                                        comments.store(),
+                                        comments.writer(),
+                                        org.fuin.porelo.app.base.AccountOwner.current())));
     }
 
     /** Answers {@code PushToCentral}. */
@@ -864,10 +875,13 @@ final class GateMethods {
      *
      * @param parameters The call's parameters.
      * @param context This machine.
+     * @param caller Who approves, as the event log names them.
      * @return The reply.
      */
     static Map<String, Object> approve(
-            final Map<String, Object> parameters, final PoreloContext context) {
+            final Map<String, Object> parameters,
+            final PoreloContext context,
+            final org.fuin.porelo.wire.varlink.Caller caller) {
         // The single call that sends anything anywhere, and it makes the caller name
         // where.
         final GitGate gate = gate(parameters, context);
@@ -894,7 +908,8 @@ final class GateMethods {
                                             branch,
                                             commit,
                                             flag(parameters, "signed"),
-                                            org.fuin.porelo.app.gate.GateCaller.DAEMON));
+                                            org.fuin.porelo.app.gate.GateCaller.DAEMON,
+                                            caller));
         } catch (org.fuin.porelo.app.model.PushRefused ex) {
             throw new VarlinkException(INTERFACE + ".PushRefused", ex.details());
         } catch (org.fuin.porelo.gate.GateException.MovedSinceReview ex) {
@@ -961,13 +976,15 @@ final class GateMethods {
      * @param context This machine.
      * @param store The review's threads.
      * @param writer Writes the open ones as SARIF.
+     * @param caller Who rejects, as the event log names them.
      * @return The reply.
      */
     static Map<String, Object> reject(
             final Map<String, Object> parameters,
             final PoreloContext context,
             final org.fuin.porelo.gate.review.ReviewStore store,
-            final org.fuin.porelo.gate.review.ReviewWriter writer) {
+            final org.fuin.porelo.gate.review.ReviewWriter writer,
+            final org.fuin.porelo.wire.varlink.Caller caller) {
         final GitGate gate = gate(parameters, context);
         final String name = text(parameters, "name");
         // The repository the gate was opened for: the review's threads belong to its push.
@@ -983,7 +1000,8 @@ final class GateMethods {
                                         name,
                                         flag(parameters, "force"),
                                         empty(parameters, "reason"),
-                                        org.fuin.porelo.app.gate.GateCaller.DAEMON));
+                                        org.fuin.porelo.app.gate.GateCaller.DAEMON,
+                                        caller));
         if (!(answer instanceof org.fuin.porelo.app.gate.GateRejecting.Discarded discarded)) {
             throw new VarlinkException(INTERFACE + ".AlreadyUpstream", Map.of("name", name));
         }

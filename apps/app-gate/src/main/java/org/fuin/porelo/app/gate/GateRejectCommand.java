@@ -2,6 +2,7 @@ package org.fuin.porelo.app.gate;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.TerminalText;
@@ -106,7 +107,8 @@ public class GateRejectCommand implements Callable<Integer>, PoreloFactory.Conte
                                             name,
                                             force,
                                             said,
-                                            GateCaller.TERMINAL));
+                                            GateCaller.TERMINAL,
+                                            AccountOwner.current()));
             if (!(answer instanceof GateRejecting.Discarded discarded)) {
                 err.println(
                         "porelo: '"

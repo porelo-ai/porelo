@@ -473,6 +473,13 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
 
 `porelo events` shows the log; the daemon's `Events` answers it.
 
+- **A decision names who made it** in the line's `by` field: an approval, a rejection, a clearance mode changed, a
+  client's answer to a clearance question, a push arriving at a task's gate, and a task's comment or reply sent
+  without a hold. The account's owner is named by its login, a task as `task <project>/<container>`. A question
+  nobody answered, one settled without asking, and an answer at the desktop notification name nobody. The hash
+  covers the field, so taking it out of a line, or adding one, breaks the chain there; a line written without one
+  keeps its hash. `porelo events` and `Events` do not show it: it is read in the file.
+
 - **Each line carries the hash of the one before**, so a line changed in place breaks the chain from there on.
 
 - **Each line's hash also goes to the user's systemd journal**, with the log's path, through `logger --journald`.

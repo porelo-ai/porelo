@@ -37,6 +37,44 @@ class ClearanceHubTest {
     }
 
     @Test
+    void anAnswerAtTheDesktopNamesThePersonWhoClickedIt() {
+        final org.fuin.porelo.wire.varlink.Caller.Owner person =
+                new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+        final ClearanceHub allowing = hub(Verdict.ALLOW);
+        allowing.promptAnsweredBy(person);
+        allowing.handle(ONE_ONE_ONE_ONE);
+        final ClearanceHub denying = hub(Verdict.DENY);
+        denying.promptAnsweredBy(person);
+        denying.handle(QUAD_NINE);
+
+        assertThat(announced)
+                .extracting(Decision::source, Decision::by)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(Decision.PROMPT, person),
+                        org.assertj.core.groups.Tuple.tuple(Decision.PROMPT, person));
+    }
+
+    @Test
+    void aQuestionThatRanOutAtTheDesktopNamesNobody() {
+        final ClearanceHub hub = hub(Verdict.TIMEOUT);
+        hub.promptAnsweredBy(new org.fuin.porelo.wire.varlink.Caller.Owner("person"));
+
+        hub.handle(ONE_ONE_ONE_ONE);
+
+        assertThat(announced)
+                .singleElement()
+                .satisfies(decision -> assertThat(decision.by()).as("nobody clicked").isNull());
+    }
+
+    @Test
+    void aPromptNobodyNamedAsItsAnswererNamesNobody() {
+        // A fixed answer of the watcher's own, given without asking anyone.
+        hub(Verdict.ALLOW).handle(ONE_ONE_ONE_ONE);
+
+        assertThat(announced).singleElement().extracting(Decision::by).isNull();
+    }
+
+    @Test
     void allowingAddsTheAddress() {
 
         assertThat(hub(Verdict.ALLOW).handle(ONE_ONE_ONE_ONE)).isEqualTo(Verdict.ALLOW);
@@ -166,7 +204,7 @@ class ClearanceHubTest {
     void announcesAnAnswerThatCameFromAClient() {
 
         final ClearanceHub hub = hub(Verdict.DENY);
-        hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW);
+        hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW, null);
 
         assertThat(allowed).containsExactly("1.1.1.1");
         assertThat(announced)
@@ -237,7 +275,11 @@ class ClearanceHubTest {
         hub.unasked("169.254.1.2"::equals);
 
         hub.handle(new Blocked("169.254.1.2", 22, "tcp", "169.254.1.2:22"));
-        hub.decide(ClearanceService.key("tcp", "169.254.1.2", 22), " 169.254.1.2 ", Verdict.ALLOW);
+        hub.decide(
+                ClearanceService.key("tcp", "169.254.1.2", 22),
+                " 169.254.1.2 ",
+                Verdict.ALLOW,
+                null);
 
         assertThat(allowed).as("an address padded with blanks is still the host").isEmpty();
         assertThat(hub.decisions())
@@ -265,7 +307,8 @@ class ClearanceHubTest {
                                 "tcp",
                                 "169.254.1.2:22",
                                 Verdict.ALLOW,
-                                Decision.CLIENT)));
+                                Decision.CLIENT,
+                                null)));
 
         assertThat(allowed).as("the old allow is not applied again").isEmpty();
         assertThat(hub.decisions())
@@ -340,7 +383,8 @@ class ClearanceHubTest {
                 blocked.protocol(),
                 blocked.shown(),
                 verdict,
-                Decision.PROMPT);
+                Decision.PROMPT,
+                null);
     }
 
     @Test
@@ -355,7 +399,7 @@ class ClearanceHubTest {
                         "uc",
                         "shell",
                         request -> {
-                            holder[0].decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW);
+                            holder[0].decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW, null);
                             return Verdict.TIMEOUT;
                         },
                         (address, name) -> allowed.add(address));
@@ -406,7 +450,7 @@ class ClearanceHubTest {
                                     while (waiting.isEmpty()) {
                                         Thread.onSpinWait();
                                     }
-                                    hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW);
+                                    hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW, null);
                                 });
 
         assertThat(hub.handle(ONE_ONE_ONE_ONE)).isEqualTo(Verdict.ALLOW);
@@ -499,7 +543,7 @@ class ClearanceHubTest {
         // them.
         final ClearanceHub hub = hub(Verdict.DENY);
         assertThat(hub.handle(DOCS)).isEqualTo(Verdict.DENY);
-        hub.decide(QUAD_NINE.key(), "9.9.9.9", Verdict.DENY);
+        hub.decide(QUAD_NINE.key(), "9.9.9.9", Verdict.DENY, null);
 
         hub.granted(name -> true);
 
@@ -536,7 +580,8 @@ class ClearanceHubTest {
                                                         hub.decide(
                                                                 DOCS.key(),
                                                                 "1.1.1.1",
-                                                                Verdict.DENY));
+                                                                Verdict.DENY,
+                                                                null));
                         // Until the client either answered or waits for the hub.
                         while (client.getState() != Thread.State.BLOCKED
                                 && client.getState() != Thread.State.TERMINATED) {
@@ -593,8 +638,8 @@ class ClearanceHubTest {
         final ClearanceHub hub = hub(Verdict.TIMEOUT);
         hub.handle(ONE_ONE_ONE_ONE);
 
-        hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.DENY);
-        hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW);
+        hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.DENY, null);
+        hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW, null);
 
         assertThat(hub.decisions()).containsEntry("tcp/1.1.1.1/443", Verdict.DENY);
         assertThat(allowed).isEmpty();
@@ -612,7 +657,7 @@ class ClearanceHubTest {
                         "uc",
                         "shell",
                         request -> {
-                            holder[0].decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.DENY);
+                            holder[0].decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.DENY, null);
                             return Verdict.ALLOW;
                         },
                         (address, name) -> allowed.add(address));

@@ -147,6 +147,9 @@ class PushRejectionActTest {
                 new ReviewStandIns.Store());
 
         assertThat(detail()).as("the log names the rejecting task").contains(READER.container());
+        assertThat(lastBy())
+                .as("as the task that decided, by its verified identity")
+                .isEqualTo("task p/porelo-p_reader-1");
         assertThat(detail()).as("and that the task was told").doesNotContain("not told");
         assertThat(answer()).as("the rejecting task is told it was told").contains("was told");
     }
@@ -201,6 +204,41 @@ class PushRejectionActTest {
                     .as("nothing undone")
                     .isEqualTo(PushEnd.End.REJECTED);
         }
+    }
+
+    @Test
+    void anEndThatCouldNotBePutBackIsRecordedAsTheRejectingTasks() throws Exception {
+        ref.now = NEWER;
+        final Path store = context.paths().gate().reviewComments();
+        ref.before = () -> writable(store, false);
+        try {
+            assertThat(refused((push, by, said) -> Optional.empty()).rule())
+                    .isEqualTo(TaskReject.MOVED);
+        } finally {
+            writable(store, true);
+        }
+
+        assertThat(detail()).as("the end could not be put back").contains("could not be put back");
+        assertThat(lastBy())
+                .as("named as the rejecting task's")
+                .isEqualTo("task p/porelo-p_reader-1");
+    }
+
+    private static void writable(final Path root, final boolean writable) throws IOException {
+        try (var each = Files.walk(root)) {
+            for (final Path path : each.filter(Files::isDirectory).toList()) {
+                Files.setPosixFilePermissions(
+                        path,
+                        java.nio.file.attribute.PosixFilePermissions.fromString(
+                                writable ? "rwx------" : "r-x------"));
+            }
+        }
+    }
+
+    /** The last event log line's {@code by}, as written. */
+    private @Nullable Object lastBy() throws IOException {
+        final List<String> lines = Files.readAllLines(context.paths().eventLog());
+        return ((Map<?, ?>) Json.parse(lines.getLast())).get("by");
     }
 
     private ProfileRefused refused(final PushRejection.Note note) {

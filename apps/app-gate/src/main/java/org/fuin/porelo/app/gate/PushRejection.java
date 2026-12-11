@@ -16,6 +16,7 @@ import org.fuin.porelo.gate.review.ProfileRefused;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewStore;
 import org.fuin.porelo.gate.review.ReviewWriter;
+import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -53,6 +54,7 @@ public final class PushRejection {
      * @param detail The event log's detail, as the caller words it.
      * @param rejected The push as it waited, read before the ref went.
      * @param reason What the person said, or null.
+     * @param by Who rejected it, as the event log names them.
      * @param store The review's threads.
      * @param writer Writes the open ones as SARIF.
      * @return What was kept and told.
@@ -64,9 +66,10 @@ public final class PushRejection {
             final String detail,
             final PersonNote.Rejected rejected,
             final @Nullable String reason,
+            final Caller by,
             final ReviewStore store,
             final ReviewWriter writer) {
-        EventLog.record(context, EventLog.REJECTED, project.name(), name, detail);
+        EventLog.record(context, EventLog.REJECTED, project.name(), name, detail, by);
         IOException unkept = null;
         try {
             new GateEnds(context).rejected(project.name(), name, rejected, store);
@@ -210,7 +213,7 @@ public final class PushRejection {
             ref.rejectAt(pinned.name(), pinned.head());
         } catch (GateException ex) {
             final String rule = moved(ref, pinned) ? TaskReject.MOVED : TaskReject.GATE_FAILED;
-            putBack(context, pinned, ends, written, rule);
+            putBack(context, pinned, ends, written, rule, by(rejecting));
             throw new ProfileRefused(rule);
         }
         String untold;
@@ -226,7 +229,8 @@ public final class PushRejection {
                 pinned.name(),
                 "discarded, rejected by "
                         + rejecting.container()
-                        + (untold == null ? "" : "; the pushing task was not told: " + untold));
+                        + (untold == null ? "" : "; the pushing task was not told: " + untold),
+                by(rejecting));
         try {
             PersonNote.rejectAnswered(context, rejecting, pinned.name(), untold);
         } catch (IOException ex) {
@@ -255,7 +259,8 @@ public final class PushRejection {
             final Push pinned,
             final GateEnds ends,
             final GateEnds.Written written,
-            final String rule) {
+            final String rule,
+            final Caller by) {
         try {
             ends.restoreIf(pinned.task(), written);
         } catch (IOException ex) {
@@ -267,8 +272,14 @@ public final class PushRejection {
                     "not discarded ("
                             + rule
                             + "); its end could not be put back and may read rejected until its"
-                            + " next end");
+                            + " next end",
+                    by);
         }
+    }
+
+    /** The rejecting task as a caller: the identity its records verified, never what it said. */
+    private static Caller by(final TaskIdentity rejecting) {
+        return new Caller.Task(rejecting.project(), rejecting.container());
     }
 
     /**

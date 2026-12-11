@@ -46,6 +46,20 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class GateRejectThreadsTest {
 
+    /** The account's owner, as the daemon's own socket names its caller. */
+    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
+            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+
+    /** The {@code by} of every event-log line of a kind, oldest first. */
+    private static java.util.List<Object> byOf(final Waiting waiting, final String kind)
+            throws java.io.IOException {
+        return java.nio.file.Files.readAllLines(waiting.context().paths().eventLog()).stream()
+                .map(org.fuin.porelo.wire.Json::parse)
+                .filter(line -> line instanceof Map<?, ?> map && kind.equals(map.get("kind")))
+                .map(line -> (Object) ((Map<?, ?>) line).get("by"))
+                .toList();
+    }
+
     private static final String RECORDED = "a".repeat(64);
 
     private static final Origin OWNER = Origin.of(new OwnerAccount());
@@ -66,7 +80,8 @@ class GateRejectThreadsTest {
                         store,
                         (push, threads, cursor) -> {
                             throw new IllegalStateException("no open thread to write");
-                        });
+                        },
+                        PERSON);
 
         assertThat(reply).containsEntry("rejected", "t").containsEntry("told", true);
         // Asked for the note to the task and again for the end kept for it: each time the same
@@ -106,7 +121,8 @@ class GateRejectThreadsTest {
                 Map.of("project", "uc", "name", "t", "repository", "backend"),
                 waiting.context(),
                 threads,
-                (asked, open, cursor) -> new ReviewWriter.Page("{\"runs\":[]}", null));
+                (asked, open, cursor) -> new ReviewWriter.Page("{\"runs\":[]}", null),
+                PERSON);
 
         final PushEnd end = ends(waiting).read(RECORDED).orElseThrow();
         assertThat(end.end()).as("rejected").isEqualTo(PushEnd.End.REJECTED);
@@ -129,7 +145,8 @@ class GateRejectThreadsTest {
                 new Store(),
                 (push, threads, cursor) -> {
                     throw new IllegalStateException("no open thread to write");
-                });
+                },
+                PERSON);
 
         final PushEnd end = ends(waiting).read(RECORDED).orElseThrow();
         assertThat(end.end()).as("rejected").isEqualTo(PushEnd.End.REJECTED);
@@ -148,7 +165,8 @@ class GateRejectThreadsTest {
                         new Store(),
                         (push, threads, cursor) -> {
                             throw new IllegalStateException("no open thread to write");
-                        });
+                        },
+                        PERSON);
 
         assertThat(reply)
                 .containsEntry("rejected", "t")
@@ -171,9 +189,13 @@ class GateRejectThreadsTest {
                         new Store(),
                         (push, threads, cursor) -> {
                             throw new IllegalStateException("no open thread to write");
-                        });
+                        },
+                        PERSON);
 
         assertThat(reply).containsOnlyKeys("rejected", "told");
+        assertThat(byOf(waiting, "rejected"))
+                .as("the reject names its caller, by the owner's login")
+                .containsExactly("person");
     }
 
     @Test
@@ -181,7 +203,8 @@ class GateRejectThreadsTest {
         final Waiting waiting = waiting();
         unwritableEnds(waiting);
 
-        final Map<String, Object> reply = GateMethods.approve(approval(waiting), waiting.context());
+        final Map<String, Object> reply =
+                GateMethods.approve(approval(waiting), waiting.context(), PERSON);
 
         assertThat(reply)
                 .containsEntry("forwarded", "t")
@@ -197,9 +220,13 @@ class GateRejectThreadsTest {
     void anApprovalWhoseEndWasKeptHasNoEndUnkeptInItsReply() throws Exception {
         final Waiting waiting = waiting();
 
-        final Map<String, Object> reply = GateMethods.approve(approval(waiting), waiting.context());
+        final Map<String, Object> reply =
+                GateMethods.approve(approval(waiting), waiting.context(), PERSON);
 
         assertThat(reply).containsOnlyKeys("forwarded", "branch");
+        assertThat(byOf(waiting, "approved"))
+                .as("the approval names its caller, by the owner's login")
+                .containsExactly("person");
         assertThat(ends(waiting).read(RECORDED).orElseThrow().end())
                 .as("the end was kept")
                 .isEqualTo(PushEnd.End.APPROVED);

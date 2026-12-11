@@ -29,7 +29,8 @@ class ClearanceJournalTest {
                 "tcp",
                 destination + ":443",
                 verdict,
-                source);
+                source,
+                null);
     }
 
     @Test

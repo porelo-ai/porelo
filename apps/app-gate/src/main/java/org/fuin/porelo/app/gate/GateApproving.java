@@ -6,6 +6,7 @@ import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.gate.GitGate;
+import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -41,8 +42,9 @@ public final class GateApproving {
          * @param project The project.
          * @param name The push.
          * @param detail What the log says of it.
+         * @param by Who approved it.
          */
-        void recorded(String project, String name, String detail);
+        void recorded(String project, String name, String detail, Caller by);
 
         /**
          * Keeps how the push ended for its task.
@@ -68,6 +70,7 @@ public final class GateApproving {
      * @param commit The full commit the person reviewed; nothing else goes.
      * @param signed Whether it is signed on the way.
      * @param through How the event log names where it came from, a {@link GateCaller} name.
+     * @param by Who approved it, as the event log names them.
      */
     public record Request(
             String project,
@@ -76,7 +79,8 @@ public final class GateApproving {
             String branch,
             String commit,
             boolean signed,
-            String through) {
+            String through,
+            Caller by) {
 
         /** Checks what the record holds. */
         public Request {
@@ -86,6 +90,7 @@ public final class GateApproving {
             Objects.requireNonNull(branch, "branch");
             Objects.requireNonNull(commit, "commit");
             Objects.requireNonNull(through, "through");
+            Objects.requireNonNull(by, "by");
         }
     }
 
@@ -126,8 +131,11 @@ public final class GateApproving {
 
                     @Override
                     public void recorded(
-                            final String project, final String name, final String detail) {
-                        EventLog.record(context, EventLog.APPROVED, project, name, detail);
+                            final String project,
+                            final String name,
+                            final String detail,
+                            final Caller by) {
+                        EventLog.record(context, EventLog.APPROVED, project, name, detail, by);
                     }
 
                     @Override
@@ -165,7 +173,8 @@ public final class GateApproving {
                         + request.branch()
                         + ", reviewed at "
                         + request.commit()
-                        + request.through());
+                        + request.through(),
+                request.by());
         IOException unkept = null;
         try {
             parts.ended(

@@ -148,7 +148,8 @@ public class ClearanceJournal {
                     String.valueOf(fields.get("protocol")),
                     String.valueOf(fields.get("shown")),
                     Verdict.valueOf(verdict.toUpperCase(java.util.Locale.ROOT)),
-                    String.valueOf(fields.get("source")));
+                    String.valueOf(fields.get("source")),
+                    null);
         } catch (RuntimeException ex) {
             return null;
         }

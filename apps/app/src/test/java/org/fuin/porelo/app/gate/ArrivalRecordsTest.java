@@ -35,9 +35,10 @@ class ArrivalRecordsTest {
 
         assertThat(recorded)
                 .containsExactly(
-                        "arrived|demo|porelo-demo-fix|a1..b2 arrived 2026-10-31T03:00:00Z: accepted",
+                        "arrived|demo|porelo-demo-fix|a1..b2 arrived 2026-10-31T03:00:00Z: accepted"
+                                + "|task demo/porelo-demo-fix",
                         "arrived|demo|porelo-demo-fix|b2..c3 arrived 2026-10-31T03:00:00Z: refused,"
-                                + " commit c3 is not signed");
+                                + " commit c3 is not signed|task demo/porelo-demo-fix");
     }
 
     @Test
@@ -51,7 +52,7 @@ class ArrivalRecordsTest {
         assertThat(recorded)
                 .containsExactly(
                         "arrived|demo|porelo-demo-fix|a1..b2 arrived 2026-10-31T03:00:00Z:"
-                                + " accepted, unsigned");
+                                + " accepted, unsigned|task demo/porelo-demo-fix");
     }
 
     @Test
@@ -108,7 +109,21 @@ class ArrivalRecordsTest {
         return java.util.Map.of("kind", kind, "project", project, "task", task, "detail", detail);
     }
 
-    private void record(String kind, String project, String task, String detail) {
-        recorded.add(kind + "|" + project + "|" + task + "|" + detail);
+    private void record(
+            String kind,
+            String project,
+            String task,
+            String detail,
+            org.fuin.porelo.wire.varlink.Caller by) {
+        recorded.add(
+                kind
+                        + "|"
+                        + project
+                        + "|"
+                        + task
+                        + "|"
+                        + detail
+                        + "|"
+                        + org.fuin.porelo.app.base.EventLog.by(by));
     }
 }

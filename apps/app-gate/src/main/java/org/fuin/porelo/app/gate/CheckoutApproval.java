@@ -22,6 +22,7 @@ import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.LocalRepository;
 import org.fuin.porelo.gate.PendingPush;
+import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -78,17 +79,25 @@ final class CheckoutApproval {
 
     private final PrintWriter err;
 
+    private final Caller by;
+
     /**
      * Constructor.
      *
      * @param context The machine.
      * @param out Where what comes is shown.
      * @param err Where a refusal goes.
+     * @param by Who brings the work back, as the event log names them.
      */
-    CheckoutApproval(final PoreloContext context, final PrintWriter out, final PrintWriter err) {
+    CheckoutApproval(
+            final PoreloContext context,
+            final PrintWriter out,
+            final PrintWriter err,
+            final Caller by) {
         this.context = context;
         this.out = out;
         this.err = err;
+        this.by = by;
     }
 
     /**
@@ -194,7 +203,8 @@ final class CheckoutApproval {
                     EventLog.APPROVED,
                     gateProject == null ? "" : gateProject.name(),
                     chosen.name(),
-                    "brought into " + top + " as " + branch + " at " + captured.commit());
+                    "brought into " + top + " as " + branch + " at " + captured.commit(),
+                    by);
         } catch (GateException.MovedSinceReview ex) {
             return refuse(UNBOUND, String.valueOf(ex.getMessage()));
         } catch (GateException ex) {
