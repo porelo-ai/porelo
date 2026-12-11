@@ -68,10 +68,12 @@ Feature: A task starts only after a probe from inside shows its network block ho
         And a script runs:
             """
             porelo doctor | grep -E '^network block '
-            podman ps -a --format '{{.Names}}' | grep -q '^porelo-doctor-' && echo "a throwaway task was left" || echo "no throwaway task was left"
+            # The name is put together, so this script's own command line never matches it.
+            p="porelo-""doctor-"
+            podman ps -a --format '{{.Names}}' | grep -q "^$p" && echo "a throwaway task was left" || echo "no throwaway task was left"
             # Its helpers - conmon, the supervisor hook's processes, its resolver - name it or its files.
-            ps -u "$(id -u)" -o args= | grep -q '[p]orelo-doctor-' && echo "a helper of the throwaway task was left" || echo "no helper of the throwaway task was left"
-            ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo" 2>/dev/null | grep -q '^porelo-doctor-' && echo "its files were left" || echo "no files of it were left"
+            ps -u "$(id -u)" -o args= | grep -q -- "[p]${p#p}" && echo "a helper of the throwaway task was left" || echo "no helper of the throwaway task was left"
+            ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo" 2>/dev/null | grep -q "^$p" && echo "its files were left" || echo "no files of it were left"
             """
         Then its output has a line matching "network block +held in a throwaway task from .*"
         And its output contains "no throwaway task was left"

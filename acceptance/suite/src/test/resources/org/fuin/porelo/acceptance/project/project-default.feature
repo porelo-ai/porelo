@@ -39,7 +39,10 @@ Feature: Work starts without a project, in the project every machine has
 
     @first-start-answers
     Scenario: a repository removed from 'default' leaves no allowance behind for one added later under its name
-        Given a script runs:
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a script runs:
             """
             set -eu
             base=~/default-forget-probe
@@ -58,18 +61,18 @@ Feature: Work starts without a project, in the project every machine has
             """
         Then it exits zero
         Given a terminal on the machine
-        When I run "cd ~/default-forget-probe/shop && porelo task start probe --agent stub --detach --clearance deny --notes"
+        When I run "cd ~/default-forget-probe/shop && porelo task start probe --agent stub --detach --clearance deny --notes; echo start-ended-$?"
         Then the terminal shows "[y/N]"
         When I type "y"
         Then the terminal shows "'default'"
+        # The start goes on probing its network block; the task is removed once it ended.
+        And within 300 seconds the terminal shows "start-ended-"
         When a script runs:
             """
             cd ~/default-forget-probe/shop
             porelo task start second --agent stub --no-input --dry-run > "$HOME/default-forget-probe/before.out" 2>&1 || true
             grep -c 'not allowed on this machine yet' "$HOME/default-forget-probe/before.out" | sed 's/^/asked before removal: /'
-            # The start in the terminal may still be probing its network block, and a removal is
-            # refused until it ends, so the removal is tried again.
-            for i in $(seq 120); do porelo task remove porelo-default_probe --force > /dev/null 2>&1 && break; sleep 2; done
+            porelo task remove porelo-default_probe --force > /dev/null 2>&1
             porelo project default remove shop
             ls "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/default/allowed/" 2>/dev/null | grep -c '^shop.json$' | sed 's/^/allowance left: /'
             """

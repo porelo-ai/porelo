@@ -120,7 +120,7 @@ class HostFollowPeopleTest {
                 .noneMatch(a -> a.contains("userdel") && a.contains("bob"))
                 .noneMatch(a -> a.contains("start") && a.contains(manager))
                 .noneMatch(a -> a.contains("--all") && a.contains("bob"))
-                .noneMatch(a -> a.contains("disable-linger") && a.contains("bob"));
+                .noneMatch(a -> a.contains("enable-linger") && a.contains("bob"));
         assertThat(f.accounts).as("the purge is tried again later").containsKey("bob");
         assertThat(f.read("/etc/porelo-host/people/bob.conf"))
                 .as("the record stays, pending and due")
