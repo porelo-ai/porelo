@@ -149,55 +149,20 @@ public final class ClearanceWiring {
         }
 
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
-        final java.nio.file.Path events = state.resolve(org.fuin.porelo.wire.ReaderEvents.FILE);
-
         final java.util.List<String> command =
                 watcherCommand(context, project.name(), task, pid.get(), container, mode);
         try {
-            // Left by an earlier run of the same task: waiting for it to appear would return at
-            // once.
-            java.nio.file.Files.deleteIfExists(state.resolve("clearance.sock"));
-        } catch (java.io.IOException ex) {
-            // The watcher unlinks it itself before binding; only the wait below is less exact.
-        }
-
-        try {
-            final Process watcher =
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
-                                            "porelo " + container + " watcher", command))
-                            .redirectErrorStream(true)
-                            .redirectOutput(RunLog.into(state.resolve("clearance.log")))
-                            .start();
-            // The container pid in here belongs to this run; a resume replaces it with the new one.
-            recorder.record("watcher", command, java.util.Map.of(), TaskHelpers.AFTER);
-            // Returned only once it listens: it follows the event log from where it starts, so a
-            // connection the agent makes before then is dropped and never seen - measured, when the
-            // watcher's start began to go through the user manager and took a round trip longer.
-            // Its pid as the gate's and the relay's, from its start: it records it once it
-            // listens, and one that never does is found by nothing that cleans up by the pid files.
-            final org.fuin.porelo.wire.LimitFactors limits = context.limits();
-            final long recorded =
-                    org.fuin.porelo.wire.HelperPid.deadline(
-                            limits.machines(GateWiring.HELPER_PATIENCE));
-            if (!listening(
-                            state.resolve("clearance.sock"),
-                            limits.machines(WATCHER_PATIENCE),
-                            limits.polling(LOOK),
-                            watcher::isAlive)
-                    || org.fuin.porelo.wire.HelperPid.await(
-                                    state.resolve("watcher.pid"), recorded, limits)
-                            .isEmpty()) {
-                // Ended here, by its own handle, and the start fails: a watcher that never
-                // listened left the task with nobody to ask about a blocked connection, and ran on.
-                org.fuin.porelo.wire.HelperPid.end(
-                        watcher.toHandle(), limits.machines(GateWiring.HELPER_GRACE), limits);
-                err.println(
-                        "porelo: the clearance watcher did not come up; see "
-                                + state.resolve("clearance.log"));
-                err.flush();
-                return false;
-            }
+            // Under the lock a change of a running task's mode holds, so a start and a change
+            // never stop or record each other's watcher. Inside the state directory only.
+            org.fuin.porelo.app.base.FileLocks.holdingInside(
+                    state.resolve(LOCK),
+                    () -> {
+                        startWatcher(context, container, command);
+                        // The container pid in here belongs to this run; a resume replaces it with
+                        // the new one.
+                        recorder.record("watcher", command, java.util.Map.of(), TaskHelpers.AFTER);
+                        return Boolean.TRUE;
+                    });
             out.println("clearance " + mode + ", log at " + state.resolve("clearance.log"));
             out.flush();
             return true;
@@ -208,6 +173,58 @@ public final class ClearanceWiring {
             err.flush();
             return false;
         }
+    }
+
+    /** The lock in a task's state directory that orders a start and every change of its mode. */
+    static final String LOCK = "clearance.lock";
+
+    /**
+     * Starts one watcher and waits for its socket and verified pid record. A failed start ends the
+     * process by its own handle, including when it never recorded its pid.
+     *
+     * @return The watcher, as its own pid record names and verifies it.
+     * @throws java.io.IOException It could not be started, or did not come up.
+     */
+    static ProcessHandle startWatcher(
+            PoreloContext context, String container, java.util.List<String> command)
+            throws java.io.IOException {
+        final java.nio.file.Path state = context.paths().tasks().containerState(container);
+        // Neither marker from a previous watcher says the new one came up.
+        java.nio.file.Files.deleteIfExists(state.resolve("clearance.sock"));
+        java.nio.file.Files.deleteIfExists(state.resolve("watcher.pid"));
+        final Process watcher =
+                new ProcessBuilder(
+                                org.fuin.porelo.core.process.Scope.around(
+                                        "porelo " + container + " watcher", command))
+                        .redirectErrorStream(true)
+                        .redirectOutput(RunLog.into(state.resolve("clearance.log")))
+                        .start();
+        // A connection made before it listens is dropped without the watcher seeing it. Its pid
+        // record also has to be there before anything that cleans up by pid files can find it.
+        final org.fuin.porelo.wire.LimitFactors limits = context.limits();
+        final long recorded =
+                org.fuin.porelo.wire.HelperPid.deadline(
+                        limits.machines(GateWiring.HELPER_PATIENCE));
+        final java.util.Optional<ProcessHandle> up =
+                listening(
+                                state.resolve("clearance.sock"),
+                                limits.machines(WATCHER_PATIENCE),
+                                limits.polling(LOOK),
+                                watcher::isAlive)
+                        ? org.fuin.porelo.wire.HelperPid.await(
+                                state.resolve("watcher.pid"), recorded, limits)
+                        : java.util.Optional.empty();
+        if (up.isEmpty()) {
+            final boolean ended =
+                    org.fuin.porelo.wire.HelperPid.end(
+                            watcher.toHandle(), limits.machines(GateWiring.HELPER_GRACE), limits);
+            throw new java.io.IOException(
+                    "the clearance watcher did not come up"
+                            + (ended ? "" : " and did not end")
+                            + "; see "
+                            + state.resolve("clearance.log"));
+        }
+        return up.get();
     }
 
     /** How long a start waits for its watcher to listen. */

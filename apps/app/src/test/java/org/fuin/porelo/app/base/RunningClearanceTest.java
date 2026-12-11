@@ -1,21 +1,34 @@
 package org.fuin.porelo.app.base;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.app.HelperStandIn;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.task.ClearanceWiring;
 import org.fuin.porelo.app.task.RunningClearance;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.HelperPid;
+import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.Sidecar;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests for changing enforcement on a task that is already running.
@@ -32,13 +45,28 @@ class RunningClearanceTest {
     private static final org.fuin.porelo.wire.varlink.Caller.Owner OWNER =
             new org.fuin.porelo.wire.varlink.Caller.Owner("person");
 
-    private final FakeCommandRunner runner = new FakeCommandRunner();
+    private final FakeCommandRunner runner =
+            new FakeCommandRunner() {
+                @Override
+                public synchronized CommandResult run(Command command) {
+                    final CommandResult result = super.run(command);
+                    if ("kill".equals(command.arguments().getFirst())) {
+                        ProcessHandle.of(Long.parseLong(command.arguments().get(1)))
+                                .ifPresent(ProcessHandle::destroy);
+                    }
+                    return result;
+                }
+            };
 
     private final StringWriter out = new StringWriter();
 
     private static final String CONTAINER = "porelo-demo-shell-1";
 
     private PoreloContext context(Path dir) {
+        return context(dir, runner);
+    }
+
+    private PoreloContext context(Path dir, FakeCommandRunner commands) {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -49,8 +77,9 @@ class RunningClearanceTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0)
-                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+        return new PoreloContext(commands, new PoreloPaths(xdg, dir.resolve("bin")), command -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                .withLimits(LimitFactors.parse("machines=0.1,polling=0.1"));
     }
 
     /** A task that exists, with a profile and a sidecar, as a started one has. */
@@ -83,6 +112,367 @@ class RunningClearanceTest {
     private RunningClearance.Result set(Path dir, String mode, boolean dryRun) {
         return RunningClearance.set(
                 context(dir), CONTAINER, mode, dryRun, new PrintWriter(out, true), OWNER);
+    }
+
+    /** A resume and an event already present, so a failed change must preserve their contents. */
+    private static void recorded(PoreloContext context, Path state) throws Exception {
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "watcher",
+                                        ClearanceWiring.watcherCommand(
+                                                context, "demo", "shell-1", 123, CONTAINER,
+                                                "prompt"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(state);
+        EventLog.record(context, EventLog.CLEARANCE, "demo", CONTAINER, "initial mode", OWNER);
+    }
+
+    private static List<String> records(PoreloContext context, Path state) throws Exception {
+        return List.of(
+                Files.readString(state.resolve(TaskProfile.FILE)),
+                Files.readString(state.resolve(TaskHelpers.FILE)),
+                Files.readString(context.paths().eventLog()));
+    }
+
+    /** A sleep-based watcher that records its mode as well as the usual helper identity. */
+    private static Path watcher(Path directory, boolean listens, boolean recordsItsPid)
+            throws Exception {
+        return watcher(directory, listens, recordsItsPid, "");
+    }
+
+    /** The same watcher, which ends at once, never listening, in the one mode given. */
+    private static Path watcher(
+            Path directory, boolean listens, boolean recordsItsPid, String failsIn)
+            throws Exception {
+        Files.createDirectories(directory);
+        final Path program = directory.resolve("porelo");
+        Files.writeString(
+                program,
+                """
+                #!/bin/sh
+                directory=$(dirname "$0")
+                mode=prompt
+                for argument; do
+                  [ "$argument" = --allow-all ] && mode=allow
+                  [ "$argument" = --deny-all ] && mode=deny
+                done
+                printf '%s' "$mode" > "$directory/mode-$$"
+                """
+                        + (failsIn.isEmpty() ? "" : "[ \"$mode\" = " + failsIn + " ] && exit 1\n")
+                        + (listens
+                                ? OwnPorelo.watcher(
+                                        HelperStandIn.registry(directory), recordsItsPid)
+                                : HelperStandIn.lines(
+                                        HelperStandIn.registry(directory), recordsItsPid)));
+        Files.setPosixFilePermissions(
+                program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        return program;
+    }
+
+    private static List<ProcessHandle> runningWatchers(Path directory) throws Exception {
+        try (var files = Files.list(HelperStandIn.registry(directory))) {
+            return files.map(HelperPid::verified)
+                    .flatMap(java.util.Optional::stream)
+                    .filter(ProcessHandle::isAlive)
+                    .toList();
+        }
+    }
+
+    @Test
+    void aWatcherThatIgnoresItsSignalIsKilledAfterTheGrace(@TempDir Path dir) throws Exception {
+        final Path state = task(dir, "prompt");
+        // This runner acknowledges kill without ending the process, and the process ignores the
+        // signal besides: only the kill after the grace ends it.
+        final FakeCommandRunner commands = new FakeCommandRunner();
+        commands.answering("{{.State.Pid}}", "123");
+        final PoreloContext context = context(dir, commands);
+        recorded(context, state);
+        final Process old = new ProcessBuilder("sh", "-c", "trap '' TERM; exec sleep 120").start();
+        try {
+            // Signalled only once it ignores the signal: until the trap ran, it would end by it.
+            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!old.toHandle().info().command().orElse("").endsWith("sleep")
+                    && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
+            HelperPid.record(state.resolve("watcher.pid"), old.toHandle());
+
+            final var result =
+                    RunningClearance.set(
+                            context, CONTAINER, "off", false, new PrintWriter(out, true), OWNER);
+
+            assertThat(result.outcome())
+                    .as(result.detail())
+                    .isEqualTo(RunningClearance.Outcome.CHANGED);
+            assertThat(old.isAlive()).as("killed once the grace ran out").isFalse();
+            assertThat(state.resolve("watcher.pid")).doesNotExist();
+            assertThat(java.util.Objects.requireNonNull(TaskProfile.readFrom(state)).clearance())
+                    .isEqualTo("off");
+        } finally {
+            old.destroyForcibly().waitFor();
+        }
+    }
+
+    @Test
+    void aFailedChangeStartsTheOldModeAgainSoARetryOfItFindsItsWatcher(@TempDir Path dir)
+            throws Exception {
+        final Path state = task(dir, "prompt");
+        final PoreloContext context = context(dir);
+        runner.answering("{{.State.Pid}}", "123");
+        recorded(context, state);
+        final List<String> before = records(context, state);
+        final Path directory = dir.resolve("helpers");
+        final String own = System.getProperty(PoreloBinary.NAMED);
+        // A watcher in allow mode never comes up; one in prompt mode does.
+        System.setProperty(PoreloBinary.NAMED, watcher(directory, true, true, "allow").toString());
+        try {
+            final var failed = set(dir, "allow", false);
+
+            assertThat(failed.outcome()).isEqualTo(RunningClearance.Outcome.FAILED);
+            assertThat(failed.detail())
+                    .contains("watcher did not come up")
+                    .contains("runs in prompt mode again");
+            assertThat(records(context, state)).isEqualTo(before);
+
+            assertThat(set(dir, "prompt", false).outcome())
+                    .isEqualTo(RunningClearance.Outcome.UNCHANGED);
+            final var live = runningWatchers(directory);
+            assertThat(live).as("the old mode's watcher runs again").hasSize(1);
+            assertThat(HelperPid.verified(state.resolve("watcher.pid"))).contains(live.getFirst());
+            assertThat(Files.readString(directory.resolve("mode-" + live.getFirst().pid())))
+                    .isEqualTo("prompt");
+        } finally {
+            System.setProperty(PoreloBinary.NAMED, own);
+            HelperStandIn.stop(directory);
+        }
+    }
+
+    @Test
+    void aTaskRemovedWhileAChangeWaitsForItsLockIsNotMadeAgain(@TempDir Path dir) throws Exception {
+        final Path state = task(dir, "prompt");
+        runner.answering("{{.State.Pid}}", "123");
+        final CountDownLatch started = new CountDownLatch(1);
+        try (var threads = Executors.newSingleThreadExecutor()) {
+            final var pending =
+                    FileLocks.holding(
+                            state.resolve("clearance.lock"),
+                            () -> {
+                                final var change =
+                                        threads.submit(
+                                                () -> {
+                                                    started.countDown();
+                                                    return set(dir, "off", false);
+                                                });
+                                try {
+                                    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                    throw new java.io.IOException(
+                                            "the waiting change was interrupted", ex);
+                                }
+                                assertThatThrownBy(() -> change.get(100, TimeUnit.MILLISECONDS))
+                                        .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                                // Removed while the change waits, as a task's removal does.
+                                try (var files = Files.walk(state)) {
+                                    for (final Path each :
+                                            files.sorted(java.util.Comparator.reverseOrder())
+                                                    .toList()) {
+                                        Files.delete(each);
+                                    }
+                                }
+                                return change;
+                            });
+
+            assertThat(pending.get(15, TimeUnit.SECONDS).outcome())
+                    .isEqualTo(RunningClearance.Outcome.NO_SUCH_TASK);
+            assertThat(state).as("the removed task is not made again").doesNotExist();
+        }
+    }
+
+    @ParameterizedTest(name = "listens={0}, recordsItsPid={1}")
+    @CsvSource({"false, true", "true, false"})
+    void aWatcherThatDoesNotComeUpRecordsNothingAndIsEnded(
+            boolean listens, boolean recordsItsPid, @TempDir Path dir) throws Exception {
+        final Path state = task(dir, "prompt");
+        final PoreloContext context = context(dir);
+        runner.answering("{{.State.Pid}}", "123");
+        recorded(context, state);
+        final List<String> before = records(context, state);
+        // Neither a socket nor a pid file left by an earlier watcher proves the new one came up.
+        Files.createFile(state.resolve("clearance.sock"));
+        Files.writeString(state.resolve("watcher.pid"), "not a process identity");
+        final Path directory = dir.resolve("helpers");
+        final String own = System.getProperty(PoreloBinary.NAMED);
+        System.setProperty(
+                PoreloBinary.NAMED, watcher(directory, listens, recordsItsPid).toString());
+        try {
+            final var result = set(dir, "allow", false);
+
+            assertThat(result.outcome()).isEqualTo(RunningClearance.Outcome.FAILED);
+            assertThat(result.detail())
+                    .contains("watcher did not come up")
+                    .as("the old mode's watcher is tried again, and fails the same way here")
+                    .contains("no watcher could be started in prompt mode again");
+            assertThat(records(context, state)).isEqualTo(before);
+            assertThat(HelperStandIn.started(directory)).isEqualTo(2);
+            assertThat(runningWatchers(directory)).isEmpty();
+        } finally {
+            System.setProperty(PoreloBinary.NAMED, own);
+            HelperStandIn.stop(directory);
+        }
+    }
+
+    @Test
+    void racingChangesLeaveOneWatcherInTheRecordedMode(@TempDir Path dir) throws Exception {
+        runner.answering("{{.State.Pid}}", "123");
+        final String own = System.getProperty(PoreloBinary.NAMED);
+        try {
+            for (int attempt = 0; attempt < 20; attempt++) {
+                final Path iteration = dir.resolve("attempt-" + attempt);
+                final Path state = task(iteration, "prompt");
+                final Path directory = iteration.resolve("helpers");
+                System.setProperty(PoreloBinary.NAMED, watcher(directory, true, true).toString());
+                final PoreloContext context = context(iteration);
+                final CountDownLatch ready = new CountDownLatch(2);
+                final CountDownLatch start = new CountDownLatch(1);
+                try (var threads = Executors.newFixedThreadPool(2)) {
+                    final var allow =
+                            threads.submit(() -> changeTogether(context, "allow", ready, start));
+                    final var deny =
+                            threads.submit(() -> changeTogether(context, "deny", ready, start));
+                    assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+                    start.countDown();
+                    final var allowed = allow.get(15, TimeUnit.SECONDS);
+                    final var denied = deny.get(15, TimeUnit.SECONDS);
+
+                    assertThat(allowed.outcome()).isEqualTo(RunningClearance.Outcome.CHANGED);
+                    assertThat(denied.outcome()).isEqualTo(RunningClearance.Outcome.CHANGED);
+                    final String last;
+                    if ("prompt".equals(allowed.was())) {
+                        assertThat(denied.was()).isEqualTo("allow");
+                        last = "deny";
+                    } else {
+                        assertThat(denied.was()).isEqualTo("prompt");
+                        assertThat(allowed.was()).isEqualTo("deny");
+                        last = "allow";
+                    }
+                    final var live = runningWatchers(directory);
+                    assertThat(live).as("attempt %s leaves one watcher", attempt).hasSize(1);
+                    final ProcessHandle survivor = live.getFirst();
+                    assertThat(HelperPid.verified(state.resolve("watcher.pid"))).contains(survivor);
+                    assertThat(Files.readString(directory.resolve("mode-" + survivor.pid())))
+                            .isEqualTo(last);
+                    assertThat(
+                                    java.util.Objects.requireNonNull(TaskProfile.readFrom(state))
+                                            .clearance())
+                            .isEqualTo(last);
+                    assertThat(TaskHelpers.readFrom(state).helpers())
+                            .singleElement()
+                            .satisfies(
+                                    helper ->
+                                            assertThat(helper.command())
+                                                    .contains("--" + last + "-all"));
+                    assertThat(HelperStandIn.started(directory)).isEqualTo(2);
+                } finally {
+                    start.countDown();
+                    HelperStandIn.stop(directory);
+                }
+            }
+        } finally {
+            System.setProperty(PoreloBinary.NAMED, own);
+        }
+    }
+
+    private static RunningClearance.Result changeTogether(
+            PoreloContext context, String mode, CountDownLatch ready, CountDownLatch start)
+            throws InterruptedException {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("the concurrent changes were not released");
+        }
+        return RunningClearance.set(
+                context, CONTAINER, mode, false, new PrintWriter(new StringWriter()), OWNER);
+    }
+
+    @Test
+    void aChangeWaitsForTheTaskLockAndReadsTheModeAgain(@TempDir Path dir) throws Exception {
+        final Path state = task(dir, "prompt");
+        runner.answering("{{.State.Pid}}", "123");
+        final CountDownLatch started = new CountDownLatch(1);
+        try (var threads = Executors.newSingleThreadExecutor()) {
+            final var pending =
+                    FileLocks.holding(
+                            state.resolve("clearance.lock"),
+                            () -> {
+                                final var change =
+                                        threads.submit(
+                                                () -> {
+                                                    started.countDown();
+                                                    return set(dir, "allow", false);
+                                                });
+                                try {
+                                    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                    throw new java.io.IOException(
+                                            "the waiting change was interrupted", ex);
+                                }
+                                assertThatThrownBy(() -> change.get(100, TimeUnit.MILLISECONDS))
+                                        .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                                java.util.Objects.requireNonNull(TaskProfile.readFrom(state))
+                                        .withClearance("allow")
+                                        .writeTo(state);
+                                return change;
+                            });
+
+            assertThat(pending.get(15, TimeUnit.SECONDS).outcome())
+                    .isEqualTo(RunningClearance.Outcome.UNCHANGED);
+            assertThat(state.resolve("clearance.log")).doesNotExist();
+            assertThat(context(dir).paths().eventLog()).doesNotExist();
+        }
+    }
+
+    @Test
+    void aChangeWaitsForAResumeOfTheTask(@TempDir Path dir) throws Exception {
+        final Path state = task(dir, "prompt");
+        runner.answering("{{.State.Pid}}", "123");
+        final String before = Files.readString(state.resolve(TaskProfile.FILE));
+        final CountDownLatch started = new CountDownLatch(1);
+        try (var threads = Executors.newSingleThreadExecutor()) {
+            // Held as a resume holds it, while it restarts the watcher from its record.
+            final var pending =
+                    FileLocks.holding(
+                            state.resolveSibling(CONTAINER + ".resume.lock"),
+                            () -> {
+                                final var change =
+                                        threads.submit(
+                                                () -> {
+                                                    started.countDown();
+                                                    return set(dir, "off", false);
+                                                });
+                                try {
+                                    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                    throw new java.io.IOException(
+                                            "the waiting change was interrupted", ex);
+                                }
+                                assertThatThrownBy(() -> change.get(200, TimeUnit.MILLISECONDS))
+                                        .as("a change waits while a resume holds its lock")
+                                        .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                                assertThat(Files.readString(state.resolve(TaskProfile.FILE)))
+                                        .as("nothing recorded while the resume runs")
+                                        .isEqualTo(before);
+                                return change;
+                            });
+
+            assertThat(pending.get(15, TimeUnit.SECONDS).outcome())
+                    .isEqualTo(RunningClearance.Outcome.CHANGED);
+            assertThat(java.util.Objects.requireNonNull(TaskProfile.readFrom(state)).clearance())
+                    .isEqualTo("off");
+        }
     }
 
     @Test
@@ -147,6 +537,10 @@ class RunningClearanceTest {
                                                     "kill", String.valueOf(watcher.pid())));
             assertThat(TaskHelpers.readFrom(state).helpers()).isEmpty();
             assertThat(TaskProfile.readFrom(state).clearance()).isEqualTo("off");
+            assertThat(watcher.isAlive())
+                    .as("a signalled watcher has ended before success")
+                    .isFalse();
+            assertThat(state.resolve("watcher.pid")).doesNotExist();
         } finally {
             watcher.destroyForcibly().waitFor();
         }
@@ -166,6 +560,7 @@ class RunningClearanceTest {
 
             assertThat(result.outcome()).isEqualTo(RunningClearance.Outcome.PREVIEWED);
             assertThat(state.resolve("watcher.pid")).exists();
+            assertThat(state.resolve("clearance.lock")).doesNotExist();
             assertThat(TaskProfile.readFrom(state).clearance()).isEqualTo("prompt");
             assertThat(runner.invocations())
                     .noneSatisfy(command -> assertThat(command.arguments()).contains("kill"));

@@ -1,0 +1,2 @@
+title: A running task's clearance mode changes under the task's lock, so two changes, or a change and a resume, never leave two watchers or none, and a failed change brings the old mode back
+type: fixed

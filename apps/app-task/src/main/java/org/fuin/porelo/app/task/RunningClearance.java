@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import org.fuin.porelo.app.base.EventLog;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.base.TaskIdentities;
@@ -78,38 +79,69 @@ public final class RunningClearance {
         throw new UnsupportedOperationException("Utility class");
     }
 
+    /** Whether the old watcher was absent or ended. */
+    private enum WatcherStop {
+        NONE,
+        ENDED
+    }
+
+    /** The watcher's pid record in a task's state directory. */
+    private static final String PID_FILE = "watcher.pid";
+
     /**
      * Stops the watcher a task has, if it has one.
      *
      * @param context The machine.
      * @param container The task.
-     * @return Whether one was stopped.
+     * @return Whether there was no watcher or it ended.
+     * @throws java.io.IOException Reading or removing the pid file failed, or the watcher still
+     *     runs after it was signalled and then killed; the exception names its pid.
      */
-    private static boolean stopWatcher(PoreloContext context, String container) {
-        final Path pidFile =
-                context.paths().tasks().containerState(container).resolve("watcher.pid");
+    private static WatcherStop stopWatcher(PoreloContext context, String container)
+            throws java.io.IOException {
+        final Path pidFile = context.paths().tasks().containerState(container).resolve(PID_FILE);
         if (!Files.isRegularFile(pidFile)) {
-            return false;
+            return WatcherStop.NONE;
         }
-        try {
-            // Verified first: the record has to still name the watcher. An id alone is reused, and
-            // 'kill' does not ask whether the process it is given is the one that was meant.
-            final java.util.Optional<ProcessHandle> watcher =
-                    org.fuin.porelo.wire.HelperPid.verified(pidFile);
+        // Verified first: the record has to still name the watcher. An id alone is reused, and
+        // 'kill' does not ask whether the process it is given is the one that was meant.
+        final java.util.Optional<ProcessHandle> watcher =
+                org.fuin.porelo.wire.HelperPid.verified(pidFile);
+        if (watcher.isEmpty()) {
+            // A record that cannot be verified stays as it is: it names nothing this may signal,
+            // and whether a watcher still runs behind it is a known limit, not guessed at here.
+            return WatcherStop.NONE;
+        }
+        if (!watcher.get().isAlive()) {
             Files.deleteIfExists(pidFile);
-            if (watcher.isEmpty()) {
-                return false;
-            }
-            // Through the runner rather than ProcessHandle: the watcher is a child of whatever
-            // started the task, which is not this process when the daemon is asked.
-            context.runner()
-                    .run(
-                            org.fuin.porelo.core.process.Command.of(
-                                    List.of("kill", String.valueOf(watcher.get().pid()))));
-            return true;
-        } catch (java.io.IOException | RuntimeException ex) {
-            return false;
+            return WatcherStop.NONE;
         }
+        // Through the runner rather than ProcessHandle: the watcher is a child of whatever
+        // started the task, which is not this process when the daemon is asked.
+        context.runner()
+                .run(
+                        org.fuin.porelo.core.process.Command.of(
+                                List.of("kill", String.valueOf(watcher.get().pid()))));
+        final java.time.Duration grace = context.limits().machines(GateWiring.HELPER_GRACE);
+        try {
+            watcher.get().onExit().get(grace.toNanos(), java.util.concurrent.TimeUnit.NANOSECONDS);
+        } catch (java.util.concurrent.TimeoutException
+                | java.util.concurrent.ExecutionException ex) {
+            // The handle is checked below even when the wait could not observe its exit.
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        // One that ignored the signal is killed by its verified handle, with whatever it started.
+        if (watcher.get().isAlive()
+                && !org.fuin.porelo.wire.HelperPid.end(watcher.get(), grace, context.limits())) {
+            // Its record is kept, so another attempt can still find the watcher that did not end.
+            throw new java.io.IOException(
+                    "the clearance watcher "
+                            + watcher.get().pid()
+                            + " did not end, not even when killed");
+        }
+        Files.deleteIfExists(pidFile);
+        return WatcherStop.ENDED;
     }
 
     /**
@@ -145,6 +177,40 @@ public final class RunningClearance {
         if (!Files.isDirectory(state)) {
             return new Result(Outcome.NO_SUCH_TASK, "", "", "nothing here knows " + container);
         }
+        if (dryRun) {
+            return change(context, container, state, mode, true, out, by);
+        }
+        try {
+            // Both the terminal and daemon enter here. Read the profile under the lock as well:
+            // a change that waited must compare against what its predecessor recorded. Inside the
+            // state directory only: a task removed meanwhile is not made again by its lock.
+            // The resume's lock first, as everywhere: a resume restarts the watcher from its
+            // record, and one overlapping a change started the watcher the change had just
+            // stopped, or recorded a mode the change had just replaced.
+            return FileLocks.holdingInside(
+                    TaskResumer.lockOf(state, container),
+                    () ->
+                            FileLocks.holdingInside(
+                                    state.resolve(ClearanceWiring.LOCK),
+                                    () -> change(context, container, state, mode, false, out, by)));
+        } catch (java.nio.file.NoSuchFileException ex) {
+            out.flush();
+            return new Result(Outcome.NO_SUCH_TASK, "", "", "nothing here knows " + container);
+        } catch (java.io.IOException | RuntimeException ex) {
+            out.flush();
+            return new Result(Outcome.FAILED, "", "", String.valueOf(ex.getMessage()));
+        }
+    }
+
+    /** Checks and changes one mode; a real change holds the task's lock throughout. */
+    private static Result change(
+            PoreloContext context,
+            String container,
+            Path state,
+            String mode,
+            boolean dryRun,
+            PrintWriter out,
+            Caller by) {
         final TaskProfile profile = TaskProfile.readFrom(state);
         if (profile == null) {
             // Changing it without a profile would mean inventing the rest of one, which would claim
@@ -185,13 +251,27 @@ public final class RunningClearance {
             return new Result(Outcome.PREVIEWED, was, mode, "");
         }
 
+        // Taken before anything changes, so a failed change can put them back as they were.
+        final java.util.Optional<String> helpersBefore;
+        final java.util.Optional<String> profileBefore;
         try {
-            if (stopWatcher(context, container)) {
+            helpersBefore = contentOf(state.resolve(TaskHelpers.FILE));
+            profileBefore = contentOf(state.resolve(TaskProfile.FILE));
+            final WatcherStop stopped = stopWatcher(context, container);
+            if (stopped == WatcherStop.ENDED) {
                 out.println(
                         "stopped   the watcher that was running in "
                                 + (was.isEmpty() ? "an unrecorded" : was)
                                 + " mode");
             }
+        } catch (java.io.IOException | RuntimeException ex) {
+            // Nothing changed yet: a watcher that did not end still runs in the old mode.
+            out.flush();
+            return new Result(Outcome.FAILED, was, "", String.valueOf(ex.getMessage()));
+        }
+
+        ProcessHandle started = null;
+        try {
             if ("off".equals(mode)) {
                 out.println(
                         "clearance off - nothing is asked and nothing is refused; the ruleset"
@@ -206,16 +286,13 @@ public final class RunningClearance {
                                 pid.get(),
                                 container,
                                 mode);
-                new ProcessBuilder(
-                                org.fuin.porelo.core.process.Scope.around(
-                                        "porelo " + container + " watcher", command))
-                        .redirectErrorStream(true)
-                        .redirectOutput(RunLog.into(state.resolve("clearance.log")))
-                        .start();
+                started = ClearanceWiring.startWatcher(context, container, command);
                 rememberWatcher(state, command);
                 out.println("clearance " + mode + ", log at " + state.resolve("clearance.log"));
             }
             profile.withClearance(mode).writeTo(state);
+            new TaskState(context).save(container);
+            // Last, so the event log names only a change that stood.
             EventLog.record(
                     context,
                     EventLog.CLEARANCE,
@@ -224,11 +301,103 @@ public final class RunningClearance {
                     "mode " + (was.isEmpty() ? "unrecorded" : was) + " to " + mode,
                     by);
             out.flush();
-            new TaskState(context).save(container);
             return new Result(Outcome.CHANGED, was, mode, "");
         } catch (java.io.IOException | RuntimeException ex) {
+            final String back =
+                    rollBack(
+                            context,
+                            container,
+                            state,
+                            was,
+                            pid,
+                            started,
+                            helpersBefore,
+                            profileBefore,
+                            sidecar.project(),
+                            found.identity().task());
             out.flush();
-            return new Result(Outcome.FAILED, was, "", String.valueOf(ex.getMessage()));
+            return new Result(Outcome.FAILED, was, "", String.valueOf(ex.getMessage()) + back);
+        }
+    }
+
+    /**
+     * Undoes a change that failed after the old watcher was stopped: ends a new watcher that is up
+     * but not recorded, puts the records back and starts a watcher in the old mode again, so a
+     * failed change never leaves the task with nobody to ask.
+     *
+     * @return What the roll-back did, as a clause to append to the failure.
+     */
+    private static String rollBack(
+            PoreloContext context,
+            String container,
+            Path state,
+            String was,
+            java.util.Optional<Long> pid,
+            @org.jspecify.annotations.Nullable ProcessHandle started,
+            java.util.Optional<String> helpersBefore,
+            java.util.Optional<String> profileBefore,
+            String project,
+            String task) {
+        final StringBuilder said = new StringBuilder();
+        if (started != null) {
+            // Ended by the handle its own pid record verified, never by an id alone.
+            final java.time.Duration grace = context.limits().machines(GateWiring.HELPER_GRACE);
+            if (org.fuin.porelo.wire.HelperPid.end(started, grace, context.limits())) {
+                try {
+                    Files.deleteIfExists(state.resolve(PID_FILE));
+                } catch (java.io.IOException ex) {
+                    // The next watcher's start removes it before it starts.
+                }
+            } else {
+                said.append("; the new watcher ").append(started.pid()).append(" did not end");
+            }
+        }
+        try {
+            putBack(state.resolve(TaskHelpers.FILE), helpersBefore);
+            putBack(state.resolve(TaskProfile.FILE), profileBefore);
+        } catch (java.io.IOException | RuntimeException ex) {
+            said.append("; its records could not be put back: ").append(ex.getMessage());
+        }
+        if (MODES.contains(was) && !"off".equals(was)) {
+            if (pid.isEmpty()) {
+                said.append("; no watcher was started in ")
+                        .append(was)
+                        .append(" mode again: the container reports no process");
+            } else {
+                try {
+                    ClearanceWiring.startWatcher(
+                            context,
+                            container,
+                            ClearanceWiring.watcherCommand(
+                                    context, project, task, pid.get(), container, was));
+                    said.append("; the watcher runs in ").append(was).append(" mode again");
+                } catch (java.io.IOException | RuntimeException ex) {
+                    said.append("; no watcher could be started in ")
+                            .append(was)
+                            .append(" mode again: ")
+                            .append(ex.getMessage());
+                }
+            }
+        }
+        new TaskState(context).save(container);
+        return said.toString();
+    }
+
+    private static java.util.Optional<String> contentOf(Path file) throws java.io.IOException {
+        try {
+            return java.util.Optional.of(
+                    Files.readString(file, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.nio.file.NoSuchFileException ex) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    private static void putBack(Path file, java.util.Optional<String> content)
+            throws java.io.IOException {
+        if (content.isPresent()) {
+            Files.writeString(file, content.get(), java.nio.charset.StandardCharsets.UTF_8);
+        } else {
+            Files.deleteIfExists(file);
         }
     }
 

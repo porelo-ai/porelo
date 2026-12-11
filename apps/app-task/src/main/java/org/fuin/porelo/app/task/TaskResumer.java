@@ -82,16 +82,24 @@ final class TaskResumer {
         // One resume of a task at a time, across the daemon and 'task attach': both passed the "is
         // it running" check, both started the helpers, and the second set overwrote the first's pid
         // files and was left running.
-        final Path lock =
-                context.paths()
-                        .tasks()
-                        .containerState(container)
-                        .resolveSibling(container + ".resume.lock");
+        final Path lock = lockOf(context.paths().tasks().containerState(container), container);
         try (var reservation = new TaskReservations(context).resume(container).orElse(null)) {
             return FileLocks.holding(lock, () -> resumeHeld(container));
         } catch (final java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
+    }
+
+    /**
+     * The lock one resume of a task holds, beside its state directory rather than in it. Taken
+     * before the task's clearance lock wherever both are held.
+     *
+     * @param state The task's state directory.
+     * @param container The task.
+     * @return The lock file.
+     */
+    static Path lockOf(final Path state, final String container) {
+        return state.resolveSibling(container + ".resume.lock");
     }
 
     private Resumed resumeHeld(String container) {
@@ -396,7 +404,7 @@ final class TaskResumer {
      */
     @Nullable SessionRefusal sessionRefused(final String container) {
         final Path state = context.paths().tasks().containerState(container);
-        final Path lock = state.resolveSibling(container + ".resume.lock");
+        final Path lock = lockOf(state, container);
         try (var reservation = new TaskReservations(context).resume(container).orElse(null)) {
             return FileLocks.holding(
                             lock,
