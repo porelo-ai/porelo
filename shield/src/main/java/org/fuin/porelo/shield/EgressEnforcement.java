@@ -3,7 +3,9 @@ package org.fuin.porelo.shield;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 
@@ -23,6 +25,14 @@ import org.fuin.porelo.runtime.container.TaskNetwork;
  * Enforced#verify}'s.
  */
 public interface EgressEnforcement {
+
+    /**
+     * Returns what this machine must have for this enforcement to work, so a machine check can say
+     * what is missing without knowing how the block is enforced.
+     *
+     * @return The requirements, in the order they are reported.
+     */
+    List<Requirement> requirements();
 
     /**
      * Writes what the runtime's hooks load into a task as it starts, before its container is made.
@@ -78,4 +88,44 @@ public interface EgressEnforcement {
      * @param resolver The resolver's configuration.
      */
     record Prepared(Path rules, Path resolver) {}
+
+    /** One thing an enforcement needs of the machine, with what fails without it. */
+    sealed interface Requirement {
+
+        /** When the thing is needed. */
+        enum Need {
+            /** For a task's block to load as its container starts. */
+            BLOCK,
+            /** To change a running task's block. */
+            CHANGE
+        }
+
+        /**
+         * Returns when it is needed.
+         *
+         * @return The need.
+         */
+        Need need();
+
+        /**
+         * A program the account runs by its name.
+         *
+         * @param need When it is needed.
+         * @param name What a machine check calls it.
+         * @param program How it is found: its name, run from the account's path.
+         * @param consequence What fails without it, said after "not installed, so".
+         */
+        record Program(Need need, String name, String program, String consequence)
+                implements Requirement {}
+
+        /**
+         * A resolver that fills the firewall's allow sets with the addresses it answers.
+         *
+         * @param need When it is needed.
+         * @param versionCommand The command that asks the resolver the hooks run what it was built
+         *     with.
+         */
+        record ResolverSets(Need need, Supplier<List<String>> versionCommand)
+                implements Requirement {}
+    }
 }

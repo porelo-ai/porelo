@@ -55,6 +55,15 @@ public final class RecordingEnforcement implements EgressEnforcement {
         this.states = states;
     }
 
+    /** What the enforcement requires of the machine. */
+    public List<Requirement> requirements = List.of();
+
+    @Override
+    public List<Requirement> requirements() {
+        calls.add("requirements");
+        return requirements;
+    }
+
     @Override
     public Prepared prepare(final Path state, final EgressRules rules) {
         calls.add("prepare " + state.getFileName());

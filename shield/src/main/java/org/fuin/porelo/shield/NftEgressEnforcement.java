@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
@@ -48,7 +49,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
 
     private final CommandRunner runner;
 
-    private final ContainerRuntime runtime;
+    private final Supplier<ContainerRuntime> runtime;
 
     private final Function<String, Path> states;
 
@@ -58,25 +59,49 @@ public final class NftEgressEnforcement implements EgressEnforcement {
      * Constructor.
      *
      * @param runner Runs {@code nsenter} and {@code nft}.
-     * @param runtime Answers for the task's container and probes it.
+     * @param runtime Answers for the task's container and probes it; asked for only when a task is
+     *     acted on, so what the enforcement requires is answered without one.
      * @param states The state directory of each container.
      */
     public NftEgressEnforcement(
             final CommandRunner runner,
-            final ContainerRuntime runtime,
+            final Supplier<ContainerRuntime> runtime,
             final Function<String, Path> states) {
         this(runner, runtime, states, SystemProgram::find);
     }
 
     NftEgressEnforcement(
             final CommandRunner runner,
-            final ContainerRuntime runtime,
+            final Supplier<ContainerRuntime> runtime,
             final Function<String, Path> states,
             final Function<String, Path> programs) {
         this.runner = runner;
         this.runtime = runtime;
         this.states = states;
         this.programs = programs;
+    }
+
+    /**
+     * Returns what this machine needs: a dnsmasq that fills the allow sets and {@code nft} for a
+     * task's block to load, and {@code nsenter} to change a running task's block.
+     *
+     * @return The requirements, in the order a machine check reports them.
+     */
+    @Override
+    public List<Requirement> requirements() {
+        return List.of(
+                new Requirement.ResolverSets(Requirement.Need.BLOCK, DnsmasqProbe::versionCommand),
+                new Requirement.Program(
+                        Requirement.Need.BLOCK,
+                        "nft",
+                        "nft",
+                        "a container comes up with no firewall ruleset"),
+                new Requirement.Program(
+                        Requirement.Need.CHANGE,
+                        "nsenter",
+                        "nsenter",
+                        "nothing can enter a container's network namespace,"
+                                + " so a clearance decision cannot be applied to a running task"));
     }
 
     @Override
@@ -89,12 +114,14 @@ public final class NftEgressEnforcement implements EgressEnforcement {
 
     @Override
     public Optional<Enforced> enforced(final String container) {
-        final String id = runtime.containers().idOf(container).orElse(container);
-        final Optional<TaskPid> process = runtime.processes().processOf(id);
+        // One runtime answers for the handle from here on, however the supplier builds it.
+        final ContainerRuntime asked = runtime.get();
+        final String id = asked.containers().idOf(container).orElse(container);
+        final Optional<TaskPid> process = asked.processes().processOf(id);
         if (process.isPresent()) {
-            return Optional.of(new Handle(id, process.get()));
+            return Optional.of(new Handle(asked, id, process.get()));
         }
-        if (!runtime.containers().running(id)) {
+        if (!asked.containers().running(id)) {
             return Optional.empty();
         }
         throw new EnforcementException(
@@ -113,12 +140,12 @@ public final class NftEgressEnforcement implements EgressEnforcement {
             final String container,
             final TaskNetwork.Target target,
             final TaskNetwork.Listening listening) {
-        return runtime.network().probe(container, target, listening);
+        return runtime.get().network().probe(container, target, listening);
     }
 
     @Override
     public Duration deadline() {
-        return runtime.network().deadline();
+        return runtime.get().network().deadline();
     }
 
     /**
@@ -176,11 +203,15 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     /** A running task's block, bound to the process its handle was made for. */
     private final class Handle implements Enforced {
 
+        private final ContainerRuntime asked;
+
         private final String container;
 
         private final TaskPid process;
 
-        private Handle(final String container, final TaskPid process) {
+        private Handle(
+                final ContainerRuntime asked, final String container, final TaskPid process) {
+            this.asked = asked;
             this.container = container;
             this.process = process;
         }
@@ -283,7 +314,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
          * handle has: the change may have reached the namespace of the one that took its place.
          */
         private void stillHeld() {
-            if (!runtime.processes().holds(process)) {
+            if (!asked.processes().holds(process)) {
                 throw new EnforcementException(
                         "the process of "
                                 + container
@@ -296,7 +327,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
 
         /** The process id, once the runtime confirmed it is still the process this handle has. */
         private long checked() {
-            if (!runtime.processes().holds(process)) {
+            if (!asked.processes().holds(process)) {
                 throw new EnforcementException(
                         "the process of "
                                 + container

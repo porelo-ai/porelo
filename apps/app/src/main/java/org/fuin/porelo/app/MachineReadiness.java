@@ -54,20 +54,11 @@ public final class MachineReadiness {
     }
 
     /**
-     * Reports whether the installed dnsmasq can populate the firewall's allow set.
+     * Reports whether the dnsmasq the hooks run can populate the firewall's allow set.
      *
      * <p>Without {@code --nftset} a declared domain resolves and is then dropped: names work,
      * nothing connects, and the cause is invisible. A version number does not answer this - the
      * option is a build-time choice - so the binary is asked what it was compiled with.
-     *
-     * @return The probe.
-     */
-    private Probe nftSetSupport() {
-        return nftSetSupport(DnsmasqProbe::versionCommand);
-    }
-
-    /**
-     * Reports whether the dnsmasq the hooks run can populate the firewall's allow set.
      *
      * @param versionCommand The command that asks it, by its fixed path.
      * @return The probe.
@@ -1210,7 +1201,7 @@ public final class MachineReadiness {
      */
     java.util.List<Probe> reported() {
         final java.util.List<Probe> all = new java.util.ArrayList<>(machine());
-        // The proof beside the parts: the nft and nsenter checks above name a missing program,
+        // The proof beside the parts: the checks of what the block requires name a missing program,
         // this one shows whether a task's block holds with what is here.
         all.add(new NetworkBlockProof(context).probe());
         all.add(privateFiles(new LooseFiles(context.paths().xdg())));
@@ -1319,33 +1310,65 @@ public final class MachineReadiness {
                         "run 'porelo vault unlock', which sends them");
     }
 
+    /**
+     * Reports what the enforcement of a task's network block requires at one need, as it names it:
+     * this check knows no program of it.
+     *
+     * @param need For the block to load, or to change a running one.
+     * @return The probes, in the enforcement's order.
+     */
+    private java.util.List<Probe> required(
+            final org.fuin.porelo.shield.EgressEnforcement.Requirement.Need need) {
+        return context.enforcement().requirements().stream()
+                .filter(requirement -> requirement.need() == need)
+                .map(
+                        requirement ->
+                                switch (requirement) {
+                                    case org.fuin.porelo.shield.EgressEnforcement.Requirement
+                                                            .Program
+                                                    program ->
+                                            binary(
+                                                    program.name(),
+                                                    program.program(),
+                                                    program.consequence());
+                                    case org.fuin.porelo.shield.EgressEnforcement.Requirement
+                                                            .ResolverSets
+                                                    sets ->
+                                            nftSetSupport(sets.versionCommand());
+                                })
+                .toList();
+    }
+
     private java.util.List<Probe> basics() {
-        return java.util.List.of(
-                podmanVersion(),
-                hookRegistration(),
-                rootlessNetwork(),
-                nftSetSupport(),
-                binary("nft", "nft", "a container comes up with no firewall ruleset"),
-                binary("git", "git", "the gate has no mirror to serve and no push can be reviewed"),
-                openSsh(),
-                systemd(),
-                transports(),
-                messages(context, MachineReadiness::answersAt),
-                messageFilter(),
-                projects(),
-                leftovers(),
-                binary(
-                        "nsenter",
-                        "nsenter",
-                        "nothing can enter a container's network namespace,"
-                                + " so a clearance decision cannot be applied to a running task"),
-                keyring(),
-                vault(),
-                socketPolicy(),
-                appArmorProfile(),
-                daemon(
-                        context.paths().daemonSocket(),
-                        PoreloVersion.version(),
-                        MachineReadiness::versionAt));
+        final java.util.List<Probe> basics = new java.util.ArrayList<>();
+        basics.add(podmanVersion());
+        basics.add(hookRegistration());
+        basics.add(rootlessNetwork());
+        basics.addAll(required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.BLOCK));
+        basics.addAll(
+                java.util.List.of(
+                        binary(
+                                "git",
+                                "git",
+                                "the gate has no mirror to serve and no push can be reviewed"),
+                        openSsh(),
+                        systemd(),
+                        transports(),
+                        messages(context, MachineReadiness::answersAt),
+                        messageFilter(),
+                        projects(),
+                        leftovers()));
+        basics.addAll(required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.CHANGE));
+        basics.addAll(
+                java.util.List.of(
+                        keyring(),
+                        vault(),
+                        socketPolicy(),
+                        appArmorProfile(),
+                        daemon(
+                                context.paths().daemonSocket(),
+                                PoreloVersion.version(),
+                                MachineReadiness::versionAt)));
+        return java.util.List.copyOf(basics);
     }
 }

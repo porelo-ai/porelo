@@ -93,7 +93,50 @@ class NftEgressEnforcementTest {
         runtime.state().tasks.put(CONTAINER, task);
         enforcement =
                 new NftEgressEnforcement(
-                        runner, runtime, states::resolve, name -> Path.of("/usr/sbin", name));
+                        runner, () -> runtime, states::resolve, name -> Path.of("/usr/sbin", name));
+    }
+
+    @Test
+    void theBlockRequiresNftAndItsResolverSetsAndAChangeRequiresNsenter() {
+        // A machine check renders only what is listed here: a program left out is a program the
+        // check stops asking for, and a machine without it would read as ready.
+        final List<EgressEnforcement.Requirement> required = enforcement.requirements();
+
+        assertThat(required)
+                .filteredOn(EgressEnforcement.Requirement.Program.class::isInstance)
+                .map(EgressEnforcement.Requirement.Program.class::cast)
+                .extracting(
+                        EgressEnforcement.Requirement.Program::need,
+                        EgressEnforcement.Requirement.Program::program)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(
+                                EgressEnforcement.Requirement.Need.BLOCK, "nft"),
+                        org.assertj.core.groups.Tuple.tuple(
+                                EgressEnforcement.Requirement.Need.CHANGE, "nsenter"));
+        assertThat(required)
+                .filteredOn(EgressEnforcement.Requirement.ResolverSets.class::isInstance)
+                .extracting(EgressEnforcement.Requirement::need)
+                .containsExactly(EgressEnforcement.Requirement.Need.BLOCK);
+    }
+
+    @Test
+    void oneRuntimeAnswersForAHandleFromItsMakingToItsLastCheck() {
+        // Each read of the supplier may build a runtime anew: the handle keeps the one it was made
+        // with, so its process is checked by the runtime that found it.
+        final int[] reads = {0};
+        final Enforced handle =
+                new NftEgressEnforcement(
+                                runner,
+                                () -> reads[0]++ == 0 ? runtime : new RecordingRuntime(),
+                                states::resolve,
+                                name -> Path.of("/usr/sbin", name))
+                        .enforced(CONTAINER)
+                        .orElseThrow();
+
+        handle.allow(Destination.host("1.1.1.1"));
+
+        assertThat(reads[0]).isEqualTo(1);
+        assertThat(runner.only("nft").describe()).contains("add element");
     }
 
     @Test
@@ -200,7 +243,7 @@ class NftEgressEnforcementTest {
         final Enforced handle =
                 new NftEgressEnforcement(
                                 restarting,
-                                runtime,
+                                () -> runtime,
                                 states::resolve,
                                 name -> Path.of("/usr/sbin", name))
                         .enforced(CONTAINER)

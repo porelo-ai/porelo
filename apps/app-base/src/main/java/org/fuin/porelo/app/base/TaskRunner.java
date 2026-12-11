@@ -230,7 +230,7 @@ public class TaskRunner {
         // while the container is coming up.
         final org.fuin.porelo.shield.EgressEnforcement.Prepared prepared =
                 new org.fuin.porelo.shield.NftEgressEnforcement(
-                                commands, podman, paths.tasks()::containerState)
+                                commands, () -> podman, paths.tasks()::containerState)
                         .prepare(
                                 state,
                                 new org.fuin.porelo.shield.EgressRules(

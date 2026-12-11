@@ -310,6 +310,75 @@ class DoctorCommandTest {
                         "message filter");
     }
 
+    @Test
+    void theBlocksRequirementsShowTheSameLinesInTheSamePlacesWithAndWithoutNft(@TempDir Path dir) {
+        // The check knows no program of the block: it renders what the enforcement requires, and
+        // a machine reads exactly what it read when the two programs were spelled here.
+        final FakeCommandRunner healthy =
+                new FakeCommandRunner()
+                        .answering("nft --version", "nftables v1.1.3 (Commodore Bullwinkle #4)\n")
+                        .answering("nsenter --version", "nsenter from util-linux 2.41\n");
+        final List<Probe> found = probesOn(healthy, dir.resolve("healthy"));
+
+        assertThat(found)
+                .extracting(Probe::name)
+                .containsSubsequence("dnsmasq nftset", "nft", "git")
+                .containsSubsequence("nsenter", "keyring");
+        final List<String> names = found.stream().map(Probe::name).toList();
+        assertThat(names.indexOf("nft")).isEqualTo(names.indexOf("dnsmasq nftset") + 1);
+        assertThat(names.indexOf("git")).isEqualTo(names.indexOf("nft") + 1);
+        assertThat(names.indexOf("keyring")).isEqualTo(names.indexOf("nsenter") + 1);
+        assertThat(named(found, "nft"))
+                .isEqualTo(Probe.ok("nft", "nftables v1.1.3 (Commodore Bullwinkle #4)"));
+        assertThat(named(found, "nsenter")).isEqualTo(Probe.ok("nsenter", "from util-linux 2.41"));
+
+        final List<Probe> without =
+                probesOn(new FakeCommandRunner().missing("nft"), dir.resolve("without"));
+
+        assertThat(named(without, "nft"))
+                .isEqualTo(
+                        Probe.missing(
+                                "nft",
+                                "not installed, so a container comes up with no firewall ruleset",
+                                "install nft"));
+        assertThat(DoctorCommand.exit(without, true))
+                .as("a machine without nft is not ready")
+                .isEqualTo(69);
+
+        final List<Probe> noNsenter =
+                probesOn(new FakeCommandRunner().missing("nsenter"), dir.resolve("no-nsenter"));
+
+        assertThat(named(noNsenter, "nsenter"))
+                .isEqualTo(
+                        Probe.missing(
+                                "nsenter",
+                                "not installed, so nothing can enter a container's network namespace,"
+                                        + " so a clearance decision cannot be applied to a running task",
+                                "install nsenter"));
+        assertThat(DoctorCommand.exit(noNsenter, true))
+                .as("a machine without nsenter is not ready")
+                .isEqualTo(69);
+    }
+
+    private List<Probe> probesOn(final FakeCommandRunner runner, final Path dir) {
+        final DoctorCommand doctor = new DoctorCommand();
+        doctor.setContext(
+                new PoreloContext(
+                                runner,
+                                new PoreloPaths(
+                                        XdgPaths.of(name -> null, dir),
+                                        dir.resolve("bin"),
+                                        dir.resolve("libexec-hooks"),
+                                        dir.resolve("agents")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
+        return doctor.probes();
+    }
+
+    private static Probe named(final List<Probe> probes, final String name) {
+        return probes.stream().filter(probe -> probe.name().equals(name)).findFirst().orElseThrow();
+    }
+
     /**
      * A machine with no transport carries no message anywhere. That is a state worth reporting
      * rather than a fault: nothing is broken, and nothing will arrive either.

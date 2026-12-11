@@ -1040,6 +1040,6 @@ public record PoreloContext(
      */
     public org.fuin.porelo.shield.EgressEnforcement enforcement() {
         return new org.fuin.porelo.shield.NftEgressEnforcement(
-                runner, runtime(), paths().tasks()::containerState);
+                runner, this::runtime, paths().tasks()::containerState);
     }
 }
