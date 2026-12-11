@@ -1,0 +1,2 @@
+title: "`porelo doctor` waits for every recorded helper of its throwaway task to end before returning, also when the task's removal is refused, kills helpers that outlive a bounded grace through their verified handles, and names any helper that still runs, or a record whose live pid it cannot verify, with the next action"
+type: fixed

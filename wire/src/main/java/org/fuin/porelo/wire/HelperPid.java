@@ -30,6 +30,12 @@ import java.util.Set;
  */
 public final class HelperPid {
 
+    /**
+     * How long a helper that is asked to end has to go before it is killed, before the machine's
+     * limit factor: the one grace every launcher and doctor's throwaway task give {@link #end}.
+     */
+    public static final java.time.Duration GRACE = java.time.Duration.ofSeconds(5);
+
     private HelperPid() {
         throw new UnsupportedOperationException("Utility class");
     }

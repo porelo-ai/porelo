@@ -577,8 +577,11 @@ final class GateWiring {
     /** How long a start waits for a helper to record its pid. */
     static final java.time.Duration HELPER_PATIENCE = java.time.Duration.ofSeconds(20);
 
-    /** How long a helper given up on has to go when asked, before it is killed. */
-    static final java.time.Duration HELPER_GRACE = java.time.Duration.ofSeconds(5);
+    /**
+     * How long a helper given up on has to go when asked, before it is killed: the one grace in
+     * {@link org.fuin.porelo.wire.HelperPid#GRACE}, which doctor's throwaway task gives as well.
+     */
+    static final java.time.Duration HELPER_GRACE = org.fuin.porelo.wire.HelperPid.GRACE;
 
     /** How long the gate's reachability check in the container may take. */
     static final java.time.Duration REACHABILITY_PATIENCE = java.time.Duration.ofSeconds(20);

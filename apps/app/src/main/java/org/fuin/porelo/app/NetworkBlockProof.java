@@ -10,9 +10,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -29,6 +34,8 @@ import org.fuin.porelo.shield.DnsPolicy;
 import org.fuin.porelo.shield.EgressEnforcement;
 import org.fuin.porelo.shield.EgressRules;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.HelperPid;
+import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 
@@ -67,6 +74,8 @@ final class NetworkBlockProof {
 
     private final long pid;
 
+    private final Function<Path, Optional<ProcessHandle>> verified;
+
     /**
      * Constructor naming each throwaway task by the time and this process, removing it when the
      * process is ended.
@@ -90,10 +99,30 @@ final class NetworkBlockProof {
             final Clock clock,
             final ShutdownHooks hooks,
             final long pid) {
+        this(context, clock, hooks, pid, HelperPid::verified);
+    }
+
+    /**
+     * Constructor with the recorded process lookup supplied, so a helper that refuses even a kill
+     * can be represented without leaving a real process behind.
+     *
+     * @param context The machine.
+     * @param clock The time a throwaway task is named by, and leftovers are judged by.
+     * @param hooks Where the removal on an ended process is registered.
+     * @param pid The process's id, in the throwaway task's name.
+     * @param verified Finds a helper only when its record still names that process.
+     */
+    NetworkBlockProof(
+            final PoreloContext context,
+            final Clock clock,
+            final ShutdownHooks hooks,
+            final long pid,
+            final Function<Path, Optional<ProcessHandle>> verified) {
         this.context = context;
         this.clock = clock;
         this.hooks = hooks;
         this.pid = pid;
+        this.verified = verified;
     }
 
     /** Registers and takes back what runs when the process is ended, by Ctrl-C say. */
@@ -371,7 +400,7 @@ final class NetworkBlockProof {
      * One throwaway task: removed once, by the proof at its end or by the hook when the process is
      * ended first, whichever comes first.
      */
-    private static final class Throwaway {
+    private final class Throwaway {
 
         private final String container;
 
@@ -382,6 +411,8 @@ final class NetworkBlockProof {
         private boolean recorded;
 
         private boolean removed;
+
+        private @Nullable Left left;
 
         Throwaway(final String container, final Path state) {
             this.container = container;
@@ -405,19 +436,52 @@ final class NetworkBlockProof {
         }
 
         /**
-         * Removes the container, when one was made, and then its files; files of a container that
-         * could not be removed are kept, since they say what it was. An interrupt is taken back for
-         * the while, so the removal's own podman call is not cut short.
+         * Records the helpers before removing the container: poststop signals them and deletes
+         * their pid files, but does not wait for them to end. Ends each through its verified handle
+         * before deleting the state, also when the container's removal is refused, and keeps the
+         * files when something is left: a helper that outlived its grace, or a record that names no
+         * verified process while its pid still runs, which is named and never signalled. An
+         * interrupt is taken back for the while, so the removal's own podman call is not cut short.
          *
          * @return What is left, or {@code null} when nothing is.
          */
         synchronized @Nullable Left remove(final ContainerRuntime runtime) {
             if (removed) {
-                return null;
+                return left;
             }
             removed = true;
             final boolean interrupted = Thread.interrupted();
             try {
+                final Map<String, ProcessHandle> helpers = new LinkedHashMap<>();
+                final List<Left> leftBehind = new ArrayList<>();
+                if (Files.isDirectory(state)) {
+                    try (Stream<Path> files = Files.list(state)) {
+                        for (final Path file :
+                                files.filter(path -> path.getFileName().toString().endsWith(".pid"))
+                                        .toList()) {
+                            final String name = file.getFileName().toString();
+                            final Optional<ProcessHandle> handle = verified.apply(file);
+                            if (handle.isPresent()) {
+                                helpers.put(name.substring(0, name.length() - 4), handle.get());
+                            } else {
+                                final Left unknown = unverified(file);
+                                if (unknown != null) {
+                                    leftBehind.add(unknown);
+                                }
+                            }
+                        }
+                    } catch (IOException | RuntimeException ex) {
+                        leftBehind.add(
+                                new Left(
+                                        "the throwaway task's helpers in "
+                                                + state
+                                                + " could not be read: "
+                                                + ex.getMessage(),
+                                        "check its pid files in "
+                                                + state
+                                                + " and stop its helpers"));
+                    }
+                }
                 final String made = id;
                 if (made != null) {
                     // By the id the runtime gave it when that id is not recorded beside its name.
@@ -429,25 +493,50 @@ final class NetworkBlockProof {
                         refused = String.valueOf(ex.getMessage());
                     }
                     if (refused != null) {
-                        return new Left(
-                                "the throwaway task "
-                                        + container
-                                        + " is left: "
-                                        + refused
-                                        + "; its files in "
-                                        + state
-                                        + " are kept",
-                                "remove it with 'podman rm -f "
-                                        + target
-                                        + "'; the next 'porelo doctor' removes its files");
+                        // First, so the finding leads with it; its helpers are still ended below.
+                        leftBehind.addFirst(
+                                new Left(
+                                        "the throwaway task "
+                                                + container
+                                                + " is left: "
+                                                + refused
+                                                + "; its files in "
+                                                + state
+                                                + " are kept",
+                                        "remove it with 'podman rm -f "
+                                                + target
+                                                + "'; the next 'porelo doctor' removes its files"));
                     }
+                }
+                final LimitFactors limits = context.limits();
+                for (final Map.Entry<String, ProcessHandle> helper : helpers.entrySet()) {
+                    if (!HelperPid.end(
+                            helper.getValue(), limits.machines(HelperPid.GRACE), limits)) {
+                        leftBehind.add(
+                                new Left(
+                                        "helper "
+                                                + helper.getKey()
+                                                + " of the throwaway task still runs",
+                                        "stop it by its pid " + helper.getValue().pid()));
+                    }
+                }
+                if (!leftBehind.isEmpty()) {
+                    return left =
+                            new Left(
+                                    leftBehind.stream()
+                                            .map(Left::what)
+                                            .collect(Collectors.joining("; ")),
+                                    leftBehind.stream()
+                                            .map(Left::action)
+                                            .collect(Collectors.joining("; ")));
                 }
                 try {
                     deleteTree(state);
                 } catch (IOException ex) {
-                    return new Left(
-                            "the throwaway task's files in " + state + " are left",
-                            "the next 'porelo doctor' removes them");
+                    return left =
+                            new Left(
+                                    "the throwaway task's files in " + state + " are left",
+                                    "the next 'porelo doctor' removes them");
                 }
                 return null;
             } finally {
@@ -456,6 +545,38 @@ final class NetworkBlockProof {
                 }
             }
         }
+    }
+
+    /**
+     * Says a helper's record that names no verified process, when its helper may still run: one
+     * that cannot be read or parsed, or names a live process whose start time does not match or is
+     * missing. Nothing is signalled for it, since its pid may now be another process's; a record
+     * whose pid is gone, or that vanished since it was listed, is said as nothing.
+     *
+     * @param file The record.
+     * @return What is left, or {@code null} when its helper is known to be gone.
+     */
+    private static @Nullable Left unverified(final Path file) {
+        final String what =
+                "record " + file.getFileName() + " could not be verified; its helper may still run";
+        final String unreadable = "check " + file + " and stop its helper";
+        final String[] parts;
+        try {
+            parts = Files.readString(file, StandardCharsets.UTF_8).strip().split("\\s+");
+        } catch (java.nio.file.NoSuchFileException ex) {
+            return null;
+        } catch (IOException | RuntimeException ex) {
+            return new Left(what, unreadable);
+        }
+        // As a helper writes it: its pid, then its start time, which an older build left out.
+        if (parts.length > 2 || !Stream.of(parts).allMatch(part -> part.matches("\\d{1,18}"))) {
+            return new Left(what, unreadable);
+        }
+        final long recordedPid = Long.parseLong(parts[0]);
+        if (ProcessHandle.of(recordedPid).map(ProcessHandle::isAlive).orElse(false)) {
+            return new Left(what, "check pid " + recordedPid + " and stop it");
+        }
+        return null;
     }
 
     private static void deleteTree(final Path directory) throws IOException {

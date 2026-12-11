@@ -2477,7 +2477,10 @@ The text report shows all machine checks, private files, forges, review holds an
 network block proof. Each finding is printed and flushed as its check finishes, so an earlier line
 is visible while a later check runs, including when output is piped. The `proving` line is flushed
 before the proof starts. The proof starts a throwaway task and
-reports its finding when it finishes. The KeePassXC lines check what identity commands need with
+reports its finding when it finishes. Doctor answers only after the throwaway task's helpers have ended, within a
+grace the machine's limit factor scales; a helper that still runs, or a record whose process cannot be verified
+while its pid runs, is named with its pid, is never signalled when unverified, and keeps the task's state, and the
+finding is `DEGRADED`. The KeePassXC lines check what identity commands need with
 `--keepassxc`; doctor reports them even when those commands are not used. For example, an excerpt
 from a healthy report:
 

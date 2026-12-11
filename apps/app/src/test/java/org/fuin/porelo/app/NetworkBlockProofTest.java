@@ -6,10 +6,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.Probe;
@@ -19,10 +24,14 @@ import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
+import org.fuin.porelo.wire.HelperPid;
+import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Doctor's proof of the network block over a recording runtime: a throwaway task is made, probed
@@ -240,6 +249,265 @@ class NetworkBlockProofTest {
         assertThat(state(CONTAINER).resolve("sidecar.json"))
                 .as("its files are kept, since they say what it was")
                 .isRegularFile();
+    }
+
+    @Test
+    void theProofReturnsOnlyAfterEveryRecordedHelperHasEnded() throws Exception {
+        final List<Process> helpers = new ArrayList<>();
+        try {
+            final Process reader = new ProcessBuilder("sleep", "300").start();
+            helpers.add(reader);
+            final Process resolver = new ProcessBuilder("sleep", "300").start();
+            helpers.add(resolver);
+            Files.createDirectories(state(CONTAINER));
+            HelperPid.record(state(CONTAINER).resolve("reader.pid"), reader.toHandle());
+            HelperPid.record(state(CONTAINER).resolve("dnsmasq.pid"), resolver.toHandle());
+
+            final Probe found = proof().probe();
+
+            assertThat(reader.isAlive()).as("the throwaway task's reader is gone").isFalse();
+            assertThat(resolver.isAlive()).as("the throwaway task's resolver is gone").isFalse();
+            assertThat(found.state()).isEqualTo(Probe.State.OK);
+            assertThat(state(CONTAINER)).doesNotExist();
+        } finally {
+            helpers.forEach(Process::destroyForcibly);
+            for (final Process helper : helpers) {
+                assertThat(helper.waitFor(5, TimeUnit.SECONDS)).isTrue();
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aHelperThatRefusesToEndIsNamedWithItsPidAfterTheScaledGrace(final boolean shutdown)
+            throws IOException {
+        context = context.withLimits(LimitFactors.parse("machines=0.1,polling=0.1"));
+        final Path record = state(CONTAINER).resolve("reader.pid");
+        Files.createDirectories(record.getParent());
+        Files.writeString(record, "a verified helper's record");
+        final Path resolverRecord = state(CONTAINER).resolve("dnsmasq.pid");
+        Files.writeString(resolverRecord, "another verified helper's record");
+        final EndRefused helper = new EndRefused(record, 9876L);
+        final EndRefused resolver = new EndRefused(resolverRecord, 9877L);
+        final NetworkBlockProof proof =
+                new NetworkBlockProof(
+                        context,
+                        Clock.fixed(Instant.ofEpochMilli(NOW), ZoneOffset.UTC),
+                        hooks,
+                        PID,
+                        file -> {
+                            assertThat(runtime.state().tasks)
+                                    .as("helper handles are captured before container removal")
+                                    .containsKey(CONTAINER);
+                            assertThat(file).isRegularFile();
+                            if (file.equals(record)) {
+                                return Optional.of(helper);
+                            }
+                            if (file.equals(resolverRecord)) {
+                                return Optional.of(resolver);
+                            }
+                            return HelperPid.verified(file);
+                        });
+        if (shutdown) {
+            runtime.state().probing =
+                    () -> {
+                        added.getFirst().run();
+                        return new ProbeResult.Holds();
+                    };
+        }
+
+        final Probe found = proof.probe();
+
+        assertThat(found.state()).isEqualTo(Probe.State.DEGRADED);
+        assertThat(found.detail())
+                .contains("helper reader of the throwaway task still runs")
+                .contains("helper dnsmasq of the throwaway task still runs");
+        assertThat(found.action())
+                .contains("stop it by its pid " + helper.pid())
+                .contains("stop it by its pid " + resolver.pid());
+        for (final EndRefused refused : List.of(helper, resolver)) {
+            assertThat(refused.asked).as("asked to end through its handle").isTrue();
+            assertThat(refused.killed)
+                    .as("killed through that same handle after the grace")
+                    .isTrue();
+            assertThat(refused.grace).isGreaterThanOrEqualTo(Duration.ofMillis(500));
+            assertThat(refused.grace).isLessThan(Duration.ofSeconds(4));
+        }
+        assertThat(runtime.state().tasks).doesNotContainKey(CONTAINER);
+        assertThat(record).as("a failed cleanup keeps its records").isRegularFile();
+    }
+
+    /**
+     * A record whose pid runs with another start time, or with none recorded, may be a helper that
+     * still runs, or a process that took its pid since: it is named with that pid and the state is
+     * kept, and the process is never signalled.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"%d 1", "%d"})
+    void aRecordWhosePidRunsUnverifiedIsNamedAndItsProcessNeverSignalled(final String record)
+            throws Exception {
+        final Process unrelated = new ProcessBuilder("sleep", "300").start();
+        try {
+            Files.createDirectories(state(CONTAINER));
+            final Path file = state(CONTAINER).resolve("reader.pid");
+            Files.writeString(file, record.formatted(unrelated.pid()));
+
+            final Probe found = proof().probe();
+
+            assertThat(found.state()).isEqualTo(Probe.State.DEGRADED);
+            assertThat(found.detail())
+                    .contains("held in a throwaway task")
+                    .contains("record reader.pid could not be verified; its helper may still run");
+            assertThat(found.action()).contains("check pid " + unrelated.pid() + " and stop it");
+            assertThat(unrelated.isAlive()).as("an unverified pid is never signalled").isTrue();
+            assertThat(runtime.state().tasks).doesNotContainKey(CONTAINER);
+            assertThat(file).as("the state is kept while its helper may run").isRegularFile();
+        } finally {
+            unrelated.destroyForcibly();
+            assertThat(unrelated.waitFor(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    /** A record that cannot be read or parsed names no pid, so its file is named instead. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aRecordThatCannotBeReadOrParsedIsNamedAndTheStateKept(final boolean readable)
+            throws IOException {
+        final Path file = state(CONTAINER).resolve("reader.pid");
+        if (readable) {
+            Files.createDirectories(state(CONTAINER));
+            Files.writeString(file, "not a helper's record");
+        } else {
+            // A directory where the record stands: listed as one, read as none.
+            Files.createDirectories(file);
+        }
+
+        final Probe found = proof().probe();
+
+        assertThat(found.state()).isEqualTo(Probe.State.DEGRADED);
+        assertThat(found.detail())
+                .contains("record reader.pid could not be verified; its helper may still run");
+        assertThat(found.action()).contains("check " + file + " and stop its helper");
+        assertThat(runtime.state().tasks).doesNotContainKey(CONTAINER);
+        assertThat(file).as("the state is kept").exists();
+    }
+
+    @Test
+    void aRecordWhosePidIsGoneIsQuietAndTheStateRemoved() throws Exception {
+        final Process ended = new ProcessBuilder("echo", "marker").start();
+        assertThat(ended.waitFor(5, TimeUnit.SECONDS)).isTrue();
+        Files.createDirectories(state(CONTAINER));
+        Files.writeString(state(CONTAINER).resolve("reader.pid"), ended.pid() + " 1");
+
+        final Probe found = proof().probe();
+
+        assertThat(found.state()).isEqualTo(Probe.State.OK);
+        assertThat(state(CONTAINER)).doesNotExist();
+    }
+
+    @Test
+    void aRefusedRemovalStillEndsTheRecordedHelpersBeforeItAnswers() throws Exception {
+        runtime.state().refusing.put("forceRemove", "the container is in use");
+        final Process reader = new ProcessBuilder("sleep", "300").start();
+        try {
+            Files.createDirectories(state(CONTAINER));
+            HelperPid.record(state(CONTAINER).resolve("reader.pid"), reader.toHandle());
+
+            final Probe found = proof().probe();
+
+            assertThat(reader.isAlive()).as("the throwaway task's reader is gone").isFalse();
+            assertThat(found.state()).isEqualTo(Probe.State.DEGRADED);
+            assertThat(found.detail())
+                    .contains(CONTAINER + " is left: the container is in use")
+                    .doesNotContain("still runs");
+            assertThat(found.action()).contains("podman rm -f " + CONTAINER);
+            assertThat(state(CONTAINER).resolve("sidecar.json")).isRegularFile();
+        } finally {
+            reader.destroyForcibly();
+            assertThat(reader.waitFor(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    /** A verified helper whose handle refuses both signals; no real process is signalled. */
+    private static final class EndRefused implements ProcessHandle {
+
+        private final Path record;
+
+        private final long processId;
+
+        private boolean asked;
+
+        private boolean killed;
+
+        private long askedAt;
+
+        private Duration grace = Duration.ZERO;
+
+        EndRefused(final Path record, final long processId) {
+            this.record = record;
+            this.processId = processId;
+        }
+
+        @Override
+        public long pid() {
+            return processId;
+        }
+
+        @Override
+        public Optional<ProcessHandle> parent() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Stream<ProcessHandle> children() {
+            return Stream.empty();
+        }
+
+        @Override
+        public Stream<ProcessHandle> descendants() {
+            return Stream.empty();
+        }
+
+        @Override
+        public Info info() {
+            throw new AssertionError("the handle is already verified");
+        }
+
+        @Override
+        public CompletableFuture<ProcessHandle> onExit() {
+            return CompletableFuture.failedFuture(new IllegalStateException("still running"));
+        }
+
+        @Override
+        public boolean supportsNormalTermination() {
+            return true;
+        }
+
+        @Override
+        public boolean destroy() {
+            assertThat(record).as("state is kept until the helper ends").isRegularFile();
+            asked = true;
+            askedAt = System.nanoTime();
+            return false;
+        }
+
+        @Override
+        public boolean destroyForcibly() {
+            assertThat(record).as("state is kept through the grace").isRegularFile();
+            killed = true;
+            grace = Duration.ofNanos(System.nanoTime() - askedAt);
+            return false;
+        }
+
+        @Override
+        public boolean isAlive() {
+            return true;
+        }
+
+        @Override
+        public int compareTo(final ProcessHandle other) {
+            return Long.compare(pid(), other.pid());
+        }
     }
 
     @Test
