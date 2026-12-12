@@ -14,12 +14,7 @@ import org.fuin.porelo.wire.SystemProgram;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/**
- * Starts the real pasta, which must know every option the transport's argv carries, such as {@code
- * --map-host-loopback}; CI's runner has an older one. It runs only in the profile {@code probes},
- * on a test machine with a current pasta.
- */
-@Tag("probe")
+@Tag("slow")
 class TransportFenceHardeningTest {
 
     private static TransportFence fence() {
