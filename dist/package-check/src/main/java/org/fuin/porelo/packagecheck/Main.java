@@ -369,7 +369,7 @@ public final class Main {
 
     private static Commands.Result inFedora(Path rpm, String... command) {
         final Commands.Result result = Commands.run(fedoraCommand(rpm, command));
-        if (!result.ok() && !Commands.run(List.of("podman", "image", "exists", FEDORA)).ok()) {
+        if (!result.ok() && !Commands.run(Images.podman("image", "exists", FEDORA)).ok()) {
             throw new IllegalStateException(Images.notLoaded(FEDORA));
         }
         return result;

@@ -507,7 +507,7 @@ jobs:
                   set -eu
                   while read -r reference; do
                       [ -n "$reference" ] || continue
-                      bash .github/actions/porelo-fetch/porelo-image.sh load "$reference" "$RUNNER_TEMP/porelo-images"
+                      sudo -n bash .github/actions/porelo-fetch/porelo-image.sh load "$reference" "$RUNNER_TEMP/porelo-images"
                   done <<< "$REFERENCES"
 
             # Checks the two packages against each other and installs both in a clean Debian and a clean Fedora.
@@ -517,7 +517,19 @@ jobs:
               if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
               env:
                   PORELO_PACKAGE_CHECK_CACHE: ${{ runner.temp }}/package-check-cache
+                  # Root's podman: porelo takes a program as root's only where root owns its file, which no
+                  # rootless container's image gives it, so setup and agent discovery need root's containers.
+                  PORELO_PACKAGE_CHECK_ROOTFUL: "true"
               run: ./mvnw -B -q -s settings.xml -Ptools -pl dist/package-check compile exec:java@package-check
+
+            # Root's containers wrote the cache as root; the save below reads it as the runner.
+            - name: The package check's cache handed back to the runner
+              if: >-
+                  !cancelled() && vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
+              run: |
+                  set -eu
+                  cache="$RUNNER_TEMP/package-check-cache"
+                  [ ! -e "$cache" ] || sudo -n chown -R "$(id -u):$(id -g)" "$cache"
 
             # Saved whatever the check found: what it keeps is only what worked. Once a day; a later run of the day
             # starts from it and updates against the live mirror as before.

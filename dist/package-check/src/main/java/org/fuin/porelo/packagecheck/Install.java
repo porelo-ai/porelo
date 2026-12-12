@@ -611,7 +611,7 @@ record Install(
         // Killing the podman client does not stop its container, even with --rm.
         try {
             final Commands.Result cleanup =
-                    run.apply(List.of("podman", "rm", "-f", name), Duration.ofSeconds(30));
+                    run.apply(Images.podman("rm", "-f", name), Duration.ofSeconds(30));
             if (!cleanup.ok()) {
                 report.info("could not remove " + name + " (exit " + cleanup.exit() + ")");
                 lastOutput(cleanup.output(), report);
