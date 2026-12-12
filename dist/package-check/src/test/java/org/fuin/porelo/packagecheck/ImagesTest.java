@@ -1,7 +1,6 @@
 package org.fuin.porelo.packagecheck;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 
@@ -48,24 +47,5 @@ class ImagesTest {
     void theFedoraRunNeverPulls() {
         assertThat(Main.fedoraCommand(java.nio.file.Path.of("/r/x.rpm"), "rpm"))
                 .startsWith("podman", "run", "--rm", "--pull=never");
-    }
-
-    @Test
-    void theChecksPodmanIsRootsWhereTheRunSaysSo() {
-        // Harm: under a rootless podman the image's files are not root's, porelo refuses setpriv
-        // there, and setup and agent discovery are never checked from the packages.
-        assertThat(Images.podmanFor("true", "image", "exists", "x"))
-                .containsExactly("sudo", "-n", "podman", "image", "exists", "x");
-        assertThat(Images.podmanFor(null, "rm", "-f", "x"))
-                .containsExactly("podman", "rm", "-f", "x");
-        assertThat(Images.podmanFor("false", "rm")).containsExactly("podman", "rm");
-    }
-
-    @Test
-    void aRootfulSettingThatIsNeitherTrueNorFalseStopsTheCheck() {
-        // Harm: a typo such as "yes" would run the check rootless in silence and check less.
-        assertThatThrownBy(() -> Images.podmanFor("yes", "rm"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining(Images.ROOTFUL_VARIABLE);
     }
 }

@@ -181,12 +181,6 @@ containers to confirm the dependencies resolve and `porelo setup` finds the
 packaged hooks. It also fails if a package is older than the binary it carries,
 which is the `package`-instead-of-`verify` mistake above.
 
-`porelo setup` and agent discovery start their helpers through `setpriv`, which porelo takes only where root owns its
-file. In a rootless podman container, the image's files belong to the account that runs podman, so there porelo
-refuses both, as it should. With `PORELO_PACKAGE_CHECK_ROOTFUL=true`, the check runs every podman command as
-`sudo -n podman`, against root's image store; CI sets it, loads the check's images into that store, and hands the
-cache folder back to the runner afterwards. Without it, the install steps that need root's files fail.
-
 ### Package-check cache
 
 With `PORELO_PACKAGE_CHECK_CACHE` naming a directory, the check keeps there, per image, the package lists of the last

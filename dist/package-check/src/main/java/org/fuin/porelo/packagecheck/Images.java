@@ -1,21 +1,12 @@
 package org.fuin.porelo.packagecheck;
 
-import java.util.ArrayList;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 
 /**
  * How the checks hand an image to podman: never pulled, since {@code porelo-image.sh} loads it
  * beforehand, so a missing image is said as such instead of fetched from wherever podman looks.
  */
 final class Images {
-
-    /**
-     * Set to {@code true} where the check's podman runs as root through {@code sudo -n}: porelo
-     * takes a program as root's only where root owns its file, which no rootless container's image
-     * gives it, so setup and agent discovery are checked only under root's podman.
-     */
-    static final String ROOTFUL_VARIABLE = "PORELO_PACKAGE_CHECK_ROOTFUL";
 
     /** Keeps podman from pulling; the image must be loaded already. */
     static final String PULL_NEVER = "--pull=never";
@@ -72,41 +63,9 @@ final class Images {
      * @return the command so far
      */
     static List<String> run(final String... more) {
-        final List<String> command = podman("run", "--rm", PULL_NEVER);
+        final List<String> command =
+                new java.util.ArrayList<>(List.of("podman", "run", "--rm", PULL_NEVER));
         command.addAll(List.of(more));
-        return command;
-    }
-
-    /**
-     * A podman command, as root's where {@link #ROOTFUL_VARIABLE} says so.
-     *
-     * @param arguments podman's arguments
-     * @return the command, to be added to
-     */
-    static List<String> podman(final String... arguments) {
-        return podmanFor(System.getenv(ROOTFUL_VARIABLE), arguments);
-    }
-
-    /**
-     * A podman command for the given setting.
-     *
-     * @param rootful {@code true}, {@code false} or unset
-     * @param arguments podman's arguments
-     * @return the command, to be added to
-     * @throws IllegalArgumentException for any other setting, which would otherwise check less in
-     *     silence
-     */
-    static List<String> podmanFor(final @Nullable String rootful, final String... arguments) {
-        final List<String> command = new ArrayList<>();
-        if ("true".equals(rootful)) {
-            command.addAll(List.of("sudo", "-n", "podman"));
-        } else if (rootful == null || "false".equals(rootful)) {
-            command.add("podman");
-        } else {
-            throw new IllegalArgumentException(
-                    ROOTFUL_VARIABLE + " is true or false, not '" + rootful + "'");
-        }
-        command.addAll(List.of(arguments));
         return command;
     }
 }
