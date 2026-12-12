@@ -1,6 +1,5 @@
 package org.fuin.porelo.wire.varlink;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
@@ -8,7 +7,6 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
 import java.nio.channels.SocketChannel;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -34,7 +32,7 @@ public class VarlinkConnection implements AutoCloseable {
 
     private final SocketChannel channel;
 
-    private final ByteArrayOutputStream pending = new ByteArrayOutputStream();
+    private final ReceiveBuffer pending = new ReceiveBuffer();
 
     private final ByteBuffer reading = ByteBuffer.allocate(8192);
 
@@ -124,10 +122,8 @@ public class VarlinkConnection implements AutoCloseable {
 
     /** A message as it goes on the wire: its JSON and the NUL that ends it. */
     private static ByteBuffer framed(final Map<String, Object> message) {
-        final byte[] payload = Json.write(message).getBytes(StandardCharsets.UTF_8);
-        final ByteBuffer buffer = ByteBuffer.allocate(payload.length + 1);
-        buffer.put(payload).put((byte) 0).flip();
-        return buffer;
+        // Written straight as UTF-8 into the frame: no String and no second copy of a large reply.
+        return Json.writeUtf8(message, (byte) 0);
     }
 
     /**
@@ -252,19 +248,14 @@ public class VarlinkConnection implements AutoCloseable {
 
     @Nullable
     private Map<String, Object> takeBuffered() {
-        final byte[] buffered = pending.toByteArray();
-        for (int i = 0; i < buffered.length; i++) {
-            if (buffered[i] == 0) {
-                if (i > MAX_MESSAGE) {
-                    // Looked at before it is parsed: a frame just over the limit whose end came
-                    // with the last read never reached the check below.
-                    throw tooLarge();
-                }
-                final String text = new String(buffered, 0, i, StandardCharsets.UTF_8);
-                pending.reset();
-                pending.write(buffered, i + 1, buffered.length - i - 1);
-                return parse(text);
+        final int end = pending.messageEnd();
+        if (end >= 0) {
+            if (end > MAX_MESSAGE) {
+                // Looked at before it is parsed: a frame just over the limit whose end came
+                // with the last read never reached the check below.
+                throw tooLarge();
             }
+            return message(pending.take(end));
         }
         if (pending.size() > MAX_MESSAGE) {
             // A peer that never sends a NUL is either broken or trying to make this process
@@ -281,7 +272,7 @@ public class VarlinkConnection implements AutoCloseable {
     /** Keeps what the last read brought. */
     private void keep() {
         reading.flip();
-        pending.write(reading.array(), 0, reading.limit());
+        pending.append(reading.array(), 0, reading.limit());
     }
 
     /**
@@ -312,7 +303,7 @@ public class VarlinkConnection implements AutoCloseable {
                     return true;
                 }
                 reading.flip();
-                pending.write(reading.array(), 0, reading.limit());
+                pending.append(reading.array(), 0, reading.limit());
                 // The limit a message has: a client sending without end during a stream is broken
                 // or trying to make this process allocate, and is answered as gone.
                 return pending.size() > MAX_MESSAGE;
@@ -392,7 +383,7 @@ public class VarlinkConnection implements AutoCloseable {
         final ByteBuffer watched = ByteBuffer.allocate(8192);
         final int read = channel.read(watched);
         if (read > 0) {
-            pending.write(watched.array(), 0, read);
+            pending.append(watched.array(), 0, read);
         }
         return read;
     }
@@ -412,12 +403,12 @@ public class VarlinkConnection implements AutoCloseable {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> parse(String text) {
+    private static Map<String, Object> message(@Nullable Object value) {
         // Exact numbers: read as doubles, an int arrives as 1024.0 and an int64 above 2^53 loses
         // digits, for the daemon reading a call and for every client reading a reply. A whole
         // number is a Long; a reader wanting an int takes VarlinkNumbers.wholeInt, which refuses
         // one past an int rather than keeping its low bits.
-        if (!(Json.parseExact(text) instanceof Map<?, ?> map)) {
+        if (!(value instanceof Map<?, ?> map)) {
             throw new VarlinkException("A varlink message must be a JSON object");
         }
         return (Map<String, Object>) map;
