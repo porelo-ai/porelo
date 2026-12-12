@@ -268,7 +268,8 @@ class WholeSuiteProfileTest {
                         "TaskImageMirrorBuildTest.java",
                         "TaskSessionPrivilegeTest.java",
                         "VaultSocketInTaskTest.java",
-                        "TransportFenceMachineTest.java");
+                        "TransportFenceMachineTest.java",
+                        "TransportFenceHardeningTest.java");
         final Element probes =
                 profile(pom, PROBES)
                         .orElseThrow(
