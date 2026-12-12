@@ -227,6 +227,54 @@ public class AgentSteps {
 
 A suite made only of the kit's steps needs no glue class at all.
 
+## Checking how a chain grows
+
+`org.fuin.porelo.acceptance.growth` checks that a chain's cost grows in proportion to its size. A plain JUnit test
+takes it, with no machine and no Cucumber. `GrowthExtension` hands the test a `Growth`. The test names the sizes, what
+they count and the limits, and gives the workload of each size:
+
+```java
+@ExtendWith(GrowthExtension.class)
+class ListGrowthTest {
+    @Test
+    void aListCostsInProportionToItsItems(Growth growth) throws Exception {
+        growth.unit("item")
+                .sizes(1000, 2000, 4000)
+                .limits(new Limits(3.0, 2.5, 3.0, 12 * 1024))
+                .check(size -> new ListRead(size));
+    }
+}
+```
+
+- **The workload:** `Workload.Sized` makes the workload of one size. What it sets up there is not measured. A
+  workload that holds sockets or threads also implements `AutoCloseable`, and is closed after its size.
+- **The runs:** each size runs five times unmeasured first, so that the JIT has compiled it. Then it runs five times
+  measured, and each figure is the median of those runs (`runs(warmups, runs, recordedRuns)` changes the counts).
+- **What is measured:**
+  - wall time;
+  - the bytes every thread of the JVM allocated, exact, from `ThreadMXBean`, so a thread the chain starts and ends
+    counts too, and so does any other work running meanwhile;
+  - the CPU time of the JVM's platform threads.
+- **The JFR recording:** last, the size runs under JFR. The recording is kept as `target/growth/<Test.method>-<size>.jfr`,
+  or under the directory `porelo.growth.dir` names, so a Build can keep it as an artifact. From it the table reads the
+  GC pauses and the five methods with the most CPU samples and the most allocated bytes, each named by its first frame
+  outside the JDK. The recording leaves out the JVM's environment, its system and security properties and its command
+  line, so no secret a Build step passed in lands in the artifact.
+- **The table:** it goes into the build's log, and to `<Test.method>.txt` beside the recordings, whether the check
+  holds or not.
+- **The limits:** they are growth, never fixed milliseconds, so a check holds on any runner:
+  - each step to a larger size may cost at most a factor of the smaller one, stated for a doubling. A linear chain
+    doubles and a quadratic one quadruples. `Limits.linear()` allows 2.5 for bytes, 3 for time and 3 for CPU.
+  - optionally, at most a number of allocated bytes per unit of size at every size, taken from a measured figure.
+  - `Limits.UNCHECKED` leaves time or CPU out. A chain of a few milliseconds on a shared runner carries other work's
+    stalls in both, so its check is bytes alone, which are exact. Bytes are always checked.
+- **A broken limit:** it fails the test with an `AssertionFailedError` that names each limit, what it allowed and what
+  was measured, and holds the table.
+- **A JVM that cannot count allocated bytes or thread CPU time, or a size that measured none:** it fails the check
+  rather than pass it.
+- **One check at a time:** other tests running in the same JVM meanwhile count in its bytes, so a growth test is not
+  run in parallel with others.
+
 ## What will not change without a note here
 
 `Terminal`'s size, term type, echo mode and the two patiences are what a scenario is written

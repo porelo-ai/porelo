@@ -1,0 +1,2 @@
+title: The acceptance kit checks how a chain's time, allocated bytes and CPU grow with its size, recording each size with JFR
+type: added

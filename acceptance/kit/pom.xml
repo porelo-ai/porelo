@@ -82,6 +82,12 @@
             <artifactId>junit-platform-suite-engine</artifactId>
         </dependency>
 
+        <!-- The growth check is a Jupiter extension a consumer's own tests take. -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+        </dependency>
+
         <!-- A scenario that needs a credential nobody gave is skipped, not failed; Cucumber reads
              this exception as skipped without Jupiter on the classpath at all. -->
         <dependency>
