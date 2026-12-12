@@ -208,7 +208,9 @@ public final class ClearanceWiring {
         java.nio.file.Files.deleteIfExists(state.resolve("clearance.sock"));
         java.nio.file.Files.deleteIfExists(state.resolve("watcher.pid"));
         final Process watcher =
-                builder(container, command)
+                new ProcessBuilder(
+                                org.fuin.porelo.core.process.Scope.around(
+                                        "porelo " + container + " watcher", command))
                         .redirectErrorStream(true)
                         .redirectOutput(RunLog.into(state.resolve("clearance.log")))
                         .start();
@@ -274,13 +276,5 @@ public final class ClearanceWiring {
             }
         }
         return true;
-    }
-
-    /** Builds this helper's protected process before any of its code executes. */
-    static ProcessBuilder builder(String container, java.util.List<String> command) {
-        return new ProcessBuilder(
-                org.fuin.porelo.core.process.Scope.around(
-                        "porelo " + container + " watcher",
-                        org.fuin.porelo.wire.NoNewPrivileges.around(command)));
     }
 }

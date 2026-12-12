@@ -132,12 +132,7 @@ public final class FilterScreen {
             }
             final CommandResult result;
             try {
-                result =
-                        runner.run(
-                                HelperEnvironment.chosen(
-                                        Command.of(
-                                                org.fuin.porelo.wire.NoNewPrivileges.around(
-                                                        command))));
+                result = runner.run(HelperEnvironment.chosen(Command.of(command)));
             } catch (final RuntimeException ex) {
                 throw new Failed("the message filter could not be run: " + ex.getMessage());
             }

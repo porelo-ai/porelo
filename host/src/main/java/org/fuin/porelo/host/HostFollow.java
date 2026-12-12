@@ -308,15 +308,6 @@ final class HostFollow {
         }
         pin();
         final var previous = new HostOrganization(c.host).applied();
-        if (previous != null) {
-            // Before the fetch, which may fail: with no admin able to log in as themselves any
-            // more, root's login comes back with the last applied state's pinned keys.
-            final FollowPeople guard = new FollowPeople(c);
-            guard.pinned(previous);
-            if (!guard.memberCanLogIn()) {
-                rootKeys(c, previous, false);
-            }
-        }
         final String unit = "porelo-host-org-fetch",
                 credential = "/run/credentials/" + unit + ".service/";
         final Map<String, Path> staged = new LinkedHashMap<>();
@@ -414,7 +405,6 @@ final class HostFollow {
         // Without the admins' group the view keeps its last follow, whose time it names.
         clearProgress();
         attempt(errors, () -> HostStatusView.write(c, people.hostAdmins()));
-        attempt(errors, () -> rootKeys(c, applied, people.adminWithKey()));
         if (!errors.isEmpty()) {
             throw new HostRefusal(
                     69,
@@ -534,12 +524,13 @@ final class HostFollow {
 
     private static void writePin(FollowContext c, Map<String, @Nullable Object> applied)
             throws IOException {
-        final StringBuilder pin = new StringBuilder();
+        final StringBuilder pin = new StringBuilder(), root = new StringBuilder();
         final java.util.Set<String> held = new java.util.HashSet<>();
         for (Object value : array(applied.get("admins"))) {
             final var a = object(value);
             pin.append(a.get("login")).append(' ').append(a.get("key")).append('\n');
             held.add(string(a.get("key")));
+            root.append(a.get("key")).append('\n');
         }
         for (Object value : array(applied.get("organization_admins"))) {
             final var a = object(value);
@@ -550,30 +541,9 @@ final class HostFollow {
         if (!c.host.read(FollowContext.ORG + "pin").equals(pin.toString())) {
             c.write(FollowContext.ORG + "pin", pin.toString(), 0600);
         }
-        // Once closed behind an admin, root's file stays empty until the end of the follow says.
-        if (!c.host.exists(ROOT_KEYS) || !c.host.read(ROOT_KEYS).isEmpty()) {
-            rootKeys(c, applied, false);
-        }
-    }
-
-    private static final String ROOT_KEYS = "/etc/ssh/authorized_keys/root";
-
-    /**
-     * Writes root's key file: empty once a member of the admins' group holds a pinned key, so the
-     * admins log in as themselves; else the host admins' pinned keys, so the first setup as root
-     * keeps working and no follow locks the admins out.
-     */
-    private static void rootKeys(
-            FollowContext c, Map<String, @Nullable Object> applied, boolean closed)
-            throws IOException {
-        final StringBuilder root = new StringBuilder();
-        if (!closed) {
-            for (Object value : array(applied.get("admins"))) {
-                root.append(object(value).get("key")).append('\n');
-            }
-        }
-        if (!c.host.exists(ROOT_KEYS) || !c.host.read(ROOT_KEYS).equals(root.toString())) {
-            c.write(ROOT_KEYS, root.toString(), 0644);
+        final String path = "/etc/ssh/authorized_keys/root";
+        if (!c.host.exists(path) || !c.host.read(path).equals(root.toString())) {
+            c.write(path, root.toString(), 0644);
         }
     }
 

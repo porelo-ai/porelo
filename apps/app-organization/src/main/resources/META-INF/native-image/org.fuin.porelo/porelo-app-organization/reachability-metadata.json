@@ -325,9 +325,6 @@
       "type": "org.fuin.porelo.app.organization.OrgHostRefreshCommand",
       "fields": [
         {
-          "name": "first"
-        },
-        {
           "name": "host"
         },
         {

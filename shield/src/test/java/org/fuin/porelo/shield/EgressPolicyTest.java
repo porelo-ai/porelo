@@ -34,9 +34,6 @@ class EgressPolicyTest {
                         "--target",
                         "4711",
                         "--net",
-                        org.fuin.porelo.wire.SystemProgram.find("setpriv").toString(),
-                        "--no-new-privs",
-                        "--",
                         "/usr/sbin/nft",
                         "add",
                         "element",
@@ -57,10 +54,7 @@ class EgressPolicyTest {
                 .as("the requested address reaches the container firewall")
                 .isEqualTo(
                         "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " "
-                                + org.fuin.porelo.wire.SystemProgram.find("setpriv")
-                                + " --no-new-privs -- /usr/sbin/nft add element inet porelo"
-                                + " allowed_v4 { 1.1.1.1 }");
+                                + " /usr/sbin/nft add element inet porelo allowed_v4 { 1.1.1.1 }");
     }
 
     @Test

@@ -295,13 +295,12 @@ public class InstalledAgent implements AutoCloseable {
             final Path executable,
             final Path socket,
             final org.fuin.porelo.wire.LimitFactors limits) {
-        return org.fuin.porelo.wire.NoNewPrivileges.around(
-                List.of(
-                        executable.toString(),
-                        org.fuin.porelo.wire.LimitFactors.OPTION,
-                        limits.line(),
-                        "serve",
-                        socket.toString()));
+        return List.of(
+                executable.toString(),
+                org.fuin.porelo.wire.LimitFactors.OPTION,
+                limits.line(),
+                "serve",
+                socket.toString());
     }
 
     /**

@@ -135,8 +135,7 @@ public final class BuildsWiring {
                 repository.upstream() != null ? repository.upstream() : project.upstream();
         if (upstream == null || branch == null) {
             err.println(
-                    "porelo: the task has no upstream branch, so it is not told what its builds"
-                            + " did");
+                    "porelo: the task has no upstream branch, so it is not told what its builds did");
             err.flush();
             return false;
         }
@@ -192,7 +191,9 @@ public final class BuildsWiring {
         final Path state = context.paths().tasks().containerState(container);
         try {
             final Process started =
-                    builder(container, command)
+                    new ProcessBuilder(
+                                    org.fuin.porelo.core.process.Scope.around(
+                                            "porelo " + container + " " + HELPER, command))
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve(HELPER + ".log")))
                             .start();
@@ -311,13 +312,5 @@ public final class BuildsWiring {
             // The helper still works; a person sees nothing about builds until it writes the view
             // itself.
         }
-    }
-
-    /** Builds this helper's protected process before any of its code executes. */
-    static ProcessBuilder builder(String container, java.util.List<String> command) {
-        return new ProcessBuilder(
-                org.fuin.porelo.core.process.Scope.around(
-                        "porelo " + container + " " + HELPER,
-                        org.fuin.porelo.wire.NoNewPrivileges.around(command)));
     }
 }

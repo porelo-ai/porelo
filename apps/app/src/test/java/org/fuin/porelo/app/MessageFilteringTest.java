@@ -66,11 +66,8 @@ class MessageFilteringTest {
                 .singleElement()
                 .satisfies(
                         command ->
-                                assertThat(command.arguments().subList(1, 7))
-                                        .as("the filter starts without new privileges")
+                                assertThat(command.arguments().subList(0, 4))
                                         .containsExactly(
-                                                "--no-new-privs",
-                                                "--",
                                                 filter.toString(),
                                                 "--limits",
                                                 "services=2.0,machines=1.0,polling=1.0,retries=1.0",

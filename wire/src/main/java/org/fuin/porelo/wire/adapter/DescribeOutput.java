@@ -135,7 +135,7 @@ public final class DescribeOutput implements AutoCloseable {
             all.add(setsid.toString());
         }
         all.addAll(List.of(command));
-        return org.fuin.porelo.wire.NoNewPrivileges.around(all);
+        return all;
     }
 
     /**

@@ -845,7 +845,13 @@ final class TaskResumer {
                 // A scope of its own, as at the first start: a task resumed through the daemon must
                 // not hand its helpers to the daemon's control group.
                 final ProcessBuilder builder =
-                        builder(state.getFileName().toString(), helper.name(), command)
+                        new ProcessBuilder(
+                                        org.fuin.porelo.core.process.Scope.around(
+                                                "porelo "
+                                                        + state.getFileName()
+                                                        + " "
+                                                        + helper.name(),
+                                                command))
                                 .redirectErrorStream(true)
                                 .redirectOutput(
                                         ProcessBuilder.Redirect.appendTo(
@@ -979,13 +985,5 @@ final class TaskResumer {
             }
         }
         return null;
-    }
-
-    /** Applies current privilege rules even to commands recorded before they were introduced. */
-    static ProcessBuilder builder(String container, String helper, List<String> command) {
-        return new ProcessBuilder(
-                org.fuin.porelo.core.process.Scope.around(
-                        "porelo " + container + " " + helper,
-                        org.fuin.porelo.shield.NamespaceRunner.harden(command)));
     }
 }

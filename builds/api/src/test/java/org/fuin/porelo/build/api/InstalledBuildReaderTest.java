@@ -28,68 +28,6 @@ class InstalledBuildReaderTest {
     @TempDir Path directory;
 
     @Test
-    void theAdapterChildHasNoNewPrivileges() throws Exception {
-        final PrivilegeProbe result = privilegeProbe("cat /proc/self/status");
-        assertThat(result.output()).containsPattern("(?m)^NoNewPrivs:\\s+1$");
-        assertThat(result.exit()).isZero();
-    }
-
-    @Test
-    void theAdapterChildCannotUseSudo() throws Exception {
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                Files.isExecutable(Path.of("/usr/bin/sudo")), "sudo is not installed");
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                !"root".equals(System.getProperty("user.name")),
-                "sudo refusal requires an unprivileged user");
-        final PrivilegeProbe result = privilegeProbe("/usr/bin/sudo -n true");
-        assertThat(result.output()).contains("sudo:", "no new privileges");
-        assertThat(result.exit()).isNotZero();
-    }
-
-    private record PrivilegeProbe(int exit, String output) {}
-
-    private PrivilegeProbe privilegeProbe(String input) throws Exception {
-        final Path payload = directory.resolve("privilege-probe");
-        Files.writeString(payload, "#!/bin/sh\nexec " + input + "\n");
-        Files.setPosixFilePermissions(payload, PosixFilePermissions.fromString("rwx------"));
-        final ProcessBuilder builder =
-                new ProcessBuilder(
-                        InstalledBuildReader.command(
-                                payload,
-                                directory.resolve("unused.sock"),
-                                org.fuin.porelo.wire.LimitFactors.DEFAULT));
-        assertThat(builder.command()).contains("--no-new-privs");
-        builder.environment().put("LC_ALL", "C");
-        final Process child = builder.redirectErrorStream(true).start();
-        try {
-            assertThat(child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            return new PrivilegeProbe(
-                    child.exitValue(),
-                    new String(
-                            child.getInputStream().readAllBytes(),
-                            java.nio.charset.StandardCharsets.UTF_8));
-        } finally {
-            assertThat(child.destroyForcibly().waitFor(10, java.util.concurrent.TimeUnit.SECONDS))
-                    .as("child cleaned up")
-                    .isTrue();
-        }
-    }
-
-    @Test
-    void everyForgeServiceStartsWithoutNewPrivileges() {
-        assertThat(
-                        InstalledBuildReader.command(
-                                Path.of("/opt/adapter"),
-                                Path.of("/run/a.sock"),
-                                org.fuin.porelo.wire.LimitFactors.DEFAULT))
-                .startsWith(
-                        org.fuin.porelo.wire.SystemProgram.find("setpriv").toString(),
-                        "--no-new-privs",
-                        "--",
-                        "/opt/adapter");
-    }
-
-    @Test
     void asksAReaderOverItsSocketAndHearsEveryAnswerAsItWasGiven() throws IOException {
         try (InstalledBuildReader reader =
                 new InstalledBuildReader(

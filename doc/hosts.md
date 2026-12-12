@@ -305,17 +305,6 @@ The follow keeps that group to exactly the admitted persons the
 organization marks `host_admin` for this host: it makes the group as root when it is missing, and a person no longer
 marked, locked or pending leaves it at the next follow. A purged person's account leaves with its groups.
 
-The group is also the host admins' way to root: porelo-host gives its members sudo without a password, so each admin
-logs in as their own account and the log names them. The follow writes each admin's pinned key, and their backup key,
-into `/etc/ssh/authorized_keys/<login>` beside their own key, each key once; an admin whose right ended keeps only
-their own. A member *can log in as themselves* when their account has a login shell (not `nologin` or `false`),
-their key file is a plain file of root's alone, and a line in it holds one of their pinned keys whose `expiry-time`, if
-any, has not passed; porelo-host's collection reads the same condition. Root's `/etc/ssh/authorized_keys/root` is
-empty while a member can log in as themselves, and otherwise holds the host admins' pinned keys: a host's first setup
-goes in as root, and no follow locks its admins out. Each pass checks this before it fetches too, with the last
-applied state's keys, so a pass that cannot fetch gives root its keys back once no member can log in; a follow that
-cannot read the group gives them back as well.
-
 A group
 change reaches a login when it starts: a person newly marked logs in again before they read the view, and one no
 longer marked keeps reading it until their open sessions end.

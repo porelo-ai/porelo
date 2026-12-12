@@ -38,12 +38,6 @@ final class FollowPeople {
     private final FollowContext c;
     private final ProjectRecords records;
 
-    /** Each host admin's pinned keys, the main one first, as the applied state names them. */
-    private Map<String, List<String>> pinned = Map.of();
-
-    /** Whether the last {@link #hostAdmins()} found a member whose key file holds a pinned key. */
-    private boolean adminWithKey;
-
     FollowPeople(FollowContext context) {
         c = context;
         records = new ProjectRecords(c.files);
@@ -263,7 +257,6 @@ final class FollowPeople {
     void cards(
             Map<String, @Nullable Object> applied, @Nullable Map<String, @Nullable Object> previous)
             throws IOException {
-        pinned(applied);
         final var states = new HostRecords(c.host).read();
         final List<String> errors =
                 new ArrayList<>(new HostRevocations(c.host, c.runtime).retry(states));
@@ -332,7 +325,6 @@ final class FollowPeople {
     }
 
     void memberships(Map<String, @Nullable Object> applied) throws IOException {
-        pinned(applied);
         final var persons = new TreeMap<String, Map<String, @Nullable Object>>();
         final var memberships = new TreeMap<String, List<String>>();
         final Set<String> listed = new HashSet<>();
@@ -424,62 +416,13 @@ final class FollowPeople {
                 errors.add(login + ": " + ex.getMessage());
             }
         }
-        try {
-            adminKeys();
-        } catch (HostRefusal ex) {
-            errors.add(ex.getMessage());
-        }
         groups();
         if (!errors.isEmpty()) {
             throw new HostRefusal(69, String.join("; ", errors));
         }
     }
 
-    void pinned(Map<String, @Nullable Object> applied) {
-        final Map<String, List<String>> keys = new TreeMap<>();
-        for (Object value : array(applied.get("admins"))) {
-            final var admin = object(value);
-            final List<String> held =
-                    keys.computeIfAbsent(string(admin.get("login")), login -> new ArrayList<>());
-            if (Boolean.TRUE.equals(admin.get("backup"))) {
-                held.add(string(admin.get("key")));
-            } else {
-                held.addFirst(string(admin.get("key")));
-            }
-        }
-        pinned = keys;
-    }
-
-    /**
-     * Brings every admitted person's key file to their own key and, for a host admin, the pinned
-     * keys beside it: an admin whose right ended keeps only their own.
-     */
-    private void adminKeys() throws IOException {
-        final var accounts = accounts();
-        for (var entry : records().entrySet()) {
-            final String login = entry.getKey();
-            final var record = entry.getValue();
-            final String key = FollowState.keyOf(record);
-            if (record.locked()
-                    || record.pending()
-                    || key.isEmpty()
-                    || !accounts.containsKey(login)) {
-                continue;
-            }
-            final String path = "/etc/ssh/authorized_keys/" + login;
-            final String text = authorizedText(login, key, field(record, "expires"));
-            if (!c.host.exists(path) || !c.host.read(path).equals(text)) {
-                c.write(path, text, 0644);
-            }
-        }
-    }
-
     private void authorized(String login, String key, @Nullable Object expiry) throws IOException {
-        c.write("/etc/ssh/authorized_keys/" + login, authorizedText(login, key, expiry), 0644);
-    }
-
-    /** The person's own key, then each pinned key of theirs that differs from it, one per line. */
-    private String authorizedText(String login, String key, @Nullable Object expiry) {
         final Instant end = FollowState.expiry(expiry);
         final String option =
                 end == null
@@ -489,14 +432,7 @@ final class FollowPeople {
                                         .withZone(ZoneOffset.UTC)
                                         .format(end)
                                 + "\" ";
-        final StringBuilder text = new StringBuilder(option).append(key).append('\n');
-        final Set<String> written = new HashSet<>(Set.of(key));
-        for (String each : pinned.getOrDefault(login, List.of())) {
-            if (written.add(each)) {
-                text.append(option).append(each).append('\n');
-            }
-        }
-        return text.toString();
+        c.write("/etc/ssh/authorized_keys/" + login, option + key + "\n", 0644);
     }
 
     private Set<String> groupNames() throws IOException {
@@ -1182,7 +1118,6 @@ final class FollowPeople {
      * @return The group's id, for the status view it reads.
      */
     int hostAdmins() throws IOException {
-        adminWithKey = false;
         final var accounts = accounts();
         final Set<String> desired = new TreeSet<>();
         records()
@@ -1223,94 +1158,7 @@ final class FollowPeople {
                 c.command(List.of("gpasswd", "--add", login, HostStatusView.ADMINS));
             }
         }
-        adminWithKey = anyCanLogIn(desired);
         return Integer.parseInt(row.get(2));
-    }
-
-    /**
-     * Whether this follow's {@link #hostAdmins()} left a member of the admins' group whose key file
-     * holds one of their pinned keys: only then may root's key login close.
-     */
-    boolean adminWithKey() {
-        return adminWithKey;
-    }
-
-    /**
-     * Whether a member of the admins' group as it stands can log in as themselves: read before a
-     * pass fetches, so a pass that cannot fetch still gives root's login back when none can.
-     */
-    boolean memberCanLogIn() throws IOException {
-        final List<String> row = adminsRow();
-        return row != null && !row.get(3).isEmpty() && anyCanLogIn(List.of(row.get(3).split(",")));
-    }
-
-    /**
-     * Whether one of the logins can log in with a pinned key of theirs: a login shell, a plain key
-     * file of root's alone, and a line holding that key whose expiry, if any, has not passed. The
-     * collection reads the same condition before it closes root's login.
-     */
-    private boolean anyCanLogIn(java.util.Collection<String> logins) throws IOException {
-        final Map<String, String> shells = shells();
-        for (String login : logins) {
-            final String shell = shells.get(login);
-            final List<String> keys = pinned.getOrDefault(login, List.of());
-            if (shell == null
-                    || shell.isEmpty()
-                    || shell.endsWith("/nologin")
-                    || shell.endsWith("/false")
-                    || keys.isEmpty()) {
-                continue;
-            }
-            final String path = "/etc/ssh/authorized_keys/" + login;
-            try {
-                if (!c.host.check(c.path(path), 69, false, false, -1)) {
-                    continue;
-                }
-            } catch (HostRefusal ex) {
-                continue;
-            }
-            for (String line : c.host.read(path).lines().toList()) {
-                if (keys.stream().anyMatch(line::endsWith) && !expired(line)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean expired(String line) {
-        if (!line.startsWith("expiry-time=\"")) {
-            return false;
-        }
-        final int end = line.indexOf('"', "expiry-time=\"".length());
-        try {
-            return !java.time.LocalDateTime.parse(
-                            line.substring("expiry-time=\"".length(), end),
-                            DateTimeFormatter.ofPattern("uuuuMMddHHmmss'Z'"))
-                    .toInstant(ZoneOffset.UTC)
-                    .isAfter(c.clock.instant());
-        } catch (RuntimeException ex) {
-            return true;
-        }
-    }
-
-    private Map<String, String> shells() throws IOException {
-        final var result =
-                c.run(
-                        List.of("getent", "passwd"),
-                        new byte[0],
-                        c.runtime.limits().machines(LOOKUP));
-        if (result.exitCode() != 0) {
-            throw new HostRefusal(69, "the host's accounts could not be read");
-        }
-        final Map<String, String> shells = new TreeMap<>();
-        for (String line : result.output().lines().toList()) {
-            final String[] fields = line.split(":", -1);
-            if (fields.length == 7) {
-                shells.put(fields[0], fields[6]);
-            }
-        }
-        return shells;
     }
 
     private @Nullable List<String> adminsRow() throws IOException {

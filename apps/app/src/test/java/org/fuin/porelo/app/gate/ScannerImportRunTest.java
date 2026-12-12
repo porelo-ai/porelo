@@ -29,66 +29,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 class ScannerImportRunTest {
-
-    @Test
-    void aScannerCannotGainPrivilegesBeforeItsLimitsAreApplied() throws IOException {
-        assertThat(ScannerImportRun.limited(List.of("echo", "marker")))
-                .containsExactly(
-                        org.fuin.porelo.wire.SystemProgram.find("setpriv").toString(),
-                        "--no-new-privs",
-                        "--",
-                        "/usr/bin/prlimit",
-                        "--cpu=5:5",
-                        "--core=0:0",
-                        "--",
-                        "echo",
-                        "marker");
-    }
-
-    @Test
-    void theScannerChildHasTheKernelFlag() throws Exception {
-        assertThat(ScannerImportRun.limited(List.of("cat", "/proc/self/status")))
-                .contains("--no-new-privs");
-        final Process child =
-                new ProcessBuilder(ScannerImportRun.limited(List.of("cat", "/proc/self/status")))
-                        .redirectErrorStream(true)
-                        .start();
-        try {
-            assertThat(child.waitFor(10, TimeUnit.SECONDS)).isTrue();
-            assertThat(new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8))
-                    .containsPattern("(?m)^NoNewPrivs:\\s+1$");
-            assertThat(child.exitValue()).isZero();
-        } finally {
-            assertThat(child.destroyForcibly().waitFor(10, TimeUnit.SECONDS))
-                    .as("child cleaned up")
-                    .isTrue();
-        }
-    }
-
-    @Test
-    void theScannerChildCannotUseSudo() throws Exception {
-        assumeTrue(Files.isExecutable(Path.of("/usr/bin/sudo")), "sudo is not installed");
-        assumeTrue(
-                !"root".equals(System.getProperty("user.name")),
-                "sudo refusal requires an unprivileged user");
-        final ProcessBuilder builder =
-                new ProcessBuilder(
-                        ScannerImportRun.limited(List.of("/usr/bin/sudo", "-n", "true")));
-        assertThat(builder.command()).contains("--no-new-privs");
-        builder.environment().put("LC_ALL", "C");
-        final Process child = builder.redirectErrorStream(true).start();
-        try {
-            assertThat(child.waitFor(10, TimeUnit.SECONDS)).isTrue();
-            assertThat(new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8))
-                    .contains("sudo:", "no new privileges");
-            assertThat(child.exitValue()).isNotZero();
-        } finally {
-            assertThat(child.destroyForcibly().waitFor(10, TimeUnit.SECONDS))
-                    .as("child cleaned up")
-                    .isTrue();
-        }
-    }
-
     private static final String RUN =
             "{\"invocations\":[{\"executionSuccessful\":true}],\"results\":[]}";
     private static final String PASS = "{\"kind\":\"pass\",\"suppressions\":[{}]}";

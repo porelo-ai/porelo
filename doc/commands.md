@@ -440,7 +440,7 @@ The `fetch` and `signers` commands are host helpers.
 | `porelo org project add PROJECT --admin LOGIN [--create-repository [--review required\|optional]]`, `porelo org project remove PROJECT`, `porelo org project admin PROJECT LOGIN` | Adds or removes a project, or names its first admin. |
 | `porelo org host add HOST --admin LOGIN`, `porelo org host remove HOST` | Adds or removes a host. |
 | `porelo org host change HOST [--address A] [--ssh-port P] [--host-key K] [[--service NAME=PORT:OPENS]... \| --no-services]]` | Changes a host’s card. |
-| `porelo org host refresh HOST [--first] [--json]` | Hands the host the organization token as your own login with sudo (as root with `--first`, a fresh host's first token) and shows its result. |
+| `porelo org host refresh HOST [--json]` | Shows the host’s result after receiving the organization token. |
 | `porelo org host admin add HOST LOGIN`, `porelo org host admin remove HOST LOGIN` | Adds or removes a host admin. |
 | `porelo org host carry HOST PROJECT [--repository NAME]...`, `porelo org host uncarry HOST PROJECT [--repository NAME]...` | Chooses which projects or repositories a host carries. |
 

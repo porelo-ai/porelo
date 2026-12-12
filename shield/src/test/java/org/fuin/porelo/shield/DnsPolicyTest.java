@@ -199,10 +199,7 @@ class DnsPolicyTest {
                 .as("the resolver must join the container namespace, and run, as checked programs")
                 .isEqualTo(
                         "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " "
-                                + org.fuin.porelo.wire.SystemProgram.find("setpriv")
-                                + " --no-new-privs -- /usr/sbin/dnsmasq --keep-in-foreground"
-                                + " --conf-file=/tmp/dns.conf");
+                                + " /usr/sbin/dnsmasq --keep-in-foreground --conf-file=/tmp/dns.conf");
     }
 
     @Test

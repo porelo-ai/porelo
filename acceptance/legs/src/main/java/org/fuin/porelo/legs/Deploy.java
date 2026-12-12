@@ -713,30 +713,9 @@ final class Deploy {
                 Pattern.compile("\"path\"\\s*:\\s*\"([^\"]+)\"").matcher(descriptors);
         final List<String> paths = new ArrayList<>();
         while (matcher.find()) {
-            paths.add(launched(matcher.group(1), descriptors.substring(matcher.end())));
+            paths.add(matcher.group(1));
         }
         return paths;
-    }
-
-    /**
-     * The hook binary a descriptor runs: its path, or, for a hook started through setpriv without
-     * new privileges, the program after setpriv's {@code --} in its arguments.
-     */
-    private static String launched(String path, String rest) {
-        if (!path.endsWith("/setpriv")) {
-            return path;
-        }
-        final Matcher args = Pattern.compile("\"args\"\\s*:\\s*\\[([^\\]]*)\\]").matcher(rest);
-        if (!args.find()) {
-            return path;
-        }
-        final List<String> values = new ArrayList<>();
-        final Matcher value = Pattern.compile("\"([^\"]*)\"").matcher(args.group(1));
-        while (value.find()) {
-            values.add(value.group(1));
-        }
-        final int separator = values.indexOf("--");
-        return separator >= 0 && separator + 1 < values.size() ? values.get(separator + 1) : path;
     }
 
     private static boolean install(Path deb, @Nullable Path stub, Remote remote, PrintStream out)

@@ -634,7 +634,9 @@ final class GateWiring {
 
         try {
             final ProcessBuilder builder =
-                    builder(container, command)
+                    new ProcessBuilder(
+                                    org.fuin.porelo.core.process.Scope.around(
+                                            "porelo " + container + " gate", command, LIMITS))
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve("gate.log")));
             builder.environment()
@@ -797,14 +799,5 @@ final class GateWiring {
         } catch (java.io.IOException ex) {
             return null;
         }
-    }
-
-    /** Builds this helper's protected process before any of its code executes. */
-    static ProcessBuilder builder(String container, java.util.List<String> command) {
-        return new ProcessBuilder(
-                org.fuin.porelo.core.process.Scope.around(
-                        "porelo " + container + " gate",
-                        org.fuin.porelo.wire.NoNewPrivileges.around(command),
-                        LIMITS));
     }
 }

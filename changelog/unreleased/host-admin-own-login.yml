@@ -1,2 +1,0 @@
-title: "A host's admins work as their own accounts with sudo: the follow writes each admin's pinned and backup keys beside their own, empties root's key file once an admin with a key is in porelo-host-admins, and `porelo org host refresh` logs in as the person with `sudo -n`, saying in sudo's or ssh's words when either refuses; `--first` hands a fresh host its first token as root"
-type: changed

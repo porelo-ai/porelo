@@ -1,2 +1,0 @@
-title: Host-side task helpers, message filters, adapters, MCP servers and OCI hooks cannot gain privileges through setuid programs, while rootless container bootstrapping retains the privileges it needs.
-type: security

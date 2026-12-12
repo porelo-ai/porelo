@@ -94,11 +94,7 @@ public final class MessageFiltering {
             // whose answer is missing is held, so a receipt switched off must never be what holds
             // them all.
             command.addAll(java.util.List.of("--receiptOnApproval", "true"));
-            result =
-                    runner.run(
-                            HelperEnvironment.chosen(
-                                    Command.of(
-                                            org.fuin.porelo.wire.NoNewPrivileges.around(command))));
+            result = runner.run(HelperEnvironment.chosen(Command.of(command)));
         } catch (final RuntimeException e) {
             return new Outcome(false, -1, "the message filter could not be run: " + e.getMessage());
         }

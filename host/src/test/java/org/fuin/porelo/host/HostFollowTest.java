@@ -648,7 +648,7 @@ class HostFollowTest {
         assertThat(f.read(FollowFixture.ORG + "pin"))
                 .isEqualTo(
                         "alice " + FollowFixture.key(1) + "\nowner " + FollowFixture.key(7) + "\n");
-        assertThat(f.read("/etc/ssh/authorized_keys/root")).doesNotContain(FollowFixture.key(7));
+        assertThat(f.read("/etc/ssh/authorized_keys/root")).isEqualTo(FollowFixture.key(1) + "\n");
     }
 
     @Test
@@ -674,7 +674,7 @@ class HostFollowTest {
         f.answer.put("organization_admins", List.of(FollowFixture.admin("alice", 1)));
         f.run();
         assertThat(f.read(FollowFixture.ORG + "pin").lines()).hasSize(1);
-        assertThat(f.read("/etc/ssh/authorized_keys/alice").lines()).hasSize(1);
+        assertThat(f.read("/etc/ssh/authorized_keys/root").lines()).hasSize(1);
     }
 
     @Test
@@ -784,8 +784,7 @@ class HostFollowTest {
     void rootAuthorizationIsReplacedWhole() throws Exception {
         f.write("/etc/ssh/authorized_keys/root", FollowFixture.key(7) + "\n");
         f.run();
-        // alice, a host admin with her pinned key in her own file, closes root's door.
-        assertThat(f.read("/etc/ssh/authorized_keys/root")).isEmpty();
+        assertThat(f.read("/etc/ssh/authorized_keys/root")).isEqualTo(FollowFixture.key(1) + "\n");
     }
 
     @ParameterizedTest

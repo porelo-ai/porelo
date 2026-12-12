@@ -50,40 +50,19 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
             description = "Answers whether the token was handed over, and the safe host answer.")
     private boolean json;
 
-    @Option(
-            names = "--first",
-            description =
-                    "Hands a freshly set up host its first token as root, before any admin of it is admitted.")
-    private boolean first;
-
     @Spec private CommandSpec spec;
     private @Nullable PoreloContext context;
-
-    /**
-     * What the organization says for a refresh: its hosts, the invoking person's login and the
-     * hosts that login is an admin of.
-     *
-     * @param hosts The organization's hosts.
-     * @param login The invoking person's login, or {@code null} when this machine holds no card.
-     * @param adminOf The hosts that login is an admin of.
-     */
-    record Hosts(
-            List<OrganizationQuestions.Host> hosts, @Nullable String login, Set<String> adminOf) {
-        Hosts {
-            hosts = List.copyOf(hosts);
-            adminOf = Set.copyOf(adminOf);
-        }
-    }
 
     /** Replaced by a test, which has no organization to read. */
     @FunctionalInterface
     interface Reader {
-        Hosts hosts(PoreloContext machine) throws IOException;
+        List<OrganizationQuestions.Host> hosts(PoreloContext machine) throws IOException;
     }
 
     Reader reader = OrgHostRefreshCommand::hosts;
 
-    private static Hosts hosts(PoreloContext machine) throws IOException {
+    private static List<OrganizationQuestions.Host> hosts(PoreloContext machine)
+            throws IOException {
         final OrgAccess.Reading reading = OrgAccess.read(machine, OrgAccess::real);
         if (reading.stale()) {
             throw new Refused(
@@ -91,17 +70,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
                     "the organization cannot be checked; restore access and run porelo org --json before refreshing",
                     null);
         }
-        final OrganizationQuestions state = reading.answers();
-        final @Nullable String login = OrgAccess.ownLogin(machine).orElse(null);
-        final Set<String> adminOf = new java.util.TreeSet<>();
-        if (login != null) {
-            for (OrganizationQuestions.Host each : state.getHosts()) {
-                if (state.isHostAdmin(each.host(), login)) {
-                    adminOf.add(each.host());
-                }
-            }
-        }
-        return new Hosts(state.getHosts(), login, adminOf);
+        return reading.answers().getHosts();
     }
 
     /** Uses the machine whose organization and credential are being refreshed. */
@@ -133,18 +102,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
             final ForgeAddress address = ForgeAddress.of(repository);
             // The card first, read as every organization command reads it: the token is taken out
             // of the vault only for the one process it goes to.
-            final Hosts read = reader.hosts(machine);
-            final Organization.Card card = card(read);
-            final @Nullable String login = read.login();
-            if (login == null || !read.adminOf().contains(host)) {
-                return report(
-                        77,
-                        (login == null ? "this machine holds no identity card" : login)
-                                + " is no admin of "
-                                + host
-                                + "; a host admin of it refreshes it, as their own login with sudo",
-                        null);
-            }
+            final Organization.Card card = card(machine);
             token = OrganizationAccess.adminToken(machine, address);
             if (token == null) {
                 return report(69, OrganizationAccess.adminMissing(address), null);
@@ -155,7 +113,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
                         "the forge token must be one printable ASCII line of at most 65536 bytes; replace its entry with porelo vault put",
                         null);
             }
-            return send(machine, card, first ? "root" : login, token);
+            return send(machine, card, token);
         } catch (Refused refused) {
             final int exit =
                     switch (refused.reason()) {
@@ -169,7 +127,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
             // Process exceptions can retain remote output; none of it belongs in the failure log.
             return report(
                     69,
-                    "SSH could not complete; verify the host card, your SSH access as your own login and the connection, then retry",
+                    "SSH could not complete; verify the host card, root SSH access and the connection, then retry",
                     null);
         } catch (IOException | RuntimeException ex) {
             return report(
@@ -179,8 +137,8 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
         }
     }
 
-    private Organization.Card card(Hosts read) {
-        for (OrganizationQuestions.Host each : read.hosts()) {
+    private Organization.Card card(PoreloContext machine) throws IOException {
+        for (OrganizationQuestions.Host each : reader.hosts(machine)) {
             if (!each.host().equals(host)) continue;
             final Organization.Card card = each.card();
             if (card == null) {
@@ -207,11 +165,11 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
                 null);
     }
 
-    private int send(PoreloContext machine, Organization.Card card, String login, String token)
+    private int send(PoreloContext machine, Organization.Card card, String token)
             throws IOException {
         final byte[] input = token.getBytes(StandardCharsets.US_ASCII);
         try (final PinnedHostSsh ssh =
-                PinnedHostSsh.open(card.address(), card.sshPort(), login, card.sshHostKey())) {
+                PinnedHostSsh.open(card.address(), card.sshPort(), "root", card.sshHostKey())) {
             final PrintWriter err = spec.commandLine().getErr();
             err.println(
                     "asking "
@@ -221,37 +179,24 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
             final CommandResult result =
                     machine.runner()
                             .run(
-                                    ssh.command(remote(login), input, machine.environment()),
+                                    ssh.command(
+                                            // A root SSH session carries pam_systemd's and
+                                            // sshd's names (DBUS_SESSION_BUS_ADDRESS,
+                                            // XDG_*, SSH_*), which porelo-host refuses.
+                                            List.of(
+                                                    "env",
+                                                    "-i",
+                                                    "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
+                                                    "LANG=C.UTF-8",
+                                                    HOST_PROGRAM,
+                                                    "org",
+                                                    "refresh"),
+                                            input,
+                                            machine.environment()),
                                     line -> {
                                         err.println(host + ": " + safe(line, token));
                                         err.flush();
                                     });
-            final String said = lastLine(result.standardError());
-            if (result.exitCode() == 1 && said.startsWith("sudo: ")) {
-                refused = refusal(Refuser.SUDO, login, safe(said, token));
-                return report(
-                        77,
-                        host + " refused root to " + login + ": sudo said: " + refused.get("said"),
-                        null);
-            }
-            if (result.exitCode() == 255 && said.contains("Permission denied")) {
-                refused = refusal(Refuser.SSH, login, safe(said, token));
-                return report(
-                        77,
-                        host
-                                + " refused "
-                                + login
-                                + ": ssh said: "
-                                + refused.get("said")
-                                + (login.equals("root")
-                                        ? "; root's login closes once the host has admitted an admin, so refresh "
-                                                + host
-                                                + " without --first, as your own login"
-                                        : "; a host whose admins no follow has admitted yet takes them in porelo-host up's organization step, so run porelo-host up for "
-                                                + host
-                                                + " again"),
-                        null);
-            }
             if (result.exitCode() == 127 || result.exitCode() == 126) {
                 // env's own lines name no package; a host whose collection predates the program
                 // answers so.
@@ -277,7 +222,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
                 return report(
                         exit,
                         result.standardError().isBlank()
-                                ? "the host refused refresh; check your SSH access and sudo as your own login and the host's organization settings, then retry"
+                                ? "the host refused refresh; check root SSH access and the host's organization settings, then retry"
                                 : "",
                         null);
             }
@@ -298,50 +243,6 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
         } finally {
             Arrays.fill(input, (byte) 0);
         }
-    }
-
-    private @Nullable Map<String, String> refused;
-
-    /**
-     * The remote command: root through the person's own sudo, never a password prompt, or root's
-     * own session for a first token. An SSH session carries pam_systemd's and sshd's names
-     * (DBUS_SESSION_BUS_ADDRESS, XDG_*, SSH_*) and sudo keeps some of its own, which porelo-host
-     * refuses: it starts with none but its own path and locale.
-     */
-    private static List<String> remote(String login) {
-        final List<String> argv = new java.util.ArrayList<>();
-        if (!login.equals("root")) {
-            argv.addAll(List.of("sudo", "-n", "--"));
-        }
-        argv.addAll(
-                List.of(
-                        "env",
-                        "-i",
-                        "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
-                        "LANG=C.UTF-8",
-                        HOST_PROGRAM,
-                        "org",
-                        "refresh"));
-        return argv;
-    }
-
-    /** Who refused a refresh, as the answer's {@code refused.by} names it in lower case. */
-    private enum Refuser {
-        SUDO,
-        SSH
-    }
-
-    private static Map<String, String> refusal(Refuser by, String login, String said) {
-        final Map<String, String> refusal = new LinkedHashMap<>();
-        refusal.put("by", by.name().toLowerCase(java.util.Locale.ROOT));
-        refusal.put("login", login);
-        refusal.put("said", said);
-        return refusal;
-    }
-
-    private static String lastLine(String text) {
-        final List<String> lines = text.strip().lines().toList();
-        return lines.isEmpty() ? "" : lines.getLast().strip();
     }
 
     private static boolean containsToken(@Nullable Object value, String token) {
@@ -373,7 +274,6 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
             final Map<String, @Nullable Object> response = new LinkedHashMap<>();
             response.put("handedOver", exit == 0);
             response.put("answer", answer);
-            response.put("refused", refused);
             OrgOutput.answer(spec, response);
         } else if (exit == 0) {
             OrgOutput.line(spec, "handed over the organization's forge token to " + host);
