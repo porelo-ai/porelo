@@ -28,40 +28,6 @@ final class RecordPages {
     private RecordPages() {}
 
     /**
-     * Where the next page of records starts, as a reply gave it.
-     *
-     * @param asOf When the reading began.
-     * @param startedAt The next record's start.
-     * @param task The next record's task.
-     */
-    record From(Instant asOf, String startedAt, String task) {}
-
-    /**
-     * Reads the position a call carries.
-     *
-     * @param parameters The call's parameters.
-     * @return It, or {@code null} for a first page.
-     * @throws VarlinkException InvalidParameter naming {@code from} for one that is no position.
-     */
-    static @Nullable From from(final Map<String, Object> parameters) {
-        final Object given = parameters.get("from");
-        if (given == null) {
-            return null;
-        }
-        if (!(given instanceof Map<?, ?> fields)
-                || !(fields.get("asOf") instanceof String asOf)
-                || !(fields.get("startedAt") instanceof String startedAt)
-                || !(fields.get("task") instanceof String task)) {
-            throw MessagePages.invalid("from");
-        }
-        try {
-            return new From(Instant.parse(asOf), startedAt, task);
-        } catch (DateTimeParseException ex) {
-            throw MessagePages.invalid("from");
-        }
-    }
-
-    /**
      * Returns one page of records.
      *
      * @param all The project's records, in their order.
@@ -75,7 +41,7 @@ final class RecordPages {
     static Map<String, Object> records(
             final List<Map<String, Object>> all,
             final Instant asOf,
-            final @Nullable From from,
+            final org.fuin.porelo.app.task.@Nullable RecordsFrom from,
             final int limit) {
         final List<Map<String, Object>> rest = new ArrayList<>();
         boolean found = from == null;

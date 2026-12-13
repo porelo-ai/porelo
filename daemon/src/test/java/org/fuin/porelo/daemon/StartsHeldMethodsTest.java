@@ -79,26 +79,19 @@ class StartsHeldMethodsTest {
         assertThatThrownBy(
                         () ->
                                 TaskLifecycleMethods.handleLiftStartsHold(
-                                        context,
-                                        Map.of("kind", "restart", "id", "old"),
-                                        replies,
-                                        Callers.PERSON))
+                                        context, "restart", "old", replies, Callers.PERSON))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotHeld"));
         assertThatThrownBy(
                         () ->
                                 TaskLifecycleMethods.handleLiftStartsHold(
-                                        context,
-                                        Map.of("kind", "other", "id", id),
-                                        replies,
-                                        Callers.PERSON))
+                                        context, "other", id, replies, Callers.PERSON))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotLiftable"));
 
-        TaskLifecycleMethods.handleLiftStartsHold(
-                context, Map.of("kind", "restart", "id", id), replies, Callers.PERSON);
+        TaskLifecycleMethods.handleLiftStartsHold(context, "restart", id, replies, Callers.PERSON);
 
         assertThat(sent).containsExactly(Map.of("listed", List.of()));
         assertThat(TaskLifecycleMethods.list(context, new TaskInventory(context)).get("startsHeld"))
@@ -117,7 +110,8 @@ class StartsHeldMethodsTest {
 
         TaskLifecycleMethods.handleLiftStartsHold(
                 context,
-                Map.of("kind", StartsHolds.EMERGENCY, "id", hold.id()),
+                StartsHolds.EMERGENCY,
+                hold.id(),
                 replies,
                 Callers.PERSON,
                 () -> broughtBack.set(true));
@@ -135,7 +129,8 @@ class StartsHeldMethodsTest {
                         () ->
                                 TaskLifecycleMethods.handleLiftStartsHold(
                                         context,
-                                        Map.of("kind", "restart", "id", "any"),
+                                        "restart",
+                                        "any",
                                         replies,
                                         Callers.task("porelo-uc-work")))
                 .isInstanceOfSatisfying(

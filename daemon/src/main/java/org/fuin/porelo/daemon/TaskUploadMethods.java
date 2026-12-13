@@ -1,10 +1,8 @@
 package org.fuin.porelo.daemon;
 
 import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-import static org.fuin.porelo.daemon.TaskLogMethods.number;
 import static org.fuin.porelo.daemon.TaskLogMethods.runningTask;
 import static org.fuin.porelo.daemon.TaskStartMethods.account;
-import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -21,30 +19,26 @@ final class TaskUploadMethods {
     /** Answers {@code HandIn}. */
     static void handleHandIn(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.HandInRequest request,
+            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // A file for a running task, in parts: a reply is one message, so a large file
         // is several calls, and a client on another machine carries bytes, never a
         // path. It reaches the task only whole.
-        final String task = runningTask(context, text(parameters, "task"));
-        final byte[] part;
-        try {
-            part = java.util.Base64.getDecoder().decode(text(parameters, "part"));
-        } catch (IllegalArgumentException ex) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "part"));
-        }
+        final String task = runningTask(context, request.task());
+        malformed.raise();
+        final byte[] part = request.decoded();
         try {
             final org.fuin.porelo.app.model.HandIns.Progress progress =
                     org.fuin.porelo.app.model.HandIns.of(context)
                             .part(
                                     task,
-                                    text(parameters, "name"),
-                                    number(parameters, "bytes"),
-                                    text(parameters, "sha256"),
-                                    number(parameters, "offset"),
+                                    request.name(),
+                                    request.bytes(),
+                                    request.sha256(),
+                                    request.offset(),
                                     part,
                                     account());
             final Map<String, Object> reply = new java.util.LinkedHashMap<>();
@@ -75,17 +69,17 @@ final class TaskUploadMethods {
     /** Answers {@code TakeBack}. */
     static void handleTakeBack(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.TakeBackRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String task = runningTask(context, text(parameters, "task"));
+        final String task = runningTask(context, request.task());
         try {
             replies.last(
                     Map.of(
                             "file",
                             org.fuin.porelo.app.model.HandIns.of(context)
-                                    .takeBack(task, text(parameters, "name"), account())
+                                    .takeBack(task, request.name(), account())
                                     .asMap()));
         } catch (org.fuin.porelo.app.model.HandIns.Refused refused) {
             throw new VarlinkException(INTERFACE + "." + refused.error(), refused.parameters());
@@ -104,13 +98,13 @@ final class TaskUploadMethods {
     /** Answers {@code HandIns}. */
     static void handleHandIns(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.TaskRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // Answered for a task that is gone too: the record outlives it, which is what
         // it is for.
-        final String task = text(parameters, "task");
+        final String task = request.task();
         if (!ContainerName.isTask(task)) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
@@ -136,19 +130,24 @@ final class TaskUploadMethods {
 
     /** Registers this part's methods. */
     static void register(VarlinkServer server, PoreloContext context) {
-        server.method(
-                "HandIn",
+        TypedMethods.registerDeferring(
+                server,
+                TaskRequests.HAND_IN,
+                org.fuin.porelo.app.task.HandInRequest::malformed,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleHandIn(context, parameters, replies));
+                (caller, request, malformed, replies) ->
+                        handleHandIn(context, request, malformed, replies));
 
-        server.method(
-                "TakeBack",
+        TypedMethods.register(
+                server,
+                TaskRequests.TAKE_BACK,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleTakeBack(context, parameters, replies));
+                (caller, request, replies) -> handleTakeBack(context, request, replies));
 
-        server.method(
-                "HandIns",
+        TypedMethods.register(
+                server,
+                TaskRequests.HAND_INS,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleHandIns(context, parameters, replies));
+                (caller, request, replies) -> handleHandIns(context, request, replies));
     }
 }

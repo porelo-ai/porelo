@@ -3,17 +3,13 @@ package org.fuin.porelo.daemon;
 import static org.fuin.porelo.daemon.LogFiles.read;
 import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 import static org.fuin.porelo.daemon.PoreloDaemon.sleep;
-import static org.fuin.porelo.daemon.TaskLogMethods.number;
 import static org.fuin.porelo.daemon.TaskStartMethods.ended;
-import static org.fuin.porelo.daemon.VarlinkParameters.flag;
-import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskDone;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.task.TaskPanic;
@@ -110,13 +106,14 @@ final class TaskLifecycleMethods {
      * org.fuin.porelo.app.task.TaskSignatureCheck}.
      *
      * @param context The machine.
-     * @param parameters The call's parameters.
+     * @param request The call's.
      * @return The principal, its project and its task.
      */
     static Map<String, Object> verifySignature(
-            final PoreloContext context, final Map<String, Object> parameters) {
-        final String project = text(parameters, "project");
-        final String service = text(parameters, "service");
+            final PoreloContext context,
+            final org.fuin.porelo.app.task.VerifySignatureRequest request) {
+        final String project = request.project();
+        final String service = request.service();
         if (!org.fuin.porelo.core.project.McpEndpoint.SERVICE.matcher(service).matches()) {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "service"));
@@ -161,8 +158,8 @@ final class TaskLifecycleMethods {
                             context,
                             service,
                             project,
-                            base64(parameters, "bytes"),
-                            base64(parameters, "signature"));
+                            base64(request.bytes(), "bytes"),
+                            base64(request.signature(), "signature"));
             return Map.of(
                     "principal", signed.principal(),
                     "project", signed.project(),
@@ -186,40 +183,26 @@ final class TaskLifecycleMethods {
         }
     }
 
-    /** A parameter's bytes, in base64 or base64url, with its padding or without. */
-    static byte[] base64(final Map<String, Object> parameters, final String name) {
+    /** A field's bytes, in base64 or base64url, with its padding or without. */
+    static byte[] base64(final String value, final String name) {
         try {
             return java.util.Base64.getUrlDecoder()
-                    .decode(text(parameters, name).replace('+', '-').replace('/', '_'));
+                    .decode(value.replace('+', '-').replace('/', '_'));
         } catch (IllegalArgumentException notBase64) {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", name));
         }
     }
 
+    /** Answers {@code Done}: the caller is judged before a malformed field, by TaskFinishing. */
     static void done(
             final PoreloContext context,
-            final Map<String, Object> parameters,
+            final org.fuin.porelo.app.task.DoneRequest request,
+            final TypedMethods.Malformed malformed,
             final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
-        final String task = text(parameters, "task");
-        String invalid = null;
-        for (final String parameter : parameters.keySet()) {
-            if (!java.util.Set.of("task", "outcome", "why").contains(parameter)) {
-                invalid = parameter;
-                break;
-            }
-        }
-        final Object outcomeValue = parameters.get("outcome");
-        TaskDone.Outcome outcome = TaskDone.Outcome.DONE;
-        if (outcomeValue instanceof String value
-                && (value.equals("DONE") || value.equals("BLOCKED"))) {
-            outcome = TaskDone.Outcome.valueOf(value);
-        } else if (outcomeValue != null && invalid == null) {
-            invalid = "outcome";
-        }
-        final Object whyValue = parameters.get("why");
-        if (whyValue != null && !(whyValue instanceof String) && invalid == null) invalid = "why";
+        final String task = request.task();
+        final org.fuin.porelo.app.base.BadRequest bad = malformed.bad();
         try {
             new org.fuin.porelo.app.task.TaskFinishing(context)
                     .finish(
@@ -228,9 +211,9 @@ final class TaskLifecycleMethods {
                                     caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own
                                             ? own.task()
                                             : null,
-                                    outcome,
-                                    whyValue instanceof String why ? why : "",
-                                    invalid));
+                                    request.outcomeOrDone(),
+                                    request.reason(),
+                                    bad == null ? null : bad.field()));
         } catch (org.fuin.porelo.app.task.TaskFinishing.NotItsOwn ex) {
             throw new VarlinkException(
                     INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
@@ -243,10 +226,11 @@ final class TaskLifecycleMethods {
     /** Keeps a report the socket's own task hands back, within its project's bound. */
     static Map<String, Object> report(
             final PoreloContext context,
-            final Map<String, Object> parameters,
+            final org.fuin.porelo.app.task.ReportRequest request,
+            final TypedMethods.Malformed malformed,
             final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
-        final String task = text(parameters, "task");
+        final String task = request.task();
         // For itself alone, as Done: a report under a child's or a sibling's name is words put in
         // its mouth for whoever started it.
         if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own)
@@ -256,22 +240,9 @@ final class TaskLifecycleMethods {
             throw new VarlinkException(
                     INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
         }
-        for (final String parameter : new java.util.TreeSet<>(parameters.keySet())) {
-            if (!java.util.Set.of("task", "kind", "text").contains(parameter)) {
-                throw new VarlinkException(
-                        "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
-            }
-        }
-        if (!(parameters.get("kind") instanceof String kind)
-                || !org.fuin.porelo.app.base.TaskReports.validKind(kind)) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "kind"));
-        }
-        if (!(parameters.get("text") instanceof String said)
-                || !org.fuin.porelo.app.base.TaskReports.validText(said)) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "text"));
-        }
+        malformed.raise();
+        final String kind = request.kind();
+        final String said = request.text();
         final String project = found.identity().project();
         // Read at each call, as the mail rules are: a bound the person lowered holds at once.
         final int most;
@@ -363,29 +334,11 @@ final class TaskLifecycleMethods {
      * task socket's.
      */
     static Map<String, Object> reports(
-            final PoreloContext context, final Map<String, Object> parameters)
+            final PoreloContext context, final org.fuin.porelo.app.task.ReportsRequest request)
             throws java.io.IOException {
-        for (final String parameter : new java.util.TreeSet<>(parameters.keySet())) {
-            if (!java.util.Set.of("task", "after").contains(parameter)) {
-                throw new VarlinkException(
-                        "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
-            }
-        }
-        if (!(parameters.get("task") instanceof String task)
-                || !org.fuin.porelo.app.base.TaskResult.named(task)) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "task"));
-        }
-        final long after =
-                parameters.get("after") == null
-                        ? 0
-                        : org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(
-                                parameters, "after");
-        if (after < 0) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "after"));
-        }
-        return new org.fuin.porelo.app.base.TaskReports(context.paths()).page(task, after).asMap();
+        return new org.fuin.porelo.app.base.TaskReports(context.paths())
+                .page(request.task(), request.afterOrStart())
+                .asMap();
     }
 
     /**
@@ -395,10 +348,11 @@ final class TaskLifecycleMethods {
      */
     static Map<String, Object> show(
             final PoreloContext context,
-            final Map<String, Object> parameters,
+            final org.fuin.porelo.app.task.ShowRequest request,
+            final TypedMethods.Malformed malformed,
             final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
-        final String task = text(parameters, "task");
+        final String task = request.task();
         // For itself alone, as Report: a picture under another's name is put before its person.
         if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own)
                 || !task.equals(own.task())
@@ -407,16 +361,8 @@ final class TaskLifecycleMethods {
             throw new VarlinkException(
                     INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
         }
-        for (final String parameter : new java.util.TreeSet<>(parameters.keySet())) {
-            if (!java.util.Set.of("task", "path").contains(parameter)) {
-                throw new VarlinkException(
-                        "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
-            }
-        }
-        if (!(parameters.get("path") instanceof String given)) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "path"));
-        }
+        malformed.raise();
+        final String given = request.path();
         final org.fuin.porelo.app.base.ShownPicture.WorkspacePath place =
                 org.fuin.porelo.app.base.ShownPicture.workspacePath(given);
         final String path = place.path();
@@ -580,23 +526,6 @@ final class TaskLifecycleMethods {
         }
     }
 
-    /** A task named as a caller of Shown or ShownContent names it, a removed one's too. */
-    static String shownTask(
-            final Map<String, Object> parameters, final java.util.Set<String> known) {
-        for (final String parameter : new java.util.TreeSet<>(parameters.keySet())) {
-            if (!known.contains(parameter)) {
-                throw new VarlinkException(
-                        "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
-            }
-        }
-        if (!(parameters.get("task") instanceof String task)
-                || !org.fuin.porelo.app.base.TaskResult.named(task)) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "task"));
-        }
-        return task;
-    }
-
     /** How often a watch of a task's pictures looks for a change. */
     static final java.time.Duration SHOWN_POLL = java.time.Duration.ofMillis(500);
 
@@ -605,11 +534,8 @@ final class TaskLifecycleMethods {
      * again with dropped. The person's alone, never a task socket's.
      */
     static void shown(
-            final PoreloContext context,
-            final Map<String, Object> parameters,
-            final VarlinkServer.Replies replies)
+            final PoreloContext context, final String task, final VarlinkServer.Replies replies)
             throws java.io.IOException {
-        final String task = shownTask(parameters, java.util.Set.of("task"));
         // One read for the first answer, and each change after it once, across a compaction too.
         final org.fuin.porelo.app.base.TaskShown.Watch watch =
                 new org.fuin.porelo.app.base.TaskShown(context.paths()).watch(task);
@@ -637,23 +563,13 @@ final class TaskLifecycleMethods {
 
     /** Answers a part of one kept picture's bytes; the person's alone, never a task socket's. */
     static Map<String, Object> shownContent(
-            final PoreloContext context, final Map<String, Object> parameters)
+            final PoreloContext context, final org.fuin.porelo.app.task.ShownContentRequest request)
             throws java.io.IOException {
-        final String task = shownTask(parameters, java.util.Set.of("task", "number", "offset"));
-        final long number =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(parameters, "number");
-        final long offset =
-                parameters.get("offset") == null
-                        ? 0
-                        : org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(
-                                parameters, "offset");
-        if (offset < 0) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "offset"));
-        }
+        final String task = request.task();
+        final long number = request.number();
         final org.fuin.porelo.app.base.TaskShown.Part part =
                 new org.fuin.porelo.app.base.TaskShown(context.paths())
-                        .content(task, number, offset);
+                        .content(task, number, request.start());
         if (part == null) {
             throw new VarlinkException(
                     INTERFACE + ".NoSuchDraft", Map.of("task", task, "number", number));
@@ -684,11 +600,11 @@ final class TaskLifecycleMethods {
     /** Answers {@code Usage}. */
     static void handleUsage(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.TaskRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String task = text(parameters, "task");
+        final String task = request.task();
         if (!org.fuin.porelo.app.task.TaskUsage.validTask(task))
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         replies.last(
@@ -700,25 +616,17 @@ final class TaskLifecycleMethods {
     /** Answers {@code Records}. */
     static void handleRecords(
             RecordReadings recordReadings,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.RecordsRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String project = text(parameters, "project");
-        final java.time.Instant since =
-                org.fuin.porelo.app.task.TaskRunRecords.parseSince(text(parameters, "since"));
-        if (project.isEmpty() || since == null) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter",
-                    Map.of("parameter", project.isEmpty() ? "project" : "since"));
-        }
-        final RecordPages.From from = RecordPages.from(parameters);
+        final String project = request.project();
         try {
             replies.last(
                     recordReadings.page(
                             project,
-                            since,
-                            from,
+                            request.sinceTime(),
+                            request.from(),
                             org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE));
         } catch (java.io.IOException ex) {
             throw new org.fuin.porelo.wire.varlink.VarlinkException(
@@ -733,23 +641,18 @@ final class TaskLifecycleMethods {
     /** Answers {@code RecordCalls}. */
     static void handleRecordCalls(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.RecordCallsRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String project = text(parameters, "project");
-        if (project.isEmpty()) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "project"));
-        }
-        final String task = text(parameters, "task");
-        final long from =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(parameters, "from");
+        final String project = request.project();
+        final String task = request.task();
+        final long from = request.from();
         final Map<String, Object> record;
         try {
             record =
                     new org.fuin.porelo.app.task.TaskRunRecords(context)
-                            .record(project, task, text(parameters, "startedAt"))
+                            .record(project, task, request.startedAt())
                             .orElseThrow(() -> RecordPages.changed(task));
         } catch (java.io.IOException ex) {
             throw new org.fuin.porelo.wire.varlink.VarlinkException(
@@ -763,7 +666,7 @@ final class TaskLifecycleMethods {
                 RecordPages.calls(
                         record,
                         task,
-                        parameters.get("updatedAt") instanceof String updatedAt ? updatedAt : null,
+                        request.updatedAt(),
                         from,
                         org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE));
     }
@@ -771,13 +674,14 @@ final class TaskLifecycleMethods {
     /** Answers {@code Report}. */
     static void handleReport(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.ReportRequest request,
+            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
             org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
 
         try {
-            replies.last(report(context, parameters, caller));
+            replies.last(report(context, request, malformed, caller));
         } catch (java.io.IOException ex) {
             // Answered, so the task knows its report was not kept.
             throw new VarlinkException(
@@ -785,9 +689,7 @@ final class TaskLifecycleMethods {
                     Map.of(
                             "message",
                             FileFailure.said(
-                                    "the report of task "
-                                            + parameters.get("task")
-                                            + " cannot be kept",
+                                    "the report of task " + request.task() + " cannot be kept",
                                     ex)));
         }
     }
@@ -795,13 +697,14 @@ final class TaskLifecycleMethods {
     /** Answers {@code Show}. */
     static void handleShow(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.ShowRequest request,
+            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
             org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
 
         try {
-            replies.last(show(context, parameters, caller));
+            replies.last(show(context, request, malformed, caller));
         } catch (java.io.IOException ex) {
             // Answered, so the task knows its picture was not kept.
             throw new VarlinkException(
@@ -809,9 +712,7 @@ final class TaskLifecycleMethods {
                     Map.of(
                             "message",
                             FileFailure.said(
-                                    "the picture of task "
-                                            + parameters.get("task")
-                                            + " cannot be kept",
+                                    "the picture of task " + request.task() + " cannot be kept",
                                     ex)));
         }
     }
@@ -819,21 +720,19 @@ final class TaskLifecycleMethods {
     /** Answers {@code Shown}. */
     static void handleShown(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.ShownRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         try {
-            shown(context, parameters, replies);
+            shown(context, request.task(), replies);
         } catch (java.io.IOException ex) {
             throw new VarlinkException(
                     INTERFACE + ".Failed",
                     Map.of(
                             "message",
                             FileFailure.said(
-                                    "the pictures of task "
-                                            + parameters.get("task")
-                                            + " cannot be read",
+                                    "the pictures of task " + request.task() + " cannot be read",
                                     ex)));
         }
     }
@@ -841,21 +740,19 @@ final class TaskLifecycleMethods {
     /** Answers {@code ShownContent}. */
     static void handleShownContent(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.ShownContentRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         try {
-            replies.last(shownContent(context, parameters));
+            replies.last(shownContent(context, request));
         } catch (java.io.IOException ex) {
             throw new VarlinkException(
                     INTERFACE + ".Failed",
                     Map.of(
                             "message",
                             FileFailure.said(
-                                    "the picture of task "
-                                            + parameters.get("task")
-                                            + " cannot be read",
+                                    "the picture of task " + request.task() + " cannot be read",
                                     ex)));
         }
     }
@@ -863,21 +760,19 @@ final class TaskLifecycleMethods {
     /** Answers {@code Reports}. */
     static void handleReports(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.ReportsRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         try {
-            replies.last(reports(context, parameters));
+            replies.last(reports(context, request));
         } catch (java.io.IOException ex) {
             throw new VarlinkException(
                     INTERFACE + ".Failed",
                     Map.of(
                             "message",
                             FileFailure.said(
-                                    "the reports of task "
-                                            + parameters.get("task")
-                                            + " cannot be read",
+                                    "the reports of task " + request.task() + " cannot be read",
                                     ex)));
         }
     }
@@ -885,15 +780,14 @@ final class TaskLifecycleMethods {
     /** Answers {@code RefreshTask}. */
     static void handleRefreshTask(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.TaskRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         final org.fuin.porelo.app.task.TaskRefresh.Result result =
-                new org.fuin.porelo.app.task.TaskRefresh(context).refresh(text(parameters, "task"));
+                new org.fuin.porelo.app.task.TaskRefresh(context).refresh(request.task());
         if (result.outcome() == org.fuin.porelo.app.task.TaskRefresh.Outcome.NO_SUCH_TASK) {
-            throw new VarlinkException(
-                    INTERFACE + ".NoSuchTask", Map.of("task", text(parameters, "task")));
+            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", request.task()));
         }
         replies.last(result.asMap());
     }
@@ -902,14 +796,14 @@ final class TaskLifecycleMethods {
     static void handleStop(
             TaskControl control,
             ReviewParts reviews,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.TaskRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // Stops and keeps. What used to be Stop(purge:) is Remove, because one verb
         // that destroys depending on a flag is one people press without reading.
-        final TaskControl.Stopped result = control.stop(text(parameters, "task"));
-        ended(reviews, text(parameters, "task"), result);
+        final TaskControl.Stopped result = control.stop(request.task());
+        ended(reviews, request.task(), result);
         final Map<String, Object> answer = new LinkedHashMap<>();
         answer.put("outcome", result.outcome().name());
         answer.put("helpers", result.helpers());
@@ -922,16 +816,13 @@ final class TaskLifecycleMethods {
     static void handleRemove(
             TaskControl control,
             ReviewParts reviews,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.RemoveRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         final TaskControl.Stopped result =
-                control.remove(
-                        text(parameters, "task"),
-                        flag(parameters, "rescue"),
-                        flag(parameters, "force"));
-        ended(reviews, text(parameters, "task"), result);
+                control.remove(request.task(), request.rescued(), request.forced());
+        ended(reviews, request.task(), result);
         final Map<String, Object> answer = new LinkedHashMap<>();
         answer.put("outcome", result.outcome().name());
         answer.put("work", result.work() == null ? "" : result.work());
@@ -945,14 +836,14 @@ final class TaskLifecycleMethods {
     /** Answers {@code Label}. */
     static void handleLabel(
             TaskControl control,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.LabelRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // Through TaskControl, which is what the CLI drives too. A caption written by
         // one surface and invisible to the other would be worse than none.
-        final String caption = text(parameters, "label");
-        final TaskControl.Labelled outcome = control.label(text(parameters, "task"), caption);
+        final String caption = request.caption();
+        final TaskControl.Labelled outcome = control.label(request.task(), caption);
         replies.last(
                 Map.of(
                         "outcome",
@@ -964,7 +855,7 @@ final class TaskLifecycleMethods {
     /** Answers {@code Panic}. */
     static void handlePanic(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.PanicRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -976,7 +867,7 @@ final class TaskLifecycleMethods {
         // It stops and never removes: every workspace, log and unpushed commit
         // survives, and Start brings a task back with the work it had.
         final TaskPanic.Result result =
-                new TaskPanic(context).panic(flag(parameters, "dryRun"), "daemon");
+                new TaskPanic(context).panic(request.previewOnly(), "daemon");
         final Map<String, Object> answer = new LinkedHashMap<>();
         answer.put("tasks", result.tasks().stream().map(TaskPanic.Stopped::asMap).toList());
         answer.put("surviving", result.surviving());
@@ -996,7 +887,8 @@ final class TaskLifecycleMethods {
      * Answers {@code LiftStartsHold}: the person's Go on, for this account alone.
      *
      * @param context The machine.
-     * @param parameters kind and id, as a List or Watch answered the hold.
+     * @param kind The hold's kind, as a List or Watch answered it.
+     * @param id The hold's id, as a List or Watch answered it.
      * @param replies Where the answer goes.
      * @param caller Who asks: the person alone may lift a hold.
      * @throws java.io.IOException When the answer cannot be sent; a lift that cannot be kept is the
@@ -1004,18 +896,20 @@ final class TaskLifecycleMethods {
      */
     static void handleLiftStartsHold(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            String kind,
+            String id,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
             org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
-        handleLiftStartsHold(context, parameters, replies, caller, () -> {});
+        handleLiftStartsHold(context, kind, id, replies, caller, () -> {});
     }
 
     /**
      * Answers {@code LiftStartsHold}, then starts bringing back what the lift listed.
      *
      * @param context The machine.
-     * @param parameters kind and id, as a List or Watch answered the hold.
+     * @param kind The hold's kind, as a List or Watch answered it.
+     * @param id The hold's id, as a List or Watch answered it.
      * @param replies Where the answer goes.
      * @param caller Who asks: the person alone may lift a hold.
      * @param afterLift Starts a pass that brings the listed tasks back, without waiting for it;
@@ -1025,7 +919,8 @@ final class TaskLifecycleMethods {
      */
     static void handleLiftStartsHold(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            String kind,
+            String id,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
             org.fuin.porelo.wire.varlink.Caller caller,
             Runnable afterLift)
@@ -1036,8 +931,6 @@ final class TaskLifecycleMethods {
                     INTERFACE + ".NotAllowed",
                     Map.of("message", "LiftStartsHold is the person's alone"));
         }
-        final String kind = text(parameters, "kind");
-        final String id = text(parameters, "id");
         final org.fuin.porelo.app.task.StartsHolds holds =
                 new org.fuin.porelo.app.task.StartsHolds(context);
         final org.fuin.porelo.app.task.StartsHolds.Lifted lifted;
@@ -1068,12 +961,12 @@ final class TaskLifecycleMethods {
     /** Answers {@code Lock}. */
     static void handleLock(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.LockRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        VaultMethods.requireRequestedVault(
-                context, org.fuin.porelo.app.base.RequestFields.textIfSent(parameters, "vault"));
+        // The vault part's own check: a vault named must be the daemon's own.
+        VaultMethods.requireRequestedVault(context, request.vault());
         final Map<String, Object> answer = new LinkedHashMap<>();
         final boolean keyring = org.fuin.porelo.vault.KernelKeyring.available();
         answer.put("keyring", keyring);
@@ -1105,7 +998,6 @@ final class TaskLifecycleMethods {
     static void handleWatch(
             PoreloContext context,
             TaskInventory inventory,
-            java.util.Map<String, Object> parameters,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -1162,11 +1054,11 @@ final class TaskLifecycleMethods {
     /** Answers {@code WorkHeld}. */
     static void handleWorkHeld(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.TaskRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String task = text(parameters, "task");
+        final String task = request.task();
         if (!ContainerName.isTask(task)) {
             // The same refusal as everywhere else that takes a container name: a name
             // Porelo did not create belongs to somebody else, and this one runs git
@@ -1201,10 +1093,11 @@ final class TaskLifecycleMethods {
             ReviewParts reviews) {
         // The same question 'porelo task list' asks, answered by the same code. A second
         // implementation is how the two come to disagree about what is running.
-        server.method(
-                "Usage",
+        TypedMethods.register(
+                server,
+                TaskRequests.USAGE,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleUsage(context, parameters, replies));
+                (caller, request, replies) -> handleUsage(context, request, replies));
 
         // The same answer as 'porelo task records', from the same code; never the files. A run of
         // pages reads the record files once.
@@ -1221,112 +1114,127 @@ final class TaskLifecycleMethods {
 
         sweep.add(recordReadings::release);
 
-        server.method(
-                "Records",
+        TypedMethods.register(
+                server,
+                TaskRequests.RECORDS,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleRecords(recordReadings, parameters, replies));
+                (caller, request, replies) -> handleRecords(recordReadings, request, replies));
 
         // The rest of a record too large alone for one reply, for the record as it was answered.
-        server.method(
-                "RecordCalls",
+        TypedMethods.register(
+                server,
+                TaskRequests.RECORD_CALLS,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleRecordCalls(context, parameters, replies));
+                (caller, request, replies) -> handleRecordCalls(context, request, replies));
 
-        server.method(
-                "List",
+        TypedMethods.register(
+                server,
+                TaskRequests.LIST,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> {
-                    replies.last(list(context, inventory));
-                });
+                (caller, request, replies) -> replies.last(list(context, inventory)));
 
-        server.method(
-                "Done",
+        TypedMethods.registerDeferring(
+                server,
+                TaskRequests.DONE,
+                org.fuin.porelo.app.task.DoneRequest::malformed,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> {
-                    done(context, parameters, caller);
+                (caller, request, malformed, replies) -> {
+                    done(context, request, malformed, caller);
                     replies.last(Map.of());
                 });
 
-        server.method(
-                "Report",
+        TypedMethods.registerDeferring(
+                server,
+                TaskRequests.REPORT,
+                org.fuin.porelo.app.task.ReportRequest::malformed,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) ->
-                        handleReport(context, parameters, replies, caller));
+                (caller, request, malformed, replies) ->
+                        handleReport(context, request, malformed, replies, caller));
 
-        server.method(
-                "Show",
+        TypedMethods.registerDeferring(
+                server,
+                TaskRequests.SHOW,
+                org.fuin.porelo.app.task.ShowRequest::malformed,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleShow(context, parameters, replies, caller));
+                (caller, request, malformed, replies) ->
+                        handleShow(context, request, malformed, replies, caller));
 
-        server.method(
-                "Shown",
+        TypedMethods.register(
+                server,
+                TaskRequests.SHOWN,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleShown(context, parameters, replies));
+                (caller, request, replies) -> handleShown(context, request, replies));
 
-        server.method(
-                "ShownContent",
+        TypedMethods.register(
+                server,
+                TaskRequests.SHOWN_CONTENT,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleShownContent(context, parameters, replies));
+                (caller, request, replies) -> handleShownContent(context, request, replies));
 
-        server.method(
-                "VerifySignature",
+        TypedMethods.register(
+                server,
+                TaskRequests.VERIFY_SIGNATURE,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        replies.last(verifySignature(context, parameters)));
+                (caller, request, replies) -> replies.last(verifySignature(context, request)));
 
-        server.method(
-                "Reports",
+        TypedMethods.register(
+                server,
+                TaskRequests.REPORTS,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleReports(context, parameters, replies));
+                (caller, request, replies) -> handleReports(context, request, replies));
 
-        server.method(
-                "Result",
+        TypedMethods.register(
+                server,
+                TaskRequests.RESULT,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    replies.last(result(context, text(parameters, "task")));
-                });
+                (caller, request, replies) -> replies.last(result(context, request.task())));
 
-        server.method(
-                "RefreshTask",
+        TypedMethods.register(
+                server,
+                TaskRequests.REFRESH_TASK,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleRefreshTask(context, parameters, replies));
+                (caller, request, replies) -> handleRefreshTask(context, request, replies));
 
-        server.method(
-                "Stop",
+        TypedMethods.register(
+                server,
+                TaskRequests.STOP,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleStop(control, reviews, parameters, replies));
+                (caller, request, replies) -> handleStop(control, reviews, request, replies));
 
-        server.method(
-                "Remove",
+        TypedMethods.register(
+                server,
+                TaskRequests.REMOVE,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleRemove(control, reviews, parameters, replies));
+                (caller, request, replies) -> handleRemove(control, reviews, request, replies));
 
-        server.method(
-                "Label",
+        TypedMethods.register(
+                server,
+                TaskRequests.LABEL,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleLabel(control, parameters, replies));
+                (caller, request, replies) -> handleLabel(control, request, replies));
 
-        server.method(
-                "Panic",
+        TypedMethods.register(
+                server,
+                TaskRequests.PANIC,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handlePanic(context, parameters, replies));
+                (caller, request, replies) -> handlePanic(context, request, replies));
 
-        server.method(
-                "Lock",
+        TypedMethods.register(
+                server,
+                TaskRequests.LOCK,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleLock(context, parameters, replies));
+                (caller, request, replies) -> handleLock(context, request, replies));
 
-        server.method(
-                "Watch",
+        TypedMethods.register(
+                server,
+                TaskRequests.WATCH,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) ->
-                        handleWatch(context, inventory, parameters, replies));
+                (caller, request, replies) -> handleWatch(context, inventory, replies));
 
-        server.method(
-                "WorkHeld",
+        TypedMethods.register(
+                server,
+                TaskRequests.WORK_HELD,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleWorkHeld(context, parameters, replies));
+                (caller, request, replies) -> handleWorkHeld(context, request, replies));
     }
 }

@@ -1,0 +1,701 @@
+package org.fuin.porelo.daemon;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.runtime.recording.RecordingRuntime;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * What the task methods answer for each shape of call a client can send, over the person's socket
+ * on a machine without tasks: a change to how a method reads its fields keeps every one of these
+ * answers, the order of its refusals included.
+ *
+ * <p>The harm guarded: a call refused that was answered before, or answered that was refused; a
+ * malformed call told a different error than before, so a client's handling of it breaks; and a
+ * refusal that names a task or a log before it judged the call's fields, given up for one that
+ * names a field.
+ */
+class TaskRequestsPinTest {
+
+    private static final String TASK = "porelo-uc-work";
+    private static final String INVALID = "org.varlink.service.InvalidParameter";
+
+    @TempDir Path dir;
+
+    private final FakeCommandRunner runner = new FakeCommandRunner();
+
+    private final RecordingRuntime runtime = new RecordingRuntime();
+
+    private PoreloContext context() {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                .withRuntimes(settings -> runtime);
+    }
+
+    private interface Calls {
+        void with(VarlinkClient client) throws Exception;
+    }
+
+    private void serving(final Calls calls) throws Exception {
+        try (VarlinkServer server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
+            Thread.ofVirtual().start(server);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                calls.with(client);
+            }
+        }
+    }
+
+    /** The answer to a call: its reply, or the error's name and fields, numbers as text. */
+    private static Map<String, Object> answer(
+            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+        try {
+            return client.call(PoreloDaemon.INTERFACE + "." + method, fields);
+        } catch (final VarlinkException ex) {
+            final Map<String, Object> said = new LinkedHashMap<>();
+            said.put("error", ex.getErrorName());
+            ex.getParameters().forEach((key, value) -> said.put(key, String.valueOf(value)));
+            return said;
+        }
+    }
+
+    private static Map<String, Object> error(final String name, final Object... fields) {
+        final Map<String, Object> said = new LinkedHashMap<>();
+        said.put("error", name.contains(".") ? name : PoreloDaemon.INTERFACE + "." + name);
+        for (int i = 0; i < fields.length; i += 2) {
+            said.put(String.valueOf(fields[i]), String.valueOf(fields[i + 1]));
+        }
+        return said;
+    }
+
+    private static Map<String, Object> invalid(final String field) {
+        return error(INVALID, "parameter", field);
+    }
+
+    private static Map<String, Object> fields(final Object... pairs) {
+        final Map<String, Object> fields = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            fields.put(String.valueOf(pairs[i]), pairs[i + 1]);
+        }
+        return fields;
+    }
+
+    /** A reply with every value as text, as {@link #answer} gives an error's fields. */
+    private static Map<String, Object> said(final Map<String, Object> answer) {
+        final Map<String, Object> said = new LinkedHashMap<>();
+        answer.forEach((key, value) -> said.put(key, String.valueOf(value)));
+        return said;
+    }
+
+    @Test
+    void aTaskSentAsNoStringIsAnsweredAsAnEmptyName() throws Exception {
+        final Map<String, Map<String, Object>> expected = new LinkedHashMap<>();
+        for (final String method :
+                List.of(
+                        "Usage",
+                        "Result",
+                        "RefreshTask",
+                        "WorkHeld",
+                        "HandIns",
+                        "TakeBack",
+                        "LogArchive")) {
+            expected.put(method, error("NoSuchTask", "task", ""));
+        }
+        expected.put("Logs", fields("logs", "[]"));
+        expected.put(
+                "Stop",
+                fields("outcome", "NOT_A_TASK", "helpers", "0", "surviving", "[]", "detail", ""));
+        expected.put(
+                "Remove",
+                fields(
+                        "outcome",
+                        "NOT_A_TASK",
+                        "work",
+                        "",
+                        "rescuedRef",
+                        "",
+                        "removed",
+                        "false",
+                        "detail",
+                        "",
+                        "discarded",
+                        "0"));
+        expected.put("Label", fields("outcome", "NOT_A_TASK", "label", ""));
+        serving(
+                client -> {
+                    expected.forEach(
+                            (method, answered) -> {
+                                assertThat(said(answer(client, method, fields("task", 7))))
+                                        .as("%s with a task that is a number", method)
+                                        .isEqualTo(answered);
+                                assertThat(said(answer(client, method, fields("task", ""))))
+                                        .as("%s with an empty task", method)
+                                        .isEqualTo(answered);
+                                assertThat(said(answer(client, method, fields())))
+                                        .as("%s without a task", method)
+                                        .isEqualTo(answered);
+                            });
+                    assertThat(answer(client, "LogArchive", fields("task", "nobody")))
+                            .isEqualTo(error("NoSuchTask", "task", "nobody"));
+                });
+    }
+
+    @Test
+    void aFlagOrTextSentAsAnotherTypeIsAnsweredAsLeftOut() throws Exception {
+        // A running task that holds no work: Remove refuses it unless forced or rescued.
+        runningTask();
+        new org.fuin.porelo.wire.TaskProfile(
+                        org.fuin.porelo.wire.TaskProfile.VERSION,
+                        "alpha",
+                        org.fuin.porelo.wire.TaskMode.UNATTENDED,
+                        "work",
+                        null,
+                        "2026-11-08T00:00:00Z",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null)
+                .writeTo(
+                        java.nio.file.Files.createDirectories(
+                                context().paths().tasks().containerState(TASK)));
+        final Map<String, Object> stillRunning =
+                fields(
+                        "outcome",
+                        "STILL_RUNNING",
+                        "work",
+                        "",
+                        "rescuedRef",
+                        "",
+                        "removed",
+                        "false",
+                        "detail",
+                        "",
+                        "discarded",
+                        "0");
+        serving(
+                client -> {
+                    assertThat(said(answer(client, "Remove", fields("task", TASK))))
+                            .as("a running task, neither forced nor rescued")
+                            .isEqualTo(stillRunning);
+                    for (final Map<String, Object> flags :
+                            List.of(
+                                    fields("force", "true"),
+                                    fields("rescue", "true"),
+                                    fields("rescue", "true", "force", "true"),
+                                    fields("force", 1, "rescue", 1),
+                                    fields("force", List.of(true)),
+                                    fields("force", false, "rescue", false))) {
+                        final Map<String, Object> call = new LinkedHashMap<>(fields("task", TASK));
+                        call.putAll(flags);
+                        assertThat(said(answer(client, "Remove", call)))
+                                .as("%s asks for neither", flags)
+                                .isEqualTo(stillRunning);
+                    }
+                    assertThat(runtime.state().asked)
+                            .as("nothing stopped and nothing removed")
+                            .noneMatch(
+                                    line ->
+                                            line.startsWith("stop ")
+                                                    || line.startsWith("remove ")
+                                                    || line.startsWith("forceRemove "));
+                    assertThat(runtime.state().tasks.get(TASK))
+                            .as("the task is still there, running")
+                            .isNotNull()
+                            .extracting(held -> held.running)
+                            .isEqualTo(true);
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "LogArchive",
+                                            fields("task", "nobody", "withAgentOutput", "yes")))
+                            .isEqualTo(error("NoSuchTask", "task", "nobody"));
+                    assertThat(answer(client, "Label", fields("task", TASK, "label", "caption")))
+                            .as("a caption a recorded task takes")
+                            .isEqualTo(Map.of("outcome", "LABELLED", "label", "caption"));
+                    final Map<String, Object> cleared = Map.of("outcome", "CLEARED", "label", "");
+                    assertThat(answer(client, "Label", fields("task", TASK, "label", 7)))
+                            .as("a label that is a number takes the caption away")
+                            .isEqualTo(cleared);
+                    assertThat(answer(client, "Label", fields("task", TASK, "label", "")))
+                            .isEqualTo(cleared);
+                    assertThat(answer(client, "Label", fields("task", TASK))).isEqualTo(cleared);
+                });
+    }
+
+    @Test
+    void aPanicWithDryRunGivenAsTextIsARealRun() throws Exception {
+        serving(
+                client -> {
+                    assertThat(answer(client, "Panic", fields("dryRun", true)))
+                            .as("a dry run")
+                            .containsEntry("previewed", true);
+                    assertThat(answer(client, "Panic", fields("dryRun", "true")))
+                            .as("dryRun \"true\" is no boolean, so it is a real run")
+                            .containsEntry("previewed", false);
+                    assertThat(answer(client, "Panic", fields()))
+                            .as("without dryRun, a real run")
+                            .containsEntry("previewed", false);
+                });
+    }
+
+    @Test
+    void aLockNamingAVaultThatIsNoStringIsRefusedAsOneNamedEmpty() throws Exception {
+        serving(
+                client -> {
+                    final Map<String, Object> empty = answer(client, "Lock", fields("vault", ""));
+                    assertThat(empty).as("no vault this daemon owns").containsKey("error");
+                    assertThat(answer(client, "Lock", fields("vault", 7))).isEqualTo(empty);
+                    assertThat(answer(client, "Lock", fields("vault", List.of()))).isEqualTo(empty);
+                });
+    }
+
+    @Test
+    void recordsRefusesInTheOrderProjectSinceFrom() throws Exception {
+        serving(
+                client -> {
+                    assertThat(answer(client, "Records", fields())).isEqualTo(invalid("project"));
+                    assertThat(answer(client, "Records", fields("project", 7, "since", "x")))
+                            .isEqualTo(invalid("project"));
+                    assertThat(answer(client, "Records", fields("project", "", "from", "x")))
+                            .isEqualTo(invalid("project"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Records",
+                                            fields("project", "uc", "since", "x", "from", "x")))
+                            .isEqualTo(invalid("since"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Records",
+                                            fields("project", "uc", "since", 2026, "from", "x")))
+                            .isEqualTo(invalid("since"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Records",
+                                            fields(
+                                                    "project",
+                                                    "uc",
+                                                    "since",
+                                                    "2026-01-01",
+                                                    "from",
+                                                    "x")))
+                            .isEqualTo(invalid("from"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Records",
+                                            fields(
+                                                    "project",
+                                                    "uc",
+                                                    "since",
+                                                    "2026-01-01",
+                                                    "from",
+                                                    Map.of(
+                                                            "asOf",
+                                                            "not a time",
+                                                            "startedAt",
+                                                            "",
+                                                            "task",
+                                                            ""))))
+                            .isEqualTo(invalid("from"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Records",
+                                            fields(
+                                                    "project",
+                                                    "uc",
+                                                    "since",
+                                                    "2026-01-01",
+                                                    "from",
+                                                    Map.of(
+                                                            "asOf",
+                                                            "2026-01-01T00:00:00Z",
+                                                            "startedAt",
+                                                            7,
+                                                            "task",
+                                                            ""))))
+                            .isEqualTo(invalid("from"));
+                });
+    }
+
+    @Test
+    void recordCallsRefusesInTheOrderProjectFrom() throws Exception {
+        serving(
+                client -> {
+                    assertThat(answer(client, "RecordCalls", fields()))
+                            .isEqualTo(invalid("project"));
+                    assertThat(answer(client, "RecordCalls", fields("project", "", "from", "x")))
+                            .isEqualTo(invalid("project"));
+                    assertThat(answer(client, "RecordCalls", fields("project", "uc")))
+                            .isEqualTo(invalid("from"));
+                    assertThat(answer(client, "RecordCalls", fields("project", "uc", "from", "1")))
+                            .isEqualTo(invalid("from"));
+                    assertThat(answer(client, "RecordCalls", fields("project", "uc", "from", 1.5)))
+                            .isEqualTo(invalid("from"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "RecordCalls",
+                                            fields(
+                                                    "project",
+                                                    "uc",
+                                                    "task",
+                                                    TASK,
+                                                    "startedAt",
+                                                    "2026-01-01T00:00:00Z",
+                                                    "updatedAt",
+                                                    7,
+                                                    "from",
+                                                    0)))
+                            .as("a record that is not stored")
+                            .isEqualTo(error("RecordChanged", "task", TASK));
+                });
+    }
+
+    @Test
+    void shownRefusesAnUnknownFieldFirstThenATaskThatIsNoTasksName() throws Exception {
+        serving(
+                client -> {
+                    assertThat(answer(client, "Shown", fields("task", 7, "zz", 1, "aa", 1)))
+                            .as("the first unknown field by name, before the task")
+                            .isEqualTo(invalid("aa"));
+                    assertThat(answer(client, "Shown", fields())).isEqualTo(invalid("task"));
+                    assertThat(answer(client, "Shown", fields("task", 7)))
+                            .isEqualTo(invalid("task"));
+                    assertThat(answer(client, "Shown", fields("task", "../" + TASK)))
+                            .isEqualTo(invalid("task"));
+                    assertThat(answer(client, "Shown", fields("task", TASK)))
+                            .as("a task that showed nothing")
+                            .isEqualTo(Map.of("drafts", List.of()));
+                });
+    }
+
+    @Test
+    void shownContentRefusesInTheOrderUnknownTaskNumberOffset() throws Exception {
+        serving(
+                client -> {
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ShownContent",
+                                            fields("task", 7, "number", "x", "extra", 1)))
+                            .isEqualTo(invalid("extra"));
+                    assertThat(answer(client, "ShownContent", fields("task", 7, "number", "x")))
+                            .isEqualTo(invalid("task"));
+                    assertThat(answer(client, "ShownContent", fields("task", TASK)))
+                            .isEqualTo(invalid("number"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ShownContent",
+                                            fields("task", TASK, "number", "1", "offset", -1)))
+                            .isEqualTo(invalid("number"));
+                    assertThat(answer(client, "ShownContent", fields("task", TASK, "number", 1.5)))
+                            .isEqualTo(invalid("number"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ShownContent",
+                                            fields("task", TASK, "number", 1, "offset", -1)))
+                            .isEqualTo(invalid("offset"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ShownContent",
+                                            fields("task", TASK, "number", 1, "offset", "0")))
+                            .isEqualTo(invalid("offset"));
+                    assertThat(answer(client, "ShownContent", fields("task", TASK, "number", 1)))
+                            .isEqualTo(error("NoSuchDraft", "task", TASK, "number", 1));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ShownContent",
+                                            fields("task", TASK, "number", 1, "offset", 0)))
+                            .isEqualTo(error("NoSuchDraft", "task", TASK, "number", 1));
+                });
+    }
+
+    @Test
+    void reportsRefusesInTheOrderUnknownTaskAfter() throws Exception {
+        serving(
+                client -> {
+                    assertThat(answer(client, "Reports", fields("task", 7, "x", 1)))
+                            .isEqualTo(invalid("x"));
+                    assertThat(answer(client, "Reports", fields("task", 7, "after", -1)))
+                            .isEqualTo(invalid("task"));
+                    assertThat(answer(client, "Reports", fields("task", TASK, "after", -1)))
+                            .isEqualTo(invalid("after"));
+                    assertThat(answer(client, "Reports", fields("task", TASK, "after", "1")))
+                            .isEqualTo(invalid("after"));
+                    final Map<String, Object> none =
+                            answer(client, "Reports", fields("task", TASK));
+                    assertThat(none).as("a task that reported nothing").doesNotContainKey("error");
+                    assertThat(answer(client, "Reports", fields("task", TASK, "after", 0)))
+                            .isEqualTo(none);
+                });
+    }
+
+    @Test
+    void verifySignatureRefusesInTheOrderServiceProjectThenTheBytes() throws Exception {
+        serving(
+                client -> {
+                    assertThat(answer(client, "VerifySignature", fields()))
+                            .isEqualTo(invalid("service"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "VerifySignature",
+                                            fields("service", 7, "project", 7)))
+                            .isEqualTo(invalid("service"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "VerifySignature",
+                                            fields("service", "review", "project", 7)))
+                            .isEqualTo(invalid("project"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "VerifySignature",
+                                            fields(
+                                                    "service",
+                                                    "review",
+                                                    "project",
+                                                    "uc",
+                                                    "bytes",
+                                                    "!!",
+                                                    "signature",
+                                                    "!!")))
+                            .as("a project with no file here, then bytes that are no base64")
+                            .isEqualTo(invalid("bytes"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "VerifySignature",
+                                            fields(
+                                                    "service",
+                                                    "review",
+                                                    "project",
+                                                    "uc",
+                                                    "bytes",
+                                                    "AAAA",
+                                                    "signature",
+                                                    "!!")))
+                            .isEqualTo(invalid("signature"));
+                });
+    }
+
+    @Test
+    void logBeforeRefusesInTheOrderLinesBeforeOfThenTheLog() throws Exception {
+        serving(
+                client -> {
+                    final Map<String, Object> good =
+                            fields(
+                                    "task", TASK, "log", "agent", "of", "x", "before", 0, "lines",
+                                    1);
+                    assertThat(answer(client, "LogBefore", with(good, "lines", 0, "before", "x")))
+                            .isEqualTo(invalid("lines"));
+                    assertThat(answer(client, "LogBefore", with(good, "lines", 1001)))
+                            .isEqualTo(invalid("lines"));
+                    assertThat(answer(client, "LogBefore", with(good, "lines", "1")))
+                            .isEqualTo(invalid("lines"));
+                    assertThat(answer(client, "LogBefore", with(good, "lines", 1L << 33)))
+                            .isEqualTo(invalid("lines"));
+                    assertThat(answer(client, "LogBefore", with(good, "before", -1, "of", 7)))
+                            .isEqualTo(invalid("before"));
+                    assertThat(answer(client, "LogBefore", with(good, "before", "0")))
+                            .isEqualTo(invalid("before"));
+                    assertThat(answer(client, "LogBefore", with(good, "of", 7)))
+                            .isEqualTo(invalid("of"));
+                    assertThat(answer(client, "LogBefore", good))
+                            .as("a log that is not there")
+                            .isEqualTo(error("NoSuchLog", "task", TASK, "log", "agent"));
+                    assertThat(answer(client, "LogBefore", with(good, "formatted", "yes")))
+                            .isEqualTo(error("NoSuchLog", "task", TASK, "log", "agent"));
+                    assertThat(answer(client, "LogBefore", with(good, "task", 7, "log", 7)))
+                            .isEqualTo(error("NoSuchLog", "task", "", "log", ""));
+                });
+    }
+
+    @Test
+    void aTaskOrLogMissingIsAnsweredBeforeAWrongField() throws Exception {
+        serving(
+                client -> {
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Tail",
+                                            fields("task", TASK, "log", "agent", "last", "x")))
+                            .isEqualTo(error("NoSuchLog", "task", TASK, "log", "agent"));
+                    assertThat(answer(client, "Screen", fields("task", TASK, "last", "x")))
+                            .isEqualTo(error("NoSuchTask", "task", TASK));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ScreenBefore",
+                                            fields("task", "nobody", "lines", 0, "before", "x")))
+                            .isEqualTo(error("NoSuchTask", "task", "nobody"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "HandIn",
+                                            fields(
+                                                    "task", TASK, "bytes", "x", "offset", "x",
+                                                    "part", "!!")))
+                            .isEqualTo(error("NoSuchTask", "task", TASK));
+                });
+    }
+
+    @Test
+    void theTasksOwnMethodsAnswerThePersonNotItsOwnBeforeAWrongField() throws Exception {
+        serving(
+                client -> {
+                    assertThat(answer(client, "Report", fields("task", TASK, "extra", 1)))
+                            .isEqualTo(error("NotItsOwn", "task", TASK, "parent", ""));
+                    assertThat(answer(client, "Report", fields("task", TASK, "kind", 7)))
+                            .isEqualTo(error("NotItsOwn", "task", TASK, "parent", ""));
+                    assertThat(answer(client, "Show", fields("task", TASK, "path", 7)))
+                            .isEqualTo(error("NotItsOwn", "task", TASK, "parent", ""));
+                    assertThat(answer(client, "Show", fields("task", TASK, "extra", 1)))
+                            .isEqualTo(error("NotItsOwn", "task", TASK, "parent", ""));
+                    assertThat(answer(client, "Done", fields("task", TASK, "outcome", "x")))
+                            .isEqualTo(error("NotItsOwn", "task", TASK, "parent", ""));
+                    assertThat(answer(client, "Done", fields("task", TASK, "extra", 1)))
+                            .isEqualTo(error("NotItsOwn", "task", TASK, "parent", ""));
+                });
+    }
+
+    @Test
+    void listAndWatchAnswerAnUnknownFieldAsWithoutIt() throws Exception {
+        serving(
+                client -> {
+                    for (final String method : List.of("List", "Watch")) {
+                        final Map<String, Object> plain = answer(client, method, fields());
+                        assertThat(plain).as(method).containsKeys("tasks", "unrecognized");
+                        assertThat(answer(client, method, fields("unknown", 7)))
+                                .as("%s with a field it does not take", method)
+                                .isEqualTo(plain);
+                    }
+                });
+    }
+
+    @Test
+    void aRunningTaskOrAFoundLogAnswersAWrongFieldByName() throws Exception {
+        runningTask();
+        serving(
+                client -> {
+                    final Path state =
+                            context().paths().tasks().containerState(TASK).resolve("task.log");
+                    java.nio.file.Files.createDirectories(state.getParent());
+                    java.nio.file.Files.writeString(state, "one\ntwo\n");
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Tail",
+                                            fields("task", TASK, "log", "task.log", "last", "x")))
+                            .isEqualTo(invalid("last"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Tail",
+                                            fields(
+                                                    "task",
+                                                    TASK,
+                                                    "log",
+                                                    "task.log",
+                                                    "last",
+                                                    1L << 33)))
+                            .isEqualTo(invalid("last"));
+                    assertThat(answer(client, "Screen", fields("task", TASK, "last", 1.5)))
+                            .isEqualTo(invalid("last"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ScreenBefore",
+                                            fields("task", TASK, "lines", 0, "before", "x")))
+                            .isEqualTo(invalid("lines"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ScreenBefore",
+                                            fields("task", TASK, "lines", 1, "before", -1)))
+                            .isEqualTo(invalid("before"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ScreenBefore",
+                                            fields("task", TASK, "lines", 1, "before", 0, "of", 7)))
+                            .isEqualTo(invalid("of"));
+                    final Map<String, Object> handIn =
+                            fields(
+                                    "task",
+                                    TASK,
+                                    "name",
+                                    "a.txt",
+                                    "bytes",
+                                    8,
+                                    "sha256",
+                                    "0".repeat(64),
+                                    "offset",
+                                    0,
+                                    "part",
+                                    "aGFsZg==");
+                    assertThat(answer(client, "HandIn", with(handIn, "part", "!!", "bytes", "x")))
+                            .isEqualTo(invalid("part"));
+                    assertThat(answer(client, "HandIn", with(handIn, "bytes", "x", "offset", "x")))
+                            .isEqualTo(invalid("bytes"));
+                    assertThat(answer(client, "HandIn", with(handIn, "part", 7, "bytes", "x")))
+                            .as("a part that is no string reads as empty, so bytes comes next")
+                            .isEqualTo(invalid("bytes"));
+                    assertThat(answer(client, "HandIn", with(handIn, "offset", -0.5)))
+                            .isEqualTo(invalid("offset"));
+                });
+    }
+
+    /**
+     * Puts {@link #TASK} running into the runtime, labelled with its project and class, with the id
+     * Porelo recorded for it when it made it.
+     */
+    private void runningTask() throws java.io.IOException {
+        final String id = "a".repeat(64);
+        final RecordingRuntime.Task task = new RecordingRuntime.Task(TASK, id);
+        task.running = true;
+        task.labels.put(org.fuin.porelo.wire.Sidecar.PROJECT_LABEL, "uc");
+        task.labels.put(org.fuin.porelo.wire.Sidecar.CLASS_LABEL, "guarded");
+        runtime.state().tasks.put(TASK, task);
+        org.fuin.porelo.wire.Sidecar.recordId(context().paths().tasks().containerState(TASK), id);
+    }
+
+    private static Map<String, Object> with(final Map<String, Object> base, final Object... pairs) {
+        final Map<String, Object> changed = new LinkedHashMap<>(base);
+        changed.putAll(fields(pairs));
+        return changed;
+    }
+}

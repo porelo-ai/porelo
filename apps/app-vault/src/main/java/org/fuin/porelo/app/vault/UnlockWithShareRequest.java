@@ -28,7 +28,7 @@ public record UnlockWithShareRequest(
         return new UnlockWithShareRequest(
                 RequestFields.textIfSent(fields, "vault"),
                 RequestFields.text(fields, "share"),
-                malformed(fields) == null ? RequestFields.intOrNothing(fields, "minutes") : null);
+                malformed(fields) == null ? RequestFields.optionalInt(fields, "minutes") : null);
     }
 
     /**
@@ -40,7 +40,7 @@ public record UnlockWithShareRequest(
      */
     public static @Nullable BadRequest malformed(final Map<String, Object> fields) {
         try {
-            RequestFields.intOrNothing(fields, "minutes");
+            RequestFields.optionalInt(fields, "minutes");
             return null;
         } catch (BadRequest ex) {
             return ex;

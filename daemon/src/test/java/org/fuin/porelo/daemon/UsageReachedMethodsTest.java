@@ -86,7 +86,6 @@ class UsageReachedMethodsTest {
         TaskLifecycleMethods.handleWatch(
                 context,
                 new TaskInventory(context),
-                Map.of(),
                 new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
                     @Override
                     public void more(final Map<String, Object> reply) {

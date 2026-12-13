@@ -77,8 +77,7 @@ class AfterRestartRowsTest {
         interrupted(context);
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
-        TaskLifecycleMethods.handleWatch(
-                context, new TaskInventory(context), Map.of(), replies(sent, false));
+        TaskLifecycleMethods.handleWatch(context, new TaskInventory(context), replies(sent, false));
 
         assertThat(sent).hasSize(1);
         assertThat(rows(sent.getFirst()))
@@ -93,8 +92,7 @@ class AfterRestartRowsTest {
         interrupted(context);
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
-        TaskLifecycleMethods.handleWatch(
-                context, new TaskInventory(context), Map.of(), replies(sent, true));
+        TaskLifecycleMethods.handleWatch(context, new TaskInventory(context), replies(sent, true));
 
         assertThat(sent).isNotEmpty();
         assertThat(rows(sent.getFirst()))

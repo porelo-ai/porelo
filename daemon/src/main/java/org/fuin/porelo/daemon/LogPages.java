@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
 final class LogPages {
 
     /** How many lines a page holds at most. */
-    static final int MOST_LINES = 1000;
+    static final int MOST_LINES = org.fuin.porelo.app.task.LogBeforeRequest.MOST_LINES;
 
     /** How much is read at a time while looking for line starts. */
     static final int BLOCK = 64 * 1024;
@@ -112,52 +112,6 @@ final class LogPages {
      * @param atStart Whether nothing is kept before it.
      */
     record Page(List<String> lines, List<Long> starts, long offset, boolean atStart) {}
-
-    /**
-     * Reads the count, refusing one outside 1 to {@link #MOST_LINES}.
-     *
-     * @param parameters The call's parameters.
-     * @return The count.
-     * @throws VarlinkException InvalidParameter naming {@code lines}.
-     */
-    static int lines(final Map<String, Object> parameters) {
-        final Integer lines =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(parameters, "lines");
-        if (lines == null || lines < 1 || lines > MOST_LINES) {
-            throw invalid("lines");
-        }
-        return lines;
-    }
-
-    /**
-     * Reads the position, refusing one that is no whole number or below 0.
-     *
-     * @param parameters The call's parameters.
-     * @return The position.
-     * @throws VarlinkException InvalidParameter naming {@code before}.
-     */
-    static long before(final Map<String, Object> parameters) {
-        final long before =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(parameters, "before");
-        if (before < 0) {
-            throw invalid("before");
-        }
-        return before;
-    }
-
-    /**
-     * Reads what a position is a position in, as Tail or Screen named it.
-     *
-     * @param parameters The call's parameters.
-     * @return The name.
-     * @throws VarlinkException InvalidParameter naming {@code of} when there is none.
-     */
-    static String of(final Map<String, Object> parameters) {
-        if (!(parameters.get("of") instanceof String of)) {
-            throw invalid("of");
-        }
-        return of;
-    }
 
     /**
      * Returns the lines before a position.

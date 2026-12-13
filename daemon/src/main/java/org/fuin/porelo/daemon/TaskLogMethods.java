@@ -10,15 +10,12 @@ import static org.fuin.porelo.daemon.TaskLifecycleMethods.result;
 import static org.fuin.porelo.daemon.TaskLifecycleMethods.shown;
 import static org.fuin.porelo.daemon.TaskLifecycleMethods.taken;
 import static org.fuin.porelo.daemon.TaskStartMethods.agentOf;
-import static org.fuin.porelo.daemon.VarlinkParameters.flag;
-import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.runtime.ContainerName;
@@ -37,7 +34,7 @@ final class TaskLogMethods {
     /** Answers {@code Logs}. */
     static void handleLogs(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.TaskRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -48,7 +45,7 @@ final class TaskLogMethods {
                 Map.of(
                         "logs",
                         new TaskInventory(context)
-                                .logs(text(parameters, "task")).stream()
+                                .logs(request.task()).stream()
                                         .map(TaskInventory.Log::asMap)
                                         .toList()));
     }
@@ -56,11 +53,11 @@ final class TaskLogMethods {
     /** Answers {@code LogArchive}. */
     static void handleLogArchive(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.LogArchiveRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String task = text(parameters, "task");
+        final String task = request.task();
         if (!ContainerName.isTask(task)) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
@@ -70,7 +67,7 @@ final class TaskLogMethods {
                     new org.fuin.porelo.app.task.TaskLogArchiving(context)
                             .archive(
                                     new org.fuin.porelo.app.task.TaskLogArchiving.Request(
-                                            task, null, flag(parameters, "withAgentOutput")));
+                                            task, null, request.agentOutputAsked()));
         } catch (java.io.IOException ex) {
             throw new VarlinkException(
                     INTERFACE + ".Failed",
@@ -88,76 +85,81 @@ final class TaskLogMethods {
     /** Answers {@code ScreenBefore}. */
     static void handleScreenBefore(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.ScreenBeforeRequest request,
+            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // A page back through the recording the task's root keeps of its session, for
         // a client scrolling past what Screen shows. Read from files alone, so a task
         // that stopped still has its earlier output.
-        final String task = text(parameters, "task");
+        final String task = request.task();
         if (!ContainerName.isTask(task)) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
-        final int lines = LogPages.lines(parameters);
-        final long before = LogPages.before(parameters);
-        final String of = LogPages.of(parameters);
+        malformed.raise();
         replies.last(
                 screenBefore(
                         context.paths().tasks().containerState(task),
                         context.account().keptDays(),
                         java.time.Instant.now(),
-                        of,
-                        before,
-                        lines,
-                        Boolean.TRUE.equals(parameters.get("escapes")),
+                        request.of(),
+                        request.before(),
+                        request.lines(),
+                        request.escapesAsked(),
                         task));
     }
 
     /** Answers {@code LogBefore}. */
     static void handleLogBefore(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.LogBeforeRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // A page back from a position Tail or this gave out, for a client scrolling up
         // past what Tail sent: read back in blocks, never the whole log.
-        final String task = text(parameters, "task");
-        final String name = text(parameters, "log");
-        final int lines = LogPages.lines(parameters);
-        final long before = LogPages.before(parameters);
-        final String of = LogPages.of(parameters);
+        final String task = request.task();
+        final String name = request.log();
         final Path log = logOf(context, task, name);
         if (log == null) {
             throw new VarlinkException(INTERFACE + ".NoSuchLog", Map.of("task", task, "log", name));
         }
-        try (Formatting formatted = Formatting.of(context, parameters, log)) {
-            replies.last(logBefore(log, of, before, lines, formatted.function(), task, name));
+        try (Formatting formatted = Formatting.of(context, request.formattedAsked(), log)) {
+            replies.last(
+                    logBefore(
+                            log,
+                            request.of(),
+                            request.before(),
+                            request.lines(),
+                            formatted.function(),
+                            task,
+                            name));
         }
     }
 
     /** Answers {@code Tail}. */
     static void handleTail(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.TailRequest request,
+            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final Path log = logOf(context, text(parameters, "task"), text(parameters, "log"));
+        final Path log = logOf(context, request.task(), request.log());
         if (log == null) {
             throw new VarlinkException(
-                    INTERFACE + ".NoSuchLog",
-                    Map.of("task", text(parameters, "task"), "log", text(parameters, "log")));
+                    INTERFACE + ".NoSuchLog", Map.of("task", request.task(), "log", request.log()));
         }
+        malformed.raise();
         // From its last lines when a client asks: from the first line, a log of 53 MB
         // crossed the socket before an interface could show any of it. Every reply says
         // where its first line starts, for reading back.
-        long position = lastLines(parameters) instanceof Integer last ? startOfLast(log, last) : 0;
+        long position = request.last() instanceof Integer last ? startOfLast(log, last) : 0;
         // Through the task's own agent when a client asks: its formatter reads one line
         // at a time, so a console showing a log's end gets that end formatted, never
         // the whole file.
-        try (Formatting formatted = Formatting.of(context, parameters, log)) {
+        try (Formatting formatted = Formatting.of(context, request.formattedAsked(), log)) {
             final java.util.function.Function<List<String>, List<@Nullable String>> formatting =
                     formatted.function();
             if (!replies.streaming()) {
@@ -169,11 +171,7 @@ final class TaskLogMethods {
                 if (tailed == null) {
                     throw new VarlinkException(
                             INTERFACE + ".NoSuchLog",
-                            Map.of(
-                                    "task",
-                                    text(parameters, "task"),
-                                    "log",
-                                    text(parameters, "log")));
+                            Map.of("task", request.task(), "log", request.log()));
                 }
                 replies.last(tailed.reply());
                 return;
@@ -197,25 +195,23 @@ final class TaskLogMethods {
     /** Answers {@code Screen}. */
     static void handleScreen(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.task.ScreenRequest request,
+            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // A tile's console for work in a terminal, which has no log to follow: what its
         // session shows, read by tmux in the task without attaching. A snapshot; a
         // client asks again.
-        final String task = text(parameters, "task");
+        final String task = request.task();
         if (!ContainerName.isTask(task)
                 || context.containers().poreloTasks().stream()
                         .noneMatch(each -> each.name().equals(task))) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
+        malformed.raise();
         final org.fuin.porelo.runtime.container.Screen screen =
-                context.sessions()
-                        .screen(
-                                task,
-                                Objects.requireNonNullElse(lastLines(parameters), 20),
-                                Boolean.TRUE.equals(parameters.get("escapes")));
+                context.sessions().screen(task, request.lines(), request.escapesAsked());
         final Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("lines", screen.lines());
         reply.put("live", screen.live());
@@ -476,45 +472,49 @@ final class TaskLogMethods {
         return task;
     }
 
-    static long number(final Map<String, Object> parameters, final String name) {
-        return org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(parameters, name);
-    }
-
-    static @Nullable Integer lastLines(final Map<String, Object> parameters) {
-        return org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(parameters, "last");
-    }
-
     /** Registers this part's methods. */
     static void register(VarlinkServer server, PoreloContext context) {
-        server.method(
-                "Logs",
+        TypedMethods.register(
+                server,
+                TaskRequests.LOGS,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleLogs(context, parameters, replies));
+                (caller, request, replies) -> handleLogs(context, request, replies));
 
-        server.method(
-                "LogArchive",
+        TypedMethods.register(
+                server,
+                TaskRequests.LOG_ARCHIVE,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleLogArchive(context, parameters, replies));
+                (caller, request, replies) -> handleLogArchive(context, request, replies));
 
-        server.method(
-                "ScreenBefore",
+        TypedMethods.registerDeferring(
+                server,
+                TaskRequests.SCREEN_BEFORE,
+                org.fuin.porelo.app.task.ScreenBeforeRequest::malformed,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleScreenBefore(context, parameters, replies));
+                (caller, request, malformed, replies) ->
+                        handleScreenBefore(context, request, malformed, replies));
 
-        server.method(
-                "LogBefore",
+        TypedMethods.register(
+                server,
+                TaskRequests.LOG_BEFORE,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleLogBefore(context, parameters, replies));
+                (caller, request, replies) -> handleLogBefore(context, request, replies));
 
-        server.method(
-                "Tail",
+        TypedMethods.registerDeferring(
+                server,
+                TaskRequests.TAIL,
+                org.fuin.porelo.app.task.TailRequest::malformed,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleTail(context, parameters, replies));
+                (caller, request, malformed, replies) ->
+                        handleTail(context, request, malformed, replies));
 
-        server.method(
-                "Screen",
+        TypedMethods.registerDeferring(
+                server,
+                TaskRequests.SCREEN,
+                org.fuin.porelo.app.task.ScreenRequest::malformed,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleScreen(context, parameters, replies));
+                (caller, request, malformed, replies) ->
+                        handleScreen(context, request, malformed, replies));
     }
 
     /**
@@ -533,12 +533,8 @@ final class TaskLogMethods {
          * Through the task's own agent when a call asks: as they are when the task has none here.
          * One agent for a whole stream.
          */
-        static Formatting of(
-                final PoreloContext context, final Map<String, Object> parameters, final Path log) {
-            final String agent =
-                    Boolean.TRUE.equals(parameters.get("formatted")) && log.getParent() != null
-                            ? agentOf(log.getParent())
-                            : null;
+        static Formatting of(final PoreloContext context, final boolean asked, final Path log) {
+            final String agent = asked && log.getParent() != null ? agentOf(log.getParent()) : null;
             if (agent == null) {
                 return new Formatting(null, null);
             }

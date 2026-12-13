@@ -2201,6 +2201,83 @@ class McpTaskSocketsTest {
     }
 
     @Test
+    void anotherTasksNameIsRefusedAsNotItsOwnBeforeAnyFieldOfTheCallIsJudged() throws IOException {
+        // A task learns nothing of how a call about another task would be read.
+        final String theirs = "porelo-uc-theirs";
+        // Each task method a task's socket can carry, naming another task, with a field the
+        // method would refuse; Start holds its task itself, and Stop is children-only.
+        final Map<String, Map<String, Object>> malformed = new java.util.TreeMap<>();
+        malformed.put("Done", Map.of("task", theirs, "outcome", "x"));
+        malformed.put("HandIns", Map.of("task", theirs, "extra", true));
+        malformed.put("ImageSettings", Map.of("task", theirs, "extra", true));
+        malformed.put("LogBefore", Map.of("task", theirs, "lines", "x", "before", -1, "of", 7));
+        malformed.put("Logs", Map.of("task", theirs, "extra", true));
+        malformed.put("Report", Map.of("task", theirs, "kind", 7));
+        malformed.put("Show", Map.of("task", theirs, "path", 7));
+        malformed.put("Tail", Map.of("task", theirs, "log", "agent", "last", "x"));
+        malformed.put("Usage", Map.of("task", theirs, "extra", true));
+        malformed.put("WorkHeld", Map.of("task", theirs, "extra", true));
+        assertThat(malformed.keySet())
+                .as("the task methods declaring a task that a task's socket offers")
+                .isEqualTo(offeredTaskMethods());
+        final Path socket =
+                opened(
+                        HEAD
+                                + SECTION.replace(
+                                        "\"Stop\"]",
+                                        "\"Stop\", \""
+                                                + String.join("\", \"", malformed.keySet())
+                                                + "\"]"));
+        child(sockets.context(), theirs, "porelo-uc-other");
+
+        malformed.forEach(
+                (method, parameters) ->
+                        refused(
+                                socket,
+                                method,
+                                parameters,
+                                "NotItsOwn",
+                                Map.of("task", theirs, "parent", "porelo-uc-other")));
+        refused(socket, "Usage", Map.of("task", 7), "NotItsOwn", Map.of("task", "", "parent", ""));
+        refused(
+                socket,
+                "Stop",
+                Map.of("task", 7, "extra", true),
+                "NotItsOwn",
+                Map.of("task", "", "parent", ""));
+    }
+
+    /**
+     * The methods of the contract's task part that declare a task and that a project file may carry
+     * to a task's socket, but Start, which holds its task itself, and Stop, children-only.
+     */
+    private static Set<String> offeredTaskMethods() throws IOException {
+        final String part;
+        try (java.io.InputStream in =
+                org.fuin.porelo.wire.varlink.TasksContract.class
+                        .getClassLoader()
+                        .getResourceAsStream(
+                                "varlink/"
+                                        + org.fuin.porelo.wire.varlink.TasksContract.INTERFACE
+                                        + "/15-task.varlink")) {
+            assertThat(in).as("the contract's task part").isNotNull();
+            part = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        final Set<String> offered = new TreeSet<>();
+        final Matcher method =
+                Pattern.compile("(?m)^method\\s+([A-Za-z0-9]+)\\s*\\(").matcher(part);
+        while (method.find()) {
+            final String name = method.group(1);
+            if (TaskRightsPolicy.takingATask().contains(name)
+                    && TaskRightsPolicy.refusals(List.of(name)).isEmpty()) {
+                offered.add(name);
+            }
+        }
+        offered.removeAll(Set.of("Start", "Stop"));
+        return offered;
+    }
+
+    @Test
     void aMethodTakingAProjectReadsOnlyTheCallersOwnProject() throws IOException {
         // A task cannot read another project's arrivals.
         final Path socket = opened(HEAD + SECTION.replace("\"Stop\"]", "\"Stop\", \"Arrivals\"]"));

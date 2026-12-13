@@ -2,6 +2,9 @@ package org.fuin.porelo.app.base;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.fuin.porelo.wire.varlink.VarlinkNumbers;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -73,24 +76,6 @@ public final class RequestFields {
     }
 
     /**
-     * Reads an optional whole number that fits an int, refused when it is sent as anything else.
-     *
-     * @param fields What the call carried.
-     * @param name Field to read.
-     * @return Its value, or {@code null} when it was not sent.
-     * @throws BadRequest For a value that is no whole number within an int.
-     */
-    public static @Nullable Integer intOrNothing(
-            final Map<String, Object> fields, final String name) {
-        final Object value = fields.get(name);
-        if (value == null) {
-            return null;
-        }
-        return org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(value)
-                .orElseThrow(() -> new BadRequest(name));
-    }
-
-    /**
      * Reads a text field that is given only as a string that is not blank.
      *
      * <p>Distinct from {@link #text}, which answers "": here no value means "the default one",
@@ -157,6 +142,63 @@ public final class RequestFields {
     public static @Nullable Boolean optionalFlag(
             final Map<String, Object> fields, final String name) {
         return fields.get(name) instanceof Boolean value ? value : null;
+    }
+
+    /**
+     * Reads a whole number that must be sent, never cutting one to it.
+     *
+     * @param fields What the call carried.
+     * @param name Field to read.
+     * @return Its value.
+     * @throws BadRequest For a value that is absent or no whole number.
+     */
+    public static long number(final Map<String, Object> fields, final String name) {
+        return VarlinkNumbers.whole(fields.get(name)).orElseThrow(() -> new BadRequest(name));
+    }
+
+    /**
+     * Reads an optional whole number, never cutting one to it.
+     *
+     * @param fields What the call carried.
+     * @param name Field to read.
+     * @return Its value, or {@code null} when it was not sent.
+     * @throws BadRequest For a value that is sent and is no whole number.
+     */
+    public static @Nullable Long optionalNumber(
+            final Map<String, Object> fields, final String name) {
+        return fields.get(name) == null ? null : number(fields, name);
+    }
+
+    /**
+     * Reads an optional whole number within an int, never cutting one to it.
+     *
+     * @param fields What the call carried.
+     * @param name Field to read.
+     * @return Its value, or {@code null} when it was not sent.
+     * @throws BadRequest For a value that is sent and is no whole number within an int.
+     */
+    public static @Nullable Integer optionalInt(
+            final Map<String, Object> fields, final String name) {
+        final Object value = fields.get(name);
+        if (value == null) {
+            return null;
+        }
+        return VarlinkNumbers.wholeInt(value).orElseThrow(() -> new BadRequest(name));
+    }
+
+    /**
+     * Refuses a call that carries a field its method does not take.
+     *
+     * @param fields What the call carried.
+     * @param known The fields the method takes.
+     * @throws BadRequest Naming the first field, in the order of their names, that is not known.
+     */
+    public static void onlyKnown(final Map<String, Object> fields, final Set<String> known) {
+        for (final String name : new TreeSet<>(fields.keySet())) {
+            if (!known.contains(name)) {
+                throw new BadRequest(name);
+            }
+        }
     }
 
     /**

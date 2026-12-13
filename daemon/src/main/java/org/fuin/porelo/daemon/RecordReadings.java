@@ -87,7 +87,7 @@ final class RecordReadings {
     Map<String, Object> page(
             final String project,
             final Instant since,
-            final RecordPages.@Nullable From from,
+            final org.fuin.porelo.app.task.@Nullable RecordsFrom from,
             final int limit)
             throws IOException {
         // A later page pins the reading's start the first one gave.

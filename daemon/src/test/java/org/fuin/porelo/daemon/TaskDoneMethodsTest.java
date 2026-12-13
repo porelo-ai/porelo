@@ -101,7 +101,7 @@ class TaskDoneMethodsTest {
                         null,
                         org.fuin.porelo.wire.LimitFactors.DEFAULT)
                 .writeTo(state.resolve("sidecar.json"));
-        TaskLifecycleMethods.done(context, Map.of("task", actual), Callers.task(actual));
+        declare(context, Map.of("task", actual), Callers.task(actual));
         assertThat(new org.fuin.porelo.app.base.TaskDone(context.paths()).read(actual)).isNotNull();
         assertThat(context.paths().tasks().taskRecord(TASK).resolve("done")).doesNotExist();
     }
@@ -139,10 +139,7 @@ class TaskDoneMethodsTest {
         final PoreloContext context = context();
         for (final String other :
                 List.of("porelo-uc-other", "porelo-uc-child", "porelo-other-work", "../escape")) {
-            assertThatThrownBy(
-                            () ->
-                                    TaskLifecycleMethods.done(
-                                            context, Map.of("task", other), Callers.task(TASK)))
+            assertThatThrownBy(() -> declare(context, Map.of("task", other), Callers.task(TASK)))
                     .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
                     .hasMessageContaining("NotItsOwn");
             assertThat(context.paths().tasks().taskRecord(other).resolve("done")).doesNotExist();
@@ -153,7 +150,7 @@ class TaskDoneMethodsTest {
     void theSocketCallerRecordsAPrivateDeclarationAndRefusesOtherText() throws Exception {
         // Unbounded task text or a task-writable completion record could falsify the host's state.
         final PoreloContext context = context();
-        TaskLifecycleMethods.done(context, Map.of("task", TASK), Callers.task(TASK));
+        declare(context, Map.of("task", TASK), Callers.task(TASK));
         final Path record = context.paths().tasks().taskRecord(TASK).resolve("done");
         final String recorded = Files.readString(record);
         assertThat((Map<?, ?>) org.fuin.porelo.wire.Json.parse(recorded))
@@ -171,7 +168,7 @@ class TaskDoneMethodsTest {
         assertThat(record.startsWith(context.paths().messaging().mailbox(TASK))).isFalse();
         assertThatThrownBy(
                         () ->
-                                TaskLifecycleMethods.done(
+                                declare(
                                         context,
                                         Map.of("task", TASK, "note", "x".repeat(100_000)),
                                         Callers.task(TASK)))
@@ -183,10 +180,7 @@ class TaskDoneMethodsTest {
     @Test
     void aCallWithoutATaskSocketCannotDeclareCompletion() {
         // A caller-supplied name alone is not an agent's own declaration.
-        assertThatThrownBy(
-                        () ->
-                                TaskLifecycleMethods.done(
-                                        context(), Map.of("task", TASK), Callers.PERSON))
+        assertThatThrownBy(() -> declare(context(), Map.of("task", TASK), Callers.PERSON))
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
                 .hasMessageContaining("NotItsOwn");
     }
@@ -195,7 +189,7 @@ class TaskDoneMethodsTest {
     void aTaskDeclarationAnswersItsOutcomeAndReasonInList() throws Exception {
         // A declaration that is accepted but lost by List makes a service repeat blocked work.
         final PoreloContext context = context();
-        TaskLifecycleMethods.done(
+        declare(
                 context,
                 Map.of("task", TASK, "outcome", "BLOCKED", "why", "Waiting for review"),
                 Callers.task(TASK));
@@ -314,10 +308,7 @@ class TaskDoneMethodsTest {
         calls.add(Map.of("task", TASK, "outcome", "BLOCKED"));
         calls.add(Map.of("task", TASK, "outcome", "BLOCKED", "why", "   "));
         for (final Map<String, Object> parameters : calls) {
-            assertThatThrownBy(
-                            () ->
-                                    TaskLifecycleMethods.done(
-                                            context, parameters, Callers.task(TASK)))
+            assertThatThrownBy(() -> declare(context, parameters, Callers.task(TASK)))
                     .as("invalid declaration parameters are refused")
                     .isInstanceOfSatisfying(
                             VarlinkException.class,
@@ -329,5 +320,18 @@ class TaskDoneMethodsTest {
         assertThat(record)
                 .as("refused calls preserve the previous declaration")
                 .hasContent("done\n");
+    }
+
+    /** Calls {@code Done} as its registration does: read leniently, malformed judged after. */
+    private static void declare(
+            final PoreloContext context,
+            final Map<String, Object> fields,
+            final org.fuin.porelo.wire.varlink.Caller caller)
+            throws java.io.IOException {
+        TaskLifecycleMethods.done(
+                context,
+                org.fuin.porelo.app.task.DoneRequest.from(fields),
+                new TypedMethods.Malformed(org.fuin.porelo.app.task.DoneRequest.malformed(fields)),
+                caller);
     }
 }

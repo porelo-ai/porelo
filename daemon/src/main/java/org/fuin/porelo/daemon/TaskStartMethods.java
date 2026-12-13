@@ -597,7 +597,8 @@ final class TaskStartMethods {
                 (caller, parameters, replies) ->
                         TaskLifecycleMethods.handleLiftStartsHold(
                                 context,
-                                parameters,
+                                text(parameters, "kind"),
+                                text(parameters, "id"),
                                 replies,
                                 caller,
                                 passes == null ? () -> {} : passes::nudge));

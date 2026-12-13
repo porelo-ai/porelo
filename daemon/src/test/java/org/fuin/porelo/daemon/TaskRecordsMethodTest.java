@@ -299,7 +299,11 @@ class TaskRecordsMethodTest {
         while (page.get("next") != null) {
             page =
                     readings.page(
-                            "uc", since, RecordPages.from(Map.of("from", page.get("next"))), limit);
+                            "uc",
+                            since,
+                            org.fuin.porelo.app.task.RecordsFrom.read(
+                                    Map.of("from", page.get("next")), "from"),
+                            limit);
             answered.addAll((java.util.List<?>) page.get("records"));
             second = second == null ? (java.util.List<?>) page.get("records") : second;
             assertThat(++pages).as("a page that does not move on").isLessThan(20);
@@ -310,7 +314,11 @@ class TaskRecordsMethodTest {
 
         now.set(now.get().plus(java.time.Duration.ofMinutes(10)).plusSeconds(1));
         final Map<String, Object> again =
-                readings.page("uc", since, RecordPages.from(Map.of("from", first)), limit);
+                readings.page(
+                        "uc",
+                        since,
+                        org.fuin.porelo.app.task.RecordsFrom.read(Map.of("from", first), "from"),
+                        limit);
         assertThat(reads).as("a reading no longer kept is read again").hasValue(2);
         assertThat(again.get("records")).as("the same page as before").isEqualTo(second);
     }

@@ -256,6 +256,42 @@ class TaskShowMethodsTest {
     }
 
     @Test
+    void aMalformedShowOfItsOwnTaskNamesTheFieldAndAnEmptyPathIsNoFile() throws Exception {
+        // A path that is no string is a malformed call; an empty one is a path to no file.
+        final PoreloContext context = context();
+        project("limits:\n  shown: 3\n", "Show");
+        asTheTask(
+                context,
+                TASK,
+                client -> {
+                    final Map<Map<String, Object>, String> named = new LinkedHashMap<>();
+                    named.put(Map.of("task", TASK, "path", 7), "path");
+                    named.put(Map.of("task", TASK), "path");
+                    named.put(Map.of("task", TASK, "path", "a.png", "zz", 1, "aa", 1), "aa");
+                    named.forEach(
+                            (call, field) ->
+                                    assertThat(
+                                                    org.assertj.core.api.Assertions.catchThrowable(
+                                                            () -> client.call(SHOW, call)))
+                                            .as("%s", call)
+                                            .isInstanceOfSatisfying(
+                                                    VarlinkException.class,
+                                                    ex -> {
+                                                        assertThat(ex.getErrorName())
+                                                                .isEqualTo(
+                                                                        "org.varlink.service"
+                                                                                + ".InvalidParameter");
+                                                        assertThat(ex.getParameters())
+                                                                .containsEntry("parameter", field);
+                                                    }));
+                    final Throwable empty =
+                            org.assertj.core.api.Assertions.catchThrowable(
+                                    () -> client.call(SHOW, show(TASK, "")));
+                    refused(empty, "FileNameRefused");
+                });
+    }
+
+    @Test
     void htmlNamedPngALinkOutAPathWithDotsAndAFileOverTheBoundAreEachRefusedByName()
             throws Exception {
         final PoreloContext context = context();
