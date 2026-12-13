@@ -22,7 +22,8 @@ final class Requests {
                             VaultRequests.ALL,
                             TaskRequests.ALL,
                             ProjectRequests.ALL,
-                            GateRequests.ALL)
+                            GateRequests.ALL,
+                            EgressRequests.ALL)
                     .flatMap(List::stream)
                     .toList();
 

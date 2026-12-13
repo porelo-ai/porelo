@@ -2349,6 +2349,75 @@ class McpTaskSocketsTest {
     }
 
     @Test
+    void theEgressMethodsHoldATaskToItsOwnReachAndLeaveChangesToThePerson() throws IOException {
+        // Harm: a task's agent reading another task's reach, or changing what a task may reach,
+        // its clearance or a prompt's answer, which are the person's alone.
+        final Path socket = opened(HEAD + SECTION.replace("\"Stop\"]", "\"Stop\", \"Reach\"]"));
+        child(sockets.context(), "porelo-uc-theirs", "porelo-uc-other");
+
+        refused(
+                socket,
+                "Reach",
+                Map.of("task", "porelo-uc-theirs"),
+                "NotItsOwn",
+                Map.of("task", "porelo-uc-theirs", "parent", "porelo-uc-other"));
+        // A task that is no text is read as none by the guard and the method alike.
+        refused(socket, "Reach", Map.of("task", 7), "NotItsOwn", Map.of("task", "", "parent", ""));
+        // Its own task listed running, with a recorded clearance, so the answer is the task's own
+        // rows: the undeclared reach carries the task's mode, which the machine's rows never do.
+        runner.answering("podman ps", row(LEAD, "uc"));
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        "alpha",
+                        TaskMode.UNATTENDED,
+                        "work",
+                        null,
+                        "2026-11-08T00:00:00Z",
+                        "deny")
+                .writeTo(sockets.context().paths().tasks().containerState(LEAD));
+        final Map<String, Object> own = call(socket, "Reach", Map.of("task", LEAD));
+        assertThat((List<?>) own.get("rows"))
+                .as("its own reach")
+                .isNotEmpty()
+                .filteredOn(
+                        row ->
+                                "A reach for something undeclared"
+                                        .equals(((Map<?, ?>) row).get("subject")))
+                .singleElement()
+                .satisfies(
+                        row ->
+                                assertThat(((Map<?, ?>) row).get("task"))
+                                        .isEqualTo(
+                                                "Blocked, and nobody is asked: this task's"
+                                                        + " clearance is `deny`"));
+        final Map<String, Object> another =
+                Map.of(
+                        "task", "porelo-uc-theirs",
+                        "project", "other",
+                        "domains", List.of("docs.example.test"),
+                        "scope", "RUN",
+                        "mode", "off",
+                        "key", "k",
+                        "address", "a",
+                        "allow", true);
+        for (final String method :
+                List.of(
+                        "Egress",
+                        "SetEgress",
+                        "NarrowTask",
+                        "WidenTask",
+                        "SetClearance",
+                        "Decide")) {
+            refused(
+                    socket,
+                    method,
+                    another,
+                    "org.varlink.service.MethodNotFound",
+                    Map.of("method", PoreloDaemon.INTERFACE + "." + method));
+        }
+    }
+
+    @Test
     void aMethodTakingAProjectReadsOnlyTheCallersOwnProject() throws IOException {
         // A task cannot read another project's arrivals.
         final Path socket = opened(HEAD + SECTION.replace("\"Stop\"]", "\"Stop\", \"Arrivals\"]"));

@@ -226,4 +226,17 @@ public final class RequestFields {
         }
         return values.stream().map(String::valueOf).toList();
     }
+
+    /**
+     * Reads an optional list of strings, {@code null} when it is absent or not a list; each element
+     * is read as text, as {@link #strings} reads it.
+     *
+     * @param fields What the call carried.
+     * @param name Field to read.
+     * @return The values, or {@code null}.
+     */
+    public static @Nullable List<String> optionalStrings(
+            final Map<String, Object> fields, final String name) {
+        return fields.get(name) instanceof List<?> ? strings(fields, name) : null;
+    }
 }

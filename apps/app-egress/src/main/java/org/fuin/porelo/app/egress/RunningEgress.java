@@ -48,7 +48,22 @@ public final class RunningEgress {
          * This run, and the section a person writes into the project file so the next task starts
          * with it; Porelo changes no project file itself.
          */
-        RUN_AND_PROJECT
+        RUN_AND_PROJECT;
+
+        /**
+         * Reads the scope a caller said: {@link #RUN_AND_PROJECT} by its name in any case, {@link
+         * #RUN} for any other text.
+         *
+         * @param said The scope as the call carried it, "" when it carried none.
+         * @return The scope.
+         * @throws ScopeMissing For "": a scope is never chosen for a caller.
+         */
+        public static Scope said(final String said) {
+            if (said.isEmpty()) {
+                throw new ScopeMissing();
+            }
+            return "RUN_AND_PROJECT".equalsIgnoreCase(said) ? RUN_AND_PROJECT : RUN;
+        }
     }
 
     /** What became of a widening. */

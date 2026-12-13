@@ -58,6 +58,7 @@ class DaemonRequestsContractTest {
             Set.of(
                     "15-task.varlink",
                     "20-project.varlink",
+                    "25-egress.varlink",
                     "30-vault.varlink",
                     "40-agent.varlink",
                     "50-machine.varlink",
