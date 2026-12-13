@@ -134,7 +134,7 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
               run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
 
-            # Even after a failure, so what the job fetched is not asked of Central again; this job alone saves.
+            # Even after a failure, so what the job fetched is not asked of Central again.
             - if: always()
               uses: ./.github/actions/maven-cache-save
               with:
@@ -154,12 +154,38 @@ jobs:
               with:
                   persist-credentials: false
 
+            # A cache of its own, restored first: the Build job never runs native-test, so its cache lacks what this
+            # job fetches, and restoring the Build job's newer save would fetch it all again.
             - name: The pinned GraalVM
+              id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
+              with:
+                  maven-cache-name: native-
+
+            # The metadata ZIP in Maven's repository, where the plugin looks: resolve it before any image starts,
+            # so a failed fetch stops here naming the artifact instead of leaving an image without metadata.
+            - name: Resolve the reachability metadata repository
+              run: |
+                  set -eu
+                  # The version is porelo-parent's, so Maven reads it.
+                  VERSION=$(./mvnw -B -q -s settings.xml -N help:evaluate \
+                      -Dexpression=native-maven-plugin.version -DforceStdout) \
+                      || { printf '%s\n' "$VERSION"; echo "::error::Maven could not read native-maven-plugin.version"; exit 1; }
+                  [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] \
+                      || { echo "::error::native-maven-plugin.version is '$VERSION', no version of org.graalvm.buildtools:graalvm-reachability-metadata"; exit 1; }
+                  ./mvnw -B -s settings.xml -N dependency:get \
+                      -Dartifact="org.graalvm.buildtools:graalvm-reachability-metadata:$VERSION:zip:repository"
 
             # test, not verify: the Build job packages and checks the reactor; this job needs only the images.
             - name: Build and run the native tests
               run: ./mvnw -B -s settings.xml -Pnative-test test
+
+            # Even after a failure, under this job's own key, so the native JUnit jars and the metadata ZIP are not
+            # asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
 
     # Before anything is rented: a run of this repository that already proved this commit's tree on both legs - a
     # squash merge of a branch that is up to date with main gives main that branch's tree - from a push, a dispatch

@@ -13,6 +13,11 @@
 # rule in porelo-fetch/pinned.sh, copied unchanged from porelo-buildtools, which porelo-machines' PinnedRetry follows too.
 name: Pinned GraalVM
 description: Installs the GraalVM porelo-machines pins, checked against its digest, as JAVA_HOME for the rest of the job, and the pinned shfmt on the PATH.
+inputs:
+    maven-cache-name:
+        description: A job that fetches what the others never do names its own cache (such as 'native-'), restored first and saved apart.
+        required: false
+        default: ''
 outputs:
     maven-cache-key:
         description: The key the job saves ~/.m2/repository under with the maven-cache-save action.
@@ -26,8 +31,9 @@ runs:
           id: maven-cache
           with:
               path: ~/.m2/repository
-              key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+              key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ inputs.maven-cache-name }}${{ github.run_id }}-${{ github.run_attempt }}
               restore-keys: |
+                  maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ inputs.maven-cache-name }}
                   maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-
                   maven-${{ runner.os }}-
 

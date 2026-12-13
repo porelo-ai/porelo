@@ -1,7 +1,7 @@
-# Saves the local Maven repository under the run's key when the job fetched a jar or pom the restored cache lacked,
+# Saves the local Maven repository under the run's key when the job fetched a jar, pom or zip the restored cache lacked,
 # and only then: a run that fetched nothing saves no copy that would only crowd out the other caches.
 name: Maven cache, saved
-description: Saves ~/.m2/repository under the given key when the job added a jar or pom after the cache was restored.
+description: Saves ~/.m2/repository under the given key when the job added a jar, pom or zip after the cache was restored.
 inputs:
     key:
         description: The key the pinned-jdk action restored under, its output maven-cache-key.
@@ -32,7 +32,7 @@ runs:
               fi
               # By status-change time: Maven dates a downloaded file by the server's Last-Modified.
               # A cache that cannot be read whole is not saved, and never fails the job: it is only a cache.
-              if ! first=$(find ~/.m2/repository -type f \( -name '*.jar' -o -name '*.pom' \) "${own[@]}" \
+              if ! first=$(find ~/.m2/repository -type f \( -name '*.jar' -o -name '*.pom' -o -name '*.zip' \) "${own[@]}" \
                   -cnewer "$marker" -print -quit); then
                   echo "::warning::the Maven repository could not be read whole: nothing saved"
                   echo "save=false" >>"$GITHUB_OUTPUT"
