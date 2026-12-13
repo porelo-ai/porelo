@@ -36,13 +36,13 @@ final class ReplyFilters {
             final @Nullable RunPlace place, final VarlinkServer.Replies replies) {
         return new VarlinkServer.Replies() {
             @Override
-            public void more(final Map<String, Object> parameters) throws IOException {
-                replies.more(cut(parameters));
+            public void more(final Map<String, Object> reply) throws IOException {
+                replies.more(cut(reply));
             }
 
             @Override
-            public void last(final Map<String, Object> parameters) throws IOException {
-                replies.last(cut(parameters));
+            public void last(final Map<String, Object> reply) throws IOException {
+                replies.last(cut(reply));
             }
 
             @Override
@@ -55,9 +55,9 @@ final class ReplyFilters {
                 return replies.open();
             }
 
-            private Map<String, Object> cut(final Map<String, Object> parameters) {
-                final Map<String, Object> answer = new LinkedHashMap<>(parameters);
-                if (parameters.get("pending") instanceof List<?> rows) {
+            private Map<String, Object> cut(final Map<String, Object> reply) {
+                final Map<String, Object> answer = new LinkedHashMap<>(reply);
+                if (reply.get("pending") instanceof List<?> rows) {
                     answer.put("pending", rows.stream().filter(this::at).toList());
                 }
                 return answer;
@@ -81,13 +81,13 @@ final class ReplyFilters {
     static VarlinkServer.Replies ofCommit(final String head, final VarlinkServer.Replies replies) {
         return new VarlinkServer.Replies() {
             @Override
-            public void more(final Map<String, Object> parameters) throws IOException {
-                replies.more(checked(parameters));
+            public void more(final Map<String, Object> reply) throws IOException {
+                replies.more(checked(reply));
             }
 
             @Override
-            public void last(final Map<String, Object> parameters) throws IOException {
-                replies.last(checked(parameters));
+            public void last(final Map<String, Object> reply) throws IOException {
+                replies.last(checked(reply));
             }
 
             @Override
@@ -100,11 +100,11 @@ final class ReplyFilters {
                 return replies.open();
             }
 
-            private Map<String, Object> checked(final Map<String, Object> parameters) {
-                if (parameters.get("commit") instanceof String commit && !head.equals(commit)) {
+            private Map<String, Object> checked(final Map<String, Object> reply) {
+                if (reply.get("commit") instanceof String commit && !head.equals(commit)) {
                     throw noSuchPush();
                 }
-                return parameters;
+                return reply;
             }
         };
     }
@@ -144,16 +144,16 @@ final class ReplyFilters {
     static VarlinkServer.Replies withoutTheRun(final VarlinkServer.Replies replies) {
         return new VarlinkServer.Replies() {
             @Override
-            public void more(final Map<String, Object> parameters) throws IOException {
-                if (parameters.containsKey("runLine")) {
+            public void more(final Map<String, Object> reply) throws IOException {
+                if (reply.containsKey("runLine")) {
                     return;
                 }
-                replies.more(cut(parameters));
+                replies.more(cut(reply));
             }
 
             @Override
-            public void last(final Map<String, Object> parameters) throws IOException {
-                replies.last(cut(parameters));
+            public void last(final Map<String, Object> reply) throws IOException {
+                replies.last(cut(reply));
             }
 
             @Override
@@ -166,8 +166,8 @@ final class ReplyFilters {
                 return replies.open();
             }
 
-            private Map<String, Object> cut(final Map<String, Object> parameters) {
-                final Map<String, Object> answer = new LinkedHashMap<>(parameters);
+            private Map<String, Object> cut(final Map<String, Object> reply) {
+                final Map<String, Object> answer = new LinkedHashMap<>(reply);
                 answer.keySet().removeAll(THE_RUN);
                 return answer;
             }
@@ -204,15 +204,15 @@ final class ReplyFilters {
             final VarlinkServer.Replies replies) {
         return new VarlinkServer.Replies() {
             @Override
-            public void more(final Map<String, Object> parameters) throws IOException {
-                if (ours(parameters)) {
-                    replies.more(parameters);
+            public void more(final Map<String, Object> reply) throws IOException {
+                if (ours(reply)) {
+                    replies.more(reply);
                 }
             }
 
             @Override
-            public void last(final Map<String, Object> parameters) throws IOException {
-                replies.last(ours(parameters) ? parameters : Map.of());
+            public void last(final Map<String, Object> reply) throws IOException {
+                replies.last(ours(reply) ? reply : Map.of());
             }
 
             @Override
@@ -255,8 +255,8 @@ final class ReplyFilters {
             private @Nullable String sent;
 
             @Override
-            public void more(final Map<String, Object> parameters) throws IOException {
-                final Map<String, Object> answer = cut(parameters);
+            public void more(final Map<String, Object> reply) throws IOException {
+                final Map<String, Object> answer = cut(reply);
                 // Compared as the daemon's Watch compares, without what changes on its own.
                 final String settled = settled(answer);
                 if (settled.equals(sent)) {
@@ -267,8 +267,8 @@ final class ReplyFilters {
             }
 
             @Override
-            public void last(final Map<String, Object> parameters) throws IOException {
-                replies.last(cut(parameters));
+            public void last(final Map<String, Object> reply) throws IOException {
+                replies.last(cut(reply));
             }
 
             @Override
@@ -281,9 +281,9 @@ final class ReplyFilters {
                 return replies.open();
             }
 
-            private Map<String, Object> cut(final Map<String, Object> parameters) {
-                final Map<String, Object> answer = new LinkedHashMap<>(parameters);
-                if (parameters.get("tasks") instanceof List<?> tasks) {
+            private Map<String, Object> cut(final Map<String, Object> reply) {
+                final Map<String, Object> answer = new LinkedHashMap<>(reply);
+                if (reply.get("tasks") instanceof List<?> tasks) {
                     answer.put(
                             "tasks",
                             tasks.stream()
@@ -299,7 +299,7 @@ final class ReplyFilters {
                                     .map(task -> readsTheRun ? task : withoutWhatItSaid(task))
                                     .toList());
                 }
-                if (parameters.get("unrecognized") instanceof List<?> names) {
+                if (reply.get("unrecognized") instanceof List<?> names) {
                     // Unrecognized ownership cannot authorize visibility on a task socket.
                     answer.put("unrecognized", List.of());
                 }
@@ -343,10 +343,10 @@ final class ReplyFilters {
             private @Nullable Map<String, Object> sent;
 
             @Override
-            public void more(final Map<String, Object> parameters) throws IOException {
+            public void more(final Map<String, Object> reply) throws IOException {
                 // A change of another project leaves the caller's row as it was: sent again, it
                 // would tell the task that something changed where it may not look.
-                final Map<String, Object> answer = cut(parameters);
+                final Map<String, Object> answer = cut(reply);
                 if (!answer.equals(sent)) {
                     sent = answer;
                     replies.more(answer);
@@ -354,8 +354,8 @@ final class ReplyFilters {
             }
 
             @Override
-            public void last(final Map<String, Object> parameters) throws IOException {
-                replies.last(cut(parameters));
+            public void last(final Map<String, Object> reply) throws IOException {
+                replies.last(cut(reply));
             }
 
             @Override
@@ -368,9 +368,9 @@ final class ReplyFilters {
                 return replies.open();
             }
 
-            private Map<String, Object> cut(final Map<String, Object> parameters) {
-                final Map<String, Object> answer = new LinkedHashMap<>(parameters);
-                if (parameters.get("projects") instanceof List<?> projects) {
+            private Map<String, Object> cut(final Map<String, Object> reply) {
+                final Map<String, Object> answer = new LinkedHashMap<>(reply);
+                if (reply.get("projects") instanceof List<?> projects) {
                     answer.put(
                             "projects",
                             projects.stream()
@@ -398,16 +398,16 @@ final class ReplyFilters {
             final VarlinkServer.Replies replies) {
         return new VarlinkServer.Replies() {
             @Override
-            public void more(final Map<String, Object> parameters) throws IOException {
-                if (kept.test(parameters)) {
-                    replies.more(parameters);
+            public void more(final Map<String, Object> reply) throws IOException {
+                if (kept.test(reply)) {
+                    replies.more(reply);
                 }
             }
 
             @Override
-            public void last(final Map<String, Object> parameters) throws IOException {
-                if (parameters.get("events") instanceof List<?> rows) {
-                    final Map<String, Object> answer = new LinkedHashMap<>(parameters);
+            public void last(final Map<String, Object> reply) throws IOException {
+                if (reply.get("events") instanceof List<?> rows) {
+                    final Map<String, Object> answer = new LinkedHashMap<>(reply);
                     answer.put(
                             "events",
                             rows.stream()
@@ -415,7 +415,7 @@ final class ReplyFilters {
                                     .toList());
                     replies.last(answer);
                 } else {
-                    replies.last(kept.test(parameters) ? parameters : Map.of());
+                    replies.last(kept.test(reply) ? reply : Map.of());
                 }
             }
 

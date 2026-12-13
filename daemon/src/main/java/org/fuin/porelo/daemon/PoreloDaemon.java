@@ -1,7 +1,6 @@
 package org.fuin.porelo.daemon;
 
 import static org.fuin.porelo.daemon.TaskRequestMapper.key;
-import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -589,27 +588,15 @@ public final class PoreloDaemon {
     }
 
     /**
-     * Returns the project file a call names, refusing a call that names none.
+     * Returns the project file of the project a request names, refusing a request that names none.
      *
      * <p><strong>A name, not a path.</strong> A client cannot see this machine's filesystem, so it
      * has no path to invent - and which project a call is about must not depend on a directory.
      * Where the file comes from is the machine's answer, and it prefers the one it verified.
      *
-     * @param parameters What the call carried.
-     * @param context The machine.
-     * @return The project file.
-     */
-    static Path projectFile(Map<String, Object> parameters, PoreloContext context) {
-        return projectFile(text(parameters, "project"), context);
-    }
-
-    /**
-     * Returns the project file of the project a request names, refusing a request that names none.
-     *
      * @param name The project's name, as the request read it; "" when it named none.
      * @param context The machine.
      * @return The project file.
-     * @see #projectFile(Map, PoreloContext)
      */
     static Path projectFile(String name, PoreloContext context) {
         if (name.isEmpty()) {

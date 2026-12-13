@@ -4060,10 +4060,14 @@ class PoreloDaemonTest {
         // "no agent named" means "the only one installed"; an empty name is a name nothing matches.
         // Reading both as "" would turn the first into a refusal on a machine with exactly one
         // agent - the commonest machine there is.
-        assertThat(VarlinkParameters.absent(Map.of(), "agent")).isNull();
-        assertThat(VarlinkParameters.absent(Map.of("agent", ""), "agent")).isNull();
-        assertThat(VarlinkParameters.absent(Map.of("agent", "   "), "agent")).isNull();
-        assertThat(VarlinkParameters.absent(Map.of("agent", "agent-a"), "agent"))
+        assertThat(org.fuin.porelo.app.base.RequestFields.absent(Map.of(), "agent")).isNull();
+        assertThat(org.fuin.porelo.app.base.RequestFields.absent(Map.of("agent", ""), "agent"))
+                .isNull();
+        assertThat(org.fuin.porelo.app.base.RequestFields.absent(Map.of("agent", "   "), "agent"))
+                .isNull();
+        assertThat(
+                        org.fuin.porelo.app.base.RequestFields.absent(
+                                Map.of("agent", "agent-a"), "agent"))
                 .isEqualTo("agent-a");
     }
 

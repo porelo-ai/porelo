@@ -1110,33 +1110,6 @@ class InterfaceDescriptionTest {
         return found;
     }
 
-    @Test
-    void describesEveryParameterNameTheDaemonReads() throws IOException {
-        // Parameter names are where an IDL quietly stops being true: they are strings on both sides
-        // and nothing connects them. Every name the daemon reads out of a call must appear in the
-        // description - which also refuses a name varlink cannot express, such as one with a hyphen
-        // in it, because it could never have been written there.
-        final String idl = PoreloDaemon.description();
-        final String source = daemonSources();
-        final Matcher matcher =
-                Pattern.compile(
-                                "(?:text|flag|empty)\\(parameters, \"([^\"]+)\"\\)"
-                                        + "|parameters\\.get\\(\"([^\"]+)\"\\)")
-                        .matcher(source);
-        final List<String> missing = new java.util.ArrayList<>();
-        while (matcher.find()) {
-            final String name = matcher.group(1) == null ? matcher.group(2) : matcher.group(1);
-            // On a line of its own, or inline in a signature such as 'method LogArchive(task:
-            // string, withAgentOutput: ?bool)'.
-            if (!Pattern.compile("(?m)(?:^\\s*|[(,]\\s*)" + Pattern.quote(name) + ":")
-                    .matcher(idl)
-                    .find()) {
-                missing.add(name);
-            }
-        }
-        assertThat(missing).as("parameters read by the daemon but not described").isEmpty();
-    }
-
     /**
      * Returns the daemon's sources as one text: {@link PoreloDaemon} and every area's methods, each
      * in a file of its own.

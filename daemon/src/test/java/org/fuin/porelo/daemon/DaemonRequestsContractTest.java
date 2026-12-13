@@ -50,36 +50,71 @@ class DaemonRequestsContractTest {
         assertMatches(Requests.ALL, PoreloDaemon.description());
     }
 
-    /**
-     * The contract parts whose every method is read as a record; a part joins this list in the
-     * change that converts its last method.
-     */
-    static final Set<String> CONVERTED_PARTS =
-            Set.of(
-                    "15-task.varlink",
-                    "20-project.varlink",
-                    "25-egress.varlink",
-                    "30-vault.varlink",
-                    "35-gate.varlink",
-                    "40-agent.varlink",
-                    "45-messaging.varlink",
-                    "50-machine.varlink",
-                    "55-events.varlink");
-
     @Test
-    void everyMethodOfAConvertedPartIsReadAsARecord() throws IOException {
+    void theRegistryHoldsEveryMethodOfTheContractOnce() {
         // A method left out of the registry, or one added to the contract later, would read its
         // call by name again and escape the comparison.
-        final Set<String> registered = new TreeSet<>();
-        Requests.ALL.forEach(request -> registered.add(request.method()));
-        final Path parts = Path.of("../wire/src/main/resources/varlink/org.fuin.porelo.Tasks1");
-        for (final String part : CONVERTED_PARTS) {
-            final Set<String> methods =
-                    ContractParameters.read(Files.readString(parts.resolve(part))).keySet();
+        final Set<String> contract = ContractParameters.read(PoreloDaemon.description()).keySet();
 
-            assertThat(methods).as("the methods of " + part).isNotEmpty();
-            assertThat(registered).as("every method of " + part).containsAll(methods);
+        assertThat(contract)
+                .as("the whole contract is read, one method of each part")
+                .contains(
+                        "List",
+                        "HostKeys",
+                        "Sets",
+                        "Credentials",
+                        "PushToCentral",
+                        "Agents",
+                        "MessageKey",
+                        "Doctor",
+                        "Events");
+        assertThat(unregistered(Requests.ALL, PoreloDaemon.description()))
+                .as("contract methods the registry does not hold exactly once")
+                .isEmpty();
+        assertThat(Requests.ALL).hasSameSizeAs(contract);
+    }
+
+    @Test
+    void aContractMethodWithoutARecordIsFound() {
+        final String planted =
+                PoreloDaemon.description() + "\nmethod Planted(marker: string) -> ()\n";
+
+        assertThat(unregistered(Requests.ALL, planted))
+                .containsExactly("Planted: a contract method without a record");
+    }
+
+    @Test
+    void aMethodRegisteredTwiceIsFound() {
+        final List<RequestType<?>> twice = new ArrayList<>(Requests.ALL);
+        twice.add(MachineRequests.DOCTOR);
+
+        assertThat(unregistered(twice, PoreloDaemon.description()))
+                .containsExactly("Doctor: registered twice");
+    }
+
+    /**
+     * Returns each contract method the registry holds no record for, and each method it holds
+     * twice; a record of no contract method is one of {@link #faults}.
+     *
+     * @param requests The methods and their records.
+     * @param description The interface description.
+     * @return Each difference, naming the method.
+     */
+    static List<String> unregistered(
+            final List<RequestType<?>> requests, final String description) {
+        final Set<String> registered = new TreeSet<>();
+        final List<String> faults = new ArrayList<>();
+        for (final RequestType<?> request : requests) {
+            if (!registered.add(request.method())) {
+                faults.add(request.method() + ": registered twice");
+            }
         }
+        for (final String method : ContractParameters.read(description).keySet()) {
+            if (!registered.contains(method)) {
+                faults.add(method + ": a contract method without a record");
+            }
+        }
+        return faults;
     }
 
     private record SettledByPorelo(

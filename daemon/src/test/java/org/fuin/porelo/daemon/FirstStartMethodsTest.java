@@ -327,7 +327,7 @@ class FirstStartMethodsTest {
         serving(client -> confirm(client, (String) firstStart(client).get("hash")));
         Files.writeString(file, FILE.replace("nexus.evil", "edited.evil"));
 
-        final Path started = PoreloDaemon.projectFile(Map.of("project", "strangers"), context);
+        final Path started = PoreloDaemon.projectFile("strangers", context);
 
         assertThat(started).isEqualTo(context.paths().projects().defaultProjectFile("strangers"));
         assertThat(Files.readString(started)).isEqualTo(FILE);

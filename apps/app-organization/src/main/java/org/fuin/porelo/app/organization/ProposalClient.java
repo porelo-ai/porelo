@@ -54,6 +54,19 @@ public final class ProposalClient {
     public record CannotPropose() implements Answer {}
 
     /**
+     * The daemon ended the proposal's stream without a proposal: a broken answer, never a refusal
+     * the contract names, so it is this client's own error rather than the transport's.
+     */
+    public static final class NoProposal extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        NoProposal() {
+            super("the proposal's stream ended without a proposal");
+        }
+    }
+
+    /**
      * Asks for a proposal, handing each adapter's answer over as it comes.
      *
      * @param client The daemon.
@@ -61,6 +74,7 @@ public final class ProposalClient {
      * @param repository The repository's name in it.
      * @param adapter Takes each adapter's answer.
      * @return The proposal, or why there is none.
+     * @throws NoProposal When the stream ended without a proposal.
      */
     public static Answer propose(
             final VarlinkClient client,
@@ -85,7 +99,7 @@ public final class ProposalClient {
             return refusal(ex);
         }
         if (last[0] == null) {
-            throw new VarlinkException("the proposal's stream ended without a proposal");
+            throw new NoProposal();
         }
         return new Proposed(last[0]);
     }
