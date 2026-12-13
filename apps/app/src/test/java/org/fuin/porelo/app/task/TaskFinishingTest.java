@@ -17,7 +17,7 @@ class TaskFinishingTest {
     @TempDir Path dir;
 
     @Test
-    void ownershipPrecedesInvalidParametersAndAllWrites() {
+    void ownershipPrecedesAllWrites() {
         final List<String> effects = new ArrayList<>();
         final var service =
                 new TaskFinishing(
@@ -28,12 +28,8 @@ class TaskFinishingTest {
                         () ->
                                 service.finish(
                                         new TaskFinishing.Request(
-                                                "own",
-                                                "other",
-                                                TaskDone.Outcome.DONE,
-                                                "",
-                                                "outcome")))
-                .as("a sibling cannot learn parameter refusals or finish another task")
+                                                "own", "other", TaskDone.Outcome.DONE, "")))
+                .as("a sibling cannot finish another task")
                 .isInstanceOf(TaskFinishing.NotItsOwn.class);
         assertThat(effects).as("an unauthorized declaration changes nothing").isEmpty();
     }
@@ -53,7 +49,7 @@ class TaskFinishingTest {
                         () ->
                                 service.finish(
                                         new TaskFinishing.Request(
-                                                "own", "own", TaskDone.Outcome.DONE, "", null)))
+                                                "own", "own", TaskDone.Outcome.DONE, "")))
                 .as("socket names do not replace verified identities")
                 .isInstanceOf(TaskFinishing.NotItsOwn.class);
     }
@@ -62,7 +58,7 @@ class TaskFinishingTest {
     void recordingPrecedesResultCaptureAndFailurePreventsCapture() throws Exception {
         final List<String> effects = new ArrayList<>();
         final var request =
-                new TaskFinishing.Request("own", "own", TaskDone.Outcome.BLOCKED, "review", null);
+                new TaskFinishing.Request("own", "own", TaskDone.Outcome.BLOCKED, "review");
         new TaskFinishing(
                         task -> true,
                         value -> effects.add(value.why()),
@@ -88,8 +84,7 @@ class TaskFinishingTest {
 
     @Test
     void onlyRecordValidationIsMappedToAnInvalidReason() {
-        final var request =
-                new TaskFinishing.Request("own", "own", TaskDone.Outcome.DONE, "", null);
+        final var request = new TaskFinishing.Request("own", "own", TaskDone.Outcome.DONE, "");
         assertThatThrownBy(
                         () ->
                                 new TaskFinishing(
@@ -117,43 +112,13 @@ class TaskFinishingTest {
     }
 
     @Test
-    void invalidParametersAreReportedOnlyForAnOwnedTaskAndNeverWrite() {
-        final var service =
-                new TaskFinishing(
-                        task -> true,
-                        request -> {
-                            throw new AssertionError("record");
-                        },
-                        task -> {
-                            throw new AssertionError("take");
-                        });
-        assertThatThrownBy(
-                        () ->
-                                service.finish(
-                                        new TaskFinishing.Request(
-                                                "own",
-                                                "own",
-                                                TaskDone.Outcome.DONE,
-                                                "",
-                                                "outcome")))
-                .as("validated ownership does not turn invalid input into a default completion")
-                .isInstanceOfSatisfying(
-                        TaskFinishing.InvalidParameter.class,
-                        ex ->
-                                assertThat(ex.parameter())
-                                        .as("invalid outcome")
-                                        .isEqualTo("outcome"));
-    }
-
-    @Test
     void theRealRecordsRefusalOfItsTextIsMappedOnlyToWhy() {
         final var paths = new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin"));
         for (final var request :
                 List.of(
                         new TaskFinishing.Request(
-                                "own", "own", TaskDone.Outcome.DONE, "two\nlines", null),
-                        new TaskFinishing.Request(
-                                "own", "own", TaskDone.Outcome.BLOCKED, " ", null))) {
+                                "own", "own", TaskDone.Outcome.DONE, "two\nlines"),
+                        new TaskFinishing.Request("own", "own", TaskDone.Outcome.BLOCKED, " "))) {
             assertThatThrownBy(
                             () ->
                                     new TaskFinishing(

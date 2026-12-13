@@ -10,11 +10,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code ReviewPage} asks.
  *
- * @param project The project's name; "" when the call named none.
- * @param upstream The upstream, or {@code null} when the call sent no string.
- * @param repository The repository, or {@code null} when the call sent no string.
- * @param name The pending push; "" when the call sent no string.
- * @param commit The commit Review answered, as sent; "" when the call sent no string.
+ * @param project The project's name.
+ * @param upstream The upstream, or {@code null} when the call sent none.
+ * @param repository The repository, or {@code null} when the call sent none.
+ * @param name The pending push.
+ * @param commit The commit Review answered, as sent.
  * @param against The base Review read with: "" or a full commit.
  * @param ignoreLineEndings The switch Review read with.
  * @param part Which part is paged: one of {@link #PARTS}.
@@ -52,19 +52,14 @@ public record ReviewPageRequest(
         if (!PARTS.contains(part)) {
             throw new BadRequest("part");
         }
-        final Integer from = RequestFields.optionalInt(fields, "from");
-        if (from == null) {
-            throw new BadRequest("from");
-        }
+        final int from = RequestFields.wholeInt(fields, "from");
         // Required, never a default resolved again: the pages are of the base and the switch
         // Review read with, whatever has moved since.
-        if (!(fields.get("against") instanceof String against)
-                || !(against.isEmpty() || FULL_COMMIT.matcher(against).matches())) {
+        final String against = RequestFields.text(fields, "against");
+        if (!(against.isEmpty() || FULL_COMMIT.matcher(against).matches())) {
             throw new BadRequest("against");
         }
-        if (!(fields.get("ignoreLineEndings") instanceof Boolean ignoreLineEndings)) {
-            throw new BadRequest("ignoreLineEndings");
-        }
+        final boolean ignoreLineEndings = RequestFields.flag(fields, "ignoreLineEndings");
         return new ReviewPageRequest(
                 RequestFields.text(fields, "project"),
                 RequestFields.optionalText(fields, "upstream"),

@@ -6,7 +6,7 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code RemoveFromDefault} asks.
  *
- * @param name The repository's name in 'default'; "" when the call named none.
+ * @param name The repository's name in 'default'.
  */
 public record RemoveFromDefaultRequest(String name) {
 

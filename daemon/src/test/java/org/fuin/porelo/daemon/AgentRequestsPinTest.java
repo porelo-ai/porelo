@@ -161,6 +161,21 @@ class AgentRequestsPinTest {
         return caught[0];
     }
 
+    /** Holds that a call is refused as malformed, naming the field. */
+    private static void invalid(
+            final VarlinkClient client,
+            final String method,
+            final Map<String, Object> parameters,
+            final String field) {
+        final VarlinkException ex = refused(client, method, parameters);
+        assertThat(ex.getErrorName())
+                .as("%s %s", method, parameters)
+                .isEqualTo("org.varlink.service.InvalidParameter");
+        assertThat(ex.getParameters())
+                .as("%s %s", method, parameters)
+                .isEqualTo(Map.of("parameter", field));
+    }
+
     // --- methods without parameters
 
     @Test
@@ -213,13 +228,11 @@ class AgentRequestsPinTest {
                     assertThat(call(client, "Models", Map.of("provider", "example", "fresh", true)))
                             .as("fresh asks nobody where there is no listing")
                             .containsEntry("from", "none");
-                    assertThat(
-                                    call(
-                                            client,
-                                            "Models",
-                                            Map.of("provider", "example", "fresh", "true")))
-                            .as("fresh as text is answered, never refused")
-                            .containsEntry("from", "none");
+                    invalid(
+                            client,
+                            "Models",
+                            Map.of("provider", "example", "fresh", "true"),
+                            "fresh");
                 });
     }
 
@@ -261,25 +274,12 @@ class AgentRequestsPinTest {
     }
 
     @Test
-    void modelsWithProviderAsANumberOrMissingAsksForTheProviderNamedEmpty() throws Exception {
+    void modelsWithProviderAsANumberOrMissingIsRefusedNamingIt() throws Exception {
         serving(
                 client -> {
                     for (final Map<String, Object> asked :
                             List.<Map<String, Object>>of(Map.of("provider", 7L), Map.of())) {
-                        final VarlinkException ex = refused(client, "Models", asked);
-                        assertThat(ex.getErrorName())
-                                .as("%s", asked)
-                                .isEqualTo(PoreloDaemon.INTERFACE + ".ModelsFailed");
-                        assertThat(ex.getParameters())
-                                .as("%s", asked)
-                                .isEqualTo(
-                                        Map.of(
-                                                "provider",
-                                                "",
-                                                "message",
-                                                "this machine declares no provider '';"
-                                                        + " 'porelo providers' lists those it"
-                                                        + " does"));
+                        invalid(client, "Models", asked, "provider");
                     }
                 });
     }
@@ -320,32 +320,34 @@ class AgentRequestsPinTest {
     }
 
     @Test
-    void aSignInStartWithForceAndRemoteAsTextStartsWithNeither() throws Exception {
+    void aSignInStartWithForceOrRemoteAsTextIsRefusedAndStartsNone() throws Exception {
         final SignIns machine = new SignIns();
         serving(
                 machine,
                 client -> {
-                    assertThat(
-                                    call(
-                                            client,
-                                            "AgentSignInStart",
-                                            Map.of(
-                                                    "agent", "texts", "force", "true", "remote",
-                                                    "true")))
-                            .containsEntry("started", true);
-                    assertThat(machine.started).containsExactly(new Asked("texts", false, false));
+                    invalid(
+                            client,
+                            "AgentSignInStart",
+                            Map.of("agent", "texts", "force", "true"),
+                            "force");
+                    invalid(
+                            client,
+                            "AgentSignInStart",
+                            Map.of("agent", "texts", "remote", "true"),
+                            "remote");
+                    assertThat(machine.started).isEmpty();
                 });
     }
 
     @Test
-    void aSignInStartWithAgentAsANumberStartsOneForTheAgentNamedEmpty() throws Exception {
+    void aSignInStartWithAgentAsANumberOrMissingIsRefusedAndStartsNone() throws Exception {
         final SignIns machine = new SignIns();
         serving(
                 machine,
                 client -> {
-                    assertThat(call(client, "AgentSignInStart", Map.of("agent", 7L)))
-                            .containsEntry("started", true);
-                    assertThat(machine.started).containsExactly(new Asked("", false, false));
+                    invalid(client, "AgentSignInStart", Map.of("agent", 7L), "agent");
+                    invalid(client, "AgentSignInStart", Map.of(), "agent");
+                    assertThat(machine.started).isEmpty();
                 });
     }
 
@@ -366,18 +368,7 @@ class AgentRequestsPinTest {
                                             "NO_SUCH_AGENT",
                                             "detail",
                                             "no such agent; installed: "));
-                    final VarlinkException empty =
-                            refused(client, "AgentSignInStart", Map.of("agent", 7L));
-                    assertThat(empty.getParameters())
-                            .as("a number is the agent named empty")
-                            .isEqualTo(
-                                    Map.of(
-                                            "agent",
-                                            "",
-                                            "reason",
-                                            "NO_SUCH_AGENT",
-                                            "detail",
-                                            "no such agent; installed: "));
+                    invalid(client, "AgentSignInStart", Map.of("agent", 7L), "agent");
                 });
     }
 
@@ -404,11 +395,10 @@ class AgentRequestsPinTest {
                 client -> {
                     assertThat(call(client, "AgentSignInWait", Map.of("agent", "idle")))
                             .isEqualTo(Map.of("stored", false, "reason", "NONE_RUNNING"));
-                    assertThat(call(client, "AgentSignInWait", Map.of("agent", 7L)))
-                            .isEqualTo(Map.of("stored", false, "reason", "NONE_RUNNING"));
+                    invalid(client, "AgentSignInWait", Map.of("agent", 7L), "agent");
                     assertThat(machine.stateOf)
-                            .as("a number is the agent named empty")
-                            .containsExactly("idle", "");
+                            .as("a number names no agent, so no state is asked for")
+                            .containsExactly("idle");
                 });
     }
 
@@ -416,32 +406,17 @@ class AgentRequestsPinTest {
     void aWaitOnTheMachineForAnAgentNotInstalledCannotSay() throws Exception {
         serving(
                 client -> {
-                    for (final Object agent : List.of("nobody", 7L)) {
-                        assertThat(call(client, "AgentSignInWait", Map.of("agent", agent)))
-                                .as("agent %s", agent)
-                                .isEqualTo(Map.of("stored", false, "reason", "CANNOT_SAY"));
-                    }
+                    assertThat(call(client, "AgentSignInWait", Map.of("agent", "nobody")))
+                            .isEqualTo(Map.of("stored", false, "reason", "CANNOT_SAY"));
+                    invalid(client, "AgentSignInWait", Map.of("agent", 7L), "agent");
                 });
     }
 
     // --- Ecosystems
 
     @Test
-    void ecosystemsWithCheckoutAsANumberIsRefusedAsNoAbsolutePath() throws Exception {
-        serving(
-                client -> {
-                    final VarlinkException ex =
-                            refused(client, "Ecosystems", Map.of("checkout", 7L));
-                    assertThat(ex.getErrorName())
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".FirstStartRefused");
-                    assertThat(ex.getParameters())
-                            .isEqualTo(
-                                    Map.of(
-                                            "reason",
-                                            "NOT_A_CHECKOUT",
-                                            "detail",
-                                            "a checkout is named by its absolute path"));
-                });
+    void ecosystemsWithCheckoutAsANumberIsRefusedNamingIt() throws Exception {
+        serving(client -> invalid(client, "Ecosystems", Map.of("checkout", 7L), "checkout"));
     }
 
     @Test

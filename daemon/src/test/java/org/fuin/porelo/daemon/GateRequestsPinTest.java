@@ -100,7 +100,7 @@ class GateRequestsPinTest {
 
     // Harm: a push waiting at the gate is no longer listed, or a wrong field lists another gate's.
     @Test
-    void pendingListsTheWaitingPushAndReadsAWrongTypedNameAsNone() throws Exception {
+    void pendingListsTheWaitingPushAndRefusesAWrongTypedFieldByName() throws Exception {
         serving(
                 client -> {
                     final Map<String, Object> answer =
@@ -126,27 +126,18 @@ class GateRequestsPinTest {
                                                             "backend",
                                                             "upstream",
                                                             5))))
-                            .as("an upstream of another type reads as none")
-                            .isEqualTo(
-                                    steady(
-                                            outcome(
-                                                    client,
-                                                    "Pending",
-                                                    Map.of(
-                                                            "project",
-                                                            "uc",
-                                                            "repository",
-                                                            "backend"))));
+                            .as("an upstream of another type")
+                            .isEqualTo(new Outcome(INVALID, Map.of("parameter", "upstream")));
                     assertThat(outcome(client, "Pending", Map.of("project", "uc", "repository", 5)))
-                            .as("a repository of another type reads as the project's own")
-                            .isEqualTo(outcome(client, "Pending", Map.of("project", "uc")));
+                            .as("a repository of another type")
+                            .isEqualTo(new Outcome(INVALID, Map.of("parameter", "repository")));
                     gateFields(client, "Pending", Map.of());
                 });
     }
 
     // Harm: a review shows another push's work, or a wrong field picks another base unseen.
     @Test
-    void reviewAnswersThePushAndReadsWrongTypedOptionalFieldsAsAbsent() throws Exception {
+    void reviewAnswersThePushAndRefusesWrongTypedFieldsByName() throws Exception {
         serving(
                 client -> {
                     final Map<String, Object> asked =
@@ -155,15 +146,23 @@ class GateRequestsPinTest {
                     assertThat(answer)
                             .containsEntry("commit", head)
                             .containsKeys("diff", "log", "commits", "files");
-                    for (final Map<String, Object> wrong :
-                            List.<Map<String, Object>>of(
-                                    Map.of("against", 5),
-                                    Map.of("against", "  "),
-                                    Map.of("ignoreLineEndings", "yes"),
-                                    Map.of("upstream", 5))) {
-                        assertThat(call(client, "Review", with(asked, wrong)))
-                                .as("Review " + wrong + " as without it")
-                                .isEqualTo(answer);
+                    assertThat(call(client, "Review", with(asked, Map.of("against", "  "))))
+                            .as("a blank base is none")
+                            .isEqualTo(answer);
+                    for (final Map.Entry<String, Object> wrong :
+                            Map.<String, Object>of(
+                                            "against", 5, "ignoreLineEndings", "yes", "upstream", 5)
+                                    .entrySet()) {
+                        assertThat(
+                                        outcome(
+                                                client,
+                                                "Review",
+                                                with(
+                                                        asked,
+                                                        Map.of(wrong.getKey(), wrong.getValue()))))
+                                .as("Review with " + wrong)
+                                .isEqualTo(
+                                        new Outcome(INVALID, Map.of("parameter", wrong.getKey())));
                     }
                     assertThat(
                                     outcome(
@@ -178,7 +177,8 @@ class GateRequestsPinTest {
                                             client,
                                             "Review",
                                             Map.of("project", "uc", "repository", "backend")))
-                            .as("a name absent reads as one of another type")
+                            .as("a name absent is refused as one of another type is")
+                            .isEqualTo(new Outcome(INVALID, Map.of("parameter", "name")))
                             .isEqualTo(
                                     outcome(
                                             client,
@@ -257,12 +257,7 @@ class GateRequestsPinTest {
                             with(asked, Map.of("commit", OTHER)),
                             "MovedSinceReview",
                             Map.of("name", "t", "reviewed", OTHER, "now", head));
-                    error(
-                            client,
-                            "ReviewPage",
-                            with(asked, Map.of("commit", 5)),
-                            "MovedSinceReview",
-                            Map.of("name", "t", "reviewed", "", "now", head));
+                    invalid(client, "ReviewPage", with(asked, Map.of("commit", 5)), "commit");
                     gateFields(
                             client, "ReviewPage", without(without(asked, "project"), "repository"));
                 });
@@ -277,10 +272,7 @@ class GateRequestsPinTest {
                             Map.of("project", "uc", "repository", "backend", "name", "t");
                     for (final Map<String, Object> commit :
                             List.<Map<String, Object>>of(
-                                    Map.of(),
-                                    Map.of("commit", 5),
-                                    Map.of("commit", "  "),
-                                    Map.of("commit", "", "signed", "yes", "branch", 5))) {
+                                    Map.of(), Map.of("commit", "  "), Map.of("commit", ""))) {
                         error(
                                 client,
                                 "Approve",
@@ -288,6 +280,17 @@ class GateRequestsPinTest {
                                 "CommitNotNamed",
                                 Map.of("name", "t", "waiting", head));
                     }
+                    invalid(client, "Approve", with(asked, Map.of("commit", 5)), "commit");
+                    invalid(
+                            client,
+                            "Approve",
+                            with(asked, Map.of("commit", head, "signed", "yes")),
+                            "signed");
+                    invalid(
+                            client,
+                            "Approve",
+                            with(asked, Map.of("commit", head, "branch", 5)),
+                            "branch");
                     error(
                             client,
                             "Approve",
@@ -299,15 +302,7 @@ class GateRequestsPinTest {
                                     call(
                                             client,
                                             "Approve",
-                                            with(
-                                                    asked,
-                                                    Map.of(
-                                                            "commit",
-                                                            " " + head + " ",
-                                                            "signed",
-                                                            "yes",
-                                                            "branch",
-                                                            5))))
+                                            with(asked, Map.of("commit", " " + head + " "))))
                             .as("forwarded onto the task's own branch, unsigned")
                             .isEqualTo(Map.of("forwarded", "t", "branch", "porelo/t"));
                     assertThat(git(upstream, "rev-parse", "refs/heads/porelo/t")).isEqualTo(head);
@@ -344,52 +339,50 @@ class GateRequestsPinTest {
 
     // Harm: a bundle of another push than the one named, or one that ignores what it was asked.
     @Test
-    void pendingBundleBundlesThePushAndIgnoresItsBranch() throws Exception {
+    void pendingBundleBundlesThePushAndIgnoresItsBranchButRefusesOneOfAnotherType()
+            throws Exception {
         serving(
                 client -> {
                     final Map<String, Object> asked =
                             Map.of("project", "uc", "repository", "backend", "name", "t");
                     final Map<String, Object> answer = call(client, "PendingBundle", asked);
                     assertThat(answer).containsOnlyKeys("bundle", "bytes");
-                    assertThat(call(client, "PendingBundle", with(asked, Map.of("branch", 5))))
-                            .isEqualTo(answer);
+                    invalid(client, "PendingBundle", with(asked, Map.of("branch", 5)), "branch");
                     assertThat(call(client, "PendingBundle", with(asked, Map.of("branch", "main"))))
                             .isEqualTo(answer);
-                    assertThat(
-                                    outcome(
-                                            client,
-                                            "PendingBundle",
-                                            Map.of("project", "uc", "repository", "backend")))
-                            .isEqualTo(
-                                    outcome(
-                                            client,
-                                            "PendingBundle",
-                                            with(asked, Map.of("name", 5))));
+                    invalid(
+                            client,
+                            "PendingBundle",
+                            Map.of("project", "uc", "repository", "backend"),
+                            "name");
+                    invalid(client, "PendingBundle", with(asked, Map.of("name", 5)), "name");
                     gateFields(client, "PendingBundle", Map.of("name", "t"));
                 });
     }
 
     // Harm: a push cleared as landed that no branch named holds, or one named by a wrong field.
     @Test
-    void landedRequiresItsBranchAndClearsAPushTheUpstreamHolds() throws Exception {
+    void landedRefusesAMalformedBranchOrNameAndClearsAPushTheUpstreamHolds() throws Exception {
         serving(
                 client -> {
                     final Map<String, Object> asked =
                             Map.of("project", "uc", "repository", "backend", "name", "t");
-                    error(client, "Landed", asked, "BranchRequired", Map.of("name", "t"));
+                    // The contract's branch is required: left out, it is refused as the call is
+                    // read.
+                    invalid(client, "Landed", asked, "branch");
+                    invalid(client, "Landed", with(asked, Map.of("branch", 5)), "branch");
+                    invalid(
+                            client,
+                            "Landed",
+                            with(asked, Map.of("name", 5, "branch", "main")),
+                            "name");
                     error(
                             client,
                             "Landed",
-                            with(asked, Map.of("branch", 5)),
+                            with(asked, Map.of("branch", "")),
                             "BranchRequired",
                             Map.of("name", "t"));
-                    error(
-                            client,
-                            "Landed",
-                            with(asked, Map.of("name", 5)),
-                            "BranchRequired",
-                            Map.of("name", ""));
-                    gateFields(client, "Landed", Map.of("name", "t"));
+                    gateFields(client, "Landed", Map.of("name", "t", "branch", "main"));
                     assertThat(call(client, "Landed", with(asked, Map.of("branch", "main"))))
                             .as("not yet on the upstream's main")
                             .containsEntry("landed", false);
@@ -400,7 +393,7 @@ class GateRequestsPinTest {
     }
 
     // Harm: work the upstream already holds is discarded without force, or a wrong-typed force
-    // discards it.
+    // is read as anything at all.
     @Test
     void rejectRefusesWorkTheUpstreamHoldsUnlessForcedAndDiscardsTheRest() throws Exception {
         serving(
@@ -423,12 +416,12 @@ class GateRequestsPinTest {
                                             null),
                                     mirror);
                     error(client, "Reject", asked, "AlreadyUpstream", Map.of("name", "t"));
-                    error(
+                    invalid(
                             client,
                             "Reject",
-                            with(asked, Map.of("force", "yes", "reason", 5)),
-                            "AlreadyUpstream",
-                            Map.of("name", "t"));
+                            with(asked, Map.of("force", "yes", "reason", "done")),
+                            "force");
+                    invalid(client, "Reject", with(asked, Map.of("reason", 5)), "reason");
                     assertThat(
                                     call(
                                             client,
@@ -440,7 +433,7 @@ class GateRequestsPinTest {
 
     // Harm: the arrivals of one repository are answered for another, or a wrong field fails.
     @Test
-    void arrivalsReadsWrongTypedFieldsAsNone() throws Exception {
+    void arrivalsRefusesAWrongTypedProjectAsOneLeftOut() throws Exception {
         serving(
                 client -> {
                     assertThat(
@@ -456,41 +449,10 @@ class GateRequestsPinTest {
 
     // Harm: a trial push is attempted with a source nobody named, or to no upstream.
     @Test
-    void credentialTryPushRefusesASourceNotNamedBeforeAnythingElse() throws Exception {
+    void credentialTryPushRefusesAMalformedFieldThenASourceNotNamedBeforeAnythingElse()
+            throws Exception {
         serving(
                 client -> {
-                    final Map<String, Object> source =
-                            Map.of("message", "source must be AGENT or FILE");
-                    error(client, "CredentialTryPush", Map.of(), "Failed", source);
-                    error(
-                            client,
-                            "CredentialTryPush",
-                            Map.of("source", 5, "project", "nope"),
-                            "Failed",
-                            source);
-                    error(client, "CredentialTryPush", Map.of("source", "file"), "Failed", source);
-                    error(
-                            client,
-                            "CredentialTryPush",
-                            Map.of("project", "uc", "source", "FILE"),
-                            "Failed",
-                            Map.of("message", "This repository has no upstream."));
-                    assertThat(
-                                    outcome(
-                                            client,
-                                            "CredentialTryPush",
-                                            Map.of(
-                                                    "project",
-                                                    "uc",
-                                                    "repository",
-                                                    5,
-                                                    "source",
-                                                    "FILE")))
-                            .isEqualTo(
-                                    outcome(
-                                            client,
-                                            "CredentialTryPush",
-                                            Map.of("project", "uc", "source", "FILE")));
                     final Map<String, Object> asked =
                             Map.of(
                                     "project",
@@ -503,16 +465,41 @@ class GateRequestsPinTest {
                                     "main:refs/heads/main",
                                     "id",
                                     "key");
+                    invalid(client, "CredentialTryPush", Map.of(), "project");
+                    invalid(
+                            client,
+                            "CredentialTryPush",
+                            with(asked, Map.of("source", 5)),
+                            "source");
+                    invalid(
+                            client,
+                            "CredentialTryPush",
+                            with(asked, Map.of("repository", 5)),
+                            "repository");
+                    invalid(
+                            client,
+                            "CredentialTryPush",
+                            with(asked, Map.of("refspec", 5, "id", 5)),
+                            "refspec");
+                    invalid(client, "CredentialTryPush", with(asked, Map.of("id", 5)), "id");
+                    final Map<String, Object> source =
+                            Map.of("message", "source must be AGENT or FILE");
+                    error(
+                            client,
+                            "CredentialTryPush",
+                            with(asked, Map.of("source", "file", "project", "nope")),
+                            "Failed",
+                            source);
+                    error(
+                            client,
+                            "CredentialTryPush",
+                            with(asked, Map.of("source", "", "project", "nope")),
+                            "Failed",
+                            source);
                     final Outcome trial = outcome(client, "CredentialTryPush", asked);
                     assertThat(trial.error())
                             .as("a local upstream is no SSH repository")
                             .isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
-                    assertThat(
-                                    outcome(
-                                            client,
-                                            "CredentialTryPush",
-                                            with(asked, Map.of("refspec", 5, "id", 5))))
-                            .isEqualTo(trial);
                 });
     }
 
@@ -527,18 +514,14 @@ class GateRequestsPinTest {
 
     /**
      * Pins the fields every gate method reads to open its gate, in their order: a project it must
-     * name, then one it knows, then an upstream that is no option to git.
+     * send as text and name, then one it knows, then an upstream that is no option to git.
      */
     private void gateFields(
             final VarlinkClient client, final String method, final Map<String, Object> rest) {
         final Map<String, Object> named = with(rest, Map.of("repository", "backend"));
-        error(client, method, named, "ProjectRequired", Map.of());
-        error(
-                client,
-                method,
-                with(named, Map.of("project", 5, "upstream", OPTION)),
-                "ProjectRequired",
-                Map.of());
+        invalid(client, method, named, "project");
+        invalid(client, method, with(named, Map.of("project", 5, "upstream", OPTION)), "project");
+        error(client, method, with(named, Map.of("project", "")), "ProjectRequired", Map.of());
         assertThat(
                         outcome(
                                 client,

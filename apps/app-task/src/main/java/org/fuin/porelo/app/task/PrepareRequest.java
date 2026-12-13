@@ -7,10 +7,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Prepare} asks.
  *
- * @param project The project, by name or by the path this machine reports; "" when the call named
- *     none or sent no string.
- * @param agent The agent, or {@code null} when none, a blank one or no string was sent.
- * @param rebuild How much to build again, or {@code null} when none or no string was sent.
+ * @param project The project, by name or by the path this machine reports.
+ * @param agent The agent, or {@code null} when none or a blank one was sent.
+ * @param rebuild How much to build again, or {@code null} when none was sent.
  * @param dryRun Whether only to say what would be built, or {@code null}.
  */
 public record PrepareRequest(

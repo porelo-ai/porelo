@@ -355,14 +355,11 @@ final class GateMethods {
 
         sweep.add(keptReviews::release);
 
-        // A selection that is no list of strings is the push's own refusal, said as it runs.
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 GateRequests.PUSH_TO_CENTRAL,
-                org.fuin.porelo.app.gate.PushToCentralRequest::malformed,
                 Allowed.OWNER,
-                (caller, request, malformed, replies) ->
-                        handlePushToCentral(context, request, malformed, replies));
+                (caller, request, replies) -> handlePushToCentral(context, request, replies));
 
         TypedMethods.register(
                 server,
@@ -476,16 +473,11 @@ final class GateMethods {
     private static void handlePushToCentral(
             PoreloContext context,
             org.fuin.porelo.app.gate.PushToCentralRequest request,
-            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
         pushToCentral(
                 (progress, open) -> {
                     final var push = new org.fuin.porelo.app.project.HostGatherPush(context);
-                    if (malformed.present()) {
-                        throw org.fuin.porelo.app.vault.HostGatherRefusal.host(
-                                "selection", 64, "repositories must be strings");
-                    }
                     return push.push(request.project(), request.selected(), progress, open);
                 },
                 replies);
@@ -1158,13 +1150,11 @@ final class GateMethods {
             final VarlinkServer server,
             final org.fuin.porelo.gate.review.ReviewHolds holds,
             final Runnable released) {
-        // A malformed cursor is judged once the items are read, as a page of them is cut.
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 GateRequests.HELD_ITEMS,
-                org.fuin.porelo.app.gate.HeldItemsRequest::malformed,
                 Allowed.OWNER,
-                (caller, request, malformed, replies) -> {
+                (caller, request, replies) -> {
                     final String task = request.listed();
                     // Every task's listing passes a journal that cannot be read and names it, so
                     // one damaged journal never hides every other task's items.
@@ -1173,7 +1163,6 @@ final class GateMethods {
                                     ? holds.everyUndecided()
                                     : new org.fuin.porelo.gate.review.ReviewHolds.Undecided(
                                             holds.undecided(task), List.of());
-                    malformed.raise();
                     final org.fuin.porelo.app.gate.HeldItemRows.Page page;
                     try {
                         page =

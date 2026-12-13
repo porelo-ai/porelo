@@ -7,8 +7,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code SetClearance} asks.
  *
- * @param task The running task, by name; "" when the call named none.
- * @param mode The mode to set; "" when the call named none or no text.
+ * @param task The running task, by name.
+ * @param mode The mode to set.
  * @param dryRun Whether only to say what would change; {@code null} reads as false.
  */
 public record SetClearanceRequest(String task, String mode, @Nullable Boolean dryRun) {
@@ -17,7 +17,7 @@ public record SetClearanceRequest(String task, String mode, @Nullable Boolean dr
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a dryRun that is no boolean reads as not sent.
+     * @return The request.
      */
     public static SetClearanceRequest from(final Map<String, Object> fields) {
         return new SetClearanceRequest(

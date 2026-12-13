@@ -152,8 +152,8 @@ class StartRequestsPinTest {
                     assertThat(answer(client, "Start", fields()))
                             .isEqualTo(error("ProjectRequired"));
                     assertThat(answer(client, "Start", fields("task", "t1", "rights", "x")))
-                            .as("the project is asked for before a part is judged")
-                            .isEqualTo(error("ProjectRequired"));
+                            .as("a part of another type is refused before the project is asked for")
+                            .isEqualTo(invalid("rights"));
                     assertThat(answer(client, "Start", dryRun()))
                             .containsEntry("exitCode", 0L)
                             .doesNotContainKey("reason");
@@ -195,36 +195,25 @@ class StartRequestsPinTest {
     }
 
     @Test
-    void aFieldOfAnotherTypeThatTheStartReadsLenientlyIsAnsweredAsLeftOut() throws Exception {
+    void aFieldOfAnotherTypeThatTheStartOnceReadAsLeftOutIsRefusedNamingIt() throws Exception {
         serving(
                 client -> {
-                    final Map<String, Object> plain = answer(client, "Start", dryRun());
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "Start",
-                                            dryRun(
-                                                    "clearance",
-                                                    5,
-                                                    "rm",
-                                                    "yes",
-                                                    "steps",
-                                                    "yes",
-                                                    "screenGiven",
-                                                    "no",
-                                                    "branch",
-                                                    5,
-                                                    "from",
-                                                    5,
-                                                    "credentials",
-                                                    "x",
-                                                    "parameters",
-                                                    "x",
-                                                    "waitForSignIn",
-                                                    "x",
-                                                    "certify",
-                                                    "x")))
-                            .isEqualTo(plain);
+                    final Map<Map<String, Object>, String> refused = new LinkedHashMap<>();
+                    refused.put(dryRun("clearance", 5), "clearance");
+                    refused.put(dryRun("rm", "yes"), "rm");
+                    refused.put(dryRun("steps", "yes"), "steps");
+                    refused.put(dryRun("screenGiven", "no"), "screenGiven");
+                    refused.put(dryRun("branch", 5), "branch");
+                    refused.put(dryRun("from", 5), "from");
+                    refused.put(dryRun("credentials", "x"), "credentials");
+                    refused.put(dryRun("parameters", "x"), "parameters");
+                    refused.put(dryRun("waitForSignIn", "x"), "waitForSignIn");
+                    refused.put(dryRun("certify", "x"), "certify");
+                    refused.forEach(
+                            (call, field) ->
+                                    assertThat(answer(client, "Start", call))
+                                            .as("%s", call)
+                                            .isEqualTo(invalid(field)));
                 });
     }
 
@@ -252,30 +241,36 @@ class StartRequestsPinTest {
     }
 
     @Test
-    void minutesOfAnotherTypeOrBeyondTheirBoundsAreRefusedAsWrongUseNamingWhatWasSent()
-            throws Exception {
+    void minutesOfAnotherTypeAreAnInvalidParameterAndBeyondTheirBoundsWrongUse() throws Exception {
         serving(
                 client -> {
+                    assertThat(answer(client, "Start", dryRun("minutes", "ten")))
+                            .isEqualTo(invalid("minutes"));
+                    assertThat(answer(client, "Start", dryRun("minutes", 2.5)))
+                            .isEqualTo(invalid("minutes"));
+                    assertThat(answer(client, "Start", dryRun("minutes", true)))
+                            .isEqualTo(invalid("minutes"));
+                    // A whole number beyond the bounds keeps the start's own refusal.
                     wrongUse(
-                            answer(client, "Start", dryRun("minutes", "ten")),
+                            answer(client, "Start", dryRun("minutes", 0)),
                             "minutes takes a whole number of minutes from 1 to",
-                            "not 'ten'");
-                    wrongUse(answer(client, "Start", dryRun("minutes", 2.5)), "not 2.5");
-                    wrongUse(answer(client, "Start", dryRun("minutes", 0)), "not 0");
-                    wrongUse(answer(client, "Start", dryRun("minutes", true)), "not true");
+                            "not 0");
                 });
     }
 
     @Test
-    void subagentsOfAnotherTypeOrBelowZeroAreRefusedAsWrongUseNamingWhatWasSent() throws Exception {
+    void subagentsOfAnotherTypeAreAnInvalidParameterAndBelowZeroWrongUse() throws Exception {
         serving(
                 client -> {
+                    assertThat(answer(client, "Start", dryRun("subagents", "two")))
+                            .isEqualTo(invalid("subagents"));
+                    assertThat(answer(client, "Start", dryRun("subagents", 2.5)))
+                            .isEqualTo(invalid("subagents"));
+                    // A whole number beyond the bounds keeps the start's own refusal.
                     wrongUse(
-                            answer(client, "Start", dryRun("subagents", "two")),
+                            answer(client, "Start", dryRun("subagents", -1)),
                             "subagents takes a whole number from 0 to",
-                            "not 'two'");
-                    wrongUse(answer(client, "Start", dryRun("subagents", -1)), "not -1");
-                    wrongUse(answer(client, "Start", dryRun("subagents", 2.5)), "not 2.5");
+                            "not -1");
                 });
     }
 
@@ -283,9 +278,8 @@ class StartRequestsPinTest {
     void aStartWithoutAnAgentRefusesWhatOnlyAnAgentTakesNamingWhatWasSent() throws Exception {
         serving(
                 client -> {
-                    wrongUse(
-                            answer(client, "Start", dryRun("noAgent", "yes")),
-                            "noAgent takes true or false");
+                    assertThat(answer(client, "Start", dryRun("noAgent", "yes")))
+                            .isEqualTo(invalid("noAgent"));
                     wrongUse(
                             answer(
                                     client,
@@ -294,7 +288,7 @@ class StartRequestsPinTest {
                                             "noAgent",
                                             true,
                                             "agent",
-                                            5,
+                                            "a",
                                             "mode",
                                             "shell",
                                             "credentials",
@@ -304,33 +298,20 @@ class StartRequestsPinTest {
                                             "rights",
                                             List.of())),
                             "so it takes no agent, mode shell");
-                    // False and an empty map name nothing, whatever type the field takes; a field
-                    // that refuses
-                    // a value of another type itself (effort, tokenHours, maxTurns) does so first.
+                    // A value of another type names nothing: it is refused, whatever noAgent says.
+                    assertThat(answer(client, "Start", dryRun("noAgent", true, "agent", false)))
+                            .isEqualTo(invalid("agent"));
+                    assertThat(answer(client, "Start", dryRun("noAgent", true, "model", Map.of())))
+                            .isEqualTo(invalid("model"));
+                    assertThat(answer(client, "Start", dryRun("noAgent", true, "prompt", false)))
+                            .isEqualTo(invalid("prompt"));
+                    // A right no task has is no right at all, refused as the call is read.
                     assertThat(
                                     answer(
                                             client,
                                             "Start",
-                                            dryRun(
-                                                    "noAgent",
-                                                    true,
-                                                    "agent",
-                                                    false,
-                                                    "prompt",
-                                                    false,
-                                                    "model",
-                                                    Map.of(),
-                                                    "provider",
-                                                    false,
-                                                    "credentialType",
-                                                    Map.of())))
-                            .isEqualTo(answer(client, "Start", dryRun("noAgent", true)));
-                    wrongUse(
-                            answer(
-                                    client,
-                                    "Start",
-                                    dryRun("noAgent", true, "rights", List.of("nope"))),
-                            "so it takes no rights");
+                                            dryRun("noAgent", true, "rights", List.of("nope"))))
+                            .isEqualTo(invalid("rights"));
                 });
     }
 
@@ -373,15 +354,24 @@ class StartRequestsPinTest {
                 client -> {
                     assertThat(answer(client, "Start", dryRun("short", 5, "minutes", "ten")))
                             .isEqualTo(invalid("short"));
-                    wrongUse(
-                            answer(client, "Start", dryRun("noAgent", "yes", "subagents", "two")),
-                            "noAgent takes true or false");
-                    wrongUse(
-                            answer(client, "Start", dryRun("minutes", "ten", "subagents", "two")),
-                            "subagents takes");
-                    wrongUse(
-                            answer(client, "Start", dryRun("minutes", "ten", "certifiedAhead", 5)),
-                            "minutes takes");
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Start",
+                                            dryRun("noAgent", "yes", "subagents", "two")))
+                            .isEqualTo(invalid("noAgent"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Start",
+                                            dryRun("minutes", "ten", "subagents", "two")))
+                            .isEqualTo(invalid("subagents"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Start",
+                                            dryRun("minutes", "ten", "certifiedAhead", 5)))
+                            .isEqualTo(invalid("minutes"));
                     assertThat(answer(client, "Start", dryRun("certifiedAhead", 5, "callerKey", 5)))
                             .isEqualTo(invalid("certifiedAhead"));
                     assertThat(answer(client, "Start", dryRun("tokenHours", 2.5, "effort", 5)))
@@ -405,8 +395,11 @@ class StartRequestsPinTest {
     void aStreamedStartIsRefusedAsTheOneNotStreamed() throws Exception {
         serving(
                 client -> {
+                    assertThat(streamed(client, "Start", dryRun("minutes", "ten")))
+                            .as("refused before any reply")
+                            .containsExactly(invalid("minutes"));
                     final List<Map<String, Object>> wrong =
-                            streamed(client, "Start", dryRun("minutes", "ten"));
+                            streamed(client, "Start", dryRun("minutes", 0));
                     assertThat(wrong.getLast())
                             .containsEntry("exitCode", 64L)
                             .containsEntry("reason", "wrong_use");
@@ -421,40 +414,24 @@ class StartRequestsPinTest {
     }
 
     @Test
-    void canStartReadsFieldsOfAnotherTypeAsLeftOutAndRefusesTheOnesItJudges() throws Exception {
+    void canStartRefusesEveryFieldOfAnotherTypeNamingIt() throws Exception {
         serving(
                 client -> {
                     final Map<String, Object> plain =
                             answer(client, "CanStart", fields("project", PROJECT));
                     assertThat(plain).containsKey("outcome").doesNotContainKey("error");
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "CanStart",
-                                            fields(
-                                                    "project",
-                                                    PROJECT,
-                                                    "task",
-                                                    7,
-                                                    "agent",
-                                                    5,
-                                                    "provider",
-                                                    5,
-                                                    "noGate",
-                                                    "x",
-                                                    "readOnly",
-                                                    "x",
-                                                    "branch",
-                                                    5,
-                                                    "from",
-                                                    5,
-                                                    "credentials",
-                                                    "x")))
-                            .isEqualTo(plain);
                     assertThat(answer(client, "CanStart", fields()))
                             .containsKey("outcome")
                             .doesNotContainKey("error");
                     final Map<Map<String, Object>, String> refused = new LinkedHashMap<>();
+                    refused.put(fields("project", PROJECT, "task", 7), "task");
+                    refused.put(fields("project", PROJECT, "agent", 5), "agent");
+                    refused.put(fields("project", PROJECT, "provider", 5), "provider");
+                    refused.put(fields("project", PROJECT, "noGate", "x"), "noGate");
+                    refused.put(fields("project", PROJECT, "readOnly", "x"), "readOnly");
+                    refused.put(fields("project", PROJECT, "branch", 5), "branch");
+                    refused.put(fields("project", PROJECT, "from", 5), "from");
+                    refused.put(fields("project", PROJECT, "credentials", "x"), "credentials");
                     refused.put(fields("project", PROJECT, "short", 5), "short");
                     refused.put(fields("project", PROJECT, "effort", 5), "effort");
                     refused.put(fields("project", PROJECT, "given", "x"), "given");
@@ -486,68 +463,64 @@ class StartRequestsPinTest {
                                             .as("%s", call)
                                             .isEqualTo(invalid(field)));
                     assertThat(answer(client, "CanStart", fields("project", "nope", "rights", "x")))
-                            .as("a project this machine lacks is answered before a part is judged")
+                            .as("a part of another type is refused before the project is looked up")
+                            .isEqualTo(invalid("rights"));
+                    assertThat(answer(client, "CanStart", fields("project", "nope")))
                             .containsEntry("outcome", "NO_PROJECT_FILE");
                 });
     }
 
     @Test
-    void theMethodsBesideTheStartReadAFieldOfAnotherTypeAsLeftOut() throws Exception {
+    void theMethodsBesideTheStartRefuseAFieldMissingOrOfAnotherTypeNamingIt() throws Exception {
         serving(
                 client -> {
-                    assertThat(answer(client, "Certify", fields("start", 7, "certificate", 5)))
-                            .isEqualTo(answer(client, "Certify", fields()))
-                            .isEqualTo(
-                                    error(
-                                            "Failed",
-                                            "message",
-                                            "Certify takes a certificate or the words it was"
-                                                    + " refused with"));
-                    assertThat(answer(client, "Certify", fields("start", 7, "refused", "no")))
-                            .isEqualTo(error("NoSuchStart", "start", ""));
-                    assertThat(answer(client, "BeginRun", fields("task", 7)))
-                            .isEqualTo(answer(client, "BeginRun", fields()));
-                    assertThat(answer(client, "ImageSettings", fields("task", 7)))
-                            .isEqualTo(answer(client, "ImageSettings", fields()))
-                            .isEqualTo(error("NoSuchTask", "task", ""));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "AllowSettings",
-                                            fields("repository", 5, "hash", 5, "project", 5)))
-                            .isEqualTo(answer(client, "AllowSettings", fields()))
-                            .isEqualTo(Map.of("outcome", "CHANGED"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "Prepare",
-                                            fields(
-                                                    "project", 7, "agent", 5, "rebuild", 5,
-                                                    "dryRun", "x")))
-                            .isEqualTo(answer(client, "Prepare", fields()));
-                    assertThat(answer(client, "Prepare", fields("rebuild", "NOPE")))
-                            .isEqualTo(error("UnknownRebuild", "rebuild", "NOPE"));
-                    assertThat(answer(client, "FirstStart", fields("checkout", 7, "proxy", "x")))
-                            .isEqualTo(answer(client, "FirstStart", fields()))
-                            .isEqualTo(
-                                    error(
-                                            "FirstStartRefused",
-                                            "reason",
-                                            "NOT_A_CHECKOUT",
-                                            "detail",
-                                            "a checkout is named by its absolute path"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "ConfirmFirstStart",
-                                            fields("checkout", 7, "hash", 5, "proxy", 5)))
-                            .isEqualTo(answer(client, "ConfirmFirstStart", fields()));
-                    assertThat(answer(client, "LiftStartsHold", fields("kind", 7, "id", 7)))
-                            .isEqualTo(answer(client, "LiftStartsHold", fields()));
-                    assertThat(answer(client, "EndStock", fields("project", 7, "purpose", 7)))
-                            .isEqualTo(answer(client, "EndStock", fields()));
-                    assertThat(answer(client, "StockLeft", fields("project", 7, "purpose", 7)))
-                            .isEqualTo(answer(client, "StockLeft", fields()));
+                    final Map<String, Map<String, Object>> calls = new LinkedHashMap<>();
+                    final Map<String, String> named = new LinkedHashMap<>();
+                    calls.put("Certify of numbers", fields("start", 7, "certificate", 5));
+                    named.put("Certify of numbers", "start");
+                    calls.put("Certify", fields());
+                    named.put("Certify", "start");
+                    calls.put("Certify of a refusal", fields("start", 7, "refused", "no"));
+                    named.put("Certify of a refusal", "start");
+                    calls.put("BeginRun of a number", fields("task", 7));
+                    named.put("BeginRun of a number", "task");
+                    calls.put("BeginRun", fields());
+                    named.put("BeginRun", "task");
+                    calls.put("ImageSettings of a number", fields("task", 7));
+                    named.put("ImageSettings of a number", "task");
+                    calls.put("ImageSettings", fields());
+                    named.put("ImageSettings", "task");
+                    calls.put(
+                            "AllowSettings of numbers",
+                            fields("repository", 5, "hash", 5, "project", 5));
+                    named.put("AllowSettings of numbers", "repository");
+                    calls.put("AllowSettings", fields());
+                    named.put("AllowSettings", "repository");
+                    calls.put(
+                            "Prepare of numbers",
+                            fields("project", 7, "agent", 5, "rebuild", 5, "dryRun", "x"));
+                    named.put("Prepare of numbers", "project");
+                    calls.put("Prepare", fields("rebuild", "NOPE"));
+                    named.put("Prepare", "project");
+                    calls.put("FirstStart of numbers", fields("checkout", 7, "proxy", "x"));
+                    named.put("FirstStart of numbers", "checkout");
+                    calls.put("FirstStart", fields());
+                    named.put("FirstStart", "checkout");
+                    calls.put(
+                            "ConfirmFirstStart of numbers",
+                            fields("checkout", 7, "hash", 5, "proxy", 5));
+                    named.put("ConfirmFirstStart of numbers", "checkout");
+                    calls.put("LiftStartsHold of numbers", fields("kind", 7, "id", 7));
+                    named.put("LiftStartsHold of numbers", "kind");
+                    calls.put("EndStock of numbers", fields("project", 7, "purpose", 7));
+                    named.put("EndStock of numbers", "project");
+                    calls.put("StockLeft of numbers", fields("project", 7, "purpose", 7));
+                    named.put("StockLeft of numbers", "project");
+                    calls.forEach(
+                            (asked, call) ->
+                                    assertThat(answer(client, asked.split(" ")[0], call))
+                                            .as(asked)
+                                            .isEqualTo(invalid(named.get(asked))));
                 });
     }
 

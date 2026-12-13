@@ -7,8 +7,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code DeleteBackup} asks.
  *
- * @param project The project's name; "" when the call named none.
- * @param bundle The bundle's path; "" when the call named none.
+ * @param project The project's name.
+ * @param bundle The bundle's path.
  * @param dryRun Whether to say what would happen and change nothing; {@code null} reads as false.
  */
 public record DeleteBackupRequest(String project, String bundle, @Nullable Boolean dryRun) {

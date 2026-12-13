@@ -6,7 +6,7 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code CheckProjectFile} asks.
  *
- * @param text The draft of a project file; "" when the call sent none or no string.
+ * @param text The draft of a project file.
  */
 public record CheckProjectFileRequest(String text) {
 

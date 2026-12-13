@@ -7,10 +7,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code ResolveThread} asks.
  *
- * @param project The project's name; "" when the call sent no string.
- * @param repository The repository; "" when the call sent no string.
- * @param name The waiting push; "" when the call sent no string.
- * @param thread The thread; "" when the call sent no string.
+ * @param project The project's name.
+ * @param repository The repository.
+ * @param name The waiting push.
+ * @param thread The thread.
  * @param reopen Whether to open the thread again, or {@code null} when the call sent no boolean.
  */
 public record ResolveThreadRequest(
@@ -18,7 +18,7 @@ public record ResolveThreadRequest(
         implements WaitingPushNaming {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call, refusing a field that is missing or of another type.
      *
      * @param fields What the call carried.
      * @return The request.

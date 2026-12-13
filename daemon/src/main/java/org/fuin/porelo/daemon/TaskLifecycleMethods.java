@@ -194,15 +194,13 @@ final class TaskLifecycleMethods {
         }
     }
 
-    /** Answers {@code Done}: the caller is judged before a malformed field, by TaskFinishing. */
+    /** Answers {@code Done}: the caller is judged by TaskFinishing. */
     static void done(
             final PoreloContext context,
             final org.fuin.porelo.app.task.DoneRequest request,
-            final TypedMethods.Malformed malformed,
             final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
         final String task = request.task();
-        final org.fuin.porelo.app.base.BadRequest bad = malformed.bad();
         try {
             new org.fuin.porelo.app.task.TaskFinishing(context)
                     .finish(
@@ -212,8 +210,7 @@ final class TaskLifecycleMethods {
                                             ? own.task()
                                             : null,
                                     request.outcomeOrDone(),
-                                    request.reason(),
-                                    bad == null ? null : bad.field()));
+                                    request.reason()));
         } catch (org.fuin.porelo.app.task.TaskFinishing.NotItsOwn ex) {
             throw new VarlinkException(
                     INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
@@ -227,7 +224,6 @@ final class TaskLifecycleMethods {
     static Map<String, Object> report(
             final PoreloContext context,
             final org.fuin.porelo.app.task.ReportRequest request,
-            final TypedMethods.Malformed malformed,
             final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
         final String task = request.task();
@@ -240,7 +236,6 @@ final class TaskLifecycleMethods {
             throw new VarlinkException(
                     INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
         }
-        malformed.raise();
         final String kind = request.kind();
         final String said = request.text();
         final String project = found.identity().project();
@@ -349,7 +344,6 @@ final class TaskLifecycleMethods {
     static Map<String, Object> show(
             final PoreloContext context,
             final org.fuin.porelo.app.task.ShowRequest request,
-            final TypedMethods.Malformed malformed,
             final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
         final String task = request.task();
@@ -361,7 +355,6 @@ final class TaskLifecycleMethods {
             throw new VarlinkException(
                     INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
         }
-        malformed.raise();
         final String given = request.path();
         final org.fuin.porelo.app.base.ShownPicture.WorkspacePath place =
                 org.fuin.porelo.app.base.ShownPicture.workspacePath(given);
@@ -675,13 +668,12 @@ final class TaskLifecycleMethods {
     static void handleReport(
             PoreloContext context,
             org.fuin.porelo.app.task.ReportRequest request,
-            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
             org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
 
         try {
-            replies.last(report(context, request, malformed, caller));
+            replies.last(report(context, request, caller));
         } catch (java.io.IOException ex) {
             // Answered, so the task knows its report was not kept.
             throw new VarlinkException(
@@ -698,13 +690,12 @@ final class TaskLifecycleMethods {
     static void handleShow(
             PoreloContext context,
             org.fuin.porelo.app.task.ShowRequest request,
-            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
             org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
 
         try {
-            replies.last(show(context, request, malformed, caller));
+            replies.last(show(context, request, caller));
         } catch (java.io.IOException ex) {
             // Answered, so the task knows its picture was not kept.
             throw new VarlinkException(
@@ -1133,31 +1124,26 @@ final class TaskLifecycleMethods {
                 Allowed.OWNER_OR_TASK,
                 (caller, request, replies) -> replies.last(list(context, inventory)));
 
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 TaskRequests.DONE,
-                org.fuin.porelo.app.task.DoneRequest::malformed,
                 Allowed.OWNER_OR_TASK,
-                (caller, request, malformed, replies) -> {
-                    done(context, request, malformed, caller);
+                (caller, request, replies) -> {
+                    done(context, request, caller);
                     replies.last(Map.of());
                 });
 
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 TaskRequests.REPORT,
-                org.fuin.porelo.app.task.ReportRequest::malformed,
                 Allowed.OWNER_OR_TASK,
-                (caller, request, malformed, replies) ->
-                        handleReport(context, request, malformed, replies, caller));
+                (caller, request, replies) -> handleReport(context, request, replies, caller));
 
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 TaskRequests.SHOW,
-                org.fuin.porelo.app.task.ShowRequest::malformed,
                 Allowed.OWNER_OR_TASK,
-                (caller, request, malformed, replies) ->
-                        handleShow(context, request, malformed, replies, caller));
+                (caller, request, replies) -> handleShow(context, request, replies, caller));
 
         TypedMethods.register(
                 server,

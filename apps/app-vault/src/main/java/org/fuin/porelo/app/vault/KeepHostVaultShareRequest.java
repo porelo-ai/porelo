@@ -6,7 +6,7 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code KeepHostVaultShare} asks.
  *
- * @param vault The vault's path as the caller resolved it; "" when the call named none.
+ * @param vault The vault's path as the caller resolved it.
  * @param share The share that opens it, base64; a secret.
  */
 public record KeepHostVaultShareRequest(String vault, String share) {

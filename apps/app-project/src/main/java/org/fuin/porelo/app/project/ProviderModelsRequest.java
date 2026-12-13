@@ -16,7 +16,7 @@ public record ProviderModelsRequest(String project, @Nullable String repository)
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a repository that is empty or no string reads as {@code null}.
+     * @return The request; a repository that is empty reads as {@code null}.
      */
     public static ProviderModelsRequest from(final Map<String, Object> fields) {
         return new ProviderModelsRequest(

@@ -1212,8 +1212,8 @@ class PoreloDaemonTest {
     }
 
     @Test
-    void aNumberOfSubagentsThatIsNoWholeNumberIsRefusedAsWrongUseAndNeverRead(@TempDir Path dir)
-            throws Exception {
+    void aNumberOfSubagentsBeyondItsBoundsIsWrongUseAndOneOfAnotherTypeIsRefusedAsInvalid(
+            @TempDir Path dir) throws Exception {
 
         // Read as a lower whole number, or dropped for the project file's, it would bound the agent
         // to something nobody asked for.
@@ -1226,7 +1226,28 @@ class PoreloDaemonTest {
                 dir,
                 socket -> {
                     try (VarlinkClient client = new VarlinkClient(socket)) {
-                        for (final Object given : List.<Object>of(-0.5, 2.7, 1e11, -1, "2", true)) {
+                        for (final Object given : List.<Object>of(-0.5, 2.7, "2", true)) {
+                            final Map<String, Object> malformed =
+                                    Map.of(
+                                            "project",
+                                            PROJECT,
+                                            "task",
+                                            "shell",
+                                            "repository",
+                                            "uc",
+                                            "subagents",
+                                            given);
+                            assertThatThrownBy(
+                                            () ->
+                                                    client.call(
+                                                            PoreloDaemon.INTERFACE + ".Start",
+                                                            malformed))
+                                    .as("%s is no whole number at all", given)
+                                    .isInstanceOf(VarlinkException.class)
+                                    .hasMessageContaining("InvalidParameter {parameter=subagents}");
+                        }
+                        // Whole numbers, the contract's type, that the start cannot take.
+                        for (final Object given : List.<Object>of(1e11, -1)) {
                             final Map<String, Object> reply =
                                     client.call(
                                             PoreloDaemon.INTERFACE + ".Start",
@@ -1256,8 +1277,8 @@ class PoreloDaemonTest {
     }
 
     @Test
-    void aTimeLimitThatIsNoWholeNumberOfMinutesFromOneIsRefusedAsWrongUseAndNeverRead(
-            @TempDir Path dir) throws Exception {
+    void aTimeLimitBeyondItsBoundsIsWrongUseAndOneOfAnotherTypeIsRefusedAsInvalid(@TempDir Path dir)
+            throws Exception {
 
         // Clamped, cut to a whole number or dropped for the default 30, it bounded the run to
         // something nobody asked for; zero or less ended it before its agent began.
@@ -1270,8 +1291,30 @@ class PoreloDaemonTest {
                 dir,
                 socket -> {
                     try (VarlinkClient client = new VarlinkClient(socket)) {
-                        for (final Object given :
-                                List.<Object>of(0, -5, 2.5, 1e11, -1e11, "30", true)) {
+                        for (final Object given : List.<Object>of(2.5, "30", true)) {
+                            final Map<String, Object> malformed =
+                                    Map.of(
+                                            "project",
+                                            PROJECT,
+                                            "task",
+                                            "shell",
+                                            "repository",
+                                            "uc",
+                                            "prompt",
+                                            "go",
+                                            "minutes",
+                                            given);
+                            assertThatThrownBy(
+                                            () ->
+                                                    client.call(
+                                                            PoreloDaemon.INTERFACE + ".Start",
+                                                            malformed))
+                                    .as("%s is no whole number at all", given)
+                                    .isInstanceOf(VarlinkException.class)
+                                    .hasMessageContaining("InvalidParameter {parameter=minutes}");
+                        }
+                        // Whole numbers, the contract's type, that the start cannot take.
+                        for (final Object given : List.<Object>of(0, -5, 1e11, -1e11)) {
                             final Map<String, Object> reply =
                                     client.call(
                                             PoreloDaemon.INTERFACE + ".Start",
@@ -1305,7 +1348,7 @@ class PoreloDaemonTest {
     }
 
     @Test
-    void aNumberOfSubagentsThatIsNoWholeNumberIsRefusedBeforeAHostOrATaskIsAsked(@TempDir Path dir)
+    void aNumberOfSubagentsOfAnotherTypeIsRefusedBeforeAHostOrATaskIsAsked(@TempDir Path dir)
             throws Exception {
 
         // Wrong use is answered before anything: a host never met was scanned over the network,
@@ -1320,37 +1363,36 @@ class PoreloDaemonTest {
                 dir,
                 socket -> {
                     try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of(
-                                                "project",
-                                                PROJECT,
-                                                "repository",
-                                                "uc",
-                                                "upstream",
-                                                "ssh://git@forge.example.org/uc.git",
-                                                "subagents",
-                                                2.7));
-                        assertThat(((Number) reply.get("exitCode")).intValue())
-                                .as("refused as wrong use: %s", reply)
-                                .isEqualTo(64);
-                        assertThat(reply.get("action"))
-                                .as("its final reply says what it refused, as the contract has it")
-                                .isEqualTo("CREATE");
-                        final Map<String, Object> unnamed =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of(
-                                                "project",
-                                                PROJECT,
-                                                "repository",
-                                                "uc",
-                                                "subagents",
-                                                2.7));
-                        assertThat(((Number) unnamed.get("exitCode")).intValue())
-                                .as("refused as wrong use without its host: %s", unnamed)
-                                .isEqualTo(64);
+                        assertThatThrownBy(
+                                        () ->
+                                                client.call(
+                                                        PoreloDaemon.INTERFACE + ".Start",
+                                                        Map.of(
+                                                                "project",
+                                                                PROJECT,
+                                                                "repository",
+                                                                "uc",
+                                                                "upstream",
+                                                                "ssh://git@forge.example.org/uc.git",
+                                                                "subagents",
+                                                                2.7)))
+                                .as("refused as the call is read, before its host")
+                                .isInstanceOf(VarlinkException.class)
+                                .hasMessageContaining("InvalidParameter {parameter=subagents}");
+                        assertThatThrownBy(
+                                        () ->
+                                                client.call(
+                                                        PoreloDaemon.INTERFACE + ".Start",
+                                                        Map.of(
+                                                                "project",
+                                                                PROJECT,
+                                                                "repository",
+                                                                "uc",
+                                                                "subagents",
+                                                                2.7)))
+                                .as("refused as the call is read, before a name is picked")
+                                .isInstanceOf(VarlinkException.class)
+                                .hasMessageContaining("InvalidParameter {parameter=subagents}");
                     }
                 });
         assertThat(runner.lines())
@@ -1860,10 +1902,22 @@ class PoreloDaemonTest {
                 dir,
                 socket -> {
                     try (VarlinkClient client = new VarlinkClient(socket)) {
-                        assertThat(client.call(PoreloDaemon.INTERFACE + ".Stop", Map.of()))
-                                .containsEntry("outcome", "NOT_A_TASK");
-                        assertThat(client.call(PoreloDaemon.INTERFACE + ".Remove", Map.of()))
-                                .containsEntry("outcome", "NOT_A_TASK");
+                        for (final String method : List.of("Stop", "Remove")) {
+                            assertThatThrownBy(
+                                            () ->
+                                                    client.call(
+                                                            PoreloDaemon.INTERFACE + "." + method,
+                                                            Map.of()))
+                                    .as("%s naming no task", method)
+                                    .isInstanceOf(VarlinkException.class)
+                                    .hasMessageContaining("InvalidParameter {parameter=task}");
+                            assertThat(
+                                            client.call(
+                                                    PoreloDaemon.INTERFACE + "." + method,
+                                                    Map.of("task", "")))
+                                    .as("%s naming the empty task", method)
+                                    .containsEntry("outcome", "NOT_A_TASK");
+                        }
                     }
                 });
     }
@@ -2007,6 +2061,21 @@ class PoreloDaemonTest {
                                                                 "porelo-uc-shell-1",
                                                                 "domains",
                                                                 List.of("docs.example.test"))))
+                                .as("a scope left out is refused as the call is read")
+                                .isInstanceOf(VarlinkException.class)
+                                .hasMessageContaining("InvalidParameter {parameter=scope}");
+                        assertThatThrownBy(
+                                        () ->
+                                                client.call(
+                                                        PoreloDaemon.INTERFACE + ".WidenTask",
+                                                        Map.of(
+                                                                "task",
+                                                                "porelo-uc-shell-1",
+                                                                "domains",
+                                                                List.of("docs.example.test"),
+                                                                "scope",
+                                                                "")))
+                                .as("an empty scope says no intention either")
                                 .isInstanceOf(VarlinkException.class)
                                 .hasMessageContaining("ScopeRequired");
                     }
@@ -2233,6 +2302,19 @@ class PoreloDaemonTest {
                                                 client.call(
                                                         PoreloDaemon.INTERFACE + ".SetEgress",
                                                         Map.of("addSets", List.of("maven"))))
+                                .as("a project left out is refused as the call is read")
+                                .isInstanceOf(VarlinkException.class)
+                                .hasMessageContaining("InvalidParameter {parameter=project}");
+                        assertThatThrownBy(
+                                        () ->
+                                                client.call(
+                                                        PoreloDaemon.INTERFACE + ".SetEgress",
+                                                        Map.of(
+                                                                "project",
+                                                                "",
+                                                                "addSets",
+                                                                List.of("maven"))))
+                                .as("an empty project names no project file either")
                                 .isInstanceOf(VarlinkException.class)
                                 .hasMessageContaining("ProjectRequired");
                     }

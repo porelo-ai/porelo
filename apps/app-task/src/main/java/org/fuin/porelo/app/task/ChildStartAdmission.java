@@ -216,11 +216,29 @@ public final class ChildStartAdmission {
     }
 
     /**
+     * Answers whether a task may make this call at all, judged before the call is read: the caller
+     * is a task of the project, and the call carries only parameters a task's start may set, a
+     * parameter sent as {@code null} among them.
+     *
+     * @param caller The task asking, as its socket establishes it.
+     * @param carried The parameters the call carried, by name.
+     * @return The refusal, or {@code null} when the call is read and judged on.
+     */
+    public @Nullable Refused screened(final Caller.Task caller, final Set<String> carried) {
+        try {
+            screen(caller, carried);
+            return null;
+        } catch (Denied denied) {
+            return new Refused(denied.refusal);
+        }
+    }
+
+    /**
      * Answers whether a task may start what it asks, and reserves its place when it may.
      *
      * @param caller The task asking, as its socket establishes it.
      * @param carried The parameters the call carried, by name.
-     * @param asked What the call asks, read leniently.
+     * @param asked What the call asks, read.
      * @param endpoint What the project's file allows now.
      * @param launch What the launch settles of the request.
      * @return The reservation and the request to start with, or the refusal.
@@ -250,14 +268,7 @@ public final class ChildStartAdmission {
             throws IOException {
         final String caller = task.task();
         final String project = task.project();
-        if (!(records.lookup(caller, project) instanceof TaskIdentities.Found)) {
-            throw new Denied(new ChildStartRefusal.NotItsOwn(caller, ""));
-        }
-        for (final String parameter : new TreeSet<>(carried)) {
-            if (!PARAMETERS.contains(parameter)) {
-                throw new Denied(new ChildStartRefusal.ParameterNotAllowed(parameter));
-            }
-        }
+        screen(task, carried);
         final TaskParts parent = records.parts(caller);
         if (parent == null || !parent.holds(Right.START)) {
             throw new Denied(new ChildStartRefusal.NoRightToStart());
@@ -273,6 +284,18 @@ public final class ChildStartAdmission {
         final Naming naming = launch.naming(asked);
         synchronized (starting) {
             return reserve(caller, project, endpoint, asked, naming, parent, taken);
+        }
+    }
+
+    /** Refuses a caller that is no task of the project, then a parameter no task may set. */
+    private void screen(final Caller.Task task, final Set<String> carried) {
+        if (!(records.lookup(task.task(), task.project()) instanceof TaskIdentities.Found)) {
+            throw new Denied(new ChildStartRefusal.NotItsOwn(task.task(), ""));
+        }
+        for (final String parameter : new TreeSet<>(carried)) {
+            if (!PARAMETERS.contains(parameter)) {
+                throw new Denied(new ChildStartRefusal.ParameterNotAllowed(parameter));
+            }
         }
     }
 

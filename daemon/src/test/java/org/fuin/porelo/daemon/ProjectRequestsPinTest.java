@@ -202,25 +202,15 @@ class ProjectRequestsPinTest {
 
     // Harm: a person told a project is not carried takes it anyway, or one that is cannot be taken.
     @Test
-    void takeProjectAnswersAProjectNotCarriedHowEverItIsNamed() throws Exception {
+    void takeProjectAnswersAProjectNotCarriedAndRefusesANameItCannotRead() throws Exception {
         serving(
                 client -> {
                     final String words =
                             "this machine carries no project of that name for this person";
-                    for (final Map<String, Object> fields :
-                            List.<Map<String, Object>>of(
-                                    Map.of("project", "acme"), Map.of(), Map.of("project", 5))) {
-                        assertThat(call(client, "TakeProject", fields))
-                                .as("TakeProject " + fields)
-                                .isEqualTo(
-                                        Map.of(
-                                                "file",
-                                                "",
-                                                "reason",
-                                                "not-carried",
-                                                "words",
-                                                words));
-                    }
+                    assertThat(call(client, "TakeProject", Map.of("project", "acme")))
+                            .isEqualTo(Map.of("file", "", "reason", "not-carried", "words", words));
+                    invalid(client, "TakeProject", Map.of(), "project");
+                    invalid(client, "TakeProject", Map.of("project", 5), "project");
                 });
     }
 
@@ -243,16 +233,7 @@ class ProjectRequestsPinTest {
                                             "dryRun",
                                             true,
                                             "force",
-                                            false),
-                                    Map.of(
-                                            "project",
-                                            "nope",
-                                            "repository",
-                                            5,
-                                            "bundle",
-                                            "/x.bundle",
-                                            "dryRun",
-                                            "yes"))) {
+                                            false))) {
                         final Map<String, Object> restored = call(client, "RestoreBackup", fields);
                         assertThat(restored.keySet())
                                 .containsExactlyInAnyOrder(
@@ -270,8 +251,7 @@ class ProjectRequestsPinTest {
                                             "bundle",
                                             "/x.bundle",
                                             "dryRun",
-                                            true),
-                                    Map.of("project", "nope", "bundle", 5, "dryRun", "yes"))) {
+                                            true))) {
                         final Map<String, Object> deleted = call(client, "DeleteBackup", fields);
                         assertThat(deleted.keySet())
                                 .containsExactlyInAnyOrder(
@@ -284,13 +264,36 @@ class ProjectRequestsPinTest {
                     for (final Map<String, Object> fields :
                             List.<Map<String, Object>>of(
                                     Map.of("project", "acme"),
-                                    Map.of("project", "acme", "repository", "storefront"),
-                                    Map.of("project", "acme", "repository", 5),
-                                    Map.of())) {
+                                    Map.of("project", "acme", "repository", "storefront"))) {
                         assertThat(call(client, "Backups", fields))
                                 .as("Backups " + fields)
                                 .isEqualTo(Map.of("backups", List.of()));
                     }
+                    // A field of another type is refused before the project is looked up.
+                    invalid(
+                            client,
+                            "RestoreBackup",
+                            Map.of(
+                                    "project",
+                                    "nope",
+                                    "repository",
+                                    5,
+                                    "bundle",
+                                    "/x.bundle",
+                                    "dryRun",
+                                    "yes"),
+                            "repository");
+                    invalid(
+                            client,
+                            "DeleteBackup",
+                            Map.of("project", "nope", "bundle", 5, "dryRun", "yes"),
+                            "bundle");
+                    invalid(
+                            client,
+                            "Backups",
+                            Map.of("project", "acme", "repository", 5),
+                            "repository");
+                    invalid(client, "Backups", Map.of(), "project");
                 });
     }
 
@@ -302,9 +305,7 @@ class ProjectRequestsPinTest {
                     for (final Map<String, Object> fields :
                             List.<Map<String, Object>>of(
                                     Map.of("project", "nope"),
-                                    Map.of("project", "nope", "repository", "other"),
-                                    Map.of("project", "nope", "repository", 5),
-                                    Map.of())) {
+                                    Map.of("project", "nope", "repository", "other"))) {
                         final Map<String, Object> synced = call(client, "SyncUpstream", fields);
                         assertThat(synced.keySet())
                                 .containsExactlyInAnyOrder(
@@ -313,6 +314,12 @@ class ProjectRequestsPinTest {
                                 .as("SyncUpstream " + fields)
                                 .isEqualTo("NO_SUCH_PROJECT");
                     }
+                    invalid(
+                            client,
+                            "SyncUpstream",
+                            Map.of("project", "nope", "repository", 5),
+                            "repository");
+                    invalid(client, "SyncUpstream", Map.of(), "project");
                 });
         assertThat(runner.invocations())
                 .as("nothing reached the network")
@@ -364,11 +371,16 @@ class ProjectRequestsPinTest {
                                             .get(0);
                     final Object fingerprint = offered.get("fingerprint");
 
+                    invalid(
+                            client,
+                            "TrustHostKey",
+                            Map.of("host", "forge.example", "fingerprint", 5),
+                            "fingerprint");
                     assertThat(
                                     call(
                                             client,
                                             "TrustHostKey",
-                                            Map.of("host", "forge.example", "fingerprint", 5)))
+                                            Map.of("host", "forge.example", "fingerprint", "")))
                             .isEqualTo(
                                     Map.of(
                                             "recorded",
@@ -432,6 +444,11 @@ class ProjectRequestsPinTest {
                             .isEqualTo("https://forge.example/someone/one.git");
                     assertThat(named.get("claimedBy")).isEqualTo("");
 
+                    invalid(
+                            client,
+                            "AddToDefault",
+                            Map.of("upstream", "https://forge.example/someone/two.git", "name", 5),
+                            "name");
                     final Map<?, ?> unnamed =
                             (Map<?, ?>)
                                     call(
@@ -439,17 +456,12 @@ class ProjectRequestsPinTest {
                                                     "AddToDefault",
                                                     Map.of(
                                                             "upstream",
-                                                            "https://forge.example/someone/two.git",
-                                                            "name",
-                                                            5))
+                                                            "https://forge.example/someone/two.git"))
                                             .get("repository");
                     assertThat(unnamed.get("name")).as("named after its upstream").isEqualTo("two");
 
                     invalid(client, "AddToDefault", Map.of("upstream", GIT_OPTION), "upstream");
-                    final VarlinkException empty =
-                            refused(client, "AddToDefault", Map.of("upstream", 5));
-                    assertThat(empty.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
-                    assertThat(empty.getParameters()).containsOnlyKeys("message");
+                    invalid(client, "AddToDefault", Map.of("upstream", 5), "upstream");
                 });
         assertThat(defaults()).containsExactly("shop", "notes", "first", "two");
     }
@@ -489,12 +501,11 @@ class ProjectRequestsPinTest {
                             Map.of("project", "default", "repository", "nope", "choice", "NONE"),
                             "NoSuchDefaultRepository",
                             Map.of("name", "nope"));
-                    error(
+                    invalid(
                             client,
                             "TakeProposal",
                             Map.of("project", "default", "repository", 5, "choice", "NONE"),
-                            "NoSuchDefaultRepository",
-                            Map.of("name", ""));
+                            "repository");
                     for (final Map<String, Object> fields :
                             List.<Map<String, Object>>of(
                                     Map.of("project", "default", "repository", "shop"),
@@ -519,16 +530,10 @@ class ProjectRequestsPinTest {
                 client -> {
                     assertThat(call(client, "RemoveFromDefault", Map.of("name", "nope")))
                             .isEqualTo(Map.of("removed", false, "keys", List.of()));
-                    assertThat(call(client, "RemoveFromDefault", Map.of("name", 5)))
-                            .isEqualTo(Map.of("removed", false, "keys", List.of()));
+                    invalid(client, "RemoveFromDefault", Map.of("name", 5), "name");
                     assertThat(call(client, "RemoveFromDefault", Map.of("name", "notes")))
                             .isEqualTo(Map.of("removed", true, "keys", List.of()));
-                    error(
-                            client,
-                            "LeaveDefault",
-                            Map.of("name", 5),
-                            "NoSuchDefaultRepository",
-                            Map.of("name", ""));
+                    invalid(client, "LeaveDefault", Map.of("name", 5), "name");
                 });
         assertThat(defaults()).containsExactly("shop");
     }
@@ -540,15 +545,16 @@ class ProjectRequestsPinTest {
                 client -> {
                     for (final Map<String, Object> fields :
                             List.<Map<String, Object>>of(
-                                    Map.of(),
-                                    Map.of("apply", false, "includingWork", true),
-                                    Map.of("apply", "yes", "includingWork", "yes"))) {
+                                    Map.of(), Map.of("apply", false, "includingWork", true))) {
                         final Map<String, Object> pruned = call(client, "Prune", fields);
                         assertThat(pruned.keySet())
                                 .containsExactlyInAnyOrder(
                                         "applied", "removes", "keeps", "unchecked");
                         assertThat(pruned.get("applied")).as("Prune " + fields).isEqualTo(false);
                     }
+                    // A flag that is no boolean is refused, never read as a prune.
+                    invalid(client, "Prune", Map.of("apply", "yes"), "apply");
+                    invalid(client, "Prune", Map.of("includingWork", "yes"), "includingWork");
                 });
     }
 
@@ -561,11 +567,13 @@ class ProjectRequestsPinTest {
                             call(client, "Clear", Map.of("project", "nope", "dryRun", true));
                     assertThat(project).containsKeys("items", "keys");
                     final Map<String, Object> account =
-                            call(client, "Clear", Map.of("project", 5, "dryRun", true));
+                            call(client, "Clear", Map.of("project", "", "dryRun", true));
                     assertThat(account).containsKeys("items", "keys");
-                    assertThat(call(client, "Clear", Map.of("project", "", "dryRun", true)))
-                            .as("an empty project is the account, as one of the wrong type")
+                    assertThat(call(client, "Clear", Map.of("dryRun", true)))
+                            .as("an empty project is the account, as none named is")
                             .isEqualTo(account);
+                    // One of another type is refused, never read as the whole account.
+                    invalid(client, "Clear", Map.of("project", 5, "dryRun", true), "project");
 
                     error(
                             client,
@@ -573,18 +581,12 @@ class ProjectRequestsPinTest {
                             Map.of("name", "nope"),
                             "NoSuchProject",
                             Map.of("project", "nope"));
-                    error(
+                    invalid(
                             client,
                             "RemoveProject",
                             Map.of("name", "nope", "dryRun", "yes", "force", 1),
-                            "NoSuchProject",
-                            Map.of("project", "nope"));
-                    error(
-                            client,
-                            "RemoveProject",
-                            Map.of("name", 5),
-                            "NoSuchProject",
-                            Map.of("project", ""));
+                            "dryRun");
+                    invalid(client, "RemoveProject", Map.of("name", 5), "name");
                     final VarlinkException organization =
                             refused(client, "RemoveProject", Map.of("name", "acme"));
                     assertThat(organization.getErrorName())
@@ -595,9 +597,9 @@ class ProjectRequestsPinTest {
     }
 
     // Harm: a clear the person asked as a dry run removes a project, or one sent with a dryRun
-    // that is no flag is taken for a preview and leaves what the person meant to clear.
+    // that is no flag clears what the person meant only to preview.
     @Test
-    void clearPreviewsOnlyForADryRunOfTrueAndClearsForOneOfAnotherType() throws Exception {
+    void clearPreviewsForADryRunOfTrueAndRefusesOneOfAnotherType() throws Exception {
         final Path mirror = local("uc");
         serving(
                 client -> {
@@ -611,32 +613,31 @@ class ProjectRequestsPinTest {
                     assertThat(mirror).as("a dry run removes nothing").isDirectory();
                     assertThat(listed(client)).contains("uc");
 
+                    invalid(client, "Clear", Map.of("project", "uc", "dryRun", "yes"), "dryRun");
+                    assertThat(mirror).as("a refused clear removes nothing").isDirectory();
+                    assertThat(listed(client)).contains("uc");
+
                     final Map<String, Object> cleared =
-                            call(client, "Clear", Map.of("project", "uc", "dryRun", "yes"));
+                            call(client, "Clear", Map.of("project", "uc", "dryRun", false));
                     assertThat(statuses(cleared))
-                            .as("Clear dryRun \"yes\" %s", cleared)
+                            .as("Clear dryRun false %s", cleared)
                             .hasSameSizeAs(statuses(previewed))
                             .containsOnly("REMOVED");
                     assertThat(cleared.get("refused")).isEqualTo(false);
-                    assertThat(mirror).as("cleared as without dryRun").doesNotExist();
+                    assertThat(mirror).doesNotExist();
                     assertThat(listed(client)).doesNotContain("uc");
                 });
     }
 
     // Harm: a clear sent with a force that is no flag removes work nobody reviewed.
     @Test
-    void clearRefusesAProjectHoldingWorkForAForceOfAnotherType() throws Exception {
+    void clearRefusesAForceOfAnotherTypeAndKeepsTheWork() throws Exception {
         final Path mirror = local("uc");
         holdingWork();
         serving(
                 client -> {
                     for (final Object force : List.of("yes", 1)) {
-                        final Map<String, Object> refused =
-                                call(client, "Clear", Map.of("project", "uc", "force", force));
-                        assertThat(refused.get("refused"))
-                                .as("Clear force %s %s", force, refused)
-                                .isEqualTo(true);
-                        assertThat(statuses(refused)).containsOnly("NOT_REMOVED");
+                        invalid(client, "Clear", Map.of("project", "uc", "force", force), "force");
                     }
                     assertThat(mirror).as("the unreviewed work stays").isDirectory();
                     assertThat(listed(client)).contains("uc");
@@ -646,7 +647,7 @@ class ProjectRequestsPinTest {
     // Harm: a removal asked as a dry run removes the project, or one sent with a dryRun or force
     // that is no flag is taken for the flag.
     @Test
-    void removeProjectPreviewsOnlyForADryRunOfTrueAndRemovesForOneOfAnotherType() throws Exception {
+    void removeProjectPreviewsForADryRunOfTrueAndRefusesAFlagOfAnotherType() throws Exception {
         final Path mirror = local("uc");
         serving(
                 client -> {
@@ -658,43 +659,50 @@ class ProjectRequestsPinTest {
                     assertThat(mirror).as("a dry run removes nothing").isDirectory();
                     assertThat(listed(client)).contains("uc");
 
+                    invalid(
+                            client,
+                            "RemoveProject",
+                            Map.of("name", "uc", "dryRun", "yes", "force", 1),
+                            "dryRun");
+                    invalid(client, "RemoveProject", Map.of("name", "uc", "force", 1), "force");
+                    assertThat(mirror).as("a refused removal removes nothing").isDirectory();
+
                     final Map<String, Object> removed =
-                            call(
-                                    client,
-                                    "RemoveProject",
-                                    Map.of("name", "uc", "dryRun", "yes", "force", 1));
+                            call(client, "RemoveProject", Map.of("name", "uc", "dryRun", false));
                     assertThat(removed.get("outcome"))
-                            .as("RemoveProject dryRun \"yes\" %s", removed)
+                            .as("RemoveProject dryRun false %s", removed)
                             .isEqualTo("DELETED");
                     assertThat(removed.get("removes")).isEqualTo(previewed.get("removes"));
-                    assertThat(mirror).as("removed as without dryRun").doesNotExist();
+                    assertThat(mirror).doesNotExist();
                     assertThat(listed(client)).doesNotContain("uc");
                 });
     }
 
     // Harm: a removal sent with a force that is no flag removes work nobody reviewed.
     @Test
-    void removeProjectKeepsAProjectHoldingWorkForAForceOfAnotherType() throws Exception {
+    void removeProjectRefusesAForceOfAnotherTypeAndKeepsTheWork() throws Exception {
         final Path mirror = local("uc");
         holdingWork();
         serving(
                 client -> {
                     for (final Object force : List.of("yes", 1)) {
-                        final Map<String, Object> kept =
-                                call(client, "RemoveProject", Map.of("name", "uc", "force", force));
-                        assertThat(kept.get("outcome"))
-                                .as("RemoveProject force %s %s", force, kept)
-                                .isEqualTo("HOLDS_WORK");
+                        invalid(
+                                client,
+                                "RemoveProject",
+                                Map.of("name", "uc", "force", force),
+                                "force");
                     }
+                    assertThat(call(client, "RemoveProject", Map.of("name", "uc")).get("outcome"))
+                            .isEqualTo("HOLDS_WORK");
                     assertThat(mirror).as("the unreviewed work stays").isDirectory();
                     assertThat(listed(client)).contains("uc");
                 });
     }
 
     // Harm: a deletion asked as a dry run deletes the backup, or one sent with a dryRun that is no
-    // flag keeps the backup the person meant to delete.
+    // flag deletes the backup the person meant only to preview.
     @Test
-    void deleteBackupPreviewsOnlyForADryRunOfTrueAndDeletesForOneOfAnotherType() throws Exception {
+    void deleteBackupPreviewsForADryRunOfTrueAndRefusesOneOfAnotherType() throws Exception {
         local("uc");
         final Path bundle = Files.writeString(dir.resolve("uc.bundle"), "a bundle");
         new org.fuin.porelo.app.base.BackupRecords(context.paths().gate().backupRecords())
@@ -726,19 +734,20 @@ class ProjectRequestsPinTest {
                                             ""));
                     assertThat(bundle).as("a dry run deletes nothing").exists();
 
+                    invalid(
+                            client,
+                            "DeleteBackup",
+                            Map.of("project", "uc", "bundle", bundle.toString(), "dryRun", "yes"),
+                            "dryRun");
+                    assertThat(bundle).as("a refused deletion deletes nothing").exists();
+
                     final Map<String, Object> deleted =
                             call(
                                     client,
                                     "DeleteBackup",
-                                    Map.of(
-                                            "project",
-                                            "uc",
-                                            "bundle",
-                                            bundle.toString(),
-                                            "dryRun",
-                                            "yes"));
+                                    Map.of("project", "uc", "bundle", bundle.toString()));
                     assertThat(deleted)
-                            .as("DeleteBackup dryRun \"yes\"")
+                            .as("DeleteBackup without dryRun")
                             .isEqualTo(
                                     Map.of(
                                             "outcome",
@@ -749,7 +758,7 @@ class ProjectRequestsPinTest {
                                             3L,
                                             "detail",
                                             ""));
-                    assertThat(bundle).as("deleted as without dryRun").doesNotExist();
+                    assertThat(bundle).doesNotExist();
                     assertThat(call(client, "Backups", Map.of("project", "uc")))
                             .isEqualTo(Map.of("backups", List.of()));
                 });
@@ -758,31 +767,40 @@ class ProjectRequestsPinTest {
     // Harm: a restore asked as a dry run writes over the mirror, or one sent with a dryRun or force
     // that is no flag is taken for the flag: a force of another type destroys unreviewed work.
     @Test
-    void restoreBackupReadsOnlyAFlagOfTrueAsDryRunOrForce() throws Exception {
+    void restoreBackupRefusesADryRunOrForceOfAnotherType() throws Exception {
         final Path mirror = local("uc");
         final Path bundle = Files.writeString(dir.resolve("uc.bundle"), "a bundle");
         holdingWork();
         serving(
                 client -> {
                     for (final Object force : List.of("yes", 1)) {
-                        final Map<String, Object> kept =
-                                call(
-                                        client,
-                                        "RestoreBackup",
-                                        Map.of(
-                                                "project",
-                                                "uc",
-                                                "bundle",
-                                                bundle.toString(),
-                                                "dryRun",
-                                                true,
-                                                "force",
-                                                force));
-                        assertThat(kept.get("outcome"))
-                                .as("RestoreBackup force %s %s", force, kept)
-                                .isEqualTo("HOLDS_WORK");
-                        assertThat(kept.get("unreviewed")).isEqualTo(List.of("task-one"));
+                        invalid(
+                                client,
+                                "RestoreBackup",
+                                Map.of(
+                                        "project",
+                                        "uc",
+                                        "bundle",
+                                        bundle.toString(),
+                                        "dryRun",
+                                        true,
+                                        "force",
+                                        force),
+                                "force");
                     }
+                    final Map<String, Object> kept =
+                            call(
+                                    client,
+                                    "RestoreBackup",
+                                    Map.of(
+                                            "project",
+                                            "uc",
+                                            "bundle",
+                                            bundle.toString(),
+                                            "dryRun",
+                                            true));
+                    assertThat(kept.get("outcome")).isEqualTo("HOLDS_WORK");
+                    assertThat(kept.get("unreviewed")).isEqualTo(List.of("task-one"));
                     final Map<String, Object> forced =
                             call(
                                     client,
@@ -812,6 +830,23 @@ class ProjectRequestsPinTest {
                             .as("a dry run writes nothing")
                             .isDirectory();
 
+                    invalid(
+                            client,
+                            "RestoreBackup",
+                            Map.of(
+                                    "project",
+                                    "uc",
+                                    "bundle",
+                                    bundle.toString(),
+                                    "dryRun",
+                                    "yes",
+                                    "force",
+                                    true),
+                            "dryRun");
+                    assertThat(runner.lines())
+                            .as("a refused restore begins nothing")
+                            .noneMatch(line -> line.contains("init --bare"));
+
                     final Map<String, Object> restored =
                             call(
                                     client,
@@ -821,14 +856,12 @@ class ProjectRequestsPinTest {
                                             "uc",
                                             "bundle",
                                             bundle.toString(),
-                                            "dryRun",
-                                            "yes",
                                             "force",
                                             true));
-                    // Not a preview: the restore runs as it does without dryRun, and fails
-                    // here only because this machine's git is a stand-in that makes nothing.
+                    // Not a preview: the restore runs, and fails here only because this
+                    // machine's git is a stand-in that makes nothing.
                     assertThat(restored)
-                            .as("RestoreBackup dryRun \"yes\" restores")
+                            .as("RestoreBackup without dryRun restores")
                             .isEqualTo(
                                     Map.of(
                                             "outcome",
@@ -847,7 +880,7 @@ class ProjectRequestsPinTest {
                             .isDirectory();
                 });
         assertThat(runner.lines())
-                .as("the restore began, as it begins without dryRun")
+                .as("the restore began")
                 .anyMatch(line -> line.contains("init --bare"));
     }
 
@@ -867,8 +900,7 @@ class ProjectRequestsPinTest {
                                             true,
                                             "new",
                                             true),
-                                    Map.of("project", "nope", "upstream", 5),
-                                    Map.of())) {
+                                    Map.of("project", "nope"))) {
                         final VarlinkException refused = refused(client, "DeployKey", fields);
                         assertThat(refused.getErrorName())
                                 .isEqualTo(PoreloDaemon.INTERFACE + ".DeployKeyRefused");
@@ -880,11 +912,17 @@ class ProjectRequestsPinTest {
                                                 ? "for forge.example (an https address)"
                                                 : "for <host> (an https address)");
                     }
+                    invalid(
+                            client,
+                            "DeployKey",
+                            Map.of("project", "nope", "upstream", 5),
+                            "upstream");
+                    invalid(client, "DeployKey", Map.of(), "project");
                 });
     }
 
     // Harm: the refusal of a known project points the person at a host the repository is not at,
-    // or a flag of another type changes what it says.
+    // or a flag of another type is read as something.
     @Test
     void deployKeyOfAKnownProjectNamesTheHostOfItsOwnRepository() throws Exception {
         OrganizationProjects.of(context)
@@ -932,13 +970,9 @@ class ProjectRequestsPinTest {
                     final Map<String, Object> flagged = new java.util.HashMap<>(plain);
                     flagged.put("new", "yes");
                     flagged.put("readOnly", 5);
-                    final VarlinkException with = refused(client, "DeployKey", flagged);
-                    assertThat(with.getErrorName())
-                            .isEqualTo(without.getErrorName())
+                    invalid(client, "DeployKey", flagged, "readOnly");
+                    assertThat(without.getErrorName())
                             .isEqualTo(PoreloDaemon.INTERFACE + ".DeployKeyRefused");
-                    assertThat(with.getParameters())
-                            .as("flags of another type change nothing")
-                            .isEqualTo(without.getParameters());
                     assertThat(String.valueOf(without.getParameters().get("message")))
                             .endsWith("for forge.example (an https address)");
                 });
@@ -949,11 +983,17 @@ class ProjectRequestsPinTest {
     void providerModelsRequiresAProjectAndFailsOnOneItCannotRead() throws Exception {
         serving(
                 client -> {
-                    error(client, "ProviderModels", Map.of(), "ProjectRequired", Map.of());
-                    error(
+                    invalid(client, "ProviderModels", Map.of(), "project");
+                    invalid(
                             client,
                             "ProviderModels",
                             Map.of("project", 5, "repository", 5),
+                            "project");
+                    // A well-typed empty name is still no project named.
+                    error(
+                            client,
+                            "ProviderModels",
+                            Map.of("project", ""),
                             "ProjectRequired",
                             Map.of());
                     final VarlinkException unknown =
@@ -967,18 +1007,17 @@ class ProjectRequestsPinTest {
                 });
     }
 
-    // Harm: a draft that is no text is checked as something else than the empty draft.
+    // Harm: a draft that is no text is checked as if it were one.
     @Test
-    void checkProjectFileReadsATextOfTheWrongTypeAsAnEmptyDraft() throws Exception {
+    void checkProjectFileRefusesADraftThatIsMissingOrNoText() throws Exception {
         serving(
                 client -> {
                     final Map<String, Object> empty =
                             call(client, "CheckProjectFile", Map.of("text", ""));
                     assertThat(empty.keySet())
                             .containsExactlyInAnyOrder("refused", "refusedHere", "warnings");
-                    assertThat(call(client, "CheckProjectFile", Map.of())).isEqualTo(empty);
-                    assertThat(call(client, "CheckProjectFile", Map.of("text", 5)))
-                            .isEqualTo(empty);
+                    invalid(client, "CheckProjectFile", Map.of(), "text");
+                    invalid(client, "CheckProjectFile", Map.of("text", 5), "text");
                 });
     }
 }

@@ -19,7 +19,6 @@ public record EcosystemsRequest(@Nullable String checkout) {
      * @return The request.
      */
     public static EcosystemsRequest from(final Map<String, Object> fields) {
-        return new EcosystemsRequest(
-                fields.get("checkout") == null ? null : RequestFields.text(fields, "checkout"));
+        return new EcosystemsRequest(RequestFields.optionalText(fields, "checkout"));
     }
 }

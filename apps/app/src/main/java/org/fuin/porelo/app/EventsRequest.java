@@ -15,7 +15,7 @@ public record EventsRequest(@Nullable String since) {
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a since that is absent, empty or not a string reads as {@code null}.
+     * @return The request; a since that is absent or empty reads as {@code null}.
      */
     public static EventsRequest from(final Map<String, Object> fields) {
         return new EventsRequest(RequestFields.empty(fields, "since"));

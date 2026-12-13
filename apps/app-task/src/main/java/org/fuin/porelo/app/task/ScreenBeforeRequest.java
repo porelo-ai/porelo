@@ -3,50 +3,39 @@ package org.fuin.porelo.app.task;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.RequestFields;
-import org.fuin.porelo.wire.varlink.VarlinkNumbers;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a call of {@code ScreenBefore} asks, read leniently: whether it is malformed is judged only
- * after its task's name is, by {@link #malformed}.
+ * What a call of {@code ScreenBefore} asks.
  *
- * @param task The task; "" when the call sent no string.
- * @param of What the position is a position in; "" when the call sent no string.
- * @param before A position the caller was given; 0 when the call sent no whole number.
- * @param lines How many lines at most; 0 when the call sent no whole number within an int.
+ * @param task The task.
+ * @param of What the position is a position in.
+ * @param before A position the caller was given, 0 or larger.
+ * @param lines How many lines at most, from 1 to {@link LogBeforeRequest#MOST_LINES}.
  * @param escapes Whether to keep the escapes, for a client that draws them.
  */
 public record ScreenBeforeRequest(
         String task, String of, long before, int lines, @Nullable Boolean escapes) {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call.
      *
      * @param fields What the call carried.
      * @return The request.
+     * @throws BadRequest Naming the first field that is missing or wrong, in the order lines,
+     *     before, of, task, escapes.
      */
     public static ScreenBeforeRequest from(final Map<String, Object> fields) {
+        // In the order a log's page back is refused in.
+        final int lines = LogBeforeRequest.lines(fields);
+        final long before = LogBeforeRequest.before(fields);
+        final String of = RequestFields.text(fields, "of");
         return new ScreenBeforeRequest(
                 RequestFields.text(fields, "task"),
-                RequestFields.text(fields, "of"),
-                VarlinkNumbers.whole(fields.get("before")).orElse(0),
-                VarlinkNumbers.wholeInt(fields.get("lines")).orElse(0),
+                of,
+                before,
+                lines,
                 RequestFields.optionalFlag(fields, "escapes"));
-    }
-
-    /**
-     * Names the call's first malformed field, in the order lines, before, of, as LogBefore does.
-     *
-     * @param fields What the call carried.
-     * @return The refusal, or {@code null} for a call that is well formed.
-     */
-    public static @Nullable BadRequest malformed(final Map<String, Object> fields) {
-        try {
-            LogBeforeRequest.from(fields);
-            return null;
-        } catch (final BadRequest bad) {
-            return bad;
-        }
     }
 
     /**

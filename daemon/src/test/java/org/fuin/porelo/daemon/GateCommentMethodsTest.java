@@ -678,11 +678,13 @@ class GateCommentMethodsTest {
         return changed;
     }
 
-    // Harm: a field of another type names another push, line or thread than an absent one would.
+    // Harm: a field of another type, or one left out, names another push, line or thread, or acts
+    // on an empty value the caller never sent.
     @Test
-    void aRequiredFieldOfAnotherTypeIsReadAsItsEmptyValueInEveryMethod() throws Exception {
+    void aRequiredFieldOfAnotherTypeOrLeftOutIsRefusedByNameInEveryMethod() throws Exception {
         final VarlinkClient client = serving();
         final String thread = (String) client.call(method("Comment"), comment(SHOP)).get("thread");
+        final int kept = store.kept.size();
         final Map<String, Map<String, Object>> calls = new LinkedHashMap<>();
         calls.put("Comment", comment(SHOP));
         calls.put("Reply", named(SHOP, "commit", SHOP.head(), "thread", thread, "text", "Done."));
@@ -691,51 +693,38 @@ class GateCommentMethodsTest {
         calls.put("ReviewSummary", named(SHOP, "commit", SHOP.head()));
         for (final Map.Entry<String, Map<String, Object>> each : calls.entrySet()) {
             for (final String field : each.getValue().keySet()) {
-                if (each.getKey().equals("Reply") && field.equals("text")) {
-                    // Kept, as an empty text is: the check judges a reply's text, not the call.
-                    continue;
-                }
                 final Map<String, Object> asked = each.getValue();
                 // A line is a whole number; every other field is a string.
                 final Object other = asked.get(field) instanceof Integer ? "5" : 5;
-                final Outcome wrong = outcome(client, each.getKey(), with(asked, field, other));
-                assertThat(wrong)
+                final Outcome refused = new Outcome(INVALID, Map.of("parameter", field));
+                assertThat(outcome(client, each.getKey(), with(asked, field, other)))
                         .as(each.getKey() + " with " + field + " of another type")
-                        .isEqualTo(outcome(client, each.getKey(), with(asked, field, null)));
-                assertThat(wrong.error())
-                        .as(each.getKey() + " with " + field + " of another type is refused")
-                        .isNotNull();
+                        .isEqualTo(refused);
+                assertThat(outcome(client, each.getKey(), with(asked, field, null)))
+                        .as(each.getKey() + " without " + field)
+                        .isEqualTo(refused);
             }
         }
+        assertThat(store.kept).as("no malformed call kept anything").hasSize(kept);
         final Map<String, Object> commented = comment(SHOP);
-        assertThat(outcome(client, "Comment", with(commented, "text", 5)))
-                .isEqualTo(new Outcome(method("TextRefused"), Map.of("rule", "empty")));
-        assertThat(outcome(client, "Comment", with(commented, "path", null)))
-                .isEqualTo(new Outcome(method("TextRefused"), Map.of("rule", "path: empty")));
-        for (final String field : List.of("side", "startLine", "endLine")) {
-            assertThat(outcome(client, "Comment", with(commented, field, null)))
-                    .as("Comment without " + field)
-                    .isEqualTo(new Outcome(method("AnchorOutsideBlob"), Map.of()));
-            assertThat(outcome(client, "Comment", with(commented, field, "3")))
-                    .as("Comment with " + field + " a string")
-                    .isEqualTo(new Outcome(method("AnchorOutsideBlob"), Map.of()));
+        for (final Object line : List.of(3.5, 1L << 40)) {
+            assertThat(outcome(client, "Comment", with(commented, "startLine", line)))
+                    .as("a line that is no whole number within an int: " + line)
+                    .isEqualTo(new Outcome(INVALID, Map.of("parameter", "startLine")));
         }
-        assertThat(outcome(client, "Comment", with(commented, "startLine", 3.5)))
+        // A well-typed empty value is judged by the method, as before.
+        assertThat(outcome(client, "Comment", with(commented, "text", "")))
+                .isEqualTo(new Outcome(method("TextRefused"), Map.of("rule", "empty")));
+        assertThat(outcome(client, "Comment", with(commented, "path", "")))
+                .isEqualTo(new Outcome(method("TextRefused"), Map.of("rule", "path: empty")));
+        assertThat(outcome(client, "Comment", with(commented, "side", "")))
                 .isEqualTo(new Outcome(method("AnchorOutsideBlob"), Map.of()));
-        assertThat(outcome(client, "Comment", with(commented, "endLine", 1L << 40)))
-                .as("a line past an int")
-                .isEqualTo(new Outcome(method("AnchorOutsideBlob"), Map.of()));
-        assertThat(outcome(client, "Comment", with(commented, "repository", 5)))
+        assertThat(outcome(client, "Comment", with(commented, "repository", "")))
                 .isEqualTo(new Outcome(method("NoSuchPush"), Map.of()));
-        final Map<String, Object> reply = calls.get("Reply");
-        client.call(method("Reply"), with(reply, "text", 5));
-        client.call(method("Reply"), with(reply, "text", null));
-        assertThat(store.kept.subList(store.kept.size() - 2, store.kept.size()))
-                .as("a reply's text of another type or absent is handed on empty")
-                .allSatisfy(
-                        kept ->
-                                assertThat(kept.item())
-                                        .isEqualTo(new ReviewReply(thread, new Body(""))));
+        client.call(method("Reply"), with(calls.get("Reply"), "text", ""));
+        assertThat(store.kept.getLast().item())
+                .as("a reply's empty text is handed on, for the check to judge")
+                .isEqualTo(new ReviewReply(thread, new Body("")));
     }
 
     // Harm: a malformed optional field is judged after the push is looked up, so a client learns
@@ -765,26 +754,32 @@ class GateCommentMethodsTest {
         assertThat(outcome(client, "Comments", named(gone, "cursor", List.of())))
                 .isEqualTo(new Outcome(INVALID, Map.of("parameter", "cursor")));
         assertThat(outcome(client, "ResolveThread", named(gone, "thread", "t", "reopen", "yes")))
-                .as("a reopen of another type is not judged")
-                .isEqualTo(new Outcome(method("NoSuchPush"), Map.of()));
+                .as("a reopen of another type is refused like any other field")
+                .isEqualTo(new Outcome(INVALID, Map.of("parameter", "reopen")));
         assertThat(check.asked).isEmpty();
     }
 
     // Harm: an optional field sent empty or of another type changes what the method does.
     @Test
-    void anEmptyCursorIsNoneAndAReopenOtherThanTrueResolves() throws Exception {
+    void anEmptyCursorIsNoneAndAReopenOfFalseResolvesAndOfAnotherTypeIsRefused() throws Exception {
         final VarlinkClient client = serving();
         final String thread = (String) client.call(method("Comment"), comment(SHOP)).get("thread");
 
         client.call(method("Comments"), named(SHOP, "cursor", ""));
         assertThat(writer.cursor).as("an empty cursor is the first page").isNull();
-        for (final Object reopen : List.of("true", 1, false)) {
+        assertThat(
+                        client.call(
+                                method("ResolveThread"),
+                                named(SHOP, "thread", thread, "reopen", false)))
+                .containsEntry("state", "resolved");
+        for (final Object reopen : List.of("true", 1)) {
             assertThat(
-                            client.call(
-                                    method("ResolveThread"),
+                            outcome(
+                                    client,
+                                    "ResolveThread",
                                     named(SHOP, "thread", thread, "reopen", reopen)))
                     .as("reopen " + reopen)
-                    .containsEntry("state", "resolved");
+                    .isEqualTo(new Outcome(INVALID, Map.of("parameter", "reopen")));
         }
         assertThat(client.call(method("Comment"), comment(SHOP, "replacement", "")))
                 .as("an empty replacement proposes taking the lines out")

@@ -16,7 +16,7 @@ public record PruneRequest(@Nullable Boolean apply, @Nullable Boolean includingW
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a value that is no boolean reads as {@code null}.
+     * @return The request.
      */
     public static PruneRequest from(final Map<String, Object> fields) {
         return new PruneRequest(

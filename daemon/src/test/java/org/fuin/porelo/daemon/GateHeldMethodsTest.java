@@ -392,9 +392,10 @@ class GateHeldMethodsTest {
                 .isEqualTo(invalid("task"));
     }
 
-    // Harm: a malformed cursor hides that a task's journal cannot be read.
+    // Harm: a task's journal that cannot be read goes unsaid, or a malformed call is read past
+    // it.
     @Test
-    void aTaskWhoseJournalCannotBeReadIsSaidBeforeAMalformedCursor() throws Exception {
+    void aTaskWhoseJournalCannotBeReadIsSaidAndAMalformedCursorRefusedBeforeIt() throws Exception {
         final Path root = dir.resolve("holds");
         final HoldJournal journal = new HoldJournal(root);
         final String broken = "porelo-uc_shop-3";
@@ -404,13 +405,15 @@ class GateHeldMethodsTest {
 
         final Outcome unreadable = outcome(client, "HeldItems", Map.of("task", broken));
         assertThat(unreadable.error()).as("the journal's failure").isNotNull();
+        assertThat(unreadable.error()).isNotEqualTo(invalid("cursor").error());
+        // The call is read before any journal is.
         assertThat(outcome(client, "HeldItems", Map.of("task", broken, "cursor", 5)))
-                .isEqualTo(unreadable);
+                .isEqualTo(invalid("cursor"));
     }
 
     // Harm: a malformed decision decides something, or names another field than the first.
     @Test
-    void decideItemRefusesItsMalformedFieldsInOrderAndReadsAWrongTypedIdAsNone() throws Exception {
+    void decideItemRefusesItsMalformedFieldsInOrder() throws Exception {
         final Held one = outgoing("h1", "Keep the order.", 1);
         holds.with(one);
         final VarlinkClient client = serving();
@@ -436,11 +439,14 @@ class GateHeldMethodsTest {
                 .as("the task before the decision")
                 .isEqualTo(invalid("task"));
         assertThat(outcome(client, "DecideItem", with(asked, "id", 5)))
-                .as("an id of another type names none")
+                .as("an id of another type")
+                .isEqualTo(invalid("id"));
+        assertThat(outcome(client, "DecideItem", with(asked, "id", "")))
+                .as("an empty id names none")
                 .isEqualTo(new Outcome(PoreloDaemon.INTERFACE + ".NoSuchItem", Map.of("id", "")));
         assertThat(outcome(client, "DecideItem", with(asked, "digest", 5)))
-                .as("a digest of another type is none")
-                .isEqualTo(outcome(client, "DecideItem", with(asked, "digest", "")));
+                .as("a digest of another type")
+                .isEqualTo(invalid("digest"));
         assertThat(holds.decided).as("nothing decided").isEmpty();
         assertThat(outcome(client, "DecideItem", asked)).isEqualTo(new Outcome(null, Map.of()));
     }

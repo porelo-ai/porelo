@@ -3,6 +3,7 @@ package org.fuin.porelo.app.task;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
@@ -39,9 +40,31 @@ class StartRequestTest {
     }
 
     @Test
-    void aSettledNameAgentAndModelReplaceWhatTheCallSentOfAnotherType() {
+    void aValueOfAnotherTypeThanTheContractsIsRefusedAsTheCallIsRead() {
+        final Map<String, Object> wrong = new LinkedHashMap<>();
+        wrong.put("task", 7L);
+        wrong.put("agent", 5L);
+        wrong.put("model", 5L);
+        wrong.put("effort", 5L);
+        wrong.put("tokenHours", 1.0);
+        wrong.put("minutes", "30");
+        wrong.put("subagents", 1.5);
+        wrong.put("noAgent", "true");
+        wrong.put("rights", List.of(5L));
+        wrong.put("given", Map.of("p", 5L));
+        for (final Map.Entry<String, Object> field : wrong.entrySet()) {
+            assertThatThrownBy(() -> StartRequest.from(Map.of(field.getKey(), field.getValue())))
+                    .as(field.getKey() + " as " + field.getValue())
+                    .isInstanceOfSatisfying(
+                            BadRequest.class,
+                            bad -> assertThat(bad.field()).isEqualTo(field.getKey()));
+        }
+    }
+
+    @Test
+    void aSettledNameAgentAndModelReplaceWhatTheCallSent() {
         final StartRequest read =
-                StartRequest.from(Map.of("task", 7, "agent", 5, "model", 5, "effort", 5));
+                StartRequest.from(Map.of("task", "uc", "agent", "b", "model", "n"));
 
         final StartRequest settled =
                 read.settled("uc-2", true).withNameNote("name uc is held").withAgent("a", "m");
@@ -51,58 +74,104 @@ class StartRequestTest {
         assertThat(settled.nameNote()).isEqualTo("name uc is held");
         assertThat(settled.agent()).isEqualTo("a");
         assertThat(settled.model()).isEqualTo("m");
-        assertThat(settled.unread())
-                .as("what Porelo settled is no longer the caller's malformed value")
-                .containsOnlyKeys("effort");
-        assertThatThrownBy(settled::effortAsked)
-                .isInstanceOfSatisfying(
-                        BadRequest.class, bad -> assertThat(bad.field()).isEqualTo("effort"));
+        assertThat(settled.unread()).isEmpty();
     }
 
     @Test
     void anAgentSettledWithoutAModelKeepsTheModelTheCallSent() {
-        final StartRequest settled = StartRequest.from(Map.of("model", 5)).withAgent("a", null);
+        final StartRequest settled = StartRequest.from(Map.of("model", "m")).withAgent("a", null);
 
-        assertThat(settled.unread()).containsOnlyKeys("model");
+        assertThat(settled.model()).isEqualTo("m");
         assertThat(settled.noAgentRefusal()).isNull();
         assertThat(
-                        StartRequest.from(Map.of("model", 5, "noAgent", true))
+                        StartRequest.from(Map.of("model", "m", "noAgent", true))
                                 .withAgent("a", null)
                                 .noAgentRefusal())
-                .as("a model of another type still counts as one named")
+                .as("a model sent still counts as one named")
                 .contains("agent, model");
     }
 
     @Test
-    void aModeIsReadAsTheLaunchReadsItAndNamedAsSent() {
+    void aModeIsReadInAnyCaseAndNamedAsSentAndAnyOtherTextIsRefused() {
         final StartRequest lower = StartRequest.from(Map.of("mode", " unattended "));
 
         assertThat(lower.mode()).isEqualTo(org.fuin.porelo.wire.TaskMode.UNATTENDED);
         assertThat(StartRequest.from(Map.of("mode", " unattended ", "noAgent", true)).wrongUse())
                 .contains("mode  unattended ");
         assertThat(StartRequest.from(Map.of("mode", "SHELL", "noAgent", true)).wrongUse()).isNull();
-        assertThat(StartRequest.from(Map.of("mode", "nothing")).mode()).isNull();
+        for (final Object mode : List.of("nothing", "", 5L)) {
+            assertThatThrownBy(() -> StartRequest.from(Map.of("mode", mode)))
+                    .as("mode %s", mode)
+                    .isInstanceOfSatisfying(
+                            BadRequest.class, bad -> assertThat(bad.field()).isEqualTo("mode"));
+        }
     }
 
     @Test
-    void aMalformedParameterValueIsRefusedButOneThatIsNoMapIsPassedOver() {
-        assertThat(StartRequest.from(Map.of("parameters", Map.of("p", "x"))).values()).isEmpty();
-        assertThat(StartRequest.from(Map.of("parameters", "x")).values()).isEmpty();
+    void aParameterValueOfAnotherShapeIsRefused() {
         assertThat(
                         StartRequest.from(
                                         Map.of(
                                                 "parameters",
-                                                Map.of("p", Map.of("values", List.of("a")))))
+                                                Map.of(
+                                                        "p",
+                                                        Map.of(
+                                                                "values",
+                                                                List.of("a"),
+                                                                "origin",
+                                                                "client"))))
                                 .values())
                 .containsOnlyKeys("p");
-        assertThatThrownBy(
-                        () ->
-                                StartRequest.from(
-                                                Map.of(
-                                                        "parameters",
-                                                        Map.of("p", Map.of("values", List.of(1)))))
-                                        .values())
-                .isInstanceOfSatisfying(
-                        BadRequest.class, bad -> assertThat(bad.field()).isEqualTo("parameters"));
+        for (final Object parameters :
+                List.of(
+                        "x",
+                        Map.of("p", "x"),
+                        Map.of("p", Map.of("values", List.of("a"))),
+                        Map.of("p", Map.of("values", List.of(1L), "origin", "client")),
+                        Map.of("p", Map.of("values", List.of("a"), "origin", 5L)))) {
+            assertThatThrownBy(() -> StartRequest.from(Map.of("parameters", parameters)))
+                    .as("parameters %s", parameters)
+                    .isInstanceOfSatisfying(
+                            BadRequest.class,
+                            bad -> assertThat(bad.field()).isEqualTo("parameters"));
+        }
+    }
+
+    @Test
+    void onlyAModeAPlaceLandedWorkAndBoundedNumbersAreKeptUnreadAndCountAsSent() {
+        // Harm: a start without an agent whose subagents lie beyond their bounds was taken as
+        // naming none, or its refusal named another number than the one sent.
+        final Map<String, Object> call = new LinkedHashMap<>();
+        call.put("noAgent", true);
+        call.put("agent", "a");
+        call.put("provider", "p");
+        call.put("credentialType", "c");
+        call.put("prompt", "x");
+        call.put("model", "m");
+        call.put("effort", "high");
+        call.put("credentials", Map.of("e", "https://f"));
+        call.put("waitForSignIn", true);
+        call.put("maxTurns", 3L);
+        call.put("result", "out.txt");
+        call.put("tokenHours", 2L);
+        call.put("mode", " shell ");
+        call.put("subagents", -1L);
+        call.put("minutes", 0L);
+        call.put("readLanded", List.of("../x"));
+        call.put("place", Map.of("pullRequest", "1", "ownPullRequest", true));
+
+        final StartRequest read = StartRequest.from(call);
+
+        assertThat(read.unread().keySet())
+                .as("every field a value of the contract's type can be kept unread in")
+                .containsExactlyInAnyOrder("mode", "subagents", "minutes", "readLanded", "place");
+        assertThat(read.subagentsRefusal()).as("the number sent, as sent").endsWith(", not -1");
+        assertThat(read.noAgentRefusal())
+                .as("each field only an agent takes, the unbounded subagents among them")
+                .isEqualTo(
+                        "noAgent starts no agent and holds no right, so it takes no agent,"
+                                + " provider, credentialType, prompt, model, effort, subagents,"
+                                + " credentials, waitForSignIn, maxTurns, result, tokenHours,"
+                                + " mode  shell ");
     }
 }

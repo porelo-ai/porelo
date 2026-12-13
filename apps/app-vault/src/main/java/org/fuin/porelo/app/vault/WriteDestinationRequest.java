@@ -8,10 +8,10 @@ import org.jspecify.annotations.Nullable;
  * What a call of {@code WriteDestination} asks.
  *
  * @param name The destination.
- * @param label What a person sees, or {@code null} for the name: absent, empty or no string.
+ * @param label What a person sees, or {@code null} for the name: absent or empty.
  * @param upstream Where it leads.
  * @param authHeader The header the credential goes into, or {@code null} for {@code Authorization}:
- *     absent, empty or no string.
+ *     absent or empty.
  * @param authPrefix What precedes the credential, or {@code null} for none.
  * @param authQuery The query parameter the credential goes into, or {@code null} for none.
  * @param dryRun Whether only to say what would be written.
@@ -29,7 +29,7 @@ public record WriteDestinationRequest(
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a dryRun that is not a boolean reads as {@code null}.
+     * @return The request.
      * @throws org.fuin.porelo.app.base.BadRequest For an upstream that starts with a dash.
      */
     public static WriteDestinationRequest from(final Map<String, Object> fields) {

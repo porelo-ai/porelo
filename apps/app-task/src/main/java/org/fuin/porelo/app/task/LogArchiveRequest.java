@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code LogArchive} asks.
  *
- * @param task The task's container name; "" when the call sent none.
+ * @param task The task's container name.
  * @param withAgentOutput Whether the archive holds the agent's own output too.
  */
 public record LogArchiveRequest(String task, @Nullable Boolean withAgentOutput) {
@@ -16,7 +16,7 @@ public record LogArchiveRequest(String task, @Nullable Boolean withAgentOutput) 
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a withAgentOutput that is not a boolean reads as {@code null}.
+     * @return The request.
      */
     public static LogArchiveRequest from(final Map<String, Object> fields) {
         return new LogArchiveRequest(

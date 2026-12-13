@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Egress} asks.
  *
- * @param project The project, by name; "" when the call named none.
+ * @param project The project, by name.
  * @param repository Which of its repositories to answer for, or {@code null} for the project's own.
  * @param agent Whose grants to include, or {@code null} for the default one.
  */
@@ -17,7 +17,7 @@ public record EgressRequest(String project, @Nullable String repository, @Nullab
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a repository or agent that is empty or no text reads as not sent.
+     * @return The request; a repository or agent that is empty reads as not sent.
      */
     public static EgressRequest from(final Map<String, Object> fields) {
         return new EgressRequest(

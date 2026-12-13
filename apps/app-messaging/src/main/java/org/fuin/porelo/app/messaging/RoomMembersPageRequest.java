@@ -6,8 +6,8 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code RoomMembersPage} asks.
  *
- * @param project The project the reading is of; "" when the call sent no string.
- * @param reading The reading's name; "" when the call sent no string.
+ * @param project The project the reading is of.
+ * @param reading The reading's name.
  * @param from Where the page starts.
  */
 public record RoomMembersPageRequest(String project, String reading, long from) {

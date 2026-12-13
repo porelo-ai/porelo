@@ -7,14 +7,14 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Approve} asks.
  *
- * @param project The project's name; "" when the call named none.
- * @param upstream The upstream, or {@code null} when the call sent no string.
- * @param repository The repository, or {@code null} when the call sent no string.
- * @param name The pending push; "" when the call sent no string.
+ * @param project The project's name.
+ * @param upstream The upstream, or {@code null} when the call sent none.
+ * @param repository The repository, or {@code null} when the call sent none.
+ * @param name The pending push.
  * @param branch The branch named, or {@code null} when the call named none, an empty one or no
  *     string: the task's own.
  * @param signed Whether to merge as a signed commit, or {@code null} when the call sent no boolean.
- * @param commit The commit reviewed, as sent, or {@code null} when the call sent no string.
+ * @param commit The commit reviewed, as sent, or {@code null} when the call sent none.
  */
 public record ApproveRequest(
         String project,
@@ -27,7 +27,7 @@ public record ApproveRequest(
         implements GateNaming {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call, refusing a field that is missing or of another type.
      *
      * @param fields What the call carried.
      * @return The request.

@@ -76,11 +76,11 @@ public final class DaemonRunStarts implements TaskLaunch.RunStarts {
      * The refusal as the CLI says a typed refusal, {@code {"refused": NAME, ...its fields}}; never
      * a credential, since none is in them.
      */
-    private static String said(final String name, final @Nullable Map<String, Object> fields) {
+    private static String said(final String name, final @Nullable Map<String, Object> answered) {
         final Map<String, Object> said = new LinkedHashMap<>();
         said.put("refused", name);
-        if (fields != null) {
-            fields.forEach(said::putIfAbsent);
+        if (answered != null) {
+            answered.forEach(said::putIfAbsent);
         }
         return Json.write(said);
     }

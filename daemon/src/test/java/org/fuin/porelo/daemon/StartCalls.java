@@ -75,7 +75,10 @@ final class StartCalls {
             final Path projectFile,
             final String task,
             final @Nullable String repository) {
-        return RunPlaces.taken(context, StartRequest.from(fields), projectFile, task, repository);
+        return judged(
+                () ->
+                        RunPlaces.taken(
+                                context, StartRequest.from(fields), projectFile, task, repository));
     }
 
     static StartParts taken(
@@ -86,8 +89,16 @@ final class StartCalls {
             final @Nullable String repository,
             final RunPlaceCheck.Forges forges,
             final RunPlaceCheck.PullRequestStarts starts) {
-        return RunPlaces.taken(
-                context, StartRequest.from(fields), projectFile, task, repository, forges, starts);
+        return judged(
+                () ->
+                        RunPlaces.taken(
+                                context,
+                                StartRequest.from(fields),
+                                projectFile,
+                                task,
+                                repository,
+                                forges,
+                                starts));
     }
 
     static StartParts taken(
@@ -99,23 +110,25 @@ final class StartCalls {
             final RunPlaceCheck.Forges forges,
             final OwnPullRequests own,
             final RunPlaceCheck.PullRequestStarts starts) {
-        return RunPlaces.taken(
-                context,
-                StartRequest.from(fields),
-                projectFile,
-                task,
-                repository,
-                forges,
-                own,
-                starts);
+        return judged(
+                () ->
+                        RunPlaces.taken(
+                                context,
+                                StartRequest.from(fields),
+                                projectFile,
+                                task,
+                                repository,
+                                forges,
+                                own,
+                                starts));
     }
 
     static org.fuin.porelo.gate.review.TaskParts.Asked asked(final Map<String, Object> fields) {
-        return RunPlaces.asked(StartRequest.from(fields));
+        return judged(() -> RunPlaces.asked(StartRequest.from(fields)));
     }
 
     static @Nullable String noAgentRefused(final Map<String, Object> fields) {
-        return StartRequest.from(fields).noAgentRefusal();
+        return judged(() -> StartRequest.from(fields).noAgentRefusal());
     }
 
     static @Nullable String callerKey(final Map<String, Object> fields) {

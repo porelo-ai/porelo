@@ -7,17 +7,17 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code CredentialTryPush} asks.
  *
- * @param project The project's name; "" when the call sent no string.
- * @param repository The repository, or {@code null} when the call sent no string.
- * @param refspec What the trial push would push; "" when the call sent no string.
- * @param source Where the key comes from, AGENT or FILE as sent; "" when the call sent no string.
- * @param id The key; "" when the call sent no string.
+ * @param project The project's name.
+ * @param repository The repository, or {@code null} when the call sent none.
+ * @param refspec What the trial push would push.
+ * @param source Where the key comes from, AGENT or FILE as sent.
+ * @param id The key.
  */
 public record CredentialTryPushRequest(
         String project, @Nullable String repository, String refspec, String source, String id) {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call, refusing a field that is missing or of another type.
      *
      * @param fields What the call carried.
      * @return The request.

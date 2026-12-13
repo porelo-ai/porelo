@@ -448,7 +448,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 task,
                 endpoint,
                 parameters.keySet(),
-                TypedMethods.read(TaskRequests.START, parameters),
+                () -> TypedMethods.read(TaskRequests.START, parameters),
                 replies,
                 start);
     }
@@ -467,7 +467,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 task,
                 endpoint,
                 call.sent(),
-                call.read(TaskRequests.START),
+                () -> call.read(TaskRequests.START),
                 replies,
                 (caller, request, through) ->
                         call.runSettled(TaskRequests.START, request, through));
@@ -477,11 +477,19 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final Caller.Task task,
             final McpEndpoint endpoint,
             final java.util.Set<String> sent,
-            final StartRequest asked,
+            final java.util.function.Supplier<StartRequest> read,
             final VarlinkServer.Replies replies,
             final TypedMethods.Handler<StartRequest> start)
             throws IOException {
         final String project = task.project();
+        // A caller that is no task of the project, and a parameter no task may set, are refused
+        // before the call is read; a malformed field before any other refusal of the admission.
+        final org.fuin.porelo.app.task.ChildStartAdmission.Refused screened =
+                admission.screened(task, sent);
+        if (screened != null) {
+            throw TaskRefusals.of(screened.refusal());
+        }
+        final StartRequest asked = read.get();
         final org.fuin.porelo.app.task.ChildStartAdmission.Answer answer;
         try {
             answer =
@@ -698,6 +706,9 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final Run<?> call,
             final VarlinkServer.Replies replies)
             throws IOException {
+        // Read before the gate is: a repository or an upstream of another type reads as none in
+        // the scope, which names the caller's own place.
+        call.readable();
         final RunPlace place =
                 TaskPushPlace.place(
                         caller, RunPlace.recordedPlace(context, caller.task()), scope.repository());
@@ -837,6 +848,15 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
          */
         <T extends Record> T read(final TypedMethods.RequestType<T> type) {
             return type.type().cast(decoded().read());
+        }
+
+        /**
+         * Refuses the call when the method's record cannot read it.
+         *
+         * @throws VarlinkException {@code InvalidParameter} naming the field the record refused.
+         */
+        void readable() {
+            decoded().read();
         }
 
         /**

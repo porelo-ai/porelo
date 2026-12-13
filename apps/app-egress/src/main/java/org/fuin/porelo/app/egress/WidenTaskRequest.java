@@ -2,14 +2,15 @@ package org.fuin.porelo.app.egress;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.RequestFields;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What a call of {@code WidenTask} asks.
  *
- * @param task The running task, by name; "" when the call named none.
- * @param domains Host names to grant; empty when the call carried no list.
+ * @param task The running task, by name.
+ * @param domains Host names to grant.
  * @param scope How far the change goes.
  * @param dryRun Whether only to say what would change; {@code null} reads as false.
  */
@@ -20,8 +21,10 @@ public record WidenTaskRequest(
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a dryRun that is no boolean reads as not sent.
-     * @throws ScopeMissing For a scope that is empty or no text.
+     * @return The request.
+     * @throws ScopeMissing For a scope sent as "".
+     * @throws BadRequest Naming the first field that is missing or of another type, or a scope that
+     *     names none.
      */
     public static WidenTaskRequest from(final Map<String, Object> fields) {
         final RunningEgress.Scope scope =

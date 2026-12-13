@@ -8,8 +8,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code LogBefore} asks.
  *
- * @param task The task's container name; "" when the call sent none.
- * @param log The log's name; "" when the call sent none.
+ * @param task The task's container name.
+ * @param log The log's name.
  * @param of What the position is a position in, as Tail named it.
  * @param before A position the caller was given, 0 or larger.
  * @param lines How many lines at most, from 1 to {@link #MOST_LINES}.
@@ -22,28 +22,54 @@ public record LogBeforeRequest(
     public static final int MOST_LINES = 1000;
 
     /**
-     * Reads a call, refusing in the order lines, before, of.
+     * Reads a call, refusing in the order lines, before, of, task, log, formatted.
      *
      * @param fields What the call carried.
      * @return The request.
-     * @throws BadRequest For the first of these that is wrong.
+     * @throws BadRequest For the first of these that is missing or wrong.
      */
     public static LogBeforeRequest from(final Map<String, Object> fields) {
-        final String task = RequestFields.text(fields, "task");
-        final String log = RequestFields.text(fields, "log");
-        final Integer lines = RequestFields.optionalInt(fields, "lines");
-        if (lines == null || lines < 1 || lines > MOST_LINES) {
+        final int lines = lines(fields);
+        final long before = before(fields);
+        final String of = RequestFields.text(fields, "of");
+        return new LogBeforeRequest(
+                RequestFields.text(fields, "task"),
+                RequestFields.text(fields, "log"),
+                of,
+                before,
+                lines,
+                RequestFields.optionalFlag(fields, "formatted"));
+    }
+
+    /**
+     * Reads how many lines a page back is asked for.
+     *
+     * @param fields What the call carried.
+     * @return The count.
+     * @throws BadRequest Naming {@code lines} for one that is missing or not from 1 to {@link
+     *     #MOST_LINES}.
+     */
+    static int lines(final Map<String, Object> fields) {
+        final int lines = RequestFields.wholeInt(fields, "lines");
+        if (lines < 1 || lines > MOST_LINES) {
             throw new BadRequest("lines");
         }
+        return lines;
+    }
+
+    /**
+     * Reads the position a page back ends before.
+     *
+     * @param fields What the call carried.
+     * @return The position.
+     * @throws BadRequest Naming {@code before} for one that is missing or below 0.
+     */
+    static long before(final Map<String, Object> fields) {
         final long before = RequestFields.number(fields, "before");
         if (before < 0) {
             throw new BadRequest("before");
         }
-        if (!(fields.get("of") instanceof String of)) {
-            throw new BadRequest("of");
-        }
-        return new LogBeforeRequest(
-                task, log, of, before, lines, RequestFields.optionalFlag(fields, "formatted"));
+        return before;
     }
 
     /**

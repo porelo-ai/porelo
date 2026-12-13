@@ -7,7 +7,7 @@ import org.fuin.porelo.app.base.RequestFields;
  * What a call of {@code TrustHostKey} asks.
  *
  * @param host The host on its port, as {@link HostKeysRequest} reads it.
- * @param fingerprint The fingerprint the person confirmed; "" when the call named none.
+ * @param fingerprint The fingerprint the person confirmed.
  */
 public record TrustHostKeyRequest(String host, String fingerprint) {
 

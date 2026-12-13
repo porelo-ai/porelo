@@ -6,7 +6,7 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code TakeProject} asks.
  *
- * @param project The project's name; "" when the call named none.
+ * @param project The project's name.
  */
 public record TakeProjectRequest(String project) {
 

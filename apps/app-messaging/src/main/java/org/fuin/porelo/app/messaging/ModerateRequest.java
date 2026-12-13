@@ -9,12 +9,10 @@ import org.jspecify.annotations.Nullable;
  *
  * @param task Carried only because the contract lists it, and never read: a decision is the
  *     project's.
- * @param project The project whose peer is decided about; "" when the call sent no string.
- * @param name The peer; "" when the call sent no string.
- * @param held Whether to hold everything for it, or {@code null} to leave that as it is, as a value
- *     that is no boolean does.
- * @param mode A mode, refused when given, or {@code null} when the call sent none, an empty one or
- *     one that is no string.
+ * @param project The project whose peer is decided about.
+ * @param name The peer.
+ * @param held Whether to hold everything for it, or {@code null} to leave that as it is.
+ * @param mode A mode, refused when given, or {@code null} when the call sent none or an empty one.
  */
 public record ModerateRequest(
         @Nullable String task,
@@ -24,7 +22,7 @@ public record ModerateRequest(
         @Nullable String mode) {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call, refusing a field that is missing or of another type.
      *
      * @param fields What the call carried.
      * @return The request.

@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
+import org.fuin.porelo.app.base.RequestFields;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
@@ -15,8 +16,9 @@ import org.fuin.porelo.wire.TaskMode;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a call of {@code Start} asks, read leniently: a field of another type is read as left out,
- * and kept among the values not read, so the start refuses it where and as it judges that field.
+ * What a call of {@code Start} asks: a field of another type than the contract's is refused as the
+ * call is read, and a well-typed value its field cannot take is kept among the values not read, so
+ * the start refuses it where and as it judges that field.
  *
  * <p>The record is the one input a start's launch request is built from. Three components are no
  * parameter: the note on a name Porelo moved on, the mark that Porelo chose the name, and the
@@ -49,7 +51,7 @@ import org.jspecify.annotations.Nullable;
  * @param clearance The clearance, or {@code null}.
  * @param rm Whether the task is removed at its end, or {@code null}.
  * @param now Whether the start runs now, or {@code null}.
- * @param mode The mode, or {@code null} when none was sent or none it names.
+ * @param mode The mode, or {@code null} when none was sent.
  * @param noAgent Whether the task runs no agent, or {@code null}.
  * @param prompt The prompt, or {@code null}.
  * @param model The model, or {@code null}.
@@ -67,7 +69,7 @@ import org.jspecify.annotations.Nullable;
  * @param place Where the task works, or {@code null}.
  * @param nameNote Porelo's note that the name chosen first was held; never a caller's.
  * @param unnamed Whether Porelo chose the task's name; never a caller's.
- * @param unread The values sent that their fields' types cannot hold, by field.
+ * @param unread The well-typed values sent that their fields cannot take, by field.
  */
 public record StartRequest(
         @Nullable String task,
@@ -123,111 +125,136 @@ public record StartRequest(
     }
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call.
      *
      * @param fields What the call carried.
      * @return The request, with no note and no name of Porelo's choosing.
+     * @throws BadRequest Naming the first field of another type than the contract's, a mode that
+     *     names none, or a whole number that is no int.
      */
     public static StartRequest from(final Map<String, Object> fields) {
         final Map<String, Object> unread = new LinkedHashMap<>();
-        StartFields.gone(fields, unread);
+        StartFields.gone(fields);
         return new StartRequest(
-                StartFields.string(unread, "task", fields.get("task")),
-                StartFields.string(unread, "short", fields.get("short")),
-                StartFields.string(unread, "project", fields.get("project")),
-                StartFields.string(unread, "agent", fields.get("agent")),
-                StartFields.string(unread, "provider", fields.get("provider")),
-                StartFields.string(unread, "credentialType", fields.get("credentialType")),
-                StartFields.flag(unread, "waitForSignIn", fields.get("waitForSignIn")),
-                StartFields.flag(unread, "stopOnExit", fields.get("stopOnExit")),
-                StartFields.flag(unread, "endWithAgent", fields.get("endWithAgent")),
-                StartFields.wholeInt(unread, "tokenHours", fields.get("tokenHours")),
-                StartFields.string(unread, "upstream", fields.get("upstream")),
-                StartFields.string(unread, "repository", fields.get("repository")),
-                StartFields.texts(unread, "credentials", fields.get("credentials")),
-                StartFields.values(unread, "parameters", fields.get("parameters")),
-                StartFields.string(unread, "branch", fields.get("branch")),
-                StartFields.string(unread, "from", fields.get("from")),
-                StartFields.flag(unread, "noGate", fields.get("noGate")),
-                StartFields.flag(unread, "allRepositories", fields.get("allRepositories")),
-                StartFields.flag(unread, "readOnly", fields.get("readOnly")),
-                StartFields.string(unread, "result", fields.get("result")),
-                StartFields.files(unread, "given", fields.get("given")),
-                StartFields.flag(unread, "screenGiven", fields.get("screenGiven")),
-                StartFields.flag(unread, "dryRun", fields.get("dryRun")),
-                StartFields.string(unread, "clearance", fields.get("clearance")),
-                StartFields.flag(unread, "rm", fields.get("rm")),
-                StartFields.flag(unread, "now", fields.get("now")),
-                mode(unread, fields.get("mode")),
-                StartFields.flag(unread, "noAgent", fields.get("noAgent")),
-                StartFields.string(unread, "prompt", fields.get("prompt")),
-                StartFields.string(unread, "model", fields.get("model")),
-                StartFields.string(unread, "effort", fields.get("effort")),
-                StartFields.wholeInt(unread, "maxTurns", fields.get("maxTurns")),
-                subagents(unread, fields.get("subagents")),
-                minutes(unread, fields.get("minutes")),
-                StartFields.string(unread, "callerKey", fields.get("callerKey")),
-                StartFields.string(unread, "certifiedAhead", fields.get("certifiedAhead")),
-                StartFields.flag(unread, "certify", fields.get("certify")),
-                StartFields.flag(unread, "steps", fields.get("steps")),
-                StartFields.rights(unread, "rights", fields.get("rights")),
-                StartFields.landed(unread, "readLanded", fields.get("readLanded")),
-                StartFields.flag(unread, "projectServices", fields.get("projectServices")),
-                StartFields.place(unread, "place", fields.get("place")),
+                RequestFields.optionalText(fields, "task"),
+                RequestFields.optionalText(fields, "short"),
+                RequestFields.optionalText(fields, "project"),
+                RequestFields.optionalText(fields, "agent"),
+                RequestFields.optionalText(fields, "provider"),
+                RequestFields.optionalText(fields, "credentialType"),
+                RequestFields.optionalFlag(fields, "waitForSignIn"),
+                RequestFields.optionalFlag(fields, "stopOnExit"),
+                RequestFields.optionalFlag(fields, "endWithAgent"),
+                whole(fields, "tokenHours"),
+                upstream(fields),
+                RequestFields.optionalText(fields, "repository"),
+                RequestFields.optionalTexts(fields, "credentials"),
+                StartFields.values(fields, "parameters"),
+                RequestFields.optionalText(fields, "branch"),
+                RequestFields.optionalText(fields, "from"),
+                RequestFields.optionalFlag(fields, "noGate"),
+                RequestFields.optionalFlag(fields, "allRepositories"),
+                RequestFields.optionalFlag(fields, "readOnly"),
+                RequestFields.optionalText(fields, "result"),
+                RequestFields.optionalTexts(fields, "given"),
+                RequestFields.optionalFlag(fields, "screenGiven"),
+                RequestFields.optionalFlag(fields, "dryRun"),
+                RequestFields.optionalText(fields, "clearance"),
+                RequestFields.optionalFlag(fields, "rm"),
+                RequestFields.optionalFlag(fields, "now"),
+                mode(fields, unread),
+                RequestFields.optionalFlag(fields, "noAgent"),
+                RequestFields.optionalText(fields, "prompt"),
+                RequestFields.optionalText(fields, "model"),
+                RequestFields.optionalText(fields, "effort"),
+                whole(fields, "maxTurns"),
+                bounded(
+                        fields,
+                        unread,
+                        "subagents",
+                        org.fuin.porelo.agent.api.SubagentLimit::wholeNumber),
+                bounded(
+                        fields,
+                        unread,
+                        "minutes",
+                        org.fuin.porelo.app.model.RunLimit::wholeMinutes),
+                callerKey(fields),
+                RequestFields.optionalText(fields, "certifiedAhead"),
+                RequestFields.optionalFlag(fields, "certify"),
+                RequestFields.optionalFlag(fields, "steps"),
+                StartFields.rights(fields, "rights"),
+                StartFields.landed(fields, unread, "readLanded"),
+                RequestFields.optionalFlag(fields, "projectServices"),
+                StartFields.place(fields, unread, "place"),
                 null,
                 false,
                 unread);
     }
 
     /**
-     * A mode as the launch reads it, whatever its case and surrounding space; kept among the values
-     * not read too when it is not the mode's own name, as a start without an agent names it.
+     * The upstream, refused as it is read when it would be an option to git, so that it is named
+     * before any field read after it.
+     */
+    private static @Nullable String upstream(final Map<String, Object> fields) {
+        final String upstream = RequestFields.optionalText(fields, "upstream");
+        return upstream == null ? null : RequestFields.address(upstream, "upstream");
+    }
+
+    /**
+     * The caller's key, read after the key drawn from a stock ahead: a call malformed in both is
+     * told of the stock's first.
+     */
+    private static @Nullable String callerKey(final Map<String, Object> fields) {
+        RequestFields.optionalText(fields, "certifiedAhead");
+        return RequestFields.optionalText(fields, "callerKey");
+    }
+
+    /** A whole number within an int, or none. */
+    private static @Nullable Long whole(final Map<String, Object> fields, final String name) {
+        final Integer whole = RequestFields.optionalInt(fields, name);
+        return whole == null ? null : Long.valueOf(whole);
+    }
+
+    /**
+     * A mode by its name in any case and surrounding space; kept among the values not read too when
+     * it is not the mode's own name, as a start without an agent and a task's start name it.
      */
     private static @Nullable TaskMode mode(
-            final Map<String, Object> unread, final @Nullable Object sent) {
-        if (sent == null) {
+            final Map<String, Object> fields, final Map<String, Object> unread) {
+        final String named = RequestFields.optionalText(fields, "mode");
+        if (named == null) {
             return null;
         }
-        if (!(sent instanceof String named)) {
-            unread.put("mode", sent);
-            return null;
-        }
-        TaskMode found = null;
         for (final TaskMode each : TaskMode.values()) {
-            if (!named.isBlank() && each.name().equalsIgnoreCase(named.strip())) {
-                found = each;
+            if (each.name().equalsIgnoreCase(named.strip())) {
+                if (!each.name().equals(named)) {
+                    unread.put("mode", named);
+                }
+                return each;
             }
         }
-        if (found == null || !found.name().equals(named)) {
-            unread.put("mode", sent);
-        }
-        return found;
+        throw new BadRequest("mode");
     }
 
-    /** A number of subagents the agent can take, or none, the value sent kept. */
-    private static @Nullable Long subagents(
-            final Map<String, Object> unread, final @Nullable Object sent) {
-        final Integer whole = org.fuin.porelo.agent.api.SubagentLimit.wholeNumber(sent);
-        if (whole != null) {
-            return Long.valueOf(whole);
+    /**
+     * A whole number that the start takes only within its bounds: one beyond them, beyond an int's
+     * range too, is well typed, the contract's int being 64 bits, and is kept among the values not
+     * read for the start to refuse in its own words.
+     */
+    private static @Nullable Long bounded(
+            final Map<String, Object> fields,
+            final Map<String, Object> unread,
+            final String name,
+            final java.util.function.Function<Object, @Nullable Integer> within) {
+        final Long whole = RequestFields.optionalNumber(fields, name);
+        if (whole == null) {
+            return null;
         }
-        if (sent != null) {
-            unread.put("subagents", sent);
+        if (within.apply(whole) == null) {
+            unread.put(name, whole);
+            return null;
         }
-        return null;
-    }
-
-    /** A run's limit within its bounds, or none, the value sent kept. */
-    private static @Nullable Long minutes(
-            final Map<String, Object> unread, final @Nullable Object sent) {
-        final Integer whole = org.fuin.porelo.app.model.RunLimit.wholeMinutes(sent);
-        if (whole != null) {
-            return Long.valueOf(whole);
-        }
-        if (sent != null) {
-            unread.put("minutes", sent);
-        }
-        return null;
+        return whole;
     }
 
     /**
@@ -238,7 +265,7 @@ public record StartRequest(
      * @return A copy naming the task, marked as named by nobody when Porelo picked the name.
      */
     public StartRequest settled(final String name, final boolean picked) {
-        return copy(name, agent, model, nameNote, picked, StartFields.without(unread, "task"));
+        return copy(name, agent, model, nameNote, picked, unread);
     }
 
     /**
@@ -260,14 +287,8 @@ public record StartRequest(
      */
     public StartRequest withAgent(final String runs, final @Nullable String asks) {
         return asks == null
-                ? copy(task, runs, model, nameNote, unnamed, StartFields.without(unread, "agent"))
-                : copy(
-                        task,
-                        runs,
-                        asks,
-                        nameNote,
-                        unnamed,
-                        StartFields.without(unread, "agent", "model"));
+                ? copy(task, runs, model, nameNote, unnamed, unread)
+                : copy(task, runs, asks, nameNote, unnamed, unread);
     }
 
     private StartRequest copy(
@@ -375,7 +396,7 @@ public record StartRequest(
 
     @Override
     public Map<String, Parameters.Given> values() {
-        return StartFields.given(unread, parameters);
+        return StartFields.given(parameters);
     }
 
     @Override
@@ -389,8 +410,7 @@ public record StartRequest(
      * an agent takes, its subagents, its minutes, and a stock key it cannot draw, in that order.
      *
      * @return The refusal, or {@code null} when it is none.
-     * @throws BadRequest Naming {@code short}, {@code certifiedAhead} or {@code callerKey} for one
-     *     of another type, as the start judges them on the way.
+     * @throws BadRequest Naming {@code callerKey} for one no listing could give back as given.
      */
     public @Nullable String wrongUse() {
         String wrongUse =
@@ -411,9 +431,6 @@ public record StartRequest(
      * @return The refusal, or {@code null}.
      */
     public @Nullable String noAgentRefusal() {
-        if (unread.containsKey("noAgent")) {
-            return "noAgent takes true or false";
-        }
         if (!on(noAgent)) {
             return null;
         }
@@ -424,7 +441,9 @@ public record StartRequest(
         onlyAnAgents.put("prompt", prompt);
         onlyAnAgents.put("model", model);
         onlyAnAgents.put("effort", effort);
-        onlyAnAgents.put("subagents", subagents);
+        // The one field here kept unread: a number beyond its bounds, which counts as named.
+        onlyAnAgents.put(
+                "subagents", unread.containsKey("subagents") ? unread.get("subagents") : subagents);
         onlyAnAgents.put("credentials", credentials);
         onlyAnAgents.put("waitForSignIn", waitForSignIn);
         onlyAnAgents.put("maxTurns", maxTurns);
@@ -432,10 +451,8 @@ public record StartRequest(
         onlyAnAgents.put("tokenHours", tokenHours);
         final List<String> named = new ArrayList<>();
         onlyAnAgents.forEach(
-                (name, value) -> {
-                    // Judged as sent: a value of another type counts as named, but false and an
-                    // empty map name nothing, whatever the field's type.
-                    final Object sent = unread.containsKey(name) ? unread.get(name) : value;
+                (name, sent) -> {
+                    // False and an empty map name nothing.
                     if (sent != null
                             && !Boolean.FALSE.equals(sent)
                             && !(sent instanceof Map<?, ?> map && map.isEmpty())) {
@@ -445,8 +462,7 @@ public record StartRequest(
         if (on(endWithAgent)) {
             named.add("endWithAgent");
         }
-        if (rights != null && !rights.isEmpty()
-                || unread.get("rights") instanceof List<?> sent && !sent.isEmpty()) {
+        if (rights != null && !rights.isEmpty()) {
             named.add("rights");
         }
         final Object sentMode = unread.containsKey("mode") ? unread.get("mode") : mode;
@@ -470,11 +486,10 @@ public record StartRequest(
         }
         // Read as a lower whole number, or dropped for the project file's, it would bound the agent
         // to something nobody asked for.
-        final Object sent = unread.get("subagents");
         return "subagents takes a whole number from 0 to "
                 + org.fuin.porelo.agent.api.SubagentLimit.MOST
                 + ", not "
-                + (sent instanceof String text ? "'" + text + "'" : sent);
+                + unread.get("subagents");
     }
 
     /**
@@ -496,8 +511,7 @@ public record StartRequest(
      * Says why a start that draws its key from a stock is wrong use.
      *
      * @return The refusal, or {@code null}.
-     * @throws BadRequest Naming {@code certifiedAhead} or {@code callerKey} for one that cannot be
-     *     read.
+     * @throws BadRequest Naming {@code callerKey} for one no listing could give back as given.
      */
     public @Nullable String certifiedAheadRefusal() {
         final @Nullable String purpose = certifiedAheadGiven();
@@ -513,20 +527,18 @@ public record StartRequest(
      * Returns the short spelling as given, an empty one kept for the shared check to refuse.
      *
      * @return It, or {@code null} when none was given.
-     * @throws BadRequest Naming {@code short} for one that is no string.
      */
     public @Nullable String shortGiven() {
-        return judged(unread, "short", short_);
+        return short_;
     }
 
     /**
      * Returns the purpose a start draws its key for from the project's stock.
      *
      * @return It, or {@code null} when none was given.
-     * @throws BadRequest Naming {@code certifiedAhead} for one that is no text.
      */
     public @Nullable String certifiedAheadGiven() {
-        return judged(unread, "certifiedAhead", certifiedAhead);
+        return certifiedAhead;
     }
 
     /**
@@ -536,7 +548,7 @@ public record StartRequest(
      * @throws BadRequest Naming {@code callerKey} for one no listing could give back as given.
      */
     public @Nullable String callerKeyGiven() {
-        final @Nullable String key = judged(unread, "callerKey", callerKey);
+        final @Nullable String key = callerKey;
         if (key != null && TaskLaunch.callerKeyRefusal(key) != null) {
             throw new BadRequest("callerKey");
         }
@@ -578,10 +590,9 @@ public record StartRequest(
      * Returns the task token's hours.
      *
      * @return They, or {@code null} when none were given.
-     * @throws BadRequest Naming {@code tokenHours} for a value that is no whole int.
      */
     public @Nullable Integer tokenHoursAsked() {
-        final @Nullable Long asked = judged(unread, "tokenHours", tokenHours);
+        final @Nullable Long asked = tokenHours;
         return asked == null ? null : asked.intValue();
     }
 
@@ -589,10 +600,9 @@ public record StartRequest(
      * Returns the agent's turns.
      *
      * @return They, or {@code null} when none were given.
-     * @throws BadRequest Naming {@code maxTurns} for a value that is no whole int.
      */
     public @Nullable Integer maxTurnsAsked() {
-        final @Nullable Long asked = judged(unread, "maxTurns", maxTurns);
+        final @Nullable Long asked = maxTurns;
         return asked == null ? null : asked.intValue();
     }
 
@@ -619,10 +629,9 @@ public record StartRequest(
      * Returns the files the task is given.
      *
      * @return File name to text, in the order sent; empty when none are given.
-     * @throws BadRequest Naming {@code given} for anything but a map of strings to strings.
      */
     public Map<String, String> givenFiles() {
-        final @Nullable Map<String, String> files = judged(unread, "given", given);
+        final @Nullable Map<String, String> files = given;
         return files == null ? Map.of() : files;
     }
 
@@ -630,26 +639,24 @@ public record StartRequest(
      * Returns the name of the file the task hands back.
      *
      * @return It, or {@code null} when none was given.
-     * @throws BadRequest Naming {@code result} for one that is no string.
      */
     public @Nullable String resultName() {
-        return judged(unread, "result", result);
+        return result;
     }
 
     /**
      * Returns the reasoning effort.
      *
      * @return It, or {@code null} when none was given.
-     * @throws BadRequest Naming {@code effort} for one that is no string.
      */
     public @Nullable String effortAsked() {
-        return judged(unread, "effort", effort);
+        return effort;
     }
 
     /**
      * Returns the prompt.
      *
-     * @return It, or {@code null} when none, an empty one or no string was given.
+     * @return It, or {@code null} when none or an empty one was given.
      */
     public @Nullable String promptGiven() {
         return StartFields.orNull(prompt);

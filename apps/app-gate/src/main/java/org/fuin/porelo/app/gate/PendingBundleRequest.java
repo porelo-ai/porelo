@@ -7,11 +7,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code PendingBundle} asks.
  *
- * @param project The project's name; "" when the call named none.
- * @param upstream The upstream, or {@code null} when the call sent no string.
- * @param repository The repository, or {@code null} when the call sent no string.
- * @param name The pending push; "" when the call sent no string.
- * @param branch No longer used: the bundle leaves out what any branch in the mirror holds.
+ * @param project The project's name.
+ * @param upstream The upstream, or {@code null} when the call sent none.
+ * @param repository The repository, or {@code null} when the call sent none.
+ * @param name The pending push.
+ * @param branch Read and not used: the bundle leaves out what any branch in the mirror holds.
  */
 public record PendingBundleRequest(
         String project,
@@ -22,7 +22,7 @@ public record PendingBundleRequest(
         implements GateNaming {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call, refusing a field that is missing or of another type.
      *
      * @param fields What the call carried.
      * @return The request.

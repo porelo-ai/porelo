@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code AgentSignInStart} asks.
  *
- * @param agent The agent, as Agents names it; "" when the call named none.
+ * @param agent The agent, as Agents names it.
  * @param force Whether to sign in although this machine's agent directory holds a sign-in.
  * @param remote Whether the person reaches this machine from another one.
  */
@@ -18,7 +18,7 @@ public record AgentSignInStartRequest(
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a force or remote that is not a boolean reads as {@code null}.
+     * @return The request.
      */
     public static AgentSignInStartRequest from(final Map<String, Object> fields) {
         return new AgentSignInStartRequest(

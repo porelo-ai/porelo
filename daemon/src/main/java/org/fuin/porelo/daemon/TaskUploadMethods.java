@@ -20,7 +20,6 @@ final class TaskUploadMethods {
     static void handleHandIn(
             PoreloContext context,
             org.fuin.porelo.app.task.HandInRequest request,
-            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -28,7 +27,6 @@ final class TaskUploadMethods {
         // is several calls, and a client on another machine carries bytes, never a
         // path. It reaches the task only whole.
         final String task = runningTask(context, request.task());
-        malformed.raise();
         final byte[] part = request.decoded();
         try {
             final org.fuin.porelo.app.model.HandIns.Progress progress =
@@ -130,13 +128,11 @@ final class TaskUploadMethods {
 
     /** Registers this part's methods. */
     static void register(VarlinkServer server, PoreloContext context) {
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 TaskRequests.HAND_IN,
-                org.fuin.porelo.app.task.HandInRequest::malformed,
                 Allowed.OWNER,
-                (caller, request, malformed, replies) ->
-                        handleHandIn(context, request, malformed, replies));
+                (caller, request, replies) -> handleHandIn(context, request, replies));
 
         TypedMethods.register(
                 server,

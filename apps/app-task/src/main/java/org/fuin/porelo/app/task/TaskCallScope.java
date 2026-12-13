@@ -1,13 +1,13 @@
 package org.fuin.porelo.app.task;
 
 import java.util.Map;
-import org.fuin.porelo.app.base.RequestFields;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What a call on a task's socket names of its reach - the task, the project and the gate push it
- * reads - read once, leniently, before any other field of the call is judged: a value of another
- * type reads as none, as the method's own record reads it.
+ * reads - read once, before any other field of the call is judged. A value of another type reads as
+ * none here, which no rule holds to the caller's own; the method's own record refuses it before the
+ * method runs, and a rule that reads the gate at a place has the record read first.
  *
  * <p>Only these top-level fields named {@code task} and {@code project} are held to the caller's
  * own; a task or project named under another name or inside another field is not, and a method
@@ -40,13 +40,18 @@ public record TaskCallScope(
      */
     public static TaskCallScope from(final Map<String, Object> fields) {
         return new TaskCallScope(
-                RequestFields.text(fields, "task"),
-                RequestFields.text(fields, "project"),
-                RequestFields.text(fields, "name"),
-                RequestFields.text(fields, "against"),
-                RequestFields.text(fields, "commit"),
-                RequestFields.optionalText(fields, "repository"),
-                RequestFields.optionalText(fields, "upstream"),
-                RequestFields.text(fields, "checkout"));
+                named(fields, "task"),
+                named(fields, "project"),
+                named(fields, "name"),
+                named(fields, "against"),
+                named(fields, "commit"),
+                fields.get("repository") instanceof String repository ? repository : null,
+                fields.get("upstream") instanceof String upstream ? upstream : null,
+                named(fields, "checkout"));
+    }
+
+    /** A scope field's text, "" when the call sent none or one of another type. */
+    private static String named(final Map<String, Object> fields, final String name) {
+        return fields.get(name) instanceof String text ? text : "";
     }
 }

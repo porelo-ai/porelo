@@ -93,6 +93,7 @@ class CredentialDeclareMethodsTest {
 
     @Test
     void aMissingServiceOrANullValueIsRefusedByNameNeverReadAsTheWordNull() {
+        // A fault inside a nested field names the outer field, as every nested field.
         final Map<String, Object> noService = proposal();
         noService.put("exception", Map.of("functions", List.of("push")));
         final VarlinkException missing =
@@ -102,7 +103,7 @@ class CredentialDeclareMethodsTest {
                                 TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, noService)
                                         .credential());
         assertThat(missing.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-        assertThat(missing.getParameters()).containsEntry("parameter", "exception.service");
+        assertThat(missing.getParameters()).containsEntry("parameter", "exception");
 
         final Map<String, Object> nullValue = proposal();
         final Map<String, Object> named = new LinkedHashMap<>();
@@ -115,7 +116,7 @@ class CredentialDeclareMethodsTest {
                                 TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, nullValue)
                                         .credential());
         assertThat(nulled.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-        assertThat(nulled.getParameters()).containsEntry("parameter", "parameters.header");
+        assertThat(nulled.getParameters()).containsEntry("parameter", "parameters");
 
         final Map<String, Object> noAdapter = proposal();
         noAdapter.put("instance", Map.of("address", "https://forge.example/"));
@@ -128,7 +129,7 @@ class CredentialDeclareMethodsTest {
                                                                 noAdapter)
                                                         .credential())
                                 .getParameters())
-                .containsEntry("parameter", "instance.adapter");
+                .containsEntry("parameter", "instance");
     }
 
     private static Map<String, Object> need(final String address) {

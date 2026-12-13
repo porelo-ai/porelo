@@ -24,26 +24,22 @@ final class CommitSignatureMethods {
     private CommitSignatureMethods() {}
 
     static void register(final VarlinkServer server) {
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 GateRequests.VERIFY_COMMIT_SIGNATURE,
-                VerifyCommitSignatureRequest::malformed,
                 Allowed.OWNER,
-                (caller, request, malformed, replies) -> replies.last(verify(request, malformed)));
+                (caller, request, replies) -> replies.last(verify(request)));
     }
 
     /**
      * Judges the commit the call carries.
      *
      * @param request The commit, base64 or base64url, and the allowed signers.
-     * @param malformed The call's first field of a wrong type, raised once the commit is judged.
      * @return The signing key's fingerprint and its principal.
      */
-    static Map<String, Object> verify(
-            final VerifyCommitSignatureRequest request, final TypedMethods.Malformed malformed) {
+    static Map<String, Object> verify(final VerifyCommitSignatureRequest request) {
         // The commit is judged whole, its size and encoding too, before the signers are.
         final byte[] commit = commit(request.commit());
-        malformed.raise();
         final List<String> signers = signers(request.allowedSigners());
         try {
             final CommitSignatureCheck.Answer signed = CommitSignatureCheck.check(commit, signers);
@@ -87,8 +83,7 @@ final class CommitSignatureMethods {
     }
 
     /**
-     * The allowed-signers lines, read as a list of strings already, refusing one too long or not
-     * lines an allowed-signers file holds.
+     * The allowed-signers lines, refusing one too long or not lines an allowed-signers file holds.
      */
     private static List<String> signers(final List<String> lines) {
         if (lines.size() > CommitSignatureCheck.MOST_SIGNERS

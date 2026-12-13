@@ -7,7 +7,7 @@ import org.fuin.porelo.app.base.RequestFields;
  * What a call that names a task and nothing else asks: {@code Usage}, {@code Result}, {@code
  * RefreshTask}, {@code Stop}, {@code WorkHeld}, {@code Logs} and {@code HandIns}.
  *
- * @param task The task's container name; "" when the call named none or sent no string.
+ * @param task The task's container name.
  */
 public record TaskRequest(String task) {
 

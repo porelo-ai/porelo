@@ -7,9 +7,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code AllowSettings} asks.
  *
- * @param repository The repository, as text; "null" when the call named none.
- * @param hash The settings' hash as shown, as text; "null" when the call named none.
- * @param project The project, or {@code null} when none or no string was sent.
+ * @param repository The repository.
+ * @param hash The settings' hash as shown.
+ * @param project The project, or {@code null} when none was sent.
  */
 public record AllowSettingsRequest(String repository, String hash, @Nullable String project) {
 
@@ -20,10 +20,9 @@ public record AllowSettingsRequest(String repository, String hash, @Nullable Str
      * @return The request.
      */
     public static AllowSettingsRequest from(final Map<String, Object> fields) {
-        // Taken as text whatever was sent: a value that names nothing allows nothing.
         return new AllowSettingsRequest(
-                String.valueOf(fields.get("repository")),
-                String.valueOf(fields.get("hash")),
+                RequestFields.text(fields, "repository"),
+                RequestFields.text(fields, "hash"),
                 RequestFields.optionalText(fields, "project"));
     }
 

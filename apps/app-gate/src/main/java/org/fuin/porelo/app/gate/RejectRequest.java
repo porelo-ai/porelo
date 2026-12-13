@@ -7,10 +7,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Reject} asks.
  *
- * @param project The project's name; "" when the call named none.
- * @param upstream The upstream, or {@code null} when the call sent no string.
- * @param repository The repository, or {@code null} when the call sent no string.
- * @param name The pending push; "" when the call sent no string.
+ * @param project The project's name.
+ * @param upstream The upstream, or {@code null} when the call sent none.
+ * @param repository The repository, or {@code null} when the call sent none.
+ * @param name The pending push.
  * @param reason The person's words, or {@code null} when the call sent none, empty ones or no
  *     string.
  * @param force Whether to discard work the upstream holds, or {@code null} when the call sent no
@@ -26,7 +26,7 @@ public record RejectRequest(
         implements GateNaming {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call, refusing a field that is missing or of another type.
      *
      * @param fields What the call carried.
      * @return The request.

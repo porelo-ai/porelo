@@ -45,7 +45,7 @@ public sealed interface StartAsks permits StartRequest, CanStartRequest {
      *
      * @return Each member named or absent, with its choice of workspace.
      * @throws BadRequest Naming {@code role}, {@code reads} or {@code writeAs}, which the contract
-     *     no longer has, or a member of the wrong shape.
+     *     no longer has, or landed work a launch cannot read.
      */
     TaskParts.Asked parts();
 
@@ -53,7 +53,7 @@ public sealed interface StartAsks permits StartRequest, CanStartRequest {
      * Returns the place the call names.
      *
      * @return It, or {@code null} when the call named none.
-     * @throws BadRequest Naming {@code place} for one of another shape.
+     * @throws BadRequest Naming {@code place} for one that sets none or several of its fields.
      */
     @Nullable StartPlace placeAsked();
 
@@ -67,7 +67,7 @@ public sealed interface StartAsks permits StartRequest, CanStartRequest {
     /**
      * Returns the clearance the call asks for.
      *
-     * @return It, or {@code null} when it sent none or no string.
+     * @return It, or {@code null} when it sent none.
      */
     @Nullable String clearanceAsked();
 
@@ -75,14 +75,13 @@ public sealed interface StartAsks permits StartRequest, CanStartRequest {
      * Returns the values the call hands in, as the project reads them.
      *
      * @return Each value with its origin; empty when the call names none.
-     * @throws BadRequest Naming {@code parameters} for a value whose values are not all strings.
      */
     Map<String, Parameters.Given> values();
 
     /**
      * Returns the branch the call names.
      *
-     * @return It, or {@code null} when it sent none, an empty one or no string.
+     * @return It, or {@code null} when it sent none or an empty one.
      */
     @Nullable String branchAsked();
 }

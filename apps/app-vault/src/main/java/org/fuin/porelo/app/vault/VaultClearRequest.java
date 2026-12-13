@@ -19,11 +19,11 @@ public record VaultClearRequest(
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a dryRun or force that is not a boolean reads as {@code null}.
+     * @return The request.
      */
     public static VaultClearRequest from(final Map<String, Object> fields) {
         return new VaultClearRequest(
-                RequestFields.textIfSent(fields, "vault"),
+                RequestFields.optionalText(fields, "vault"),
                 RequestFields.optionalFlag(fields, "dryRun"),
                 RequestFields.optionalFlag(fields, "force"));
     }

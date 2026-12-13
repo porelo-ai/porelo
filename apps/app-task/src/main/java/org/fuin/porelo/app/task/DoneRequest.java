@@ -8,56 +8,36 @@ import org.fuin.porelo.app.base.TaskDone;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a call of {@code Done} asks, read leniently: whether it is malformed is judged only after
- * the caller is known to be the task, by {@link #malformed}.
+ * What a call of {@code Done} asks.
  *
- * @param task The task declaring; "" when the call sent no string.
- * @param outcome How it ended, or {@code null} when the call sent none or another value.
- * @param why Why, or {@code null} when the call sent none or no string.
+ * @param task The task declaring.
+ * @param outcome How it ended, or {@code null} when the call sent none.
+ * @param why Why, or {@code null} when the call sent none.
  */
 public record DoneRequest(String task, TaskDone.@Nullable Outcome outcome, @Nullable String why) {
 
     private static final Set<String> FIELDS = Set.of("task", "outcome", "why");
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call.
      *
      * @param fields What the call carried.
      * @return The request.
+     * @throws BadRequest Naming a field Done does not take, then the first field that is missing or
+     *     of another type, or an outcome that is neither DONE nor BLOCKED.
      */
     public static DoneRequest from(final Map<String, Object> fields) {
-        final TaskDone.Outcome outcome =
-                switch (RequestFields.text(fields, "outcome")) {
-                    case "DONE" -> TaskDone.Outcome.DONE;
-                    case "BLOCKED" -> TaskDone.Outcome.BLOCKED;
-                    default -> null;
-                };
+        RequestFields.onlyKnown(fields, FIELDS);
+        final String task = RequestFields.text(fields, "task");
+        final String outcome =
+                RequestFields.optionalOneOf(
+                        fields,
+                        "outcome",
+                        Set.of(TaskDone.Outcome.DONE.name(), TaskDone.Outcome.BLOCKED.name()));
         return new DoneRequest(
-                RequestFields.text(fields, "task"),
-                outcome,
+                task,
+                outcome == null ? null : TaskDone.Outcome.valueOf(outcome),
                 RequestFields.optionalText(fields, "why"));
-    }
-
-    /**
-     * Names the call's first malformed field: one Done does not take, in the order sent, then an
-     * outcome that is neither DONE nor BLOCKED, then a why that is no string.
-     *
-     * @param fields What the call carried.
-     * @return The refusal, or {@code null} for a call that is well formed.
-     */
-    public static @Nullable BadRequest malformed(final Map<String, Object> fields) {
-        for (final String name : fields.keySet()) {
-            if (!FIELDS.contains(name)) {
-                return new BadRequest(name);
-            }
-        }
-        if (fields.get("outcome") != null && from(fields).outcome() == null) {
-            return new BadRequest("outcome");
-        }
-        if (fields.get("why") != null && !(fields.get("why") instanceof String)) {
-            return new BadRequest("why");
-        }
-        return null;
     }
 
     /**

@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
+import org.fuin.porelo.app.base.RequestFields;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,28 +17,26 @@ import org.jspecify.annotations.Nullable;
 public record RecordsFrom(Instant asOf, String startedAt, String task) {
 
     /**
-     * Reads the position a call carries in a field.
+     * Reads a position a call may carry.
      *
      * @param fields What the call carried.
-     * @param name The field that holds it.
-     * @return It, or {@code null} for a first page.
+     * @param name The field it is carried in.
+     * @return The position, or {@code null} when the call sent none.
      * @throws BadRequest Naming the field for one that is no position.
      */
     public static @Nullable RecordsFrom read(final Map<String, Object> fields, final String name) {
-        final Object given = fields.get(name);
-        if (given == null) {
-            return null;
-        }
-        if (!(given instanceof Map<?, ?> position)
-                || !(position.get("asOf") instanceof String asOf)
-                || !(position.get("startedAt") instanceof String startedAt)
-                || !(position.get("task") instanceof String task)) {
-            throw new BadRequest(name);
-        }
+        return RequestFields.optionalObject(fields, name, RecordsFrom::of);
+    }
+
+    private static RecordsFrom of(final Map<String, Object> position) {
+        final String asOf = RequestFields.text(position, "asOf");
         try {
-            return new RecordsFrom(Instant.parse(asOf), startedAt, task);
+            return new RecordsFrom(
+                    Instant.parse(asOf),
+                    RequestFields.text(position, "startedAt"),
+                    RequestFields.text(position, "task"));
         } catch (DateTimeParseException ex) {
-            throw new BadRequest(name);
+            throw new BadRequest("asOf");
         }
     }
 }

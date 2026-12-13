@@ -1,10 +1,12 @@
 package org.fuin.porelo.daemon;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -35,7 +37,13 @@ class NoAgentStartTest {
                 "waitForSignIn"
             })
     void anythingOnlyAnAgentUsesIsRefused(final String name) {
-        final Object value = "waitForSignIn".equals(name) ? (Object) Boolean.TRUE : "x";
+        // Each sent as the contract types it, so the refusal is the start's, not the read's.
+        final Object value =
+                switch (name) {
+                    case "waitForSignIn" -> Boolean.TRUE;
+                    case "subagents" -> 2L;
+                    default -> "x";
+                };
 
         assertThat(StartCalls.noAgentRefused(start(name, value)))
                 .as("noAgent beside %s", name)
@@ -65,7 +73,12 @@ class NoAgentStartTest {
         assertThat(StartCalls.noAgentRefused(Map.of("agent", "some-agent")))
                 .as("a start with an agent")
                 .isNull();
-        assertThat(StartCalls.noAgentRefused(Map.of("noAgent", "yes")))
-                .isEqualTo("noAgent takes true or false");
+        assertThatThrownBy(() -> StartCalls.noAgentRefused(Map.of("noAgent", "yes")))
+                .as("a noAgent that is no flag")
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        refused ->
+                                assertThat(refused.getParameters())
+                                        .isEqualTo(Map.of("parameter", "noAgent")));
     }
 }

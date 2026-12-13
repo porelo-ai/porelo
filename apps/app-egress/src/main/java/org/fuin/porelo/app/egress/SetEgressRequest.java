@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code SetEgress} asks.
  *
- * @param project The project, by name; "" when the call named none.
+ * @param project The project, by name.
  * @param repository Which of its repositories the change is asked for, or {@code null} for the
  *     project's own.
  * @param addSets Sets to declare, or {@code null} for none.
@@ -30,8 +30,7 @@ public record SetEgressRequest(
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a list that is no list reads as not sent, a dryRun that is no boolean as
-     *     not sent.
+     * @return The request.
      */
     public static SetEgressRequest from(final Map<String, Object> fields) {
         return new SetEgressRequest(

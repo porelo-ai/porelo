@@ -102,13 +102,21 @@ class EventRequestsPinTest {
     }
 
     @Test
-    void eventsWithSinceAsANumberAnswersEveryEvent() throws Exception {
+    void eventsWithSinceAsANumberIsRefusedNamingIt() throws Exception {
         twoEvents();
         serving(
                 client ->
-                        assertThat(details(events(client, Map.of("since", 4_102_444_800L))))
-                                .as("a number is read as no since at all")
-                                .containsExactly("first", "second"));
+                        assertThatThrownBy(() -> events(client, Map.of("since", 4_102_444_800L)))
+                                .as("a number is no instant, nor a call for every event")
+                                .isInstanceOfSatisfying(
+                                        VarlinkException.class,
+                                        refused -> {
+                                            assertThat(refused.getErrorName())
+                                                    .isEqualTo(
+                                                            "org.varlink.service.InvalidParameter");
+                                            assertThat(refused.getParameters())
+                                                    .isEqualTo(Map.of("parameter", "since"));
+                                        }));
     }
 
     @Test

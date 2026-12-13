@@ -59,8 +59,8 @@ class ParameterReadsTest {
                 .contains(
                         "text",
                         "optionalText",
-                        "textOrNothing",
-                        "textIfSent",
+                        "optionalOneOf",
+                        "gone",
                         "absent",
                         "empty",
                         "address",
@@ -68,12 +68,18 @@ class ParameterReadsTest {
                         "optionalFlag",
                         "number",
                         "optionalNumber",
+                        "wholeInt",
                         "optionalInt",
                         "strings",
                         "optionalStrings",
+                        "optionalTexts",
+                        "object",
+                        "optionalObject",
+                        "objects",
+                        "optionalObjects",
                         "intParameter",
                         "longParameter")
-                .doesNotContain("onlyKnown", "whole", "wholeInt");
+                .doesNotContain("onlyKnown", "whole");
     }
 
     @Test

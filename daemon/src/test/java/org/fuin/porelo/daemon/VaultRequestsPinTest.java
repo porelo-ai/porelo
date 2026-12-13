@@ -172,64 +172,94 @@ class VaultRequestsPinTest {
     }
 
     @Test
-    void theStreamingMethodsRefuseACallThatIsNoStreamWhateverItCarries() throws Exception {
+    void theStreamingMethodsRefuseAWellFormedCallThatIsNoStreamAndAMalformedOneFirst()
+            throws Exception {
         shutVault();
         serving(
                 client -> {
-                    for (final String method : List.of("Authorizations", "Authorize")) {
-                        final Map<String, Object> refused = error(".StreamRequired", Map.of());
-                        refused.put("parameters", Map.of("method", method));
-                        assertThat(answer(client, method, Map.of())).isEqualTo(refused);
-                        assertThat(answer(client, method, fields("name", 5)))
-                                .as("%s with a name that is no string", method)
-                                .isEqualTo(refused);
-                    }
+                    final Map<String, Object> refused = error(".StreamRequired", Map.of());
+                    refused.put("parameters", Map.of("method", "Authorizations"));
+                    assertThat(answer(client, "Authorizations", Map.of())).isEqualTo(refused);
+                    assertThat(answer(client, "Authorizations", fields("name", 5)))
+                            .as("a field the method does not take")
+                            .isEqualTo(refused);
+
+                    final Map<String, Object> notStreamed = error(".StreamRequired", Map.of());
+                    notStreamed.put("parameters", Map.of("method", "Authorize"));
+                    assertThat(answer(client, "Authorize", fields("name", "forge")))
+                            .isEqualTo(notStreamed);
+                    // The call is read before it is judged as a stream.
+                    assertThat(answer(client, "Authorize", Map.of())).isEqualTo(invalid("name"));
+                    assertThat(answer(client, "Authorize", fields("name", 5)))
+                            .isEqualTo(invalid("name"));
                 });
     }
 
     // --- the host vault's share
 
     @Test
-    void aHostVaultShareCallNamingNoVaultOrANumberIsAnsweredAsAnotherVault() throws Exception {
+    void aHostVaultShareCallNamingNoVaultOrANumberIsRefusedAndAnotherVaultIsAnswered()
+            throws Exception {
         shutVault();
         serving(
                 client -> {
-                    for (final Map<String, Object> call :
+                    for (final String method :
                             List.of(
-                                    Map.<String, Object>of(),
-                                    fields("vault", 5),
-                                    fields("vault", dir.resolve("elsewhere").toString()))) {
-                        assertThat(answer(client, "HostVaultShare", call))
-                                .as("HostVaultShare %s", call)
-                                .isEqualTo(Map.of("open", false));
-                        assertThat(answer(client, "ForgetHostVaultShare", call))
-                                .as("ForgetHostVaultShare %s", call)
-                                .isEqualTo(Map.of("wasHeld", false));
+                                    "HostVaultShare",
+                                    "ForgetHostVaultShare",
+                                    "ReadHostVaultShare")) {
+                        assertThat(answer(client, method, Map.of()))
+                                .as("%s naming no vault", method)
+                                .isEqualTo(invalid("vault"));
+                        assertThat(answer(client, method, fields("vault", 5)))
+                                .as("%s naming a number", method)
+                                .isEqualTo(invalid("vault"));
                     }
+                    final Map<String, Object> elsewhere =
+                            fields("vault", dir.resolve("elsewhere").toString());
+                    assertThat(answer(client, "HostVaultShare", elsewhere))
+                            .isEqualTo(Map.of("open", false));
+                    assertThat(answer(client, "ForgetHostVaultShare", elsewhere))
+                            .isEqualTo(Map.of("wasHeld", false));
                     final Map<String, Object> other =
                             answer(
                                     client,
                                     "ReadHostVaultShare",
-                                    fields("vault", dir.resolve("elsewhere").toString()));
+                                    fields(
+                                            "vault",
+                                            dir.resolve("elsewhere").toString(),
+                                            "share",
+                                            "s"));
                     assertThat(other)
                             .containsEntry("error", PoreloDaemon.INTERFACE + ".Failed")
                             .extractingByKey("parameters")
                             .asString()
                             .contains("porelod owns a different vault");
-                    assertThat(answer(client, "ReadHostVaultShare", fields("vault", 5)))
-                            .isEqualTo(other);
-                    assertThat(answer(client, "ReadHostVaultShare", Map.of())).isEqualTo(other);
                 });
     }
 
     @Test
-    void aKeepWithoutItsFieldsOrWithNumbersIsAnsweredAlike() throws Exception {
+    void aKeepWithoutItsFieldsOrWithNumbersIsRefusedAndAnEmptyVaultIsAnotherVault()
+            throws Exception {
         shutVault();
         serving(
                 client -> {
-                    final Map<String, Object> none = answer(client, "KeepHostVaultShare", Map.of());
-                    assertThat(none)
-                            .as("a keep naming no vault names another vault than the daemon's")
+                    assertThat(answer(client, "KeepHostVaultShare", Map.of()))
+                            .isEqualTo(invalid("vault"));
+                    assertThat(answer(client, "KeepHostVaultShare", fields("vault", 5, "share", 5)))
+                            .isEqualTo(invalid("vault"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "KeepHostVaultShare",
+                                            fields("vault", "", "share", 5)))
+                            .isEqualTo(invalid("share"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "KeepHostVaultShare",
+                                            fields("vault", "", "share", "")))
+                            .as("an empty vault names another vault than the daemon's")
                             .isEqualTo(
                                     error(
                                             ".Failed",
@@ -237,14 +267,6 @@ class VaultRequestsPinTest {
                                                     "message",
                                                     "porelod owns a different vault; run it with"
                                                             + " the same PORELO_VAULT setting")));
-                    assertThat(answer(client, "KeepHostVaultShare", fields("vault", 5, "share", 5)))
-                            .isEqualTo(none);
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "KeepHostVaultShare",
-                                            fields("vault", "", "share", "")))
-                            .isEqualTo(none);
                 });
     }
 
@@ -269,8 +291,8 @@ class VaultRequestsPinTest {
                                             client,
                                             "HostIdentityKeep",
                                             fields("host", "build-1", "replace", "yes")))
-                            .as("a shut vault is said before the identity is looked at")
-                            .isEqualTo(error(".VaultLocked", Map.of()));
+                            .as("a missing identity is refused as the call is read")
+                            .isEqualTo(invalid("identity"));
                 });
     }
 
@@ -286,13 +308,10 @@ class VaultRequestsPinTest {
                                     fields("host", "build-1", "identity", "x", "replace", "yes"),
                                     fields("host", "build-1", "identity", List.of(), "replace", 1),
                                     fields("host", "build-1", "identity", Map.of()))) {
+                        // A fault inside the identity names the identity, as every nested field.
                         assertThat(answer(client, "HostIdentityKeep", call))
                                 .as("HostIdentityKeep %s", call)
-                                .isEqualTo(
-                                        invalid(
-                                                call.get("identity") instanceof Map<?, ?>
-                                                        ? "identity.host"
-                                                        : "identity"));
+                                .isEqualTo(invalid("identity"));
                     }
                     assertThat(answer(client, "HostIdentityRead", fields("host", "build-1")))
                             .isEqualTo(error(".HostIdentityUnknown", Map.of("host", "build-1")));
@@ -302,8 +321,7 @@ class VaultRequestsPinTest {
     // --- vault clearing
 
     @Test
-    void aClearNamingAnotherVaultOrANumberIsRefusedAlikeAndADryRunChangesNothing()
-            throws Exception {
+    void aClearNamingAnotherVaultOrANumberIsRefusedAndADryRunChangesNothing() throws Exception {
         openVault(Map.of("forge", VaultEntry.of("marker-value-2")));
         serving(
                 client -> {
@@ -318,18 +336,17 @@ class VaultRequestsPinTest {
                                             true));
                     assertThat(other).containsEntry("error", PoreloDaemon.INTERFACE + ".Failed");
                     assertThat(answer(client, "VaultClear", fields("vault", 5, "dryRun", true)))
-                            .as("a vault that is no string is a vault named \"\", not none")
-                            .isEqualTo(other);
+                            .as("a vault that is no string is refused, never read as none")
+                            .isEqualTo(invalid("vault"));
 
                     final Map<String, Object> dry =
                             answer(client, "VaultClear", fields("dryRun", true));
                     assertThat(dry).doesNotContainKey("error");
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "VaultClear",
-                                            fields("dryRun", true, "force", "yes", "x", 1)))
+                    assertThat(answer(client, "VaultClear", fields("dryRun", true, "x", 1)))
+                            .as("a field the method does not take")
                             .isEqualTo(dry);
+                    assertThat(answer(client, "VaultClear", fields("dryRun", true, "force", "yes")))
+                            .isEqualTo(invalid("force"));
                     assertThat(
                                     answer(
                                             client,
@@ -348,27 +365,28 @@ class VaultRequestsPinTest {
     // --- importing, sealing and receiving
 
     @Test
-    void anImportReadsANumberOrABlankAgentAsNoneAndANumberProviderAsNone() throws Exception {
+    void anImportReadsABlankAgentAsNoneAndRefusesAFieldThatIsNoString() throws Exception {
         shutVault();
         serving(
                 client -> {
                     final Map<String, Object> none = answer(client, "ImportCredential", Map.of());
                     assertThat(none).doesNotContainKey("error");
-                    for (final Map<String, Object> call :
-                            List.of(
-                                    fields("agent", 5),
-                                    fields("agent", " ", "configDirectory", ""),
-                                    fields("configDirectory", 5),
-                                    fields("provider", 5))) {
-                        assertThat(answer(client, "ImportCredential", call))
-                                .as("ImportCredential %s", call)
-                                .isEqualTo(none);
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "ImportCredential",
+                                            fields("agent", " ", "configDirectory", "")))
+                            .isEqualTo(none);
+                    for (final String field : List.of("agent", "configDirectory", "provider")) {
+                        assertThat(answer(client, "ImportCredential", fields(field, 5)))
+                                .as("ImportCredential %s as a number", field)
+                                .isEqualTo(invalid(field));
                     }
                 });
     }
 
     @Test
-    void aSealReadsAFieldOfAnotherTypeAsLeftOut() throws Exception {
+    void aSealRefusesAFieldOfAnotherType() throws Exception {
         shutVault();
         serving(
                 client -> {
@@ -376,9 +394,9 @@ class VaultRequestsPinTest {
                             .isEqualTo(
                                     sealed("VAULT_LOCKED", "a", "the vault is not unlocked here"));
                     assertThat(answer(client, "SealCredential", fields("name", 5, "key", 5)))
-                            .as("a name that is no string is the name \"\"")
-                            .isEqualTo(
-                                    sealed("VAULT_LOCKED", "", "the vault is not unlocked here"));
+                            .isEqualTo(invalid("key"));
+                    assertThat(answer(client, "SealCredential", fields("name", 5, "key", "k")))
+                            .isEqualTo(invalid("name"));
                     assertThat(
                                     answer(
                                             client,
@@ -392,9 +410,8 @@ class VaultRequestsPinTest {
                                                     5,
                                                     "provider",
                                                     5)))
-                            .as("an agent or provider that is no string asks for no sign-in")
-                            .isEqualTo(
-                                    sealed("VAULT_LOCKED", "a", "the vault is not unlocked here"));
+                            .as("an agent that is no string is refused, never read as none")
+                            .isEqualTo(invalid("agent"));
                     assertThat(
                                     answer(
                                             client,
@@ -442,7 +459,7 @@ class VaultRequestsPinTest {
     }
 
     @Test
-    void aReceiveReadsAFieldOfAnotherTypeAsLeftOut() throws Exception {
+    void aReceiveRefusesAFieldMissingOrOfAnotherType() throws Exception {
         shutVault();
         serving(
                 client -> {
@@ -460,7 +477,8 @@ class VaultRequestsPinTest {
                                                     "sealed", "s", "name", "a", "kind", "k",
                                                     "replace", true)))
                             .isEqualTo(locked);
-                    assertThat(answer(client, "ReceiveCredential", Map.of())).isEqualTo(locked);
+                    assertThat(answer(client, "ReceiveCredential", Map.of()))
+                            .isEqualTo(invalid("sealed"));
                     assertThat(
                                     answer(
                                             client,
@@ -468,7 +486,7 @@ class VaultRequestsPinTest {
                                             fields(
                                                     "sealed", 5, "name", 5, "kind", 5, "replace",
                                                     "yes")))
-                            .isEqualTo(locked);
+                            .isEqualTo(invalid("sealed"));
                 });
         context.forgetTyped();
         openVault(Map.of());
@@ -493,20 +511,25 @@ class VaultRequestsPinTest {
                                             client,
                                             "ReceiveCredential",
                                             fields(
-                                                    "sealed", 5, "name", "a", "kind", List.of(),
-                                                    "replace", "true")))
-                            .isEqualTo(noReceiver);
+                                                    "sealed", "s", "name", "a", "kind", List.of(),
+                                                    "replace", false)))
+                            .isEqualTo(invalid("kind"));
                 });
     }
 
     // --- keyslots
 
     @Test
-    void theKeyslotVerbsReadANumberAsTheEmptyText() throws Exception {
+    void theKeyslotVerbsRefuseAFieldMissingOrOfAnotherTypeAndAnswerAnEmptyOneAsBefore()
+            throws Exception {
         shutVault();
         serving(
                 client -> {
-                    final Map<String, Object> enroll = answer(client, "EnrollDevice", Map.of());
+                    final Map<String, Object> enroll =
+                            answer(
+                                    client,
+                                    "EnrollDevice",
+                                    fields("name", "", "share", "", "storage", ""));
                     assertThat(enroll)
                             .as("an enrollment where no vault exists")
                             .isEqualTo(
@@ -515,19 +538,15 @@ class VaultRequestsPinTest {
                                             "VAULT_WITHOUT_KEYSLOTS",
                                             "detail",
                                             NO_VAULT_YET));
+                    assertThat(answer(client, "EnrollDevice", Map.of())).isEqualTo(invalid("name"));
                     assertThat(
                                     answer(
                                             client,
                                             "EnrollDevice",
                                             fields("name", 5, "share", 5, "storage", 5)))
-                            .isEqualTo(enroll);
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "EnrollDevice",
-                                            fields("name", "", "share", "", "storage", "")))
-                            .isEqualTo(enroll);
-                    final Map<String, Object> revoke = answer(client, "RevokeKeyslot", Map.of());
+                            .isEqualTo(invalid("name"));
+                    final Map<String, Object> revoke =
+                            answer(client, "RevokeKeyslot", fields("id", ""));
                     assertThat(revoke)
                             .as("a revocation where no vault exists")
                             .isEqualTo(
@@ -538,9 +557,11 @@ class VaultRequestsPinTest {
                                             List.of(),
                                             "detail",
                                             NO_VAULT_YET));
-                    assertThat(answer(client, "RevokeKeyslot", fields("id", 5))).isEqualTo(revoke);
-                    assertThat(answer(client, "RevokeKeyslot", fields("id", ""))).isEqualTo(revoke);
-                    final Map<String, Object> unlock = answer(client, "UnlockWithShare", Map.of());
+                    assertThat(answer(client, "RevokeKeyslot", Map.of())).isEqualTo(invalid("id"));
+                    assertThat(answer(client, "RevokeKeyslot", fields("id", 5)))
+                            .isEqualTo(invalid("id"));
+                    final Map<String, Object> unlock =
+                            answer(client, "UnlockWithShare", fields("share", ""));
                     assertThat(unlock)
                             .as("an unlock where no vault exists")
                             .isEqualTo(
@@ -551,8 +572,10 @@ class VaultRequestsPinTest {
                                             "",
                                             "detail",
                                             NO_VAULT_YET));
+                    assertThat(answer(client, "UnlockWithShare", Map.of()))
+                            .isEqualTo(invalid("share"));
                     assertThat(answer(client, "UnlockWithShare", fields("share", 5)))
-                            .isEqualTo(unlock);
+                            .isEqualTo(invalid("share"));
                     assertThat(answer(client, "UnlockWithShare", fields("share", "", "minutes", 3)))
                             .isEqualTo(unlock);
                 });
@@ -576,15 +599,19 @@ class VaultRequestsPinTest {
                             answer(
                                     client,
                                     "UnlockWithShare",
-                                    fields("vault", dir.resolve("elsewhere").toString()));
+                                    fields(
+                                            "vault",
+                                            dir.resolve("elsewhere").toString(),
+                                            "share",
+                                            "s"));
                     assertThat(other)
                             .containsEntry("error", PoreloDaemon.INTERFACE + ".Failed")
                             .extractingByKey("parameters")
                             .asString()
                             .contains("porelod owns a different vault");
-                    assertThat(answer(client, "UnlockWithShare", fields("vault", 5)))
-                            .as("a vault that is no string is a vault named \"\", not none")
-                            .isEqualTo(other);
+                    assertThat(answer(client, "UnlockWithShare", fields("vault", 5, "share", "s")))
+                            .as("a vault that is no string is refused, never read as none")
+                            .isEqualTo(invalid("vault"));
                     assertThat(
                                     answer(
                                             client,
@@ -592,10 +619,12 @@ class VaultRequestsPinTest {
                                             fields(
                                                     "vault",
                                                     dir.resolve("elsewhere").toString(),
+                                                    "share",
+                                                    "s",
                                                     "minutes",
                                                     "3")))
-                            .as("another vault is said before minutes that are no number")
-                            .isEqualTo(other);
+                            .as("minutes that are no number are refused as the call is read")
+                            .isEqualTo(invalid("minutes"));
                 });
     }
 
@@ -623,7 +652,8 @@ class VaultRequestsPinTest {
     }
 
     @Test
-    void aDeclarationReadsAnOptionalFieldOfAnotherTypeAsLeftOut() throws Exception {
+    void aDeclarationRefusesAnOptionalFieldOfAnotherTypeAndReadsAnEmptyOneAsLeftOut()
+            throws Exception {
         shutVault();
         serving(
                 client -> {
@@ -635,14 +665,12 @@ class VaultRequestsPinTest {
                                             client,
                                             "CredentialDeclare",
                                             declaration(
-                                                    "source",
-                                                    5,
                                                     "account",
-                                                    5,
+                                                    "",
                                                     "location",
                                                     " ",
                                                     "fromFile",
-                                                    5,
+                                                    "",
                                                     "instance",
                                                     fields(
                                                             "adapter",
@@ -652,10 +680,14 @@ class VaultRequestsPinTest {
                                                             "path",
                                                             ""),
                                                     "holder",
-                                                    fields("kind", "person", "identity", ""),
-                                                    "parameters",
-                                                    "x")))
+                                                    fields("kind", "person", "identity", ""))))
                             .isEqualTo(plain);
+                    for (final String field :
+                            List.of("source", "account", "location", "fromFile", "parameters")) {
+                        assertThat(answer(client, "CredentialDeclare", declaration(field, 5)))
+                                .as("%s as a number", field)
+                                .isEqualTo(invalid(field));
+                    }
                     assertThat(
                                     answer(
                                             client,
@@ -681,7 +713,7 @@ class VaultRequestsPinTest {
                                             declaration(
                                                     "instance",
                                                     fields("address", "https://forge.example/"))))
-                            .isEqualTo(invalid("instance.adapter"));
+                            .isEqualTo(invalid("instance"));
                     assertThat(
                                     answer(
                                             client,
@@ -689,7 +721,7 @@ class VaultRequestsPinTest {
                                             declaration(
                                                     "instance",
                                                     fields("adapter", "example", "address", 5))))
-                            .isEqualTo(invalid("instance.address"));
+                            .isEqualTo(invalid("instance"));
                     assertThat(answer(client, "CredentialDeclare", declaration("holder", "person")))
                             .isEqualTo(invalid("holder"));
                     assertThat(
@@ -697,14 +729,14 @@ class VaultRequestsPinTest {
                                             client,
                                             "CredentialDeclare",
                                             declaration("holder", fields("kind", 5))))
-                            .isEqualTo(invalid("holder.kind"));
+                            .isEqualTo(invalid("holder"));
                     assertThat(
                                     answer(
                                             client,
                                             "CredentialDeclare",
                                             declaration(
                                                     "exception", fields("functions", List.of()))))
-                            .isEqualTo(invalid("exception.service"));
+                            .isEqualTo(invalid("exception"));
                     assertThat(
                                     answer(
                                             client,
@@ -716,13 +748,13 @@ class VaultRequestsPinTest {
                                                             "s",
                                                             "functions",
                                                             List.of("f", 5)))))
-                            .isEqualTo(invalid("exception.functions"));
+                            .isEqualTo(invalid("exception"));
                     assertThat(
                                     answer(
                                             client,
                                             "CredentialDeclare",
                                             declaration("parameters", fields("scope", 5))))
-                            .isEqualTo(invalid("parameters.scope"));
+                            .isEqualTo(invalid("parameters"));
                     final Map<String, Object> source =
                             error(
                                     ".Failed",
@@ -736,7 +768,18 @@ class VaultRequestsPinTest {
                                             client,
                                             "CredentialDeclare",
                                             fields("source", "nope", "holder", 5)))
-                            .as("the source is read first")
+                            .as("a malformed field is refused before the source is judged")
+                            .isEqualTo(invalid("instance"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "CredentialDeclare",
+                                            declaration(
+                                                    "source",
+                                                    "nope",
+                                                    "holder",
+                                                    fields("kind", "nobody"))))
+                            .as("the source is judged first")
                             .isEqualTo(source);
                     assertThat(
                                     answer(
@@ -750,7 +793,7 @@ class VaultRequestsPinTest {
                                                             "address",
                                                             "ftp://x/"),
                                                     "holder",
-                                                    5)))
+                                                    fields("kind", "nobody"))))
                             .as("an instance that does not hold is said before the holder")
                             .isEqualTo(
                                     error(
@@ -839,8 +882,9 @@ class VaultRequestsPinTest {
                             .isEqualTo(invalid("need"));
                     assertThat(answer(client, "CredentialCheck", fields("need", "x")))
                             .isEqualTo(invalid("need"));
+                    // A fault inside the need names the need, as every nested field.
                     assertThat(answer(client, "CredentialCheck", fields("need", Map.of())))
-                            .isEqualTo(invalid("holder"));
+                            .isEqualTo(invalid("need"));
                     assertThat(
                                     answer(
                                             client,
@@ -848,7 +892,7 @@ class VaultRequestsPinTest {
                                             fields(
                                                     "need",
                                                     fields("instance", 5, "holder", person))))
-                            .isEqualTo(invalid("instance"));
+                            .isEqualTo(invalid("need"));
                     assertThat(
                                     answer(
                                             client,
@@ -860,15 +904,17 @@ class VaultRequestsPinTest {
                                                             fields("adapter", 5),
                                                             "holder",
                                                             person))))
-                            .isEqualTo(invalid("instance.adapter"));
+                            .isEqualTo(invalid("need"));
                     assertThat(
                                     answer(
                                             client,
                                             "CredentialCheck",
                                             fields(
                                                     "need",
-                                                    fields("address", "-x", "holder", person))))
-                            .isEqualTo(invalid("address"));
+                                                    fields(
+                                                            "address", "-x", "service", "git",
+                                                            "holder", person))))
+                            .isEqualTo(invalid("need"));
                     assertThat(
                                     answer(
                                             client,
@@ -878,14 +924,25 @@ class VaultRequestsPinTest {
                                                     fields(
                                                             "address",
                                                             "https://forge.example/",
+                                                            "service",
+                                                            "git",
                                                             "holder",
                                                             fields("kind", 5)))))
-                            .isEqualTo(invalid("holder.kind"));
+                            .isEqualTo(invalid("need"));
                     assertThat(
                                     answer(
                                             client,
                                             "CredentialCheck",
                                             fields("need", fields("holder", person))))
+                            .as("a need without its service")
+                            .isEqualTo(invalid("need"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "CredentialCheck",
+                                            fields(
+                                                    "need",
+                                                    fields("service", "git", "holder", person))))
                             .isEqualTo(
                                     error(
                                             ".Failed",
@@ -902,6 +959,8 @@ class VaultRequestsPinTest {
                                                     fields(
                                                             "address",
                                                             "https://forge.example/",
+                                                            "service",
+                                                            "git",
                                                             "holder",
                                                             fields("kind", "nobody")))))
                             .isEqualTo(
@@ -915,7 +974,7 @@ class VaultRequestsPinTest {
     }
 
     @Test
-    void aCheckReadsAnOptionalFieldOfAnotherTypeAsLeftOut() throws Exception {
+    void aCheckReadsAnEmptyOptionalFieldAsLeftOutAndRefusesOneOfAnotherType() throws Exception {
         shutVault();
         final Map<String, Object> person = fields("kind", "PERSON");
         serving(
@@ -954,54 +1013,56 @@ class VaultRequestsPinTest {
                                                                     "identity",
                                                                     ""),
                                                             "account",
-                                                            5,
+                                                            "",
                                                             "kind",
                                                             ""))))
                             .isEqualTo(byInstance);
-                    final Map<String, Object> byAddress =
-                            answer(
-                                    client,
-                                    "CredentialCheck",
-                                    fields("need", fields("address", "", "holder", person)));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "CredentialCheck",
-                                            fields(
-                                                    "need",
-                                                    fields(
-                                                            "address", 5, "service", 5, "holder",
-                                                            person))))
-                            .as("an address that is no string is the address \"\"")
-                            .isEqualTo(byAddress);
+                    for (final String field : List.of("address", "function", "account", "kind")) {
+                        final Map<String, Object> need =
+                                fields("instance", instance(), "service", "git", "holder", person);
+                        need.put(field, 5);
+                        assertThat(answer(client, "CredentialCheck", fields("need", need)))
+                                .as("%s as a number, named by the need it lies in", field)
+                                .isEqualTo(invalid("need"));
+                    }
                 });
     }
 
     @Test
-    void forgettingADeclarationReadsANumberIdAsTheEmptyId() throws Exception {
+    void forgettingADeclarationRefusesAnIdMissingOrOfAnotherType() throws Exception {
         shutVault();
         serving(
                 client -> {
-                    final Map<String, Object> none = answer(client, "CredentialForget", Map.of());
-                    assertThat(none).isEqualTo(fields("forgotten", false, "leftBehind", ""));
-                    assertThat(answer(client, "CredentialForget", fields("id", 5))).isEqualTo(none);
+                    assertThat(answer(client, "CredentialForget", fields("id", "")))
+                            .isEqualTo(fields("forgotten", false, "leftBehind", ""));
+                    assertThat(answer(client, "CredentialForget", Map.of()))
+                            .isEqualTo(invalid("id"));
+                    assertThat(answer(client, "CredentialForget", fields("id", 5)))
+                            .isEqualTo(invalid("id"));
                 });
     }
 
     // --- vault entries
 
     @Test
-    void aRemoveOrReplaceReadsANumberAsTheEmptyText() throws Exception {
+    void aRemoveOrReplaceRefusesAFieldMissingOrOfAnotherTypeAndChangesNothing() throws Exception {
         openVault(Map.of("forge", VaultEntry.of("marker-value-3")));
         serving(
                 client -> {
-                    final Map<String, Object> remove = answer(client, "CredentialRemove", Map.of());
+                    assertThat(answer(client, "CredentialRemove", Map.of()))
+                            .isEqualTo(invalid("name"));
                     assertThat(answer(client, "CredentialRemove", fields("name", 5)))
-                            .isEqualTo(remove);
-                    final Map<String, Object> replace =
-                            answer(client, "CredentialReplace", Map.of());
+                            .isEqualTo(invalid("name"));
+                    assertThat(answer(client, "CredentialReplace", Map.of()))
+                            .isEqualTo(invalid("name"));
                     assertThat(answer(client, "CredentialReplace", fields("name", 5, "value", 5)))
-                            .isEqualTo(replace);
+                            .isEqualTo(invalid("name"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "CredentialReplace",
+                                            fields("name", "forge", "value", 5)))
+                            .isEqualTo(invalid("value"));
                 });
         assertThat(context.vault().read(PASSPHRASE).get("forge").value())
                 .isEqualTo("marker-value-3");
@@ -1010,7 +1071,8 @@ class VaultRequestsPinTest {
     // --- destinations
 
     @Test
-    void aDestinationReadsAnOptionalFieldOfAnotherTypeAsLeftOut() throws Exception {
+    void aDestinationReadsAnEmptyOptionalFieldAsLeftOutAndRefusesOneOfAnotherType()
+            throws Exception {
         shutVault();
         serving(
                 client -> {
@@ -1038,14 +1100,29 @@ class VaultRequestsPinTest {
                                                     "dryRun",
                                                     true,
                                                     "label",
-                                                    5,
+                                                    "",
                                                     "authHeader",
                                                     "",
                                                     "authPrefix",
-                                                    5,
+                                                    "",
                                                     "authQuery",
-                                                    5)))
+                                                    "")))
                             .isEqualTo(plain);
+                    for (final String field :
+                            List.of("label", "authHeader", "authPrefix", "authQuery", "dryRun")) {
+                        final Map<String, Object> call =
+                                fields(
+                                        "name",
+                                        "relay",
+                                        "upstream",
+                                        "https://relay.example",
+                                        "dryRun",
+                                        true);
+                        call.put(field, field.equals("dryRun") ? "true" : 5);
+                        assertThat(answer(client, "WriteDestination", call))
+                                .as("%s of another type", field)
+                                .isEqualTo(invalid(field));
+                    }
                     assertThat(
                                     answer(
                                             client,
@@ -1068,20 +1145,21 @@ class VaultRequestsPinTest {
                                             "upstream",
                                             "https://relay.example",
                                             "dryRun",
-                                            "true"));
-                    assertThat(written)
-                            .as("a dryRun that is no boolean writes the file")
-                            .containsEntry("written", true);
+                                            false));
+                    assertThat(written).containsEntry("written", true);
                     assertThat(answer(client, "Destination", fields("name", "relay")))
                             .containsKey("destination");
                     assertThat(answer(client, "RemoveDestination", fields("name", 5)))
+                            .isEqualTo(invalid("name"));
+                    assertThat(answer(client, "RemoveDestination", fields("name", "")))
                             .isEqualTo(fields("removed", false, "file", ""));
                     final Map<String, Object> removed =
                             answer(client, "RemoveDestination", fields("name", "relay"));
                     assertThat(removed).containsEntry("removed", true);
                     assertThat(answer(client, "Destination", fields("name", 5)))
-                            .isEqualTo(error(".NoSuchDestination", Map.of("name", "")));
-                    assertThat(answer(client, "Destination", Map.of()))
+                            .isEqualTo(invalid("name"));
+                    assertThat(answer(client, "Destination", Map.of())).isEqualTo(invalid("name"));
+                    assertThat(answer(client, "Destination", fields("name", "")))
                             .isEqualTo(error(".NoSuchDestination", Map.of("name", "")));
                 });
     }

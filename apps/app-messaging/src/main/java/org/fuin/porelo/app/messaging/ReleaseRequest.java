@@ -7,8 +7,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Release} asks.
  *
- * @param task The task whose mailbox holds the message; "" when the call sent no string.
- * @param id The message id or file name; "" when the call sent no string.
+ * @param task The task whose mailbox holds the message.
+ * @param id The message id or file name.
  * @param refuse Whether to refuse it for good, or {@code null} when the call sent no boolean.
  * @param reason Why, in the person's words, or {@code null} when the call sent none, an empty one
  *     or one that is no string.
@@ -17,7 +17,7 @@ public record ReleaseRequest(
         String task, String id, @Nullable Boolean refuse, @Nullable String reason) {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call, refusing a field that is missing or of another type.
      *
      * @param fields What the call carried.
      * @return The request.

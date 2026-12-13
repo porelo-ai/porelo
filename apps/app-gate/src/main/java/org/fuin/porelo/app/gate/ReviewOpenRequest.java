@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code ReviewOpen} asks.
  *
- * @param project The project's name; "" when the call sent no string.
+ * @param project The project's name.
  * @param place The place asked about.
  * @param task The asking task as sent, "" included, or {@code null} when the call sent none.
  */
@@ -30,22 +30,17 @@ public record ReviewOpenRequest(String project, Place place, @Nullable String ta
      *
      * @param fields What the call carried.
      * @return The request.
-     * @throws BadRequest Naming, in this order, a place that sets none or several fields or one it
-     *     cannot read; a task sent as no string, or none at a pull request; and a {@code role},
-     *     which the method no longer takes.
+     * @throws BadRequest Naming, in this order, a project that is missing or no string; a place of
+     *     another shape, that sets none or several fields or one it cannot read; a task sent as no
+     *     string, or none at a pull request; and a {@code role}, which the contract does not have.
      */
     public static ReviewOpenRequest from(final Map<String, Object> fields) {
-        final ReviewOpen.Place place = place(fields.get("place"));
-        final String task = RequestFields.textOrNothing(fields, "task");
-        // A pull request's open points are its asking task's: its side and its held items.
-        if (!(place instanceof ReviewOpen.GatePush) && (task == null || task.isEmpty())) {
-            throw new BadRequest("task");
-        }
         final String project = RequestFields.text(fields, "project");
-        if (fields.containsKey("role")) {
-            // No member of the contract any more: the answer follows the task's recorded parts.
-            throw new BadRequest("role");
-        }
+        final ReviewOpen.Place place =
+                RequestFields.object(fields, "place", ReviewOpenRequest::place);
+        final String task = asking(place, RequestFields.optionalText(fields, "task"));
+        // No member of the contract: the answer follows the task's recorded parts.
+        RequestFields.gone(fields, "role");
         return new ReviewOpenRequest(project, new Place(place), task);
     }
 
@@ -58,14 +53,21 @@ public record ReviewOpenRequest(String project, Place place, @Nullable String ta
         return task == null || task.isEmpty() ? null : task;
     }
 
-    /** The place a call names: exactly one field set, else {@code place} is malformed. */
-    private static ReviewOpen.Place place(final @Nullable Object value) {
-        if (!(value instanceof Map<?, ?> place)) {
-            throw new BadRequest("place");
+    /** The asking task, which a pull request's open points need: its side and its held items. */
+    private static @Nullable String asking(
+            final ReviewOpen.Place place, final @Nullable String task) {
+        if (!(place instanceof ReviewOpen.GatePush) && (task == null || task.isEmpty())) {
+            throw new BadRequest("task");
         }
-        final Object gatePush = place.get("gatePush");
-        final Object pullRequest = place.get("pullRequest");
-        final Object ownPullRequest = place.get("ownPullRequest");
+        return task;
+    }
+
+    /** The place a call names: exactly one field set, each of its type, else it is malformed. */
+    private static ReviewOpen.Place place(final Map<String, Object> place) {
+        final ReviewOpen.GatePush gatePush =
+                RequestFields.optionalObject(place, "gatePush", ReviewOpenRequest::gatePush);
+        final String pullRequest = RequestFields.optionalText(place, "pullRequest");
+        final Boolean ownPullRequest = RequestFields.optionalFlag(place, "ownPullRequest");
         final int set =
                 (gatePush == null ? 0 : 1)
                         + (pullRequest == null ? 0 : 1)
@@ -73,19 +75,12 @@ public record ReviewOpenRequest(String project, Place place, @Nullable String ta
         if (set != 1) {
             throw new BadRequest("place");
         }
-        if (gatePush instanceof Map<?, ?> push) {
-            final Object repository = push.get("repository");
-            if (!(push.get("name") instanceof String name)
-                    || name.isBlank()
-                    || (repository != null && !(repository instanceof String))) {
-                throw new BadRequest("place");
-            }
-            final String named = (String) repository;
-            return new ReviewOpen.GatePush(named == null || named.isBlank() ? null : named, name);
+        if (gatePush != null) {
+            return gatePush;
         }
-        if (pullRequest instanceof String address) {
+        if (pullRequest != null) {
             try {
-                return new ReviewOpen.PullRequest(PullRequestRef.of(new URI(address)));
+                return new ReviewOpen.PullRequest(PullRequestRef.of(new URI(pullRequest)));
             } catch (URISyntaxException | IllegalArgumentException ex) {
                 throw new BadRequest("place");
             }
@@ -94,5 +89,18 @@ public record ReviewOpenRequest(String project, Place place, @Nullable String ta
             return new ReviewOpen.OwnPullRequest();
         }
         throw new BadRequest("place");
+    }
+
+    /** A push waiting at the gate, by its name and the repository it is in. */
+    private static ReviewOpen.GatePush gatePush(final Map<String, Object> push) {
+        final String name = RequestFields.text(push, "name");
+        final String repository = RequestFields.optionalText(push, "repository");
+        // Sent by a client, never read: held to its type alone.
+        RequestFields.optionalText(push, "commit");
+        if (name.isBlank()) {
+            throw new BadRequest("gatePush");
+        }
+        return new ReviewOpen.GatePush(
+                repository == null || repository.isBlank() ? null : repository, name);
     }
 }

@@ -56,7 +56,7 @@ class InterfaceDescriptionTest {
         final List<String> command =
                 GateMethods.reviewCommand(
                         org.fuin.porelo.app.gate.ReviewRequest.from(
-                                Map.of("project", "bound", "repository", "app")),
+                                Map.of("project", "bound", "repository", "app", "name", "writer")),
                         context,
                         "writer",
                         null,

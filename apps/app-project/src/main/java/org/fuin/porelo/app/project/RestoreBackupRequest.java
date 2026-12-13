@@ -7,9 +7,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code RestoreBackup} asks.
  *
- * @param project The project's name; "" when the call named none.
+ * @param project The project's name.
  * @param repository The repository restored into, or {@code null} for the project's own.
- * @param bundle The bundle's path; "" when the call named none.
+ * @param bundle The bundle's path.
  * @param dryRun Whether to say what would happen and change nothing; {@code null} reads as false.
  * @param force Whether to proceed although unreviewed work would be destroyed; {@code null} reads
  *     as false.
@@ -25,7 +25,7 @@ public record RestoreBackupRequest(
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a repository that is empty or no string reads as {@code null}.
+     * @return The request; a repository that is empty reads as {@code null}.
      */
     public static RestoreBackupRequest from(final Map<String, Object> fields) {
         return new RestoreBackupRequest(

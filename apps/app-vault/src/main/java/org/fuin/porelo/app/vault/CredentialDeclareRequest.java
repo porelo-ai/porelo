@@ -1,6 +1,5 @@
 package org.fuin.porelo.app.vault;
 
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
@@ -17,13 +16,12 @@ import org.jspecify.annotations.Nullable;
  * @param instance The adapter's instance.
  * @param exception The service it is narrowed to, or {@code null} for none.
  * @param holder Whose it is.
- * @param account The account's login, or {@code null}: absent, empty or no string.
+ * @param account The account's login, or {@code null}: absent or empty.
  * @param kind The credential's kind.
- * @param parameters Its parameters, or {@code null} when no object was sent.
- * @param source Where its value lives as sent, or {@code null} for the vault: absent, empty or no
- *     string.
- * @param location Where a file or variable holds it, or {@code null}: absent, blank or no string.
- * @param fromFile A file to take the record from, or {@code null}: absent, empty or no string.
+ * @param parameters Its parameters, or {@code null} when none were sent.
+ * @param source Where its value lives as sent, or {@code null} for the vault: absent or empty.
+ * @param location Where a file or variable holds it, or {@code null}: absent or blank.
+ * @param fromFile A file to take the record from, or {@code null}: absent or empty.
  * @param dryRun Whether only to say what would be recorded.
  */
 public record CredentialDeclareRequest(
@@ -43,8 +41,9 @@ public record CredentialDeclareRequest(
     static final String SOURCES = "source is VAULT, FILE, ENVIRONMENT or AGENT";
 
     /**
-     * Reads a call in the order source, instance, exception, parameters, holder, which is the order
-     * its refusals answer in.
+     * Reads a call, refusing a field that is missing or of another type first, in the order source,
+     * instance, exception, parameters, holder, then the rest; then checks the source, the instance
+     * and the holder in that order, which is the order their refusals answer in.
      *
      * @param fields What the call carried.
      * @return The request.
@@ -53,32 +52,30 @@ public record CredentialDeclareRequest(
      */
     public static CredentialDeclareRequest from(final Map<String, Object> fields) {
         final String source = RequestFields.empty(fields, "source");
-        sourceOf(source);
-        final CredentialInstance instance = CredentialInstance.read(fields.get("instance"));
-        final CredentialScope exception = CredentialScope.optional(fields.get("exception"));
-        final Map<String, String> parameters;
-        if (fields.get("parameters") instanceof Map<?, ?> named) {
-            parameters = new LinkedHashMap<>();
-            named.forEach(
-                    (name, value) ->
-                            parameters.put(
-                                    CredentialHolder.given(name, "parameters"),
-                                    CredentialHolder.given(value, "parameters." + name)));
-        } else {
-            parameters = null;
-        }
-        return new CredentialDeclareRequest(
-                RequestFields.text(fields, "id"),
-                instance,
-                exception,
-                CredentialHolder.read(fields.get("holder")),
-                RequestFields.empty(fields, "account"),
-                RequestFields.text(fields, "kind"),
-                parameters,
-                source,
-                RequestFields.absent(fields, "location"),
-                RequestFields.empty(fields, "fromFile"),
-                RequestFields.optionalFlag(fields, "dryRun"));
+        final CredentialInstance instance =
+                RequestFields.object(fields, "instance", CredentialInstance::read);
+        final CredentialScope exception =
+                RequestFields.optionalObject(fields, "exception", CredentialScope::read);
+        final Map<String, String> parameters = RequestFields.optionalTexts(fields, "parameters");
+        final CredentialHolder holder =
+                RequestFields.object(fields, "holder", CredentialHolder::read);
+        final CredentialDeclareRequest read =
+                new CredentialDeclareRequest(
+                        RequestFields.text(fields, "id"),
+                        instance,
+                        exception,
+                        holder,
+                        RequestFields.empty(fields, "account"),
+                        RequestFields.text(fields, "kind"),
+                        parameters,
+                        source,
+                        RequestFields.absent(fields, "location"),
+                        RequestFields.empty(fields, "fromFile"),
+                        RequestFields.optionalFlag(fields, "dryRun"));
+        sourceOf(read.source());
+        read.instance().credential();
+        read.holder().credential();
+        return read;
     }
 
     private static Credential.Source sourceOf(final @Nullable String source) {

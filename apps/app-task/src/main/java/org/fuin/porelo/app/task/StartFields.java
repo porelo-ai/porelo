@@ -6,185 +6,120 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.BadRequest;
+import org.fuin.porelo.app.base.RequestFields;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
-import org.fuin.porelo.wire.varlink.VarlinkNumbers;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The readings and judgments a task's start and its check share: each reading takes the value a
- * call sent for one field and keeps what its type cannot hold among the values not read, so the
- * start refuses it where and as it refused it before it read records.
+ * The readings and judgments a task's start and its check share: each reading refuses a value of
+ * another type than the contract's as the call is read, and keeps a well-typed value its field
+ * cannot take among the values not read, so the start refuses it where and as it judges it.
  */
 final class StartFields {
 
-    /** Members the contract no longer has, refused by name rather than ignored. */
+    /** Names that are no member of the contract's Start, refused by name rather than ignored. */
     static final List<String> GONE = List.of("role", "reads", "writeAs");
 
     private StartFields() {}
 
-    /** Keeps each member the contract no longer has that a call still sent. */
-    static void gone(final Map<String, Object> fields, final Map<String, Object> unread) {
+    /**
+     * Refuses a name that is no member of the contract's Start when a call sends it, as {@code
+     * null} too, before any other field: a caller that sends it expects a meaning the contract does
+     * not give it.
+     */
+    static void gone(final Map<String, Object> fields) {
         for (final String member : GONE) {
-            if (fields.containsKey(member)) {
-                unread.put(member, Boolean.TRUE);
-            }
+            RequestFields.gone(fields, member);
         }
-    }
-
-    /** Keeps a value sent that its field's type cannot hold, and answers none for it. */
-    private static <T> @Nullable T unread(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        if (sent != null) {
-            unread.put(name, sent);
-        }
-        return null;
-    }
-
-    static @Nullable String string(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        return sent instanceof String text ? text : unread(unread, name, sent);
-    }
-
-    static @Nullable Boolean flag(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        return sent instanceof Boolean value ? value : unread(unread, name, sent);
-    }
-
-    /** A whole number within an int. */
-    static @Nullable Long wholeInt(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        final var whole = VarlinkNumbers.wholeInt(sent);
-        return whole.isPresent() ? Long.valueOf(whole.getAsInt()) : unread(unread, name, sent);
-    }
-
-    /** A map whose entries are each taken as text. */
-    static @Nullable Map<String, String> texts(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        if (!(sent instanceof Map<?, ?> named)) {
-            return unread(unread, name, sent);
-        }
-        final Map<String, String> texts = new LinkedHashMap<>();
-        named.forEach((key, value) -> texts.put(String.valueOf(key), String.valueOf(value)));
-        return Collections.unmodifiableMap(texts);
-    }
-
-    /** A map of strings to strings, every entry one. */
-    static @Nullable Map<String, String> files(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        if (!(sent instanceof Map<?, ?> files)) {
-            return unread(unread, name, sent);
-        }
-        final Map<String, String> read = new LinkedHashMap<>();
-        for (final Map.Entry<?, ?> each : files.entrySet()) {
-            if (!(each.getKey() instanceof String file)
-                    || !(each.getValue() instanceof String text)) {
-                return unread(unread, name, sent);
-            }
-            read.put(file, text);
-        }
-        return Collections.unmodifiableMap(read);
     }
 
     /**
-     * The values a start hands in: an entry that is no map is passed over, one whose values are not
-     * all strings leaves the whole field unread.
+     * Keeps a well-typed value its field cannot take, for the start to refuse where it judges it.
+     */
+    private static <T> @Nullable T unread(
+            final Map<String, Object> unread, final String name, final Object sent) {
+        unread.put(name, sent);
+        return null;
+    }
+
+    /**
+     * The values a start hands in, each with its values and where they came from; a blank origin is
+     * the client's.
      */
     static @Nullable Map<String, ParameterValue> values(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        if (!(sent instanceof Map<?, ?> named)) {
-            return unread(unread, name, sent);
-        }
-        final Map<String, ParameterValue> values = new LinkedHashMap<>();
-        for (final Map.Entry<?, ?> each : named.entrySet()) {
-            if (!(each.getValue() instanceof Map<?, ?> fields)) {
-                continue;
-            }
-            if (!(fields.get("values") instanceof List<?> listed)
-                    || !listed.stream().allMatch(String.class::isInstance)) {
-                return unread(unread, name, sent);
-            }
-            final Object origin = fields.get("origin");
-            values.put(
-                    String.valueOf(each.getKey()),
-                    new ParameterValue(
-                            listed.stream().map(String::valueOf).toList(),
-                            origin == null || String.valueOf(origin).isBlank()
-                                    ? "client"
-                                    : String.valueOf(origin)));
-        }
-        return Collections.unmodifiableMap(values);
+            final Map<String, Object> fields, final String name) {
+        final Map<String, ParameterValue> values =
+                RequestFields.optionalObjects(
+                        fields,
+                        name,
+                        value -> {
+                            final List<String> listed = RequestFields.strings(value, "values");
+                            final String origin = RequestFields.text(value, "origin");
+                            return new ParameterValue(listed, origin.isBlank() ? "client" : origin);
+                        });
+        return values == null ? null : Collections.unmodifiableMap(values);
     }
 
     /** Rights by their contract word, every element one. */
-    static @Nullable List<Right> rights(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        if (!(sent instanceof List<?> named)) {
-            return unread(unread, name, sent);
+    static @Nullable List<Right> rights(final Map<String, Object> fields, final String name) {
+        final List<String> words = RequestFields.optionalStrings(fields, name);
+        if (words == null) {
+            return null;
         }
         final List<Right> rights = new ArrayList<>();
-        for (final Object each : named) {
-            final Optional<Right> right =
-                    each instanceof String word ? Right.named(word) : Optional.empty();
-            if (right.isEmpty()) {
-                return unread(unread, name, sent);
-            }
-            rights.add(right.get());
+        for (final String word : words) {
+            rights.add(Right.named(word).orElseThrow(() -> new BadRequest(name)));
         }
         return List.copyOf(rights);
     }
 
-    /** Names of landed work a task reads, each one a launch can read. */
+    /**
+     * Names of landed work a task reads; a list of names a launch cannot read is kept for the start
+     * to refuse where it judges it.
+     */
     static @Nullable List<String> landed(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        if (sent instanceof List<?> list && list.stream().allMatch(String.class::isInstance)) {
-            final List<String> names = list.stream().map(String.class::cast).toList();
-            if (TaskLaunch.unreadable(names) == null) {
-                return names;
-            }
+            final Map<String, Object> fields, final Map<String, Object> unread, final String name) {
+        final List<String> names = RequestFields.optionalStrings(fields, name);
+        if (names == null || TaskLaunch.unreadable(names) == null) {
+            return names;
         }
-        return unread(unread, name, sent);
+        return unread(unread, name, names);
     }
 
-    /** A place of the shape the contract gives it, with exactly one field set. */
+    /**
+     * A place of the shape the contract gives it; one that sets none or several of its fields is
+     * kept for the start to refuse where it judges it.
+     */
     static @Nullable StartPlace place(
-            final Map<String, Object> unread, final String name, final @Nullable Object sent) {
-        if (!(sent instanceof Map<?, ?> place)) {
-            return unread(unread, name, sent);
+            final Map<String, Object> fields, final Map<String, Object> unread, final String name) {
+        final StartPlace place = RequestFields.optionalObject(fields, name, StartFields::place);
+        if (place == null) {
+            return null;
         }
-        final Object push = place.get("gatePush");
-        final Object pullRequest = place.get("pullRequest");
-        final Object ownPullRequest = place.get("ownPullRequest");
         final long set =
-                java.util.stream.Stream.of(push, pullRequest, ownPullRequest)
+                java.util.stream.Stream.of(
+                                place.gatePush(), place.pullRequest(), place.ownPullRequest())
                         .filter(java.util.Objects::nonNull)
                         .count();
-        if (set != 1) {
-            return unread(unread, name, sent);
-        }
-        if (pullRequest instanceof String url) {
-            return new StartPlace(null, url, null);
-        }
-        if (ownPullRequest instanceof Boolean own) {
-            return new StartPlace(null, null, own);
-        }
-        if (push instanceof Map<?, ?> fields
-                && fields.get("name") instanceof String pushName
-                && (fields.get("repository") == null || fields.get("repository") instanceof String)
-                && (fields.get("commit") == null || fields.get("commit") instanceof String)) {
-            return new StartPlace(
-                    new StartPlace.GatePush(
-                            (String) fields.get("repository"),
-                            pushName,
-                            (String) fields.get("commit")),
-                    null,
-                    null);
-        }
-        return unread(unread, name, sent);
+        return set == 1 ? place : unread(unread, name, place);
+    }
+
+    private static StartPlace place(final Map<String, Object> place) {
+        return new StartPlace(
+                RequestFields.optionalObject(
+                        place,
+                        "gatePush",
+                        push ->
+                                new StartPlace.GatePush(
+                                        RequestFields.optionalText(push, "repository"),
+                                        RequestFields.text(push, "name"),
+                                        RequestFields.optionalText(push, "commit"))),
+                RequestFields.optionalText(place, "pullRequest"),
+                RequestFields.optionalFlag(place, "ownPullRequest"));
     }
 
     /** A field whose value of another type is refused where it is judged. */
@@ -198,7 +133,7 @@ final class StartFields {
 
     /**
      * The parts a start or its check names, each member named or absent, with its choice of
-     * workspace; a member the contract no longer has is refused by its name.
+     * workspace.
      */
     static TaskParts.Asked parts(
             final Map<String, Object> unread,
@@ -209,9 +144,6 @@ final class StartFields {
             final boolean readOnly,
             final boolean allRepositories,
             final boolean noAgent) {
-        for (final String member : GONE) {
-            judged(unread, member, null);
-        }
         judged(unread, "projectServices", projectServices);
         final @Nullable Set<Right> named =
                 judged(unread, "rights", rights) == null ? null : EnumSet.noneOf(Right.class);
@@ -230,12 +162,8 @@ final class StartFields {
                 noAgent);
     }
 
-    /** The values handed in, as the project reads them; refused when one is malformed. */
-    static Map<String, Parameters.Given> given(
-            final Map<String, Object> unread, final @Nullable Map<String, ParameterValue> values) {
-        if (unread.get("parameters") instanceof Map<?, ?>) {
-            throw new BadRequest("parameters");
-        }
+    /** The values handed in, as the project reads them. */
+    static Map<String, Parameters.Given> given(final @Nullable Map<String, ParameterValue> values) {
         final Map<String, Parameters.Given> given = new LinkedHashMap<>();
         if (values != null) {
             values.forEach(
@@ -267,14 +195,5 @@ final class StartFields {
 
     static boolean on(final @Nullable Boolean flag) {
         return Boolean.TRUE.equals(flag);
-    }
-
-    /** The values not read, without the fields named. */
-    static Map<String, Object> without(final Map<String, Object> unread, final String... names) {
-        final Map<String, Object> kept = new LinkedHashMap<>(unread);
-        for (final String name : names) {
-            kept.remove(name);
-        }
-        return Collections.unmodifiableMap(kept);
     }
 }

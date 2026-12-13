@@ -27,7 +27,7 @@ class HostVaultScopeTest {
                         () ->
                                 VaultMethods.requireRequestedVault(
                                         context,
-                                        org.fuin.porelo.app.base.RequestFields.textIfSent(
+                                        org.fuin.porelo.app.base.RequestFields.optionalText(
                                                 parameters, "vault")))
                 .as("an omitted optional path keeps the existing account-wide methods usable")
                 .doesNotThrowAnyException();
@@ -36,7 +36,7 @@ class HostVaultScopeTest {
                         () ->
                                 VaultMethods.requireRequestedVault(
                                         context,
-                                        org.fuin.porelo.app.base.RequestFields.textIfSent(
+                                        org.fuin.porelo.app.base.RequestFields.optionalText(
                                                 parameters, "vault")))
                 .as("varlink null has the same meaning as an absent optional path")
                 .doesNotThrowAnyException();

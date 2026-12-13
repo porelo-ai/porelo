@@ -6,7 +6,7 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code HostIdentityRead} or {@code HostIdentityPublic} asks.
  *
- * @param host The host, as its card names it; "" when the call named none.
+ * @param host The host, as its card names it.
  */
 public record HostIdentityRequest(String host) {
 

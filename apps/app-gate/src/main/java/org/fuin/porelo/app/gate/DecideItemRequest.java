@@ -10,8 +10,8 @@ import org.fuin.porelo.gate.review.Task;
  * What a call of {@code DecideItem} asks.
  *
  * @param task The task whose item is decided.
- * @param id The hold's id; "" when the call sent no string.
- * @param digest The digest the decider was shown; "" when the call sent no string.
+ * @param id The hold's id.
+ * @param digest The digest the decider was shown.
  * @param decision The decision.
  */
 public record DecideItemRequest(String task, String id, String digest, Decision decision) {

@@ -70,7 +70,7 @@ class CallerScanTest {
     private static final Pattern REGISTRATION =
             Pattern.compile(
                     "(\\w+)\\s*\\.\\s*(?:method|methodEndingWithItsCaller)\\s*\\("
-                            + "|(TypedMethods)\\s*\\.\\s*(?:register|registerDeferring|registerEndingWithItsCaller)\\s*\\(");
+                            + "|(TypedMethods)\\s*\\.\\s*(?:register|registerEndingWithItsCaller)\\s*\\(");
 
     /**
      * The daemon's typed registration, which hands each typed method's callers on to the server.
@@ -247,8 +247,8 @@ class CallerScanTest {
                 DAEMON + "PlantedMethods.java",
                 "class PlantedMethods { static void register(Server server) {"
                         + " TypedMethods.register(server, X.PEEK, open, (c, q, r) -> r.last());"
-                        + " TypedMethods.registerDeferring(server, X.OWNED, X::bad, Allowed.OWNER,"
-                        + " (c, q, m, r) -> r.last());"
+                        + " TypedMethods.register(server, X.OWNED, Allowed.OWNER,"
+                        + " (c, q, r) -> r.last());"
                         + " TypedMethods.registerEndingWithItsCaller(server, X.ENDED, (c, q, r) -> r.last());"
                         + " } }\n");
         plant(

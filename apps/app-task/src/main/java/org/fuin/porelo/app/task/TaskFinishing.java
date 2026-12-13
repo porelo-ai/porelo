@@ -10,16 +10,9 @@ import org.jspecify.annotations.Nullable;
 
 /** Records a verified task's declaration before taking its handback. */
 public final class TaskFinishing {
-    /**
-     * The declaration and its trusted socket caller; invalidParameter preserves ownership-first
-     * refusals.
-     */
+    /** The declaration and its trusted socket caller. */
     public record Request(
-            String task,
-            @Nullable String caller,
-            TaskDone.Outcome outcome,
-            String why,
-            @Nullable String invalidParameter) {}
+            String task, @Nullable String caller, TaskDone.Outcome outcome, String why) {}
 
     /** Only the socket's verified task can declare its end. */
     public static final class NotItsOwn extends RuntimeException {
@@ -77,8 +70,6 @@ public final class TaskFinishing {
     public void finish(Request request) throws IOException {
         if (!request.task().equals(request.caller()) || !known.test(request.task()))
             throw new NotItsOwn();
-        if (request.invalidParameter() != null)
-            throw new InvalidParameter(request.invalidParameter());
         try {
             recorder.record(request);
         } catch (IllegalArgumentException ex) {

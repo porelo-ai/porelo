@@ -8,11 +8,10 @@ import org.jspecify.annotations.Nullable;
  * What a call of {@code SealCredential} asks: a vault entry by name, or an agent's sign-in.
  *
  * @param key The receiving key the host made, which is public.
- * @param name The vault entry, or {@code null} when no string was sent.
- * @param agent The agent as sent, blank included, or {@code null} when no string was sent.
- * @param provider The provider as sent, blank included, or {@code null} when no string was sent.
- * @param configDirectory Where the agent keeps its sign-in, or {@code null}: absent, blank or no
- *     string.
+ * @param name The vault entry, or {@code null} when none was sent.
+ * @param agent The agent as sent, blank included, or {@code null} when none was sent.
+ * @param provider The provider as sent, blank included, or {@code null} when none was sent.
+ * @param configDirectory Where the agent keeps its sign-in, or {@code null}: absent or blank.
  */
 public record SealCredentialRequest(
         String key,

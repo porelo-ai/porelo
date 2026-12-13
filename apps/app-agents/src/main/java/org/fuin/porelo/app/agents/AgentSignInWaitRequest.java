@@ -6,7 +6,7 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code AgentSignInWait} asks.
  *
- * @param agent The agent, as Agents names it; "" when the call named none.
+ * @param agent The agent, as Agents names it.
  */
 public record AgentSignInWaitRequest(String agent) {
 

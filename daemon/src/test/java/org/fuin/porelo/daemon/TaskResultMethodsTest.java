@@ -71,11 +71,7 @@ class TaskResultMethodsTest {
                 .isEqualTo(Map.of("name", "idea.json", "state", "missing", "bytes", 0L));
         final Map<String, Object> declared = Map.of("task", TASK);
         TaskLifecycleMethods.done(
-                context,
-                org.fuin.porelo.app.task.DoneRequest.from(declared),
-                new TypedMethods.Malformed(
-                        org.fuin.porelo.app.task.DoneRequest.malformed(declared)),
-                Callers.task(TASK));
+                context, org.fuin.porelo.app.task.DoneRequest.from(declared), Callers.task(TASK));
 
         assertThat(TaskLifecycleMethods.result(context, TASK))
                 .as("the reply carries the content when it was handed back")

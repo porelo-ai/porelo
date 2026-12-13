@@ -3,37 +3,29 @@ package org.fuin.porelo.app.vault;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
+import org.fuin.porelo.app.base.RequestFields;
 import org.fuin.porelo.core.credential.Credential;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The service, and some of its functions, a credential is narrowed to: the contract's {@code
  * CredentialException}.
  *
  * @param service The service.
- * @param functions Its functions as sent; empty when no list was sent.
+ * @param functions Its functions as sent.
  */
 public record CredentialScope(String service, List<String> functions) {
 
     /**
      * Reads the exception a call carries.
      *
-     * @param exception What the call carried under {@code exception}.
+     * @param exception The exception's own fields, as the call carried them.
      * @return It.
-     * @throws BadRequest Naming {@code exception.service} or {@code exception.functions}, for a
-     *     service or function that is no string.
+     * @throws BadRequest Naming a field of the exception that is missing or of another type.
      */
-    public static CredentialScope read(final Map<?, ?> exception) {
+    public static CredentialScope read(final Map<String, Object> exception) {
         return new CredentialScope(
-                CredentialHolder.given(exception.get("service"), "exception.service"),
-                exception.get("functions") instanceof List<?> functions
-                        ? functions.stream()
-                                .map(
-                                        function ->
-                                                CredentialHolder.given(
-                                                        function, "exception.functions"))
-                                .toList()
-                        : List.of());
+                RequestFields.text(exception, "service"),
+                RequestFields.strings(exception, "functions"));
     }
 
     /**
@@ -43,15 +35,5 @@ public record CredentialScope(String service, List<String> functions) {
      */
     public Credential.Scope credential() {
         return new Credential.Scope(service, functions);
-    }
-
-    /**
-     * Reads an exception that may be absent.
-     *
-     * @param value What the call carried under {@code exception}.
-     * @return It, or {@code null} when no object was sent.
-     */
-    static @Nullable CredentialScope optional(final @Nullable Object value) {
-        return value instanceof Map<?, ?> exception ? read(exception) : null;
     }
 }

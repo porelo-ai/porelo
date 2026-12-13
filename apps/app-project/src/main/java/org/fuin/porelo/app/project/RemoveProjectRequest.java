@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code RemoveProject} asks.
  *
- * @param name The project's name; "" when the call named none.
+ * @param name The project's name.
  * @param dryRun Whether to say what would go and remove nothing; {@code null} reads as false.
  * @param force Whether to remove it although work waits for review; {@code null} reads as false.
  */

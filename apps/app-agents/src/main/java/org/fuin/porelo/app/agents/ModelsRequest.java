@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Models} asks.
  *
- * @param provider The provider, by the name Providers reports; "" when the call named none.
+ * @param provider The provider, by the name Providers reports.
  * @param agent The agent whose declared models stand in, or {@code null} to ask only the provider.
  * @param fresh Whether to ask the provider now; {@code null} reads as false.
  */
@@ -23,7 +23,7 @@ public record ModelsRequest(String provider, @Nullable String agent, @Nullable B
     public static ModelsRequest from(final Map<String, Object> fields) {
         return new ModelsRequest(
                 RequestFields.text(fields, "provider"),
-                RequestFields.textOrNothing(fields, "agent"),
+                RequestFields.optionalText(fields, "agent"),
                 RequestFields.optionalFlag(fields, "fresh"));
     }
 

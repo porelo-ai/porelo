@@ -135,6 +135,22 @@ class MessagingRequestsPinTest {
                         });
     }
 
+    /** Fails unless the call is refused as malformed, naming the field. */
+    private static void invalid(
+            final VarlinkClient client,
+            final String method,
+            final Map<String, Object> parameters,
+            final String field) {
+        assertThat(outcome(client, method, parameters))
+                .as("%s with %s", method, parameters)
+                .isEqualTo(
+                        Map.of(
+                                "error",
+                                "org.varlink.service.InvalidParameter",
+                                "fields",
+                                Map.of("parameter", field)));
+    }
+
     /** Fails unless the call is refused with the contract's error carrying exactly these keys. */
     private static Map<String, Object> refusedWith(
             final VarlinkClient client,
@@ -152,17 +168,6 @@ class MessagingRequestsPinTest {
         final Map<String, Object> fields = (Map<String, Object>) refusal.get("fields");
         assertThat(fields).as("the fields of %s", error).containsOnlyKeys(keys);
         return fields;
-    }
-
-    /** Fails unless both calls are answered alike, answer or refusal. */
-    private static void alike(
-            final VarlinkClient client,
-            final String method,
-            final Map<String, Object> sent,
-            final Map<String, Object> as) {
-        assertThat(outcome(client, method, sent))
-                .as("%s with %s answers as with %s", method, sent, as)
-                .isEqualTo(outcome(client, method, as));
     }
 
     private static Map<String, Object> with(
@@ -197,11 +202,12 @@ class MessagingRequestsPinTest {
     void peersRefuseAMissingTaskAndProjectByNameAndListAGoodCallsPeers() throws Exception {
         serving(
                 client -> {
-                    refused(client, "Peers", Map.of(), "NoSuchTask", Map.of("task", ""));
+                    invalid(client, "Peers", Map.of(), "task");
+                    invalid(client, "Peers", Map.of("task", 7, "project", PROJECT), "task");
                     refused(
                             client,
                             "Peers",
-                            Map.of("task", 7, "project", PROJECT),
+                            Map.of("task", "", "project", PROJECT),
                             "NoSuchTask",
                             Map.of("task", ""));
                     refused(
@@ -210,11 +216,12 @@ class MessagingRequestsPinTest {
                             Map.of("task", "porelo-p-none", "project", PROJECT),
                             "NoSuchTask",
                             Map.of("task", "porelo-p-none"));
-                    refused(client, "Peers", Map.of("task", TASK), "ProjectRequired", Map.of());
+                    invalid(client, "Peers", Map.of("task", TASK), "project");
+                    invalid(client, "Peers", Map.of("task", TASK, "project", 7), "project");
                     refused(
                             client,
                             "Peers",
-                            Map.of("task", TASK, "project", 7),
+                            Map.of("task", TASK, "project", ""),
                             "ProjectRequired",
                             Map.of());
 
@@ -278,29 +285,43 @@ class MessagingRequestsPinTest {
     }
 
     @Test
-    void sayWritesAGoodCallAndRefusesAMissingTaskAndAPeerNothingCarries() throws Exception {
+    void sayWritesAGoodCallAndRefusesAMalformedFieldAMissingTaskAndAPeerNothingCarries()
+            throws Exception {
         recorded(TASK);
         // Another task of the project, which a good call to TASK must leave alone.
         final Mailbox bystander = mailbox("porelo-p-u");
         serving(
                 client -> {
+                    invalid(
+                            client,
+                            "Say",
+                            Map.of("peer", "x", "kind", "", "text", "hello"),
+                            "task");
+                    invalid(
+                            client,
+                            "Say",
+                            Map.of("task", 7, "peer", "x", "kind", "", "text", "hello"),
+                            "task");
+                    invalid(client, "Say", Map.of("task", TASK, "peer", "x", "text", "hi"), "kind");
                     refused(
                             client,
                             "Say",
-                            Map.of("peer", "x", "text", "hello"),
-                            "NoSuchTask",
-                            Map.of("task", ""));
-                    refused(
-                            client,
-                            "Say",
-                            Map.of("task", 7, "peer", "x", "text", "hello"),
+                            Map.of("task", "", "peer", "x", "kind", "", "text", "hello"),
                             "NoSuchTask",
                             Map.of("task", ""));
                     final Map<String, Object> noPeer =
                             refusedWith(
                                     client,
                                     "Say",
-                                    Map.of("task", "porelo-q-t", "peer", "nobody", "text", "hi"),
+                                    Map.of(
+                                            "task",
+                                            "porelo-q-t",
+                                            "peer",
+                                            "nobody",
+                                            "kind",
+                                            "",
+                                            "text",
+                                            "hi"),
                                     "NoSuchPeer",
                                     "peer",
                                     "detail");
@@ -345,25 +366,34 @@ class MessagingRequestsPinTest {
                             .as("an empty kind is a question")
                             .isEqualTo("question");
 
-                    for (final Object context : new Object[] {"", 7}) {
-                        final Map<String, Object> anew =
-                                call(
-                                        client,
-                                        "Say",
-                                        Map.of(
-                                                "task", TASK, "peer", "other", "kind", 7, "text",
-                                                "hello", "context", context));
-                        assertThat(anew.get("outcome")).isEqualTo("WRITTEN");
-                        final Map<?, ?> fresh = written(anew);
-                        assertThat(String.valueOf(fresh.get("contextId")))
-                                .as("a context of %s starts a new conversation", context)
-                                .startsWith("c-");
-                        assertThat(((Map<?, ?>) fresh.get("metadata")).get("kind"))
-                                .as("a kind that is no string is a question")
-                                .isEqualTo("question");
-                    }
+                    final Map<String, Object> anew =
+                            call(
+                                    client,
+                                    "Say",
+                                    Map.of(
+                                            "task", TASK, "peer", "other", "kind", "", "text",
+                                            "hello", "context", ""));
+                    assertThat(anew.get("outcome")).isEqualTo("WRITTEN");
+                    assertThat(String.valueOf(written(anew).get("contextId")))
+                            .as("an empty context starts a new conversation")
+                            .startsWith("c-");
+                    invalid(
+                            client,
+                            "Say",
+                            Map.of("task", TASK, "peer", "other", "kind", 7, "text", "hello"),
+                            "kind");
+                    invalid(
+                            client,
+                            "Say",
+                            Map.of(
+                                    "task", TASK, "peer", "other", "kind", "", "text", "hello",
+                                    "context", 7),
+                            "context");
                     final Map<String, Object> without =
-                            call(client, "Say", Map.of("task", TASK, "peer", "other", "text", "x"));
+                            call(
+                                    client,
+                                    "Say",
+                                    Map.of("task", TASK, "peer", "other", "kind", "", "text", "x"));
                     assertThat(String.valueOf(written(without).get("contextId"))).startsWith("c-");
                     assertThat(entries(bystander.person()))
                             .as("nothing is written to a task the call did not name")
@@ -377,18 +407,20 @@ class MessagingRequestsPinTest {
         final Mailbox bystander = mailbox("porelo-p-u");
         serving(
                 client -> {
-                    refused(client, "Tell", Map.of("text", "hi"), "NoSuchTask", Map.of("task", ""));
+                    invalid(client, "Tell", Map.of("text", "hi"), "task");
+                    invalid(client, "Tell", Map.of("task", 7, "text", "hi"), "task");
+                    invalid(client, "Tell", Map.of("task", TASK), "text");
+                    invalid(client, "Tell", Map.of("task", TASK, "text", 7), "text");
                     refused(
                             client,
                             "Tell",
-                            Map.of("task", 7, "text", "hi"),
+                            Map.of("task", "", "text", "hi"),
                             "NoSuchTask",
                             Map.of("task", ""));
                     for (final Map<String, Object> empty :
                             List.<Map<String, Object>>of(
-                                    Map.of("task", TASK),
-                                    Map.of("task", TASK, "text", "  "),
-                                    Map.of("task", TASK, "text", 7))) {
+                                    Map.of("task", TASK, "text", ""),
+                                    Map.of("task", TASK, "text", "  "))) {
                         refused(
                                 client,
                                 "Tell",
@@ -415,14 +447,15 @@ class MessagingRequestsPinTest {
     }
 
     @Test
-    void readHeldFindsAHeldMessageAndAnswersAWrongTypedIdAsAnEmptyOne() throws Exception {
+    void readHeldFindsAHeldMessageAndRefusesAMalformedField() throws Exception {
         hold(mailbox(TASK), "m-1");
         serving(
                 client -> {
+                    invalid(client, "ReadHeld", Map.of("id", "m-1"), "task");
                     refused(
                             client,
                             "ReadHeld",
-                            Map.of("id", "m-1"),
+                            Map.of("task", "", "id", "m-1"),
                             "NoSuchTask",
                             Map.of("task", ""));
                     final Map<String, Object> found =
@@ -445,12 +478,8 @@ class MessagingRequestsPinTest {
                                     "mark");
                     assertThat(call(client, "ReadHeld", Map.of("task", TASK, "id", "m-2")))
                             .containsEntry("outcome", "NO_SUCH_MESSAGE");
-                    alike(
-                            client,
-                            "ReadHeld",
-                            Map.of("task", TASK, "id", 7),
-                            Map.of("task", TASK, "id", ""));
-                    alike(client, "ReadHeld", Map.of("task", TASK), Map.of("task", TASK, "id", ""));
+                    invalid(client, "ReadHeld", Map.of("task", TASK, "id", 7), "id");
+                    invalid(client, "ReadHeld", Map.of("task", TASK), "id");
                 });
     }
 
@@ -464,11 +493,10 @@ class MessagingRequestsPinTest {
                     assertThat(tasks(every))
                             .as("every mailbox's held message")
                             .containsExactlyInAnyOrder(TASK, "porelo-p-u");
-                    for (final Object none : new Object[] {"", 7}) {
-                        assertThat(call(client, "Held", Map.of("task", none)))
-                                .as("Held with task %s lists every mailbox", none)
-                                .isEqualTo(every);
-                    }
+                    assertThat(call(client, "Held", Map.of("task", "")))
+                            .as("Held with an empty task lists every mailbox")
+                            .isEqualTo(every);
+                    invalid(client, "Held", Map.of("task", 7), "task");
                     assertThat(tasks(call(client, "Held", Map.of("task", TASK))))
                             .as("the one task's held message")
                             .containsExactly(TASK);
@@ -488,7 +516,7 @@ class MessagingRequestsPinTest {
     }
 
     @Test
-    void releaseRefusesOnlyOnATrueRefuseAndReadsAWrongTypedOneAsNone() throws Exception {
+    void releaseRefusesOnlyOnATrueRefuseAndRefusesAMalformedField() throws Exception {
         // Twin mailboxes hold the same message, so every call is judged on equal ground.
         final List<String> twins =
                 List.of(
@@ -503,10 +531,11 @@ class MessagingRequestsPinTest {
         }
         serving(
                 client -> {
+                    invalid(client, "Release", Map.of("id", "m-1"), "task");
                     refused(
                             client,
                             "Release",
-                            Map.of("id", "m-1"),
+                            Map.of("task", "", "id", "m-1"),
                             "NoSuchTask",
                             Map.of("task", ""));
                     final Map<String, Object> missing =
@@ -524,24 +553,25 @@ class MessagingRequestsPinTest {
                             .as("a call without refuse releases the message")
                             .isEqualTo(released);
                     released(mailboxOf("porelo-p-a"));
-                    for (final Map.Entry<String, Object> notTrue :
-                            Map.<String, Object>of("porelo-p-b", false, "porelo-p-c", "true")
-                                    .entrySet()) {
-                        assertThat(
-                                        call(
-                                                client,
-                                                "Release",
-                                                Map.of(
-                                                        "task",
-                                                        notTrue.getKey(),
-                                                        "id",
-                                                        "m-1",
-                                                        "refuse",
-                                                        notTrue.getValue())))
-                                .as("a refuse of %s releases it", notTrue.getValue())
-                                .isEqualTo(released);
-                        released(mailboxOf(notTrue.getKey()));
-                    }
+                    assertThat(
+                                    call(
+                                            client,
+                                            "Release",
+                                            Map.of(
+                                                    "task",
+                                                    "porelo-p-b",
+                                                    "id",
+                                                    "m-1",
+                                                    "refuse",
+                                                    false)))
+                            .as("a refuse of false releases it")
+                            .isEqualTo(released);
+                    released(mailboxOf("porelo-p-b"));
+                    invalid(
+                            client,
+                            "Release",
+                            Map.of("task", "porelo-p-c", "id", "m-1", "refuse", "true"),
+                            "refuse");
 
                     final Map<String, Object> refusedForGood =
                             Map.of(
@@ -563,20 +593,21 @@ class MessagingRequestsPinTest {
                             .as("the sender is told the person's reason")
                             .isEqualTo("a person refused to send it. They said: not this");
 
+                    invalid(
+                            client,
+                            "Release",
+                            Map.of("task", "porelo-p-e", "id", "m-1", "refuse", true, "reason", 7),
+                            "reason");
                     assertThat(
                                     call(
                                             client,
                                             "Release",
                                             Map.of(
-                                                    "task",
-                                                    "porelo-p-e",
-                                                    "id",
-                                                    "m-1",
-                                                    "refuse",
-                                                    true,
-                                                    "reason",
-                                                    7)))
-                            .as("a refusal with a reason that is no string is one without")
+                                                    "task", "porelo-p-e",
+                                                    "id", "m-1",
+                                                    "refuse", true,
+                                                    "reason", "")))
+                            .as("a refusal with an empty reason is one without")
                             .isEqualTo(refusedForGood);
                     assertThat(
                                     call(
@@ -599,11 +630,12 @@ class MessagingRequestsPinTest {
     void moderateHoldsForTheNamedProjectAndRefusesAModeByName() throws Exception {
         serving(
                 client -> {
-                    refused(client, "Moderate", Map.of("name", "x"), "ProjectRequired", Map.of());
+                    invalid(client, "Moderate", Map.of("name", "x"), "project");
+                    invalid(client, "Moderate", Map.of("project", 7, "name", "x"), "project");
                     refused(
                             client,
                             "Moderate",
-                            Map.of("project", 7, "name", "x"),
+                            Map.of("project", "", "name", "x"),
                             "ProjectRequired",
                             Map.of());
                     final Map<String, Object> mode =
@@ -622,13 +654,22 @@ class MessagingRequestsPinTest {
                     for (final Map<String, Object> asPlain :
                             List.<Map<String, Object>>of(
                                     Map.of("project", PROJECT, "name", "x", "mode", ""),
-                                    Map.of("project", PROJECT, "name", "x", "mode", 7),
-                                    Map.of("project", PROJECT, "name", "x", "held", "true"),
-                                    Map.of("project", PROJECT, "name", "x", "task", 7),
                                     Map.of("project", PROJECT, "name", "x", "task", TASK))) {
                         assertThat(call(client, "Moderate", asPlain))
                                 .as("Moderate with %s", asPlain)
                                 .isEqualTo(plain);
+                    }
+                    for (final Map.Entry<String, Object> malformed :
+                            Map.<String, Object>of("mode", 7, "held", "true", "task", 7)
+                                    .entrySet()) {
+                        invalid(
+                                client,
+                                "Moderate",
+                                with(
+                                        Map.of("project", PROJECT, "name", "x"),
+                                        malformed.getKey(),
+                                        malformed.getValue()),
+                                malformed.getKey());
                     }
                     assertThat(
                                     call(
@@ -637,13 +678,11 @@ class MessagingRequestsPinTest {
                                             Map.of("project", PROJECT, "name", "x", "held", true)))
                             .isEqualTo(
                                     Map.of("name", "x", "mode", plain.get("mode"), "held", true));
-                    assertThat(
-                                    call(
-                                            client,
-                                            "Moderate",
-                                            Map.of("project", PROJECT, "name", 7, "held", false)))
-                            .as("a name that is no string is the empty name")
-                            .containsEntry("name", "");
+                    invalid(
+                            client,
+                            "Moderate",
+                            Map.of("project", PROJECT, "name", 7, "held", false),
+                            "name");
                 });
     }
 
@@ -662,23 +701,22 @@ class MessagingRequestsPinTest {
                             Map.of("project", QUIET),
                             "NoConversation",
                             Map.of("project", QUIET));
-                    alike(client, "MessageMembers", Map.of("project", 7), Map.of("project", ""));
-                    alike(client, "MessageMembers", Map.of(), Map.of("project", ""));
+                    invalid(client, "MessageMembers", Map.of("project", 7), "project");
+                    invalid(client, "MessageMembers", Map.of(), "project");
                 });
     }
 
     @Test
-    void joinMessagesRefusesASecondJoinWithoutATrueResetAsMemberExists() throws Exception {
+    void joinMessagesRefusesASecondJoinWithoutATrueResetAsMemberExistsAndAMalformedField()
+            throws Exception {
         serving(
                 client -> {
                     for (final Map<String, Object> again :
                             List.<Map<String, Object>>of(
                                     Map.of("project", PROJECT, "person", "alice"),
-                                    Map.of("project", PROJECT, "person", "alice", "reset", false),
                                     Map.of(
-                                            "project", PROJECT,
-                                            "person", "alice",
-                                            "reset", "true"))) {
+                                            "project", PROJECT, "person", "alice", "reset",
+                                            false))) {
                         refused(
                                 client,
                                 "JoinMessages",
@@ -692,16 +730,21 @@ class MessagingRequestsPinTest {
                                     "JoinMessages",
                                     Map.of("project", PROJECT, "person", "alice", "reset", true));
                     assertThat(reset).containsOnlyKeys("transport", "login", "shown", "invited");
-                    alike(
+                    invalid(
+                            client,
+                            "JoinMessages",
+                            Map.of("project", PROJECT, "person", "alice", "reset", "true"),
+                            "reset");
+                    invalid(
                             client,
                             "JoinMessages",
                             Map.of("project", PROJECT, "person", 7),
-                            Map.of("project", PROJECT, "person", ""));
-                    alike(
+                            "person");
+                    invalid(
                             client,
                             "JoinMessages",
                             Map.of("project", 7, "person", "bob"),
-                            Map.of("project", "", "person", "bob"));
+                            "project");
                 });
     }
 
@@ -715,21 +758,21 @@ class MessagingRequestsPinTest {
                             Map.of("project", PROJECT, "person", "missing"),
                             "NoSuchMember",
                             Map.of("person", "missing"));
-                    alike(
+                    invalid(
                             client,
                             "RemoveMessageMember",
                             Map.of("project", PROJECT, "person", 7),
-                            Map.of("project", PROJECT, "person", ""));
-                    alike(
+                            "person");
+                    invalid(
                             client,
                             "RemoveMessageMember",
                             Map.of("project", 7, "person", "missing"),
-                            Map.of("project", "", "person", "missing"));
+                            "project");
                 });
     }
 
     @Test
-    void setUpAdmitAndDismissAnswerAWrongTypedFieldAsAnEmptyOne() throws Exception {
+    void setUpAdmitAndDismissRefuseAMalformedFieldByName() throws Exception {
         serving(
                 client -> {
                     final Map<String, Object> refusal =
@@ -741,8 +784,8 @@ class MessagingRequestsPinTest {
                                     "message",
                                     "code");
                     assertThat(((Number) refusal.get("code")).intValue()).isEqualTo(78);
-                    alike(client, "SetUpMessages", Map.of("project", 7), Map.of("project", ""));
-                    alike(client, "SetUpMessages", Map.of(), Map.of("project", ""));
+                    invalid(client, "SetUpMessages", Map.of("project", 7), "project");
+                    invalid(client, "SetUpMessages", Map.of(), "project");
                     for (final String method : List.of("AdmitMachine", "DismissMachine")) {
                         refusedWith(
                                 client,
@@ -751,16 +794,16 @@ class MessagingRequestsPinTest {
                                 "ConversationRefused",
                                 "message",
                                 "code");
-                        alike(
+                        invalid(
                                 client,
                                 method,
                                 Map.of("project", PROJECT, "machine", 7),
-                                Map.of("project", PROJECT, "machine", ""));
-                        alike(
+                                "machine");
+                        invalid(
                                 client,
                                 method,
                                 Map.of("project", 7, "machine", "host2"),
-                                Map.of("project", "", "machine", "host2"));
+                                "project");
                     }
                 });
     }
@@ -784,10 +827,11 @@ class MessagingRequestsPinTest {
                     refused(
                             client,
                             "RoomMembers",
-                            Map.of("project", 7),
+                            Map.of("project", ""),
                             "NoSuchProject",
                             Map.of("project", ""));
-                    alike(client, "RoomMembers", Map.of(), Map.of("project", ""));
+                    invalid(client, "RoomMembers", Map.of("project", 7), "project");
+                    invalid(client, "RoomMembers", Map.of(), "project");
                 });
     }
 
@@ -827,12 +871,16 @@ class MessagingRequestsPinTest {
                             Map.of("project", PROJECT, "reading", "0".repeat(32), "from", 1),
                             "RoomMembersReadingGone",
                             Map.of("project", PROJECT, "reading", "0".repeat(32)));
-                    refused(
+                    invalid(
                             client,
                             "RoomMembersPage",
                             Map.of("project", 7, "reading", 7, "from", 0),
-                            "RoomMembersReadingGone",
-                            Map.of("project", "", "reading", ""));
+                            "project");
+                    invalid(
+                            client,
+                            "RoomMembersPage",
+                            Map.of("project", PROJECT, "reading", 7, "from", 0),
+                            "reading");
                 });
     }
 

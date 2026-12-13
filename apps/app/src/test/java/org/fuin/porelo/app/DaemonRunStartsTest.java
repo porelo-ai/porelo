@@ -38,6 +38,8 @@ class DaemonRunStartsTest {
 
     private final List<String> asked = new CopyOnWriteArrayList<>();
 
+    private final List<Map<String, Object>> sent = new CopyOnWriteArrayList<>();
+
     private VarlinkServer daemon(final VarlinkServer.Method beginRun) {
         final VarlinkServer server =
                 new VarlinkServer(dir.resolve("d.sock"), TasksContract.INTERFACE);
@@ -56,12 +58,15 @@ class DaemonRunStartsTest {
                 daemon(
                         (caller, parameters, replies) -> {
                             asked.add(String.valueOf(parameters.get("task")));
+                            sent.add(Map.copyOf(parameters));
                             replies.last(Map.of("run", 1, "head", "a".repeat(40)));
                         })) {
             starts().begin(TASK, AT);
         }
 
         assertThat(asked).as("asked once, for the container").containsExactly(TASK);
+        // The daemon reads a call strictly: its one field, the contract's string, and no other.
+        assertThat(sent).containsExactly(Map.of("task", TASK));
     }
 
     @Test

@@ -33,7 +33,8 @@ public record ShownRequest(String task) {
      * @throws BadRequest Naming {@code task} for one that is no string or no task's name.
      */
     static String named(final Map<String, Object> fields) {
-        if (!(fields.get("task") instanceof String task) || !TaskResult.named(task)) {
+        final String task = RequestFields.text(fields, "task");
+        if (!TaskResult.named(task)) {
             throw new BadRequest("task");
         }
         return task;

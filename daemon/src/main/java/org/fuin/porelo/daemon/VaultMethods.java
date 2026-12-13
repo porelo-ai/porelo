@@ -583,14 +583,11 @@ final class VaultMethods {
                 Allowed.OWNER,
                 (caller, request, replies) -> handleRevokeKeyslot(context, request, replies));
 
-        // A vault that is not the daemon's is refused before minutes that are no whole number.
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 VaultRequests.UNLOCK_WITH_SHARE,
-                org.fuin.porelo.app.vault.UnlockWithShareRequest::malformed,
                 Allowed.OWNER,
-                (caller, request, malformed, replies) ->
-                        handleUnlockWithShare(context, request, malformed, replies));
+                (caller, request, replies) -> handleUnlockWithShare(context, request, replies));
 
         TypedMethods.register(
                 server,
@@ -908,12 +905,10 @@ final class VaultMethods {
     private static void handleUnlockWithShare(
             PoreloContext context,
             org.fuin.porelo.app.vault.UnlockWithShareRequest request,
-            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         requireRequestedVault(context, request.vault());
-        malformed.raise();
         final org.fuin.porelo.app.vault.Keyslots.Unlock result;
         try {
             result =

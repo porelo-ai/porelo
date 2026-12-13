@@ -7,8 +7,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Label} asks.
  *
- * @param task The task's container name; "" when the call sent none.
- * @param label The caption, or {@code null} when the call sent none or no string.
+ * @param task The task's container name.
+ * @param label The caption, or {@code null} when the call sent none.
  */
 public record LabelRequest(String task, @Nullable String label) {
 

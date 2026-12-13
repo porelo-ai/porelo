@@ -15,7 +15,7 @@ public record ReachRequest(@Nullable String task) {
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a task that is empty or no text reads as the machine.
+     * @return The request; a task that is empty reads as the machine.
      */
     public static ReachRequest from(final Map<String, Object> fields) {
         return new ReachRequest(RequestFields.empty(fields, "task"));

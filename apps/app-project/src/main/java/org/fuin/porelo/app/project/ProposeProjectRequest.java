@@ -6,8 +6,8 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code ProposeProject} asks.
  *
- * @param project The project's name; "" when the call named none.
- * @param repository The repository proposed for; "" when the call named none.
+ * @param project The project's name.
+ * @param repository The repository proposed for.
  */
 public record ProposeProjectRequest(String project, String repository) {
 

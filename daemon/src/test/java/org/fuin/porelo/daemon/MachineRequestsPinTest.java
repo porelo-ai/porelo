@@ -1,6 +1,7 @@
 package org.fuin.porelo.daemon;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +14,7 @@ import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,7 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
  * change to how a method reads its parameters keeps every one of these answers.
  *
  * <p>The harm guarded: a Tighten that a client meant as a dry run changing modes, or one meant as a
- * run changing none, and a method that refuses a call it answered before.
+ * run changing none, and a method that refuses a well-formed call it answered before.
  */
 class MachineRequestsPinTest {
 
@@ -79,38 +81,45 @@ class MachineRequestsPinTest {
     }
 
     @Test
-    void tightenWithDryRunGivenAsTextIsAnsweredAsARealRun() throws Exception {
+    void tightenWithDryRunGivenAsTextOrLeftOutIsRefusedNamingItAndChangesNothing()
+            throws Exception {
         final Path file = loose();
         serving(
                 client -> {
-                    final Map<String, Object> reply =
-                            call(client, "Tighten", Map.of("dryRun", "true"));
-
-                    assertThat(reply.get("changes"))
-                            .as("the change is named as made")
-                            .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
-                            .contains(change(file));
-                    assertThat(reply).containsEntry("left", List.of());
+                    for (final Map<String, Object> call :
+                            List.<Map<String, Object>>of(Map.of("dryRun", "true"), Map.of())) {
+                        assertThatThrownBy(() -> call(client, "Tighten", call))
+                                .as("Tighten %s", call)
+                                .isInstanceOfSatisfying(
+                                        VarlinkException.class,
+                                        ex -> {
+                                            assertThat(ex.getErrorName())
+                                                    .isEqualTo(
+                                                            "org.varlink.service.InvalidParameter");
+                                            assertThat(ex.getParameters())
+                                                    .isEqualTo(Map.of("parameter", "dryRun"));
+                                        });
+                    }
                     assertThat(Files.getPosixFilePermissions(file))
-                            .as("dryRun \"true\" is no boolean, so the run changed the mode")
-                            .containsExactlyInAnyOrder(
-                                    PosixFilePermission.OWNER_READ,
-                                    PosixFilePermission.OWNER_WRITE);
+                            .as("neither a preview nor a run: the mode is as it was")
+                            .contains(PosixFilePermission.OTHERS_READ);
                 });
     }
 
     @Test
-    void tightenWithoutDryRunIsAnsweredAsARealRun() throws Exception {
+    void tightenWithDryRunFalseIsARealRun() throws Exception {
         final Path file = loose();
         serving(
                 client -> {
-                    final Map<String, Object> reply = call(client, "Tighten", Map.of());
+                    final Map<String, Object> reply =
+                            call(client, "Tighten", Map.of("dryRun", false));
 
                     assertThat(reply.get("changes"))
                             .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
                             .contains(change(file));
+                    assertThat(reply).containsEntry("left", List.of());
                     assertThat(Files.getPosixFilePermissions(file))
-                            .as("a call without dryRun changes the mode")
+                            .as("a run changes the mode")
                             .containsExactlyInAnyOrder(
                                     PosixFilePermission.OWNER_READ,
                                     PosixFilePermission.OWNER_WRITE);

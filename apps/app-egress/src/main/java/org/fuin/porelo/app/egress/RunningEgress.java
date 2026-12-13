@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskRunner;
@@ -51,18 +52,23 @@ public final class RunningEgress {
         RUN_AND_PROJECT;
 
         /**
-         * Reads the scope a caller said: {@link #RUN_AND_PROJECT} by its name in any case, {@link
-         * #RUN} for any other text.
+         * Reads the scope a caller said, by its name in any case.
          *
-         * @param said The scope as the call carried it, "" when it carried none.
+         * @param said The scope as the call carried it.
          * @return The scope.
          * @throws ScopeMissing For "": a scope is never chosen for a caller.
+         * @throws BadRequest Naming {@code scope} for a text that names no scope.
          */
         public static Scope said(final String said) {
             if (said.isEmpty()) {
                 throw new ScopeMissing();
             }
-            return "RUN_AND_PROJECT".equalsIgnoreCase(said) ? RUN_AND_PROJECT : RUN;
+            for (final Scope scope : values()) {
+                if (scope.name().equalsIgnoreCase(said)) {
+                    return scope;
+                }
+            }
+            throw new BadRequest("scope");
         }
     }
 

@@ -8,12 +8,12 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Reply} asks.
  *
- * @param project The project's name; "" when the call sent no string.
- * @param repository The repository; "" when the call sent no string.
- * @param name The waiting push; "" when the call sent no string.
- * @param commit The commit the caller reviewed, as sent; "" when the call sent no string.
- * @param thread The thread answered; "" when the call sent no string.
- * @param text What the reply says; "" when the call sent no string.
+ * @param project The project's name.
+ * @param repository The repository.
+ * @param name The waiting push.
+ * @param commit The commit the caller reviewed, as sent.
+ * @param thread The thread answered.
+ * @param text What the reply says.
  * @param id The retry id as sent, "" included, or {@code null} when the call sent none.
  */
 public record ReplyRequest(
@@ -31,10 +31,10 @@ public record ReplyRequest(
      *
      * @param fields What the call carried.
      * @return The request.
-     * @throws BadRequest Naming an id sent as no string.
+     * @throws BadRequest Naming the first field that is missing or of another type.
      */
     public static ReplyRequest from(final Map<String, Object> fields) {
-        final String id = RequestFields.textOrNothing(fields, "id");
+        final String id = RequestFields.optionalText(fields, "id");
         return new ReplyRequest(
                 RequestFields.text(fields, "project"),
                 RequestFields.text(fields, "repository"),

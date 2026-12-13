@@ -50,7 +50,8 @@ class GateForgeRequestsPinTest {
 
     // Harm: a malformed selection pushes something else than was asked, or says another reason.
     @Test
-    void pushToCentralRefusesAMalformedSelectionAsTheSelectionsHostRefusal() throws Exception {
+    void pushToCentralRefusesAMalformedFieldByNameAndAnUnusableSelectionAsTheHostsRefusal()
+            throws Exception {
         serving(
                 client -> {
                     final Outcome selection =
@@ -64,43 +65,59 @@ class GateForgeRequestsPinTest {
                             .containsEntry("pushed", List.of())
                             .containsEntry("upToDate", List.of());
                     assertThat(((Number) selection.fields().get("code")).intValue()).isEqualTo(64);
+                    // Well-typed, so the host's gather judges them.
                     for (final Map<String, Object> call :
                             List.<Map<String, Object>>of(
-                                    Map.of(),
-                                    Map.of("project", 5),
-                                    Map.of("project", "uc", "repositories", "backend"),
-                                    Map.of("project", "uc", "repositories", List.of(5)),
-                                    Map.of("project", "uc", "repositories", List.of("backend", 5)),
-                                    Map.of("project", "uc", "repositories", Map.of("a", "b")),
                                     Map.of("project", "uc", "repositories", List.of("-x")),
                                     Map.of(
                                             "project",
                                             "uc",
                                             "repositories",
-                                            List.of("backend", "backend")),
-                                    Map.of("project", 5, "repositories", List.of(5)))) {
+                                            List.of("backend", "backend")))) {
                         assertThat(outcome(client, "PushToCentral", call))
                                 .as("PushToCentral " + call)
                                 .isEqualTo(selection);
                     }
+                    // Malformed: refused naming the field, before the gather is asked.
+                    final Map<Map<String, Object>, String> malformed = new LinkedHashMap<>();
+                    malformed.put(Map.of(), "project");
+                    malformed.put(Map.of("project", 5), "project");
+                    malformed.put(Map.of("project", 5, "repositories", List.of(5)), "project");
+                    malformed.put(
+                            Map.of("project", "uc", "repositories", "backend"), "repositories");
+                    malformed.put(
+                            Map.of("project", "uc", "repositories", List.of(5)), "repositories");
+                    malformed.put(
+                            Map.of("project", "uc", "repositories", List.of("backend", 5)),
+                            "repositories");
+                    malformed.put(
+                            Map.of("project", "uc", "repositories", Map.of("a", "b")),
+                            "repositories");
+                    malformed.forEach(
+                            (call, field) ->
+                                    assertThat(outcome(client, "PushToCentral", call))
+                                            .as("PushToCentral " + call)
+                                            .isEqualTo(
+                                                    new Outcome(
+                                                            INVALID, Map.of("parameter", field))));
                 });
     }
 
     // Harm: a wrong-typed project reads another project's reviews, or a page of a malformed call.
     @Test
-    void pullRequestMethodsReadAWrongTypedProjectAsNoneAndAPageRefusesAMalformedPosition()
-            throws Exception {
+    void pullRequestMethodsRefuseAMalformedProjectAndAPageAMalformedPosition() throws Exception {
         serving(
                 client -> {
                     for (final String method : List.of("PullRequests", "WatchPullRequests")) {
                         final Outcome none = outcome(client, method, Map.of("project", ""));
                         assertThat(none.error()).as(method + " without a project").isNotNull();
+                        assertThat(none.error()).isNotEqualTo(INVALID);
                         assertThat(outcome(client, method, Map.of()))
                                 .as(method + " with the project absent")
-                                .isEqualTo(none);
+                                .isEqualTo(new Outcome(INVALID, Map.of("parameter", "project")));
                         assertThat(outcome(client, method, Map.of("project", 5)))
                                 .as(method + " with a project of another type")
-                                .isEqualTo(none);
+                                .isEqualTo(new Outcome(INVALID, Map.of("parameter", "project")));
                     }
                     final String reading = "0".repeat(32);
                     assertThat(
@@ -117,18 +134,20 @@ class GateForgeRequestsPinTest {
                                             client,
                                             "PullRequestsPage",
                                             Map.of("project", 5, "reading", 5, "from", 0)))
-                            .as("a project and a reading of another type read as none")
-                            .isEqualTo(
-                                    new Outcome(
-                                            PoreloDaemon.INTERFACE + ".PullRequestsReadingGone",
-                                            Map.of("project", "", "reading", "")));
+                            .as("a project of another type is refused first")
+                            .isEqualTo(new Outcome(INVALID, Map.of("parameter", "project")));
+                    assertThat(
+                                    outcome(
+                                            client,
+                                            "PullRequestsPage",
+                                            Map.of("project", "uc", "reading", 5, "from", 0)))
+                            .isEqualTo(new Outcome(INVALID, Map.of("parameter", "reading")));
                     for (final Map<String, Object> call :
                             List.<Map<String, Object>>of(
                                     Map.of("project", "uc", "reading", reading),
                                     Map.of("project", "uc", "reading", reading, "from", "1"),
                                     Map.of("project", "uc", "reading", reading, "from", 1.5),
-                                    Map.of("project", "uc", "reading", reading, "from", true),
-                                    Map.of("project", 5, "reading", 5))) {
+                                    Map.of("project", "uc", "reading", reading, "from", true))) {
                         assertThat(outcome(client, "PullRequestsPage", call))
                                 .as("PullRequestsPage " + call)
                                 .isEqualTo(new Outcome(INVALID, Map.of("parameter", "from")));

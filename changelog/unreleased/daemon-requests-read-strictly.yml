@@ -1,0 +1,2 @@
+title: The daemon refuses a call that leaves out a required field, sends null for one or sends a value of another type, naming the field, before the method acts, so a dry run sent as text no longer runs for real
+type: fixed

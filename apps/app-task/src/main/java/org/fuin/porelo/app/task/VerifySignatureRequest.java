@@ -4,7 +4,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.RequestFields;
 
 /**
- * What a call of {@code VerifySignature} asks; each field is "" when the call sent no string.
+ * What a call of {@code VerifySignature} asks.
  *
  * @param service The service whose request was signed.
  * @param project The project the signing task belongs to.

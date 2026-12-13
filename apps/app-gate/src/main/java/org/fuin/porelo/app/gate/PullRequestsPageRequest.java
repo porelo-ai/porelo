@@ -7,8 +7,8 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code PullRequestsPage} asks.
  *
- * @param project The project's name; "" when the call sent no string.
- * @param reading The reading paged; "" when the call sent no string.
+ * @param project The project's name.
+ * @param reading The reading paged.
  * @param from Where the page starts, as sent; whether the reading holds it is the pages' to judge.
  */
 public record PullRequestsPageRequest(String project, String reading, long from) {

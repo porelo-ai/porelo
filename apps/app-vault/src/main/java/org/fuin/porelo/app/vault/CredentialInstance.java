@@ -2,6 +2,7 @@ package org.fuin.porelo.app.vault;
 
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
+import org.fuin.porelo.app.base.RequestFields;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.jspecify.annotations.Nullable;
@@ -11,29 +12,23 @@ import org.jspecify.annotations.Nullable;
  *
  * @param adapter The adapter.
  * @param address Its address.
- * @param path A path below it as sent, "" included; {@code null} when no string was sent.
+ * @param path A path below it as sent, "" included; {@code null} when none was sent.
  */
 public record CredentialInstance(String adapter, String address, @Nullable String path) {
 
     /**
-     * Reads an instance a call carries and checks it as a credential's instance.
+     * Reads an instance a call carries; {@link #credential()} checks it as a credential's instance
+     * once the whole call is read.
      *
-     * @param value What the call carried under {@code instance}.
+     * @param instance The instance's own fields, as the call carried them.
      * @return The instance.
-     * @throws BadRequest Naming {@code instance}, or its adapter or address that is no string.
-     * @throws CredentialException For an instance no credential can name.
+     * @throws BadRequest Naming a field of the instance that is missing or of another type.
      */
-    public static CredentialInstance read(final @Nullable Object value) {
-        if (!(value instanceof Map<?, ?> instance)) {
-            throw new BadRequest("instance");
-        }
-        final CredentialInstance read =
-                new CredentialInstance(
-                        CredentialHolder.given(instance.get("adapter"), "instance.adapter"),
-                        CredentialHolder.given(instance.get("address"), "instance.address"),
-                        instance.get("path") instanceof String path ? path : null);
-        read.credential();
-        return read;
+    public static CredentialInstance read(final Map<String, Object> instance) {
+        return new CredentialInstance(
+                RequestFields.text(instance, "adapter"),
+                RequestFields.text(instance, "address"),
+                RequestFields.optionalText(instance, "path"));
     }
 
     /**

@@ -8,8 +8,8 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code CertifyStock} asks.
  *
- * @param project The stock's project; "" when the call named none or sent no string.
- * @param purpose The stock's purpose; "" when the call named none or sent no string.
+ * @param project The stock's project.
+ * @param purpose The stock's purpose.
  * @param certificates The certificates, each a line of text.
  */
 public record CertifyStockRequest(String project, String purpose, List<String> certificates) {
@@ -28,14 +28,13 @@ public record CertifyStockRequest(String project, String purpose, List<String> c
      *     KeyStock#COUNT_MOST} strings.
      */
     public static CertifyStockRequest from(final Map<String, Object> fields) {
-        if (!(fields.get("certificates") instanceof List<?> given
-                && given.size() <= KeyStock.COUNT_MOST
-                && given.stream().allMatch(String.class::isInstance))) {
+        final List<String> given = RequestFields.strings(fields, "certificates");
+        if (given.size() > KeyStock.COUNT_MOST) {
             throw new BadRequest("certificates");
         }
         return new CertifyStockRequest(
                 RequestFields.text(fields, "project"),
                 RequestFields.text(fields, "purpose"),
-                given.stream().map(String.class::cast).toList());
+                given);
     }
 }

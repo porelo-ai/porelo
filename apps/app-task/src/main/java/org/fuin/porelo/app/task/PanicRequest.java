@@ -15,7 +15,7 @@ public record PanicRequest(@Nullable Boolean dryRun) {
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a dryRun that is not a boolean reads as {@code null}.
+     * @return The request.
      */
     public static PanicRequest from(final Map<String, Object> fields) {
         return new PanicRequest(RequestFields.optionalFlag(fields, "dryRun"));

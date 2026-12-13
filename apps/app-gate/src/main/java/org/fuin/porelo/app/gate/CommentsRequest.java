@@ -8,9 +8,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Comments} asks.
  *
- * @param project The project's name; "" when the call sent no string.
- * @param repository The repository; "" when the call sent no string.
- * @param name The waiting push; "" when the call sent no string.
+ * @param project The project's name.
+ * @param repository The repository.
+ * @param name The waiting push.
  * @param cursor Where the page starts as sent, "" included, or {@code null} when the call sent
  *     none.
  */
@@ -23,10 +23,10 @@ public record CommentsRequest(
      *
      * @param fields What the call carried.
      * @return The request.
-     * @throws BadRequest Naming a cursor sent as no string.
+     * @throws BadRequest Naming the first field that is missing or of another type.
      */
     public static CommentsRequest from(final Map<String, Object> fields) {
-        final String cursor = RequestFields.textOrNothing(fields, "cursor");
+        final String cursor = RequestFields.optionalText(fields, "cursor");
         return new CommentsRequest(
                 RequestFields.text(fields, "project"),
                 RequestFields.text(fields, "repository"),

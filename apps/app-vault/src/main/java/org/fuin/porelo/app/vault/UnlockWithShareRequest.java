@@ -8,8 +8,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code UnlockWithShare} asks.
  *
- * @param vault The vault the caller means; {@code null} when the call named none, "" for one named
- *     by anything but a string.
+ * @param vault The vault the caller means; {@code null} when the call named none.
  * @param share The device's share, base64; a secret.
  * @param minutes How long the vault stays open, or {@code null} for the default.
  */
@@ -17,34 +16,17 @@ public record UnlockWithShareRequest(
         @Nullable String vault, String share, @Nullable Integer minutes) {
 
     /**
-     * Reads a call, never refusing it: minutes that are no whole number within an int read as
-     * {@code null}, and {@link #malformed} names them, since a vault that is not the daemon's is
-     * refused first.
+     * Reads a call.
      *
      * @param fields What the call carried.
      * @return The request.
+     * @throws BadRequest Naming the first field that is missing or of another type.
      */
     public static UnlockWithShareRequest from(final Map<String, Object> fields) {
         return new UnlockWithShareRequest(
-                RequestFields.textIfSent(fields, "vault"),
+                RequestFields.optionalText(fields, "vault"),
                 RequestFields.text(fields, "share"),
-                malformed(fields) == null ? RequestFields.optionalInt(fields, "minutes") : null);
-    }
-
-    /**
-     * Names the call's malformed field, judged after the vault it names.
-     *
-     * @param fields What the call carried.
-     * @return {@code minutes} when they were sent and are no whole number within an int, or {@code
-     *     null}.
-     */
-    public static @Nullable BadRequest malformed(final Map<String, Object> fields) {
-        try {
-            RequestFields.optionalInt(fields, "minutes");
-            return null;
-        } catch (BadRequest ex) {
-            return ex;
-        }
+                RequestFields.optionalInt(fields, "minutes"));
     }
 
     /**

@@ -458,10 +458,13 @@ class DaemonRequestsContractTest {
 
     // Every field a record's reading takes out of a call is a parameter of its method.
 
-    /** A name passed to a RequestFields reader, or to {@code fields.get}. */
+    /**
+     * A name passed to a RequestFields reader, or to {@code fields.get}; a field refused as gone is
+     * no field the method takes.
+     */
     private static final Pattern READ =
             Pattern.compile(
-                    "RequestFields\\.[a-zA-Z]+\\(\\s*fields\\s*,\\s*\"([^\"]+)\""
+                    "RequestFields\\.(?!gone\\b)[a-zA-Z]+\\(\\s*fields\\s*,\\s*\"([^\"]+)\""
                             + "|\\bfields\\.get\\(\\s*\"([^\"]+)\"\\s*\\)");
 
     @Test
@@ -489,9 +492,10 @@ class DaemonRequestsContractTest {
     void aReadingThatTakesAFieldItsMethodLacksIsFound() {
         final String source =
                 """
+                RequestFields.gone(fields, "role");
                 return new ModelsRequest(
                         RequestFields.text(fields, "provider"),
-                        RequestFields.textOrNothing(fields, "agentName"),
+                        RequestFields.optionalText(fields, "agentName"),
                         fields.get("fresh") == null ? null : RequestFields.optionalFlag(fields, "frech"));
                 """;
 

@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Backups} asks.
  *
- * @param project The project's name; "" when the call named none.
+ * @param project The project's name.
  * @param repository The repository whose backups are listed, or {@code null} for the project's own.
  */
 public record BackupsRequest(String project, @Nullable String repository) {
@@ -16,7 +16,7 @@ public record BackupsRequest(String project, @Nullable String repository) {
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a repository that is empty or no string reads as {@code null}.
+     * @return The request; a repository that is empty reads as {@code null}.
      */
     public static BackupsRequest from(final Map<String, Object> fields) {
         return new BackupsRequest(

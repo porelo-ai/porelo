@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
  * What a call of the retired {@code DeployKey} asks: only enough to name the host its refusal
  * points to.
  *
- * @param project The project's name; "" when the call named none.
+ * @param project The project's name.
  * @param repository The repository, or {@code null} for the project's own.
  * @param readOnly Read and ignored, as the contract keeps it.
  * @param new_ The contract's {@code new}, a Java keyword; read and ignored, as the contract keeps
@@ -27,8 +27,7 @@ public record DeployKeyRequest(
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a repository or upstream that is empty or no string reads as {@code
-     *     null}.
+     * @return The request; a repository or upstream that is empty reads as {@code null}.
      */
     public static DeployKeyRequest from(final Map<String, Object> fields) {
         return new DeployKeyRequest(

@@ -175,7 +175,8 @@ class VerifyCommitSignatureMethodTest {
 
         assertThat(invalid(Map.of())).isEqualTo("commit");
         assertThat(invalid(Map.of("commit", 5, "allowedSigners", "x"))).isEqualTo("commit");
-        assertThat(invalid(Map.of("commit", "not base64!", "allowedSigners", "x")))
+        // Signers of the contract's type that no allowed-signers file holds wait for the commit.
+        assertThat(invalid(Map.of("commit", "not base64!", "allowedSigners", List.of("x"))))
                 .isEqualTo("commit");
         assertThat(
                         invalid(
@@ -184,8 +185,11 @@ class VerifyCommitSignatureMethodTest {
                                         Base64.getEncoder()
                                                 .encodeToString(new byte[1024 * 1024 + 1]),
                                         "allowedSigners",
-                                        List.of(5))))
+                                        List.of("x"))))
                 .isEqualTo("commit");
+        // A field of another type is refused as the call is read, before any value is judged.
+        assertThat(invalid(Map.of("commit", "not base64!", "allowedSigners", "x")))
+                .isEqualTo("allowedSigners");
         assertThat(invalid(Map.of("commit", commit, "allowedSigners", "x")))
                 .isEqualTo("allowedSigners");
         assertThat(invalid(Map.of("commit", commit, "allowedSigners", List.of(5))))

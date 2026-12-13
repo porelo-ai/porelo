@@ -712,10 +712,10 @@ class McpTaskEndpointRightsTest {
     }
 
     @Test
-    void pendingReadsARepositoryOfAnotherTypeOrTheProjectsOwnNameAsItsOwnRepository()
+    void pendingReadsTheProjectsOwnNameAsItsOwnRepositoryAndRefusesOneOfAnotherType()
             throws IOException {
         // Harm: the guard and the gate reading the repository differently showed a task a push
-        // of a repository that is not its place.
+        // of a repository that is not its place; one of another type is refused before either.
         final PoreloContext context = context(HEAD + section("Pending"));
         at(context, new RunPlace(ownWorkWith(Right.PUSH), null, "lead"));
         mirror(context);
@@ -724,7 +724,12 @@ class McpTaskEndpointRightsTest {
 
         assertThat(pendingAt(socket, "uc")).as("the project's own name").containsExactly("lead");
         assertThat(pendingAt(socket, "")).as("empty").containsExactly("lead");
-        assertThat(pendingAt(socket, 7)).as("a number").containsExactly("lead");
+        refused(
+                socket,
+                "Pending",
+                Map.of("project", "uc", "repository", 7),
+                "org.varlink.service.InvalidParameter",
+                Map.of("parameter", "repository"));
         // No place there, so no push is shown; the project's file answers first.
         refused(
                 socket,
@@ -735,8 +740,9 @@ class McpTaskEndpointRightsTest {
     }
 
     @Test
-    void aPushNameOrCommitOfAnotherTypeIsNoSuchPushAtItsPlace() throws IOException {
-        // Harm: a field the guard read as empty reached the gate as something else.
+    void aPushNameOrCommitOfAnotherTypeIsRefusedBeforeTheGateIsRead() throws IOException {
+        // Harm: a field the guard read as empty reached the gate as something else; the call is
+        // read before its place is, so a malformed one never reaches the gate.
         final PoreloContext context = context(HEAD + section("Review", "ReviewPage"));
         at(context, new RunPlace(ownWorkWith(Right.PUSH), null, "lead"));
         mirror(context);
@@ -747,14 +753,23 @@ class McpTaskEndpointRightsTest {
         final Map<String, Object> unnamed = pageOf(MINE);
         unnamed.put("name", 7);
 
-        refused(socket, "Review", Map.of("project", "uc", "name", 7), "NoSuchPush", Map.of());
-        refused(socket, "ReviewPage", page, "NoSuchPush", Map.of());
-        refused(socket, "ReviewPage", unnamed, "NoSuchPush", Map.of());
-        // Another push is no push of its own before a malformed field is judged.
+        final String invalid = "org.varlink.service.InvalidParameter";
+        refused(
+                socket,
+                "Review",
+                Map.of("project", "uc", "name", 7),
+                invalid,
+                Map.of("parameter", "name"));
+        refused(socket, "ReviewPage", page, invalid, Map.of("parameter", "commit"));
+        refused(socket, "ReviewPage", unnamed, invalid, Map.of("parameter", "name"));
+        // A malformed field is refused before another push is found to be no push of its own.
         final Map<String, Object> malformed = pageOf(MINE);
         malformed.put("name", "other");
         malformed.put("part", "nothing");
         malformed.remove("from");
-        refused(socket, "ReviewPage", malformed, "NoSuchPush", Map.of());
+        refused(socket, "ReviewPage", malformed, invalid, Map.of("parameter", "part"));
+        final Map<String, Object> another = pageOf(MINE);
+        another.put("name", "other");
+        refused(socket, "ReviewPage", another, "NoSuchPush", Map.of());
     }
 }

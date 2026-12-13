@@ -6,10 +6,9 @@ import org.fuin.porelo.app.base.RequestFields;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a call of {@code Screen} asks, read leniently: whether it is malformed is judged only after
- * its task is found, by {@link #malformed}.
+ * What a call of {@code Screen} asks.
  *
- * @param task The task; "" when the call sent no string.
+ * @param task The task.
  * @param last How many lines, or {@code null} for the default.
  * @param escapes Whether to keep the escapes, for a client that draws them.
  */
@@ -19,26 +18,17 @@ public record ScreenRequest(String task, @Nullable Integer last, @Nullable Boole
     public static final int DEFAULT_LINES = 20;
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a last that is no whole number within an int reads as {@code null}.
+     * @return The request.
+     * @throws BadRequest Naming the first field that is missing or of another type.
      */
     public static ScreenRequest from(final Map<String, Object> fields) {
         return new ScreenRequest(
                 RequestFields.text(fields, "task"),
-                LastLines.read(fields),
+                RequestFields.optionalInt(fields, "last"),
                 RequestFields.optionalFlag(fields, "escapes"));
-    }
-
-    /**
-     * Names the call's malformed field: a last that is sent and is no whole number within an int.
-     *
-     * @param fields What the call carried.
-     * @return The refusal, or {@code null} for a call that is well formed.
-     */
-    public static @Nullable BadRequest malformed(final Map<String, Object> fields) {
-        return LastLines.malformed(fields);
     }
 
     /**

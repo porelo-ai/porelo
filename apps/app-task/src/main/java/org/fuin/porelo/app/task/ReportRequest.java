@@ -5,51 +5,37 @@ import java.util.Set;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.RequestFields;
 import org.fuin.porelo.app.base.TaskReports;
-import org.jspecify.annotations.Nullable;
 
 /**
- * What a call of {@code Report} asks, read leniently: whether it is malformed is judged only after
- * the caller is known to be the task, by {@link #malformed}.
+ * What a call of {@code Report} asks.
  *
- * @param task The task reporting; "" when the call sent no string.
- * @param kind The report's kind; "" when the call sent no string.
- * @param text The report's text; "" when the call sent no string.
+ * @param task The task reporting.
+ * @param kind The report's kind.
+ * @param text The report's text.
  */
 public record ReportRequest(String task, String kind, String text) {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call.
      *
      * @param fields What the call carried.
      * @return The request.
+     * @throws BadRequest Naming a field Report does not take, by name, then the first field that is
+     *     missing or of another type, then a kind and then a text the host does not keep.
      */
     public static ReportRequest from(final Map<String, Object> fields) {
-        return new ReportRequest(
-                RequestFields.text(fields, "task"),
-                RequestFields.text(fields, "kind"),
-                RequestFields.text(fields, "text"));
-    }
-
-    /**
-     * Names the call's first malformed field: one Report does not take, by name, then a kind and
-     * then a text the host does not keep.
-     *
-     * @param fields What the call carried.
-     * @return The refusal, or {@code null} for a call that is well formed.
-     */
-    public static @Nullable BadRequest malformed(final Map<String, Object> fields) {
-        try {
-            RequestFields.onlyKnown(fields, Set.of("task", "kind", "text"));
-        } catch (final BadRequest unknown) {
-            return unknown;
-        }
-        final ReportRequest read = from(fields);
+        RequestFields.onlyKnown(fields, Set.of("task", "kind", "text"));
+        final ReportRequest read =
+                new ReportRequest(
+                        RequestFields.text(fields, "task"),
+                        RequestFields.text(fields, "kind"),
+                        RequestFields.text(fields, "text"));
         if (!TaskReports.validKind(read.kind())) {
-            return new BadRequest("kind");
+            throw new BadRequest("kind");
         }
         if (!TaskReports.validText(read.text())) {
-            return new BadRequest("text");
+            throw new BadRequest("text");
         }
-        return null;
+        return read;
     }
 }

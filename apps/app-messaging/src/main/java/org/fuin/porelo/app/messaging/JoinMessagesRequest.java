@@ -7,15 +7,15 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code JoinMessages} asks.
  *
- * @param project The project whose conversation the person joins; "" when the call sent no string.
- * @param person Whom the account is for; "" when the call sent no string.
+ * @param project The project whose conversation the person joins.
+ * @param person Whom the account is for.
  * @param reset Whether to give an existing account a new password, or {@code null} when the call
  *     sent no boolean.
  */
 public record JoinMessagesRequest(String project, String person, @Nullable Boolean reset) {
 
     /**
-     * Reads a call; never refuses one.
+     * Reads a call, refusing a field that is missing or of another type.
      *
      * @param fields What the call carried.
      * @return The request.

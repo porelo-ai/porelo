@@ -657,7 +657,7 @@ public final class PoreloDaemon {
     /** Builds the gate a call names, making nothing: its mirror may not be there. */
     static GitGate opened(org.fuin.porelo.app.gate.GateNaming named, PoreloContext context) {
         final Project project = GateSupport.project(projectFile(named.project(), context));
-        // Judged once the project is known, as it always was: a call naming none is told that.
+        // Judged once the project is known: a call naming none is told that.
         final String upstream;
         try {
             upstream = named.upstreamAddress();

@@ -18,7 +18,7 @@ public record ClearRequest(
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a project that is empty or no string reads as {@code null}.
+     * @return The request; a project that is empty reads as {@code null}.
      */
     public static ClearRequest from(final Map<String, Object> fields) {
         return new ClearRequest(

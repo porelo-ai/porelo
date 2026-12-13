@@ -8,8 +8,8 @@ import org.fuin.porelo.app.model.DefaultProposal;
 /**
  * What a call of {@code TakeProposal} asks.
  *
- * @param project The project's name; "" when the call named none.
- * @param repository The repository the proposal is for; "" when the call named none.
+ * @param project The project's name.
+ * @param repository The repository the proposal is for.
  * @param choice What the person took, by the name of a {@link DefaultProposal.Choice}.
  */
 public record TakeProposalRequest(String project, String repository, String choice) {

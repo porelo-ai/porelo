@@ -7,10 +7,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code ConfirmFirstStart} asks.
  *
- * @param checkout The checkout's path; "" when none or no string was sent.
- * @param hash The project file's hash as shown; "" when none or no string was sent.
- * @param proxy The caller's proxy settings, those sent as strings, or {@code null} when none or no
- *     map was sent.
+ * @param checkout The checkout's path.
+ * @param hash The project file's hash as shown.
+ * @param proxy The caller's proxy settings, or {@code null} when none was sent.
  */
 public record ConfirmFirstStartRequest(
         String checkout, String hash, @Nullable Map<String, String> proxy) {
@@ -25,6 +24,6 @@ public record ConfirmFirstStartRequest(
         return new ConfirmFirstStartRequest(
                 RequestFields.text(fields, "checkout"),
                 RequestFields.text(fields, "hash"),
-                FirstStartRequest.proxies(fields.get("proxy")));
+                RequestFields.optionalTexts(fields, "proxy"));
     }
 }

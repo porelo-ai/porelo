@@ -7,11 +7,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code ImportCredential} asks.
  *
- * @param agent The agent, or {@code null} for the only one installed: absent, blank or no string.
+ * @param agent The agent, or {@code null} for the only one installed: absent or blank.
  * @param configDirectory Where the agent keeps its sign-in, or {@code null} for what it declares.
- * @param provider The provider as sent, blank included, or {@code null} when no string was sent: a
- *     blank one is no provider's name and is refused, where read as none it would import whatever
- *     the agent answers.
+ * @param provider The provider as sent, blank included, or {@code null} when none was sent: a blank
+ *     one is no provider's name and is refused, where read as none it would import whatever the
+ *     agent answers.
  */
 public record ImportCredentialRequest(
         @Nullable String agent, @Nullable String configDirectory, @Nullable String provider) {

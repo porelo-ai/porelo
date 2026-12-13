@@ -6,8 +6,8 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code TakeBack} asks.
  *
- * @param task The task's container name; "" when the call sent none.
- * @param name The handed-in file's name; "" when the call sent none.
+ * @param task The task's container name.
+ * @param name The handed-in file's name.
  */
 public record TakeBackRequest(String task, String name) {
 

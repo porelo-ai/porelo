@@ -86,7 +86,6 @@ final class TaskLogMethods {
     static void handleScreenBefore(
             PoreloContext context,
             org.fuin.porelo.app.task.ScreenBeforeRequest request,
-            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -97,7 +96,6 @@ final class TaskLogMethods {
         if (!ContainerName.isTask(task)) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
-        malformed.raise();
         replies.last(
                 screenBefore(
                         context.paths().tasks().containerState(task),
@@ -142,7 +140,6 @@ final class TaskLogMethods {
     static void handleTail(
             PoreloContext context,
             org.fuin.porelo.app.task.TailRequest request,
-            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -151,7 +148,6 @@ final class TaskLogMethods {
             throw new VarlinkException(
                     INTERFACE + ".NoSuchLog", Map.of("task", request.task(), "log", request.log()));
         }
-        malformed.raise();
         // From its last lines when a client asks: from the first line, a log of 53 MB
         // crossed the socket before an interface could show any of it. Every reply says
         // where its first line starts, for reading back.
@@ -196,7 +192,6 @@ final class TaskLogMethods {
     static void handleScreen(
             PoreloContext context,
             org.fuin.porelo.app.task.ScreenRequest request,
-            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -209,7 +204,6 @@ final class TaskLogMethods {
                         .noneMatch(each -> each.name().equals(task))) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
-        malformed.raise();
         final org.fuin.porelo.runtime.container.Screen screen =
                 context.sessions().screen(task, request.lines(), request.escapesAsked());
         final Map<String, Object> reply = new LinkedHashMap<>();
@@ -486,13 +480,11 @@ final class TaskLogMethods {
                 Allowed.OWNER,
                 (caller, request, replies) -> handleLogArchive(context, request, replies));
 
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 TaskRequests.SCREEN_BEFORE,
-                org.fuin.porelo.app.task.ScreenBeforeRequest::malformed,
                 Allowed.OWNER,
-                (caller, request, malformed, replies) ->
-                        handleScreenBefore(context, request, malformed, replies));
+                (caller, request, replies) -> handleScreenBefore(context, request, replies));
 
         TypedMethods.register(
                 server,
@@ -500,21 +492,17 @@ final class TaskLogMethods {
                 Allowed.OWNER_OR_TASK,
                 (caller, request, replies) -> handleLogBefore(context, request, replies));
 
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 TaskRequests.TAIL,
-                org.fuin.porelo.app.task.TailRequest::malformed,
                 Allowed.OWNER_OR_TASK,
-                (caller, request, malformed, replies) ->
-                        handleTail(context, request, malformed, replies));
+                (caller, request, replies) -> handleTail(context, request, replies));
 
-        TypedMethods.registerDeferring(
+        TypedMethods.register(
                 server,
                 TaskRequests.SCREEN,
-                org.fuin.porelo.app.task.ScreenRequest::malformed,
                 Allowed.OWNER,
-                (caller, request, malformed, replies) ->
-                        handleScreen(context, request, malformed, replies));
+                (caller, request, replies) -> handleScreen(context, request, replies));
     }
 
     /**

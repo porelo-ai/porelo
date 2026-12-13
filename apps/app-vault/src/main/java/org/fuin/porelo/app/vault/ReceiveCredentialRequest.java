@@ -17,7 +17,7 @@ public record ReceiveCredentialRequest(String sealed, String name, String kind, 
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a replace that is not {@code true} reads as false.
+     * @return The request.
      */
     public static ReceiveCredentialRequest from(final Map<String, Object> fields) {
         return new ReceiveCredentialRequest(

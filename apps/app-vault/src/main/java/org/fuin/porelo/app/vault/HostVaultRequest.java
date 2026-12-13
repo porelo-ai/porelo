@@ -7,7 +7,7 @@ import org.fuin.porelo.app.base.RequestFields;
  * What a call of {@code HostVaultShare}, {@code ReadHostVaultShare} or {@code ForgetHostVaultShare}
  * asks: which vault the caller means.
  *
- * @param vault The vault's path as the caller resolved it; "" when the call named none.
+ * @param vault The vault's path as the caller resolved it.
  */
 public record HostVaultRequest(String vault) {
 

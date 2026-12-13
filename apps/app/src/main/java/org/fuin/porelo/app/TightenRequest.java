@@ -14,7 +14,7 @@ public record TightenRequest(boolean dryRun) {
      * Reads a call.
      *
      * @param fields What the call carried.
-     * @return The request; a dryRun that is not {@code true} reads as false.
+     * @return The request.
      */
     public static TightenRequest from(final Map<String, Object> fields) {
         return new TightenRequest(RequestFields.flag(fields, "dryRun"));

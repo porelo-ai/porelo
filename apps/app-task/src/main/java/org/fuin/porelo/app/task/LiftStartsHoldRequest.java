@@ -6,8 +6,8 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code LiftStartsHold} asks.
  *
- * @param kind The hold's kind; "" when the call named none or sent no string.
- * @param id The hold's id; "" when the call named none or sent no string.
+ * @param kind The hold's kind.
+ * @param id The hold's id.
  */
 public record LiftStartsHoldRequest(String kind, String id) {
 

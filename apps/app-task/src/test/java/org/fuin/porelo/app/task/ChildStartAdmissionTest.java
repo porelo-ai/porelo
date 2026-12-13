@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,6 +15,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.model.StartParts;
@@ -206,6 +208,27 @@ class ChildStartAdmissionTest {
     }
 
     @Test
+    void aCallerThatIsNoTaskOrSendsAParameterNoTaskMaySetIsRefusedBeforeTheCallIsRead() {
+        final Map<String, Object> malformed = start("child", "alpha");
+        malformed.put("mode", 7);
+        malformed.put("clearance", null);
+
+        assertThat(admission.screened(CALLER, malformed.keySet()))
+                .as("a parameter sent as null still counts as sent")
+                .isEqualTo(
+                        new ChildStartAdmission.Refused(
+                                new ChildStartRefusal.ParameterNotAllowed("clearance")));
+        malformed.remove("clearance");
+        assertThat(admission.screened(CALLER, malformed.keySet()))
+                .as("a call a task may make is read and judged on")
+                .isNull();
+        records.identities.clear();
+        assertThat(admission.screened(CALLER, Set.of("clearance")))
+                .isEqualTo(
+                        new ChildStartAdmission.Refused(new ChildStartRefusal.NotItsOwn(LEAD, "")));
+    }
+
+    @Test
     void aParameterATaskMayNotSetIsRefusedNamingTheFirstInOrder() throws Exception {
         final Map<String, Object> call = start("child", "alpha");
         call.put("zeta", "x");
@@ -251,12 +274,20 @@ class ChildStartAdmissionTest {
 
     @Test
     void aStartInAnyModeButUnattendedIsRefusedNamingTheModeAsSent() throws Exception {
-        for (final Object mode : List.of("SHELL", "AGENT", "session", "", 7)) {
+        for (final String mode : List.of("SHELL", "AGENT", " agent ")) {
             final Map<String, Object> call = start("child", "alpha");
             call.put("mode", mode);
             assertThat(refused(call, ONE))
                     .as("mode %s", mode)
-                    .isEqualTo(new ChildStartRefusal.UnattendedOnly(String.valueOf(mode)));
+                    .isEqualTo(new ChildStartRefusal.UnattendedOnly(mode));
+        }
+        for (final Object mode : List.of("session", "", 7)) {
+            final Map<String, Object> call = start("child", "alpha");
+            call.put("mode", mode);
+            assertThatThrownBy(() -> StartRequest.from(call))
+                    .as("mode %s is no mode at all, refused as the call is read", mode)
+                    .isInstanceOfSatisfying(
+                            BadRequest.class, bad -> assertThat(bad.field()).isEqualTo("mode"));
         }
         for (final String mode : List.of("UNATTENDED", " unattended ")) {
             final Map<String, Object> call = start("child", "alpha");

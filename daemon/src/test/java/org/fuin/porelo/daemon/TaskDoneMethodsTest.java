@@ -322,16 +322,12 @@ class TaskDoneMethodsTest {
                 .hasContent("done\n");
     }
 
-    /** Calls {@code Done} as its registration does: read leniently, malformed judged after. */
+    /** Calls {@code Done} as its registration does: the call is read first, then judged. */
     private static void declare(
             final PoreloContext context,
             final Map<String, Object> fields,
             final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
-        TaskLifecycleMethods.done(
-                context,
-                org.fuin.porelo.app.task.DoneRequest.from(fields),
-                new TypedMethods.Malformed(org.fuin.porelo.app.task.DoneRequest.malformed(fields)),
-                caller);
+        TaskLifecycleMethods.done(context, TypedMethods.read(TaskRequests.DONE, fields), caller);
     }
 }

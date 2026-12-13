@@ -99,6 +99,23 @@ class EgressRequestsPinTest {
                         });
     }
 
+    /** Fails unless the call is refused as malformed, naming the field. */
+    private static void invalid(
+            final VarlinkClient client,
+            final String method,
+            final Map<String, Object> parameters,
+            final String field) {
+        assertThatThrownBy(() -> call(client, method, parameters))
+                .as("%s with %s", method, parameters)
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        ex -> {
+                            assertThat(ex.getErrorName())
+                                    .isEqualTo("org.varlink.service.InvalidParameter");
+                            assertThat(ex.getParameters()).isEqualTo(Map.of("parameter", field));
+                        });
+    }
+
     /** A project file with nothing granted, recorded under {@link #PROJECT}. */
     private Path project() throws Exception {
         final Path file =
@@ -167,17 +184,20 @@ class EgressRequestsPinTest {
     }
 
     @Test
-    void egressWithoutAProjectNameIsRefusedAsProjectRequired() throws Exception {
+    void egressWithoutAProjectOrWithOneOfAnotherTypeIsRefusedNamingIt() throws Exception {
         serving(
                 client -> {
-                    refused(client, "Egress", Map.of(), "ProjectRequired", Map.of());
-                    refused(client, "Egress", Map.of("project", 7), "ProjectRequired", Map.of());
-                    refused(client, "SetEgress", Map.of(), "ProjectRequired", Map.of());
+                    invalid(client, "Egress", Map.of(), "project");
+                    invalid(client, "Egress", Map.of("project", 7), "project");
+                    invalid(client, "SetEgress", Map.of(), "project");
+                    // A well-typed empty name is still no project named.
+                    refused(client, "Egress", Map.of("project", ""), "ProjectRequired", Map.of());
                 });
     }
 
     @Test
-    void egressAnswersAnEmptyOrWrongTypedRepositoryAndAgentAsWithoutThem() throws Exception {
+    void egressAnswersAnEmptyRepositoryAndAgentAsWithoutThemAndRefusesOnesOfAnotherType()
+            throws Exception {
         project();
         serving(
                 client -> {
@@ -199,19 +219,12 @@ class EgressRequestsPinTest {
                             .as(
                                     "an empty repository and agent are the project's own and the default")
                             .isEqualTo(plain);
-                    assertThat(
-                                    call(
-                                            client,
-                                            "Egress",
-                                            Map.of(
-                                                    "project",
-                                                    PROJECT,
-                                                    "repository",
-                                                    7,
-                                                    "agent",
-                                                    false)))
-                            .as("a repository and an agent that are no text read as not sent")
-                            .isEqualTo(plain);
+                    invalid(
+                            client,
+                            "Egress",
+                            Map.of("project", PROJECT, "repository", 7),
+                            "repository");
+                    invalid(client, "Egress", Map.of("project", PROJECT, "agent", false), "agent");
                 });
     }
 
@@ -236,28 +249,26 @@ class EgressRequestsPinTest {
     }
 
     @Test
-    void setEgressReadsAListSentAsTextAsNoList() throws Exception {
-        project();
+    void setEgressRefusesAListSentAsText() throws Exception {
+        final Path file = project();
         serving(
                 client ->
-                        assertThat(
-                                        call(
-                                                client,
-                                                "SetEgress",
-                                                Map.of(
-                                                        "project",
-                                                        PROJECT,
-                                                        "addDomains",
-                                                        "mirror.example.test",
-                                                        "dryRun",
-                                                        true)))
-                                .containsEntry("outcome", "NO_CHANGE")
-                                .containsEntry("opens", List.of())
-                                .doesNotContainKey("entry"));
+                        invalid(
+                                client,
+                                "SetEgress",
+                                Map.of(
+                                        "project",
+                                        PROJECT,
+                                        "addDomains",
+                                        "mirror.example.test",
+                                        "dryRun",
+                                        true),
+                                "addDomains"));
+        assertThat(Files.readString(file)).doesNotContain("egress");
     }
 
     @Test
-    void setEgressWithDryRunGivenAsTextIsRefusedAsARealChange() throws Exception {
+    void setEgressWithDryRunGivenAsTextIsRefusedNamingIt() throws Exception {
         final Path file = project();
         final Map<String, Object> change =
                 Map.of(
@@ -274,40 +285,26 @@ class EgressRequestsPinTest {
                     assertThat(preview).containsEntry("outcome", "PREVIEWED");
                     assertThat(preview.get("entry")).asString().contains("m.example.test");
 
-                    assertThatThrownBy(
-                                    () -> call(client, "SetEgress", with(change, "dryRun", "true")))
-                            .as("dryRun \"true\" is no boolean, so the change is asked for real")
-                            .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex -> {
-                                        assertThat(ex.getErrorName())
-                                                .isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
-                                        assertThat(ex.getParameters()).containsOnlyKeys("message");
-                                        assertThat(ex.getParameters().get("message"))
-                                                .asString()
-                                                .contains(file.toString())
-                                                .contains("m.example.test");
-                                    });
+                    // Neither a preview nor a change: refused before either is asked for.
+                    invalid(client, "SetEgress", with(change, "dryRun", "true"), "dryRun");
                     assertThat(Files.readString(file)).doesNotContain("egress");
                 });
     }
 
     @Test
-    void narrowingOrWideningWithoutAScopeAsTextIsRefusedAsScopeRequired() throws Exception {
+    void narrowingOrWideningWithoutAScopeIsRefusedNamingItAndAnEmptyOneAsScopeRequired()
+            throws Exception {
         serving(
                 client -> {
                     for (final String method : List.of("NarrowTask", "WidenTask")) {
                         final Map<String, Object> call =
                                 Map.of("task", TASK, "domains", List.of("docs.example.test"));
-                        refused(client, method, call, "ScopeRequired", Map.of());
+                        invalid(client, method, call, "scope");
+                        // An empty scope is never chosen for the caller.
                         refused(client, method, with(call, "scope", ""), "ScopeRequired", Map.of());
-                        refused(client, method, with(call, "scope", 7), "ScopeRequired", Map.of());
-                        refused(
-                                client,
-                                method,
-                                Map.of("scope", true, "dryRun", true),
-                                "ScopeRequired",
-                                Map.of());
+                        invalid(client, method, with(call, "scope", 7), "scope");
+                        invalid(client, method, Map.of("scope", true, "dryRun", true), "scope");
+                        invalid(client, method, with(call, "scope", "anything"), "scope");
                     }
                 });
     }
@@ -320,7 +317,13 @@ class EgressRequestsPinTest {
                             call(
                                     client,
                                     "NarrowTask",
-                                    Map.of("task", "porelo-uc-gone", "scope", "RUN"));
+                                    Map.of(
+                                            "task",
+                                            "porelo-uc-gone",
+                                            "domains",
+                                            List.of(),
+                                            "scope",
+                                            "RUN"));
                     assertThat(narrowed)
                             .containsOnlyKeys(
                                     "outcome", "closes", "addresses", "persisted", "detail")
@@ -334,7 +337,13 @@ class EgressRequestsPinTest {
                             call(
                                     client,
                                     "WidenTask",
-                                    Map.of("domains", "docs.example.test", "scope", "RUN"));
+                                    Map.of(
+                                            "task",
+                                            "porelo-uc-gone",
+                                            "domains",
+                                            List.of("docs.example.test"),
+                                            "scope",
+                                            "RUN"));
                     assertThat(widened)
                             .containsOnlyKeys("outcome", "opens", "persisted", "detail")
                             .containsEntry("outcome", "NOT_RUNNING")
@@ -344,10 +353,27 @@ class EgressRequestsPinTest {
     }
 
     @Test
-    void wideningAndNarrowingReadDryRunAndScopeAsTheyAlwaysHave() throws Exception {
+    void wideningAndNarrowingRefuseADryRunOrScopeTheyCannotReadAndReadAScopeInAnyCase()
+            throws Exception {
         final Path state = running();
         serving(
                 client -> {
+                    invalid(
+                            client,
+                            "WidenTask",
+                            Map.of(
+                                    "task",
+                                    TASK,
+                                    "domains",
+                                    List.of("docs.example.test"),
+                                    "scope",
+                                    "RUN",
+                                    "dryRun",
+                                    "true"),
+                            "dryRun");
+                    assertThat(servers(state))
+                            .as("a refused widening opens nothing")
+                            .doesNotContain("server=/docs.example.test/192.0.2.53");
                     assertThat(
                                     call(
                                             client,
@@ -358,10 +384,7 @@ class EgressRequestsPinTest {
                                                     "domains",
                                                     List.of("docs.example.test"),
                                                     "scope",
-                                                    "RUN",
-                                                    "dryRun",
-                                                    "true")))
-                            .as("dryRun \"true\" is no boolean, so the run is widened")
+                                                    "RUN")))
                             .containsEntry("outcome", "WIDENED")
                             .containsEntry("opens", List.of("docs.example.test"))
                             .containsEntry("detail", "");
@@ -380,20 +403,17 @@ class EgressRequestsPinTest {
                                                     "run_and_project")))
                             .as("the scope's name is read without regard to case")
                             .containsEntry("outcome", "NO_PROJECT_FILE");
-                    assertThat(
-                                    call(
-                                            client,
-                                            "WidenTask",
-                                            Map.of(
-                                                    "task",
-                                                    TASK,
-                                                    "domains",
-                                                    List.of("other.example.test"),
-                                                    "scope",
-                                                    "anything")))
-                            .as("any other scope is the run alone")
-                            .containsEntry("outcome", "WIDENED")
-                            .containsEntry("detail", "");
+                    invalid(
+                            client,
+                            "WidenTask",
+                            Map.of(
+                                    "task",
+                                    TASK,
+                                    "domains",
+                                    List.of("other.example.test"),
+                                    "scope",
+                                    "anything"),
+                            "scope");
 
                     final Map<String, Object> narrow =
                             Map.of(
@@ -408,8 +428,11 @@ class EgressRequestsPinTest {
                             .containsEntry("closes", List.of("docs.example.test"));
                     assertThat(GrantedNames.all(state)).contains("docs.example.test");
 
-                    assertThat(call(client, "NarrowTask", with(narrow, "dryRun", "true")))
-                            .as("dryRun \"true\" is no boolean, so the run is narrowed")
+                    invalid(client, "NarrowTask", with(narrow, "dryRun", "true"), "dryRun");
+                    assertThat(GrantedNames.all(state))
+                            .as("a refused narrowing closes nothing")
+                            .contains("docs.example.test");
+                    assertThat(call(client, "NarrowTask", with(narrow, "dryRun", false)))
                             .containsEntry("outcome", "NARROWED")
                             .containsEntry("closes", List.of("docs.example.test"));
                     assertThat(GrantedNames.all(state)).doesNotContain("docs.example.test");
@@ -417,14 +440,14 @@ class EgressRequestsPinTest {
     }
 
     @Test
-    void reachReadsAnEmptyOrWrongTypedTaskAsTheMachineAndRefusesOneNotThere() throws Exception {
+    void reachReadsAnEmptyTaskAsTheMachineAndRefusesOneOfAnotherTypeOrNotThere() throws Exception {
         serving(
                 client -> {
                     final Map<String, Object> machine = call(client, "Reach", Map.of());
 
                     assertThat((List<?>) machine.get("rows")).isNotEmpty();
                     assertThat(call(client, "Reach", Map.of("task", ""))).isEqualTo(machine);
-                    assertThat(call(client, "Reach", Map.of("task", 7))).isEqualTo(machine);
+                    invalid(client, "Reach", Map.of("task", 7), "task");
                     refused(
                             client,
                             "Reach",
@@ -435,18 +458,19 @@ class EgressRequestsPinTest {
     }
 
     @Test
-    void setClearanceAnswersAMissingModeAndAMissingTaskAsOutcomes() throws Exception {
+    void setClearanceRefusesAMissingOrMalformedFieldAndAnswersATaskNotThereAsAnOutcome()
+            throws Exception {
         serving(
                 client -> {
-                    final Map<String, Object> none = call(client, "SetClearance", Map.of());
-                    assertThat(none)
-                            .containsOnlyKeys("outcome", "was", "now", "detail")
-                            .containsEntry("outcome", "UNKNOWN_MODE")
-                            .containsEntry("was", "")
-                            .containsEntry("now", "");
-                    assertThat(call(client, "SetClearance", Map.of("task", TASK, "mode", 7)))
-                            .as("a mode that is no text is no mode")
-                            .isEqualTo(none);
+                    invalid(client, "SetClearance", Map.of(), "task");
+                    invalid(client, "SetClearance", Map.of("task", TASK), "mode");
+                    invalid(client, "SetClearance", Map.of("task", TASK, "mode", 7), "mode");
+                    invalid(client, "SetClearance", Map.of("task", 7, "mode", "off"), "task");
+                    invalid(
+                            client,
+                            "SetClearance",
+                            Map.of("task", "porelo-uc-gone", "mode", "off", "dryRun", "true"),
+                            "dryRun");
                     assertThat(
                                     call(
                                             client,
@@ -457,9 +481,7 @@ class EgressRequestsPinTest {
                                                     "mode",
                                                     "off",
                                                     "dryRun",
-                                                    "true")))
-                            .containsEntry("outcome", "NO_SUCH_TASK");
-                    assertThat(call(client, "SetClearance", Map.of("task", 7, "mode", "off")))
+                                                    true)))
                             .containsEntry("outcome", "NO_SUCH_TASK");
                 });
     }
@@ -508,8 +530,13 @@ class EgressRequestsPinTest {
                             .as("a preview leaves the task's mode as it was")
                             .isEqualTo("prompt");
 
-                    assertThat(call(client, "SetClearance", with(change, "dryRun", "true")))
-                            .as("dryRun \"true\" is no boolean, so the mode is changed")
+                    invalid(client, "SetClearance", with(change, "dryRun", "true"), "dryRun");
+                    assertThat(org.fuin.porelo.wire.TaskProfile.readFrom(state).clearance())
+                            .as("a refused call leaves the task's mode as it was")
+                            .isEqualTo("prompt");
+
+                    assertThat(call(client, "SetClearance", change))
+                            .as("without a dry run the mode is changed")
                             .isEqualTo(
                                     Map.of(
                                             "outcome", "CHANGED", "was", "prompt", "now", "off",
@@ -529,18 +556,13 @@ class EgressRequestsPinTest {
                             Map.of("task", TASK, "key", "k", "address", "a", "allow", true),
                             "NoClearance",
                             Map.of("task", TASK));
-                    refused(client, "Decide", Map.of(), "NoClearance", Map.of("task", ""));
-                    refused(
-                            client,
-                            "Decide",
-                            Map.of("task", 7, "allow", "true"),
-                            "NoClearance",
-                            Map.of("task", ""));
+                    invalid(client, "Decide", Map.of(), "task");
+                    invalid(client, "Decide", Map.of("task", 7, "allow", "true"), "task");
                 });
     }
 
     @Test
-    void decideReadsAnAllowThatIsNoBooleanAsADeny() throws Exception {
+    void decideRefusesAnAllowThatIsNoBooleanAndReadsNoneAsADeny() throws Exception {
         runningTask("d".repeat(64));
         final Path state = Files.createDirectories(dir.resolve("run/porelo").resolve(TASK));
         final List<String> allowed = new CopyOnWriteArrayList<>();
@@ -559,20 +581,19 @@ class EgressRequestsPinTest {
             serving(
                     client -> {
                         for (final Object allow : List.of("true", 1)) {
-                            assertThat(
-                                            call(
-                                                    client,
-                                                    "Decide",
-                                                    Map.of(
-                                                            "task",
-                                                            TASK,
-                                                            "key",
-                                                            "tcp/192.0.2.1/443",
-                                                            "address",
-                                                            "192.0.2.1",
-                                                            "allow",
-                                                            allow)))
-                                    .isEqualTo(Map.of("ok", true));
+                            invalid(
+                                    client,
+                                    "Decide",
+                                    Map.of(
+                                            "task",
+                                            TASK,
+                                            "key",
+                                            "tcp/192.0.2.1/443",
+                                            "address",
+                                            "192.0.2.1",
+                                            "allow",
+                                            allow),
+                                    "allow");
                         }
                         assertThat(
                                         call(

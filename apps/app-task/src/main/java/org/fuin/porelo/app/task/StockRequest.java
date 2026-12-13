@@ -6,8 +6,8 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call that names a key stock and nothing else asks: {@code EndStock} and {@code StockLeft}.
  *
- * @param project The stock's project; "" when the call named none or sent no string.
- * @param purpose The stock's purpose; "" when the call named none or sent no string.
+ * @param project The stock's project.
+ * @param purpose The stock's purpose.
  */
 public record StockRequest(String project, String purpose) {
 
