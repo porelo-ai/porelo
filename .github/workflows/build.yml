@@ -424,8 +424,13 @@ jobs:
                   fi
                   echo "  $VERSION -> $(tail -1 "$GITHUB_OUTPUT")"
 
+            # A cache of its own, restored first: the Build job never runs dist, so its cache lacks the packaging
+            # plugins this job fetches, and restoring the Build job's newer save would fetch them all again.
             - name: The pinned GraalVM
+              id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
+              with:
+                  maven-cache-name: publish-
 
             # A release depends only on releases: every snapshot in the effective pom - dependency, imported BOM, plugin, a
             # plugin's dependency such as porelo-release - refused and named, read from what Maven resolved.
@@ -738,3 +743,9 @@ jobs:
                   [ -n "${JF_URL:-}" ] || { echo "::error::variable JF_URL is not set"; exit 1; }
                   [ -n "${JF_ACCESS_TOKEN:+set}" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
                   "$JAVA_HOME/bin/java" -cp "$(cat target/tools-cp.txt)" org.fuin.porelo.release.Main pinned-mirror
+
+            # Even after a failure, under this job's own key, so the packaging plugins are not asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}

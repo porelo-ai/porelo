@@ -38,7 +38,14 @@ runs:
                   echo "save=false" >>"$GITHUB_OUTPUT"
               elif [[ -n $first ]]; then
                   echo "fetched after the restore, among others: ${first#"$HOME"/}"
-                  echo "save=true" >>"$GITHUB_OUTPUT"
+                  # A refused fetch (a 429 from Central) is remembered in a .lastUpdated file, and Maven does not try
+                  # a remembered release again: saved, it would fail every later run that restores this cache.
+                  if find ~/.m2/repository -type f -name '*.lastUpdated' -delete; then
+                      echo "save=true" >>"$GITHUB_OUTPUT"
+                  else
+                      echo "::warning::a refused fetch's record could not be removed: nothing saved"
+                      echo "save=false" >>"$GITHUB_OUTPUT"
+                  fi
               else
                   echo "nothing fetched after the restore: nothing saved"
                   echo "save=false" >>"$GITHUB_OUTPUT"
