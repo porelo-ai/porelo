@@ -2635,7 +2635,7 @@ every directory above it are root's and nobody else may write them.
 
 Under a minimal installation it also prints the step to the full one and its console command,
 `sudo /usr/libexec/porelo-host/installation full --person <login>` for the account it runs as; where that entry is not
-installed, the step names the package `porelo-host-collection` first. A window and a planner show the same words.
+installed, the step names the package `porelo-host-collection` first. Every window shows the same words.
 
 `--json` prints the object Tasks1's `Installation` answers: `kind` and `features`, each with `name`, `state`,
 `stopped` or `reason` where set, and `holders` as `porelo feature holders --json` gives them; under minimal also

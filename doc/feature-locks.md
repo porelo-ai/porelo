@@ -63,8 +63,8 @@ To let go, remove the record, then close the descriptor.
   holder through `fcntl`, Java's `FileChannel.lock` included, holds nothing against a removal.
 - **`O_CLOEXEC` is required.** A child that inherited the descriptor would keep the lock after its holder ended,
   under the holder's pid, with no record.
-- **One descriptor and one record per process.** A long-running program (porelo's daemon, the planner, the Matrix
-  homeserver's holder) holds a feature once, while it has any reason to (a task holding a lent forge token, a
+- **One descriptor and one record per process.** A long-running program (porelo's daemon, a
+  transport's holder) holds a feature once, while it has any reason to (a task holding a lent forge token, a
   conversation polled, an unarchived chat). Its `why` names every reason it holds for, in general words ("2 running
   plan chats, 3 ended chats not archived"), and is rewritten by rename under the same name when the reasons change,
   the lock staying held. A reason ending lets go only when it was the last. A program that merely runs holds nothing.

@@ -143,8 +143,8 @@ method Installation() -> (
   kind: string,
   # matrix, forge, kvm, vm-pool and filter, always all five and in this order.
   features: []InstalledFeature,
-  # Under minimal only: one sentence naming the step to the full installation, for a window or a
-  # planner to show as it stands.
+  # Under minimal only: one sentence naming the step to the full installation, for a window to
+  # show as it stands.
   step: ?string,
   # Under minimal only: the console command for that step, the installation's root entry run as
   # root for the account the daemon runs for.

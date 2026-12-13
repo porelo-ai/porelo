@@ -573,5 +573,72 @@ final class KeywordExceptions {
                             "pom.xml",
                             "the project's own contribution and reporting process and its metadata",
                             "issue",
-                            "issues"));
+                            "issues"),
+                    sense(
+                            "core/src/main/java/org/fuin/porelo/core/feature/Features.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "core/src/test/java/org/fuin/porelo/core/feature/FeatureLocksTest.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "core/src/test/java/org/fuin/porelo/core/feature/FeatureNeedsTest.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "apps/app-model/src/main/java/org/fuin/porelo/app/model/MachineInstallation.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix",
+                            "sluice"),
+                    sense(
+                            "apps/app/src/test/java/org/fuin/porelo/app/model/MachineInstallationTest.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix",
+                            "sluice"),
+                    sense(
+                            "apps/app/src/main/java/org/fuin/porelo/app/FeatureHoldersCommand.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "apps/app/src/test/java/org/fuin/porelo/app/FeatureCommandsTest.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "apps/app/src/test/java/org/fuin/porelo/app/messaging/FeatureUseTest.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "apps/app/src/test/java/org/fuin/porelo/app/messaging/TransportFeatureTest.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "apps/app-task/src/test/java/org/fuin/porelo/app/task/EnrollingTest.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "daemon/src/test/java/org/fuin/porelo/daemon/MachineRequestsPinTest.java",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/50-machine.varlink",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "doc/commands-details.md",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix",
+                            "sluice"),
+                    sense(
+                            "doc/commands.md",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "doc/feature-locks.md",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"),
+                    sense(
+                            "doc/transports.md",
+                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
+                            "matrix"));
 }

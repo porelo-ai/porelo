@@ -122,7 +122,7 @@ class PagesReadHereTest {
                             20,
                             "architecture-tests/src/test/java/org/fuin/porelo/app/KeywordFreeTest.java"),
                     fixture(
-                            25,
+                            29,
                             "architecture-tests/src/test/java/org/fuin/porelo/app/KeywordExceptions.java"),
                     fixture(
                             3,
