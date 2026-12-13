@@ -54,9 +54,13 @@ class CredentialDeclareMethodsTest {
     private static Map<String, Object> declared(final Map<String, Object> parameters) {
         final CredentialRefusal refusal =
                 catchThrowableOfType(
-                        CredentialRefusal.class, () -> VaultMethods.declaredCredential(parameters));
+                        CredentialRefusal.class,
+                        () ->
+                                TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, parameters)
+                                        .credential());
         assertThat(refusal).as("the record cannot be built").isNotNull();
-        return VaultMethods.refusedDeclaration(parameters, refusal);
+        return VaultMethods.refusedDeclaration(
+                TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, parameters), refusal);
     }
 
     @Test
@@ -93,7 +97,10 @@ class CredentialDeclareMethodsTest {
         noService.put("exception", Map.of("functions", List.of("push")));
         final VarlinkException missing =
                 catchThrowableOfType(
-                        VarlinkException.class, () -> VaultMethods.declaredCredential(noService));
+                        VarlinkException.class,
+                        () ->
+                                TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, noService)
+                                        .credential());
         assertThat(missing.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
         assertThat(missing.getParameters()).containsEntry("parameter", "exception.service");
 
@@ -103,7 +110,10 @@ class CredentialDeclareMethodsTest {
         nullValue.put("parameters", named);
         final VarlinkException nulled =
                 catchThrowableOfType(
-                        VarlinkException.class, () -> VaultMethods.declaredCredential(nullValue));
+                        VarlinkException.class,
+                        () ->
+                                TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, nullValue)
+                                        .credential());
         assertThat(nulled.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
         assertThat(nulled.getParameters()).containsEntry("parameter", "parameters.header");
 
@@ -112,7 +122,11 @@ class CredentialDeclareMethodsTest {
         assertThat(
                         catchThrowableOfType(
                                         VarlinkException.class,
-                                        () -> VaultMethods.declaredCredential(noAdapter))
+                                        () ->
+                                                TypedMethods.read(
+                                                                VaultRequests.CREDENTIAL_DECLARE,
+                                                                noAdapter)
+                                                        .credential())
                                 .getParameters())
                 .containsEntry("parameter", "instance.adapter");
     }
@@ -130,7 +144,8 @@ class CredentialDeclareMethodsTest {
     }
 
     private Map<String, Object> check(final PoreloContext context, final String address) {
-        return new CredentialNeeds(context).check(VaultMethods.needOf(need(address)));
+        return new CredentialNeeds(context)
+                .check(TypedMethods.read(VaultRequests.CREDENTIAL_CHECK, need(address)).need());
     }
 
     private void declare(final PoreloContext context, final Credential record) throws IOException {

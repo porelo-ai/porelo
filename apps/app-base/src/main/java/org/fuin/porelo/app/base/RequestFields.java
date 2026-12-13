@@ -61,6 +61,36 @@ public final class RequestFields {
     }
 
     /**
+     * Reads an optional text field whose presence counts: {@code null} only when it was not sent,
+     * "" when it was sent as anything but a string.
+     *
+     * @param fields What the call carried.
+     * @param name Field to read.
+     * @return Its value, "" for one of another type, or {@code null} when it was not sent.
+     */
+    public static @Nullable String textIfSent(final Map<String, Object> fields, final String name) {
+        return fields.get(name) == null ? null : text(fields, name);
+    }
+
+    /**
+     * Reads an optional whole number that fits an int, refused when it is sent as anything else.
+     *
+     * @param fields What the call carried.
+     * @param name Field to read.
+     * @return Its value, or {@code null} when it was not sent.
+     * @throws BadRequest For a value that is no whole number within an int.
+     */
+    public static @Nullable Integer intOrNothing(
+            final Map<String, Object> fields, final String name) {
+        final Object value = fields.get(name);
+        if (value == null) {
+            return null;
+        }
+        return org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(value)
+                .orElseThrow(() -> new BadRequest(name));
+    }
+
+    /**
      * Reads a text field that is given only as a string that is not blank.
      *
      * <p>Distinct from {@link #text}, which answers "": here no value means "the default one",

@@ -15,7 +15,7 @@ final class Requests {
 
     /** Every method read as a record. */
     static final List<RequestType<?>> ALL =
-            Stream.of(AgentRequests.ALL, MachineRequests.ALL, EventRequests.ALL)
+            Stream.of(AgentRequests.ALL, MachineRequests.ALL, EventRequests.ALL, VaultRequests.ALL)
                     .flatMap(List::stream)
                     .toList();
 

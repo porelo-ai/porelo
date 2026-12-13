@@ -23,11 +23,21 @@ class HostVaultScopeTest {
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                         args -> 0);
         final Map<String, Object> parameters = new java.util.HashMap<>();
-        assertThatCode(() -> VaultMethods.requireRequestedVault(context, parameters))
+        assertThatCode(
+                        () ->
+                                VaultMethods.requireRequestedVault(
+                                        context,
+                                        org.fuin.porelo.app.base.RequestFields.textIfSent(
+                                                parameters, "vault")))
                 .as("an omitted optional path keeps the existing account-wide methods usable")
                 .doesNotThrowAnyException();
         parameters.put("vault", null);
-        assertThatCode(() -> VaultMethods.requireRequestedVault(context, parameters))
+        assertThatCode(
+                        () ->
+                                VaultMethods.requireRequestedVault(
+                                        context,
+                                        org.fuin.porelo.app.base.RequestFields.textIfSent(
+                                                parameters, "vault")))
                 .as("varlink null has the same meaning as an absent optional path")
                 .doesNotThrowAnyException();
     }
@@ -48,9 +58,7 @@ class HostVaultScopeTest {
             if (state.equals("missing")) java.nio.file.Files.delete(context.vault().path());
             else java.nio.file.Files.move(context.vault().path(), saved);
             if (state.equals("swapped")) context.vault().write(Map.of(), new byte[32]);
-            assertThat(
-                            VaultMethods.forgetHostVault(
-                                    owned, Map.of("vault", context.vault().path().toString())))
+            assertThat(VaultMethods.forgetHostVault(owned, context.vault().path().toString()))
                     .as("forget releases the held share even when the encrypted file is %s", state)
                     .isTrue();
             if (!state.equals("missing"))
@@ -80,14 +88,10 @@ class HostVaultScopeTest {
             owner.keep(share);
             new org.fuin.porelo.vault.VaultFile(dir.resolve("other.bin"))
                     .write(Map.of(), new byte[32]);
-            VaultMethods.forgetHostVault(
-                    context, Map.of("vault", dir.resolve("other.bin").toString()));
+            VaultMethods.forgetHostVault(context, dir.resolve("other.bin").toString());
             assertThat(owner.share()).as("another vault cannot clear this share").isEqualTo(share);
             VaultMethods.forgetHostVault(
-                    context,
-                    Map.of(
-                            "vault",
-                            context.vault().path().toAbsolutePath().normalize().toString()));
+                    context, context.vault().path().toAbsolutePath().normalize().toString());
             assertThat(owner.isOpen()).as("the owning vault can release its share").isFalse();
         }
     }

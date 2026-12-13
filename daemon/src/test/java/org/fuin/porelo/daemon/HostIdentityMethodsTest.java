@@ -370,14 +370,16 @@ class HostIdentityMethodsTest {
             assertThat(context.vault().isHostVault()).isTrue();
             assertThat(context.opener()).as("the host's vault is open").isPresent();
             // Called as the socket calls them: a served socket forgets the share when it closes.
-            final Map<String, Object> host = Map.of("host", HOST);
+            final org.fuin.porelo.app.vault.HostIdentityRequest host =
+                    org.fuin.porelo.app.vault.HostIdentityRequest.from(Map.of("host", HOST));
 
             for (final Runnable each :
                     List.<Runnable>of(
                             () ->
                                     VaultMethods.hostIdentityKeep(
                                             context,
-                                            Map.of("host", HOST, "identity", identity()),
+                                            org.fuin.porelo.app.vault.HostIdentityKeepRequest.from(
+                                                    Map.of("host", HOST, "identity", identity())),
                                             Callers.PERSON),
                             () -> VaultMethods.hostIdentity(context, host, true, Callers.PERSON))) {
                 final VarlinkException refused =
@@ -436,8 +438,11 @@ class HostIdentityMethodsTest {
         keep(identity(), false);
 
         assertThat(McpMethods.NEVER).containsAll(METHODS);
-        final Map<String, Object> keep = Map.of("host", HOST, "identity", identity());
-        final Map<String, Object> read = Map.of("host", HOST);
+        final org.fuin.porelo.app.vault.HostIdentityKeepRequest keep =
+                org.fuin.porelo.app.vault.HostIdentityKeepRequest.from(
+                        Map.of("host", HOST, "identity", identity()));
+        final org.fuin.porelo.app.vault.HostIdentityRequest read =
+                org.fuin.porelo.app.vault.HostIdentityRequest.from(Map.of("host", HOST));
         final org.fuin.porelo.wire.varlink.Caller task =
                 new org.fuin.porelo.wire.varlink.Caller.Task("web", "porelo-web-lead");
         final List<Runnable> calls =
@@ -476,7 +481,7 @@ class HostIdentityMethodsTest {
             assertThat(refused.getParameters()).containsEntry("reason", "RESERVED");
         }
         assertThat(
-                        CredentialCarrying.seal(
+                        sealing(
                                 context,
                                 Map.of(
                                         "key",
@@ -493,7 +498,8 @@ class HostIdentityMethodsTest {
                 CredentialSeal.seal(
                         receiver, ENTRY, new VaultEntry("{}", "host-identity", Map.of()));
         assertThat(
-                        receiving.receive(
+                        received(
+                                receiving,
                                 context,
                                 Map.of(
                                         "sealed",
@@ -512,5 +518,25 @@ class HostIdentityMethodsTest {
         assertThat(Json.write(call("Credentials", Map.of())))
                 .as("no credential row names it")
                 .doesNotContain("host-identity");
+    }
+
+    /** Seals as the socket does, the call read as its request. */
+    private static Map<String, Object> sealing(
+            final org.fuin.porelo.app.base.PoreloContext context, final Map<String, ?> call) {
+        return CredentialCarrying.seal(
+                context,
+                org.fuin.porelo.app.vault.SealCredentialRequest.from(
+                        new java.util.LinkedHashMap<String, Object>(call)));
+    }
+
+    /** Receives as the socket does, the call read as its request. */
+    private static Map<String, Object> received(
+            final CredentialCarrying.Receiving receiving,
+            final org.fuin.porelo.app.base.PoreloContext context,
+            final Map<String, ?> call) {
+        return receiving.receive(
+                context,
+                org.fuin.porelo.app.vault.ReceiveCredentialRequest.from(
+                        new java.util.LinkedHashMap<String, Object>(call)));
     }
 }

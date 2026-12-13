@@ -120,9 +120,10 @@ class CredentialCarryingTest {
 
         final Map<String, Object> key = receiving.receiver(host);
         final Map<String, Object> sealed =
-                CredentialCarrying.seal(here, Map.of("key", key.get("key"), "name", "provider-a"));
+                sealing(here, Map.of("key", key.get("key"), "name", "provider-a"));
         final Map<String, Object> received =
-                receiving.receive(
+                received(
+                        receiving,
                         host,
                         Map.of(
                                 "sealed", sealed.get("sealed"),
@@ -147,8 +148,7 @@ class CredentialCarryingTest {
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
         final Object key = receiving.receiver(host).get("key");
-        final Map<String, Object> sealed =
-                CredentialCarrying.seal(here, Map.of("key", key, "name", "provider-a"));
+        final Map<String, Object> sealed = sealing(here, Map.of("key", key, "name", "provider-a"));
         final Map<String, Object> carried =
                 Map.of(
                         "sealed",
@@ -161,7 +161,8 @@ class CredentialCarryingTest {
                         false);
 
         assertThat(
-                        receiving.receive(
+                        received(
+                                receiving,
                                 host,
                                 Map.of(
                                         "sealed",
@@ -173,8 +174,8 @@ class CredentialCarryingTest {
                                         "replace",
                                         false)))
                 .containsEntry("outcome", "REFUSED");
-        assertThat(receiving.receive(host, carried)).containsEntry("outcome", "STORED");
-        assertThat(receiving.receive(host, carried)).containsEntry("outcome", "NO_RECEIVER");
+        assertThat(received(receiving, host, carried)).containsEntry("outcome", "STORED");
+        assertThat(received(receiving, host, carried)).containsEntry("outcome", "NO_RECEIVER");
     }
 
     @Test
@@ -183,12 +184,12 @@ class CredentialCarryingTest {
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
         final Object key = receiving.receiver(host).get("key");
-        final Map<String, Object> sealed =
-                CredentialCarrying.seal(here, Map.of("key", key, "name", "provider-a"));
+        final Map<String, Object> sealed = sealing(here, Map.of("key", key, "name", "provider-a"));
         clock = Clock.fixed(now.plus(Duration.ofMinutes(5)), ZoneOffset.UTC);
 
         assertThat(
-                        receiving.receive(
+                        received(
+                                receiving,
                                 host,
                                 Map.of(
                                         "sealed",
@@ -208,11 +209,11 @@ class CredentialCarryingTest {
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
         final Object key = receiving.receiver(host).get("key");
-        final Map<String, Object> sealed =
-                CredentialCarrying.seal(here, Map.of("key", key, "name", "provider-a"));
+        final Map<String, Object> sealed = sealing(here, Map.of("key", key, "name", "provider-a"));
 
         assertThat(
-                        receiving.receive(
+                        received(
+                                receiving,
                                 host,
                                 Map.of(
                                         "sealed",
@@ -237,9 +238,10 @@ class CredentialCarryingTest {
         for (final boolean replace : new boolean[] {false, true}) {
             final Object key = receiving.receiver(host).get("key");
             final Map<String, Object> sealed =
-                    CredentialCarrying.seal(here, Map.of("key", key, "name", "provider-a"));
+                    sealing(here, Map.of("key", key, "name", "provider-a"));
             final Map<String, Object> received =
-                    receiving.receive(
+                    received(
+                            receiving,
                             host,
                             Map.of(
                                     "sealed",
@@ -262,12 +264,10 @@ class CredentialCarryingTest {
         host = unlocked("host", Map.of());
         final Object key = receiving().receiver(host).get("key");
 
-        assertThat(CredentialCarrying.seal(here, Map.of("key", key, "name", "openai")))
+        assertThat(sealing(here, Map.of("key", key, "name", "openai")))
                 .containsEntry("outcome", "NO_SUCH_ENTRY")
                 .containsEntry("sealed", "");
-        assertThat(
-                        CredentialCarrying.seal(
-                                here, Map.of("key", "bm90IGEga2V5", "name", "provider-a")))
+        assertThat(sealing(here, Map.of("key", "bm90IGEga2V5", "name", "provider-a")))
                 .containsEntry("outcome", "BAD_KEY")
                 .containsEntry("sealed", "");
     }
@@ -283,7 +283,7 @@ class CredentialCarryingTest {
 
         assertThat(receiving().receiver(host)).containsEntry("outcome", "VAULT_LOCKED");
         assertThat(
-                        CredentialCarrying.seal(
+                        sealing(
                                 here,
                                 Map.of(
                                         "key",
@@ -406,7 +406,7 @@ class CredentialCarryingTest {
     private Map<String, Object> sealSignIn(final Object key, final String behavior)
             throws Exception {
         installed(here, behavior);
-        return CredentialCarrying.seal(
+        return sealing(
                 here,
                 Map.of(
                         "key",
@@ -429,7 +429,8 @@ class CredentialCarryingTest {
 
         final Map<String, Object> sealed = sealSignIn(receiving.receiver(host).get("key"), "holds");
         final Map<String, Object> received =
-                receiving.receive(
+                received(
+                        receiving,
                         host,
                         Map.of(
                                 "sealed", sealed.get("sealed"),
@@ -500,7 +501,7 @@ class CredentialCarryingTest {
         installed(here, "holds");
 
         final Map<String, Object> sealed =
-                CredentialCarrying.seal(
+                sealing(
                         here,
                         Map.of(
                                 "key",
@@ -523,7 +524,7 @@ class CredentialCarryingTest {
         installed(here, "holds");
 
         assertThat(
-                        CredentialCarrying.seal(
+                        sealing(
                                 here,
                                 Map.of(
                                         "key",
@@ -534,9 +535,7 @@ class CredentialCarryingTest {
                                         dir.resolve("agent-config").toString())))
                 .containsEntry("outcome", "WRONG_PROVIDER")
                 .containsEntry("sealed", "");
-        assertThat(
-                        CredentialCarrying.seal(
-                                here, Map.of("key", key, "name", "alpha", "provider", "")))
+        assertThat(sealing(here, Map.of("key", key, "name", "alpha", "provider", "")))
                 .containsEntry("outcome", "FAILED")
                 .containsEntry("sealed", "");
     }
@@ -560,8 +559,7 @@ class CredentialCarryingTest {
         final Object key = receiving().receiver(host).get("key");
 
         final Map<String, Object> sealed =
-                CredentialCarrying.seal(
-                        here, Map.of("key", key, "name", "provider-a", "agent", "holder"));
+                sealing(here, Map.of("key", key, "name", "provider-a", "agent", "holder"));
 
         assertThat(sealed).containsEntry("outcome", "FAILED").containsEntry("sealed", "");
         assertThat(sealed.get("detail")).asString().contains("not both");
@@ -580,5 +578,25 @@ class CredentialCarryingTest {
 
         assertThat(CredentialImport.importable(here))
                 .containsExactly(new CredentialImport.Importable("holder", "alpha", "api-key"));
+    }
+
+    /** Seals as the socket does, the call read as its request. */
+    private static Map<String, Object> sealing(
+            final org.fuin.porelo.app.base.PoreloContext context, final Map<String, ?> call) {
+        return CredentialCarrying.seal(
+                context,
+                org.fuin.porelo.app.vault.SealCredentialRequest.from(
+                        new java.util.LinkedHashMap<String, Object>(call)));
+    }
+
+    /** Receives as the socket does, the call read as its request. */
+    private static Map<String, Object> received(
+            final CredentialCarrying.Receiving receiving,
+            final org.fuin.porelo.app.base.PoreloContext context,
+            final Map<String, ?> call) {
+        return receiving.receive(
+                context,
+                org.fuin.porelo.app.vault.ReceiveCredentialRequest.from(
+                        new java.util.LinkedHashMap<String, Object>(call)));
     }
 }

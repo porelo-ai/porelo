@@ -55,20 +55,19 @@ final class CredentialCarrying {
      * neither opened nor written, so a shut one does not matter.
      *
      * @param context This machine.
-     * @param parameters {@code key}, and {@code name} or {@code agent}, {@code provider} and {@code
+     * @param request {@code key}, and {@code name} or {@code agent}, {@code provider} and {@code
      *     configDirectory}.
      * @return {@code outcome}, {@code sealed}, {@code name}, {@code kind}, {@code detail}; never
      *     the value.
      */
     static Map<String, Object> seal(
-            final PoreloContext context, final Map<String, Object> parameters) {
-        final String key = text(parameters, "key");
-        final String name = text(parameters, "name");
-        final @Nullable String agent = given(parameters, "agent");
+            final PoreloContext context,
+            final org.fuin.porelo.app.vault.SealCredentialRequest request) {
+        final String key = request.key();
+        final String name = request.entry();
         // Present, blank included, as ImportCredential takes it: a blank provider is a sign-in
         // asked for, and refused there, never a vault entry's seal.
-        if (parameters.get("agent") instanceof String
-                || parameters.get("provider") instanceof String) {
+        if (request.signIn()) {
             if (!name.isEmpty()) {
                 return sealed(
                         "FAILED",
@@ -82,9 +81,9 @@ final class CredentialCarrying {
             return signIn(
                     key,
                     context,
-                    agent,
-                    parameters.get("provider") instanceof String asked ? asked : null,
-                    given(parameters, "configDirectory"));
+                    request.agentNamed(),
+                    request.provider(),
+                    request.configDirectory());
         }
         if (VaultNames.reserved(name)) {
             return sealed("RESERVED", "", name, "", RESERVED);
@@ -209,15 +208,6 @@ final class CredentialCarrying {
         return answer;
     }
 
-    private static String text(final Map<String, Object> parameters, final String name) {
-        return parameters.get(name) instanceof String given ? given : "";
-    }
-
-    /** A text parameter, {@code null} when absent or blank: blank names no agent or provider. */
-    private static @Nullable String given(final Map<String, Object> parameters, final String name) {
-        return parameters.get(name) instanceof String value && !value.isBlank() ? value : null;
-    }
-
     /** The host's side: the receiving keys alive in this daemon, in memory only. */
     static final class Receiving {
 
@@ -269,15 +259,16 @@ final class CredentialCarrying {
          * stores it.
          *
          * @param context The host.
-         * @param parameters {@code sealed}, {@code name}, {@code kind}, {@code replace}.
+         * @param request {@code sealed}, {@code name}, {@code kind}, {@code replace}.
          * @return {@code outcome}, {@code detail}; never the value.
          */
         Map<String, Object> receive(
-                final PoreloContext context, final Map<String, Object> parameters) {
-            final String blob = text(parameters, "sealed");
-            final String name = text(parameters, "name");
-            final String kind = text(parameters, "kind");
-            final boolean replace = Boolean.TRUE.equals(parameters.get("replace"));
+                final PoreloContext context,
+                final org.fuin.porelo.app.vault.ReceiveCredentialRequest request) {
+            final String blob = request.sealed();
+            final String name = request.name();
+            final String kind = request.kind();
+            final boolean replace = request.replace();
             if (VaultNames.reserved(name)) {
                 return received("RESERVED", RESERVED);
             }

@@ -158,7 +158,9 @@ class ServiceMappingTest {
         assertThatThrownBy(
                         () ->
                                 VaultMethods.keepHostVaultShare(
-                                        context(), Map.of("vault", "a\0b", "share", "AAAA")))
+                                        context(),
+                                        org.fuin.porelo.app.vault.KeepHostVaultShareRequest.from(
+                                                Map.of("vault", "a\0b", "share", "AAAA"))))
                 .isInstanceOf(VaultException.class)
                 .hasMessageContaining("porelod owns a different vault");
     }

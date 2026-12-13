@@ -37,11 +37,15 @@ class HostVaultKeepTest {
                             () ->
                                     VaultMethods.keepHostVaultShare(
                                             context,
-                                            Map.of(
-                                                    "vault",
-                                                    context.vault().path().toString(),
-                                                    "share",
-                                                    "not base64!")))
+                                            org.fuin.porelo.app.vault.KeepHostVaultShareRequest
+                                                    .from(
+                                                            Map.of(
+                                                                    "vault",
+                                                                    context.vault()
+                                                                            .path()
+                                                                            .toString(),
+                                                                    "share",
+                                                                    "not base64!"))))
                     .as("the daemon operation refuses the encoding before retaining anything")
                     .isInstanceOfSatisfying(
                             VarlinkException.class,

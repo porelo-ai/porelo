@@ -1072,7 +1072,8 @@ final class TaskLifecycleMethods {
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        VaultMethods.requireRequestedVault(context, parameters);
+        VaultMethods.requireRequestedVault(
+                context, org.fuin.porelo.app.base.RequestFields.textIfSent(parameters, "vault"));
         final Map<String, Object> answer = new LinkedHashMap<>();
         final boolean keyring = org.fuin.porelo.vault.KernelKeyring.available();
         answer.put("keyring", keyring);
