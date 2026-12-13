@@ -519,13 +519,21 @@ class ServiceConnectCommandTest {
                 ServiceConnectCommand.installed(
                         new org.fuin.porelo.app.base.TransportDirectory(List.of(directory)),
                         command -> {
+                            final List<String> arguments = command.arguments();
+                            // The fence asks the machine's pasta for its options first, which
+                            // differ by version: answered here as a pasta that has them, since
+                            // this test is about how often a transport is asked.
+                            if (arguments.getLast().equals("--help")) {
+                                return new org.fuin.porelo.core.process.CommandResult(
+                                        command,
+                                        0,
+                                        "Usage: pasta [OPTION]...\n  --map-host-loopback ADDR\n",
+                                        "");
+                            }
                             if (command.toString().contains("describe")) {
                                 described.incrementAndGet();
                             }
-                            // The transport's own command, without the fence around it: the
-                            // fence runs the machine's pasta, whose options differ by version,
-                            // and this test is about how often a transport is asked.
-                            final List<String> arguments = command.arguments();
+                            // The transport's own command, without the fence around it.
                             return real.run(
                                     org.fuin.porelo.core.process.Command.of(
                                             arguments.subList(
