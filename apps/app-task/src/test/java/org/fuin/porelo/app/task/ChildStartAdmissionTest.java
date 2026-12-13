@@ -1,0 +1,455 @@
+package org.fuin.porelo.app.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.fuin.porelo.app.base.TaskIdentities;
+import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.model.StartParts;
+import org.fuin.porelo.core.project.McpEndpoint;
+import org.fuin.porelo.gate.review.Right;
+import org.fuin.porelo.gate.review.TaskParts;
+import org.fuin.porelo.wire.varlink.Caller;
+import org.junit.jupiter.api.Test;
+
+/**
+ * What a task may start over its socket, decided over fakes of the task records, with no socket and
+ * no daemon.
+ *
+ * <p>The harm guarded: a task that starts more children than its project's file allows, one that
+ * starts a child with more than it holds itself, into another project, without a prompt or for
+ * longer than the file allows, and one that brings back a task that is not its own or with other
+ * parts, agent or model than it was made with.
+ */
+class ChildStartAdmissionTest {
+
+    private static final String LEAD = "porelo-uc-lead";
+
+    private static final Caller.Task CALLER = new Caller.Task("uc", LEAD);
+
+    /** As the lead's start records it: its own work, with every right its endpoint can carry. */
+    private static final TaskParts LEAD_PARTS =
+            new TaskParts(
+                    TaskParts.Workspace.OWN,
+                    List.of(),
+                    true,
+                    Set.of(
+                            Right.PUSH,
+                            Right.REPLY,
+                            Right.START,
+                            Right.STOP,
+                            Right.DONE,
+                            Right.REPORT),
+                    false);
+
+    /** The file's section: alpha with any model, beta with small only; one task, 60 minutes. */
+    private static McpEndpoint endpoint(final int tasks, final int minutes) {
+        final Map<String, List<String>> agents = new LinkedHashMap<>();
+        agents.put("alpha", List.of());
+        agents.put("beta", List.of("small"));
+        return new McpEndpoint(List.of("Start"), agents, tasks, minutes, List.of());
+    }
+
+    private static final McpEndpoint ONE = endpoint(1, 60);
+
+    /** The machine's task records, as a test sets them. */
+    private static final class Records implements ChildStartAdmission.Records {
+        final Map<String, TaskIdentities.Result> identities = new HashMap<>();
+        final Map<String, TaskParts> parts = new HashMap<>();
+        final Map<String, ChildStartAdmission.Made> made = new HashMap<>();
+        final Set<String> children = new HashSet<>();
+        final Set<String> reserved = new HashSet<>();
+        volatile Runnable whileCounting = () -> {};
+
+        Records() {
+            found(LEAD);
+            parts.put(LEAD, LEAD_PARTS);
+        }
+
+        void found(final String container) {
+            identities.put(
+                    container,
+                    new TaskIdentities.Found(
+                            new TaskIdentity(
+                                    TaskIdentity.Format.LEGACY,
+                                    "uc",
+                                    container.substring("porelo-uc-".length()),
+                                    container,
+                                    "a".repeat(64))));
+        }
+
+        /**
+         * A task the caller or another started, stopped, with the parts a start gives by default.
+         */
+        void child(final String container, final String parent, final String agent) {
+            found(container);
+            parts.put(container, TaskParts.ownWork());
+            made.put(container, new ChildStartAdmission.Made(parent, agent, null));
+        }
+
+        @Override
+        public TaskIdentities.Result lookup(final String task, final String project) {
+            final String container = task.startsWith("porelo-") ? task : "porelo-uc-" + task;
+            final TaskIdentities.Result result = identities.get(container);
+            return result != null
+                    ? result
+                    : new TaskIdentities.Refused(TaskIdentities.Reason.MISSING, task);
+        }
+
+        @Override
+        public TaskParts parts(final String task) {
+            return parts.get(task);
+        }
+
+        @Override
+        public ChildStartAdmission.Made made(final String container) {
+            return made.get(container);
+        }
+
+        @Override
+        public Set<String> runningChildren(final String caller) {
+            whileCounting.run();
+            return Set.copyOf(children);
+        }
+
+        @Override
+        public boolean reserved(final String project, final String name) {
+            return reserved.contains(name);
+        }
+
+        @Override
+        public String container(final String project, final String name, final String shortName) {
+            return "porelo-" + project + "-" + name;
+        }
+    }
+
+    /** The launch's reading: the parts named, the rest by default at the task's own work. */
+    private static final ChildStartAdmission.Launch LAUNCH =
+            new ChildStartAdmission.Launch() {
+                @Override
+                public StartParts taken(final StartRequest asked) {
+                    return new StartParts(asked.parts(), asked.parts().atOwnWork(), null);
+                }
+
+                @Override
+                public ChildStartAdmission.Naming naming(final StartRequest asked) {
+                    return new ChildStartAdmission.Naming(asked.named(), null, null);
+                }
+            };
+
+    private final Records records = new Records();
+
+    private final ChildStartAdmission admission = new ChildStartAdmission(records);
+
+    private static Map<String, Object> start(final String task, final String agent) {
+        final Map<String, Object> start = new HashMap<>();
+        start.put("project", "uc");
+        start.put("repository", "uc");
+        start.put("task", task);
+        if (agent != null) {
+            start.put("agent", agent);
+        }
+        start.put("minutes", 30);
+        start.put("prompt", "go");
+        return start;
+    }
+
+    private ChildStartAdmission.Answer admit(final Map<String, Object> call, final McpEndpoint file)
+            throws Exception {
+        return admission.admit(CALLER, call.keySet(), StartRequest.from(call), file, LAUNCH);
+    }
+
+    private ChildStartRefusal refused(final Map<String, Object> call, final McpEndpoint file)
+            throws Exception {
+        final ChildStartAdmission.Answer answer = admit(call, file);
+        assertThat(answer)
+                .as("the start is refused")
+                .isInstanceOf(ChildStartAdmission.Refused.class);
+        return ((ChildStartAdmission.Refused) answer).refusal();
+    }
+
+    private ChildStartAdmission.Admitted admitted(
+            final Map<String, Object> call, final McpEndpoint file) throws Exception {
+        final ChildStartAdmission.Answer answer = admit(call, file);
+        assertThat(answer)
+                .as("the start is admitted")
+                .isInstanceOf(ChildStartAdmission.Admitted.class);
+        return (ChildStartAdmission.Admitted) answer;
+    }
+
+    @Test
+    void aStartWithinEveryRuleIsAdmittedWithItsNameAndAgentSettled() throws Exception {
+        final ChildStartAdmission.Admitted admitted = admitted(start("child", "alpha"), ONE);
+
+        assertThat(admitted.request().task()).as("the name settled").isEqualTo("child");
+        assertThat(admitted.request().agent()).as("the agent it runs").isEqualTo("alpha");
+        admitted.reservation().release();
+    }
+
+    @Test
+    void aCallerWhoseIdentityIsNotFoundIsNotItsOwn() throws Exception {
+        records.identities.clear();
+
+        assertThat(refused(start("child", "alpha"), ONE))
+                .isEqualTo(new ChildStartRefusal.NotItsOwn(LEAD, ""));
+    }
+
+    @Test
+    void aParameterATaskMayNotSetIsRefusedNamingTheFirstInOrder() throws Exception {
+        final Map<String, Object> call = start("child", "alpha");
+        call.put("zeta", "x");
+        call.put("clearance", "off");
+
+        assertThat(refused(call, ONE))
+                .isEqualTo(new ChildStartRefusal.ParameterNotAllowed("clearance"));
+    }
+
+    @Test
+    void aCallerWithoutTheRightToStartOrWithoutPartsThatReadIsRefused() throws Exception {
+        records.parts.put(LEAD, TaskParts.ownWork());
+        assertThat(refused(start("child", "alpha"), ONE))
+                .as("parts without the right")
+                .isEqualTo(new ChildStartRefusal.NoRightToStart());
+
+        records.parts.remove(LEAD);
+        assertThat(refused(start("child", "alpha"), ONE))
+                .as("no parts that read")
+                .isEqualTo(new ChildStartRefusal.NoRightToStart());
+    }
+
+    @Test
+    void aChildAskingARightItsParentLacksBreaksTheRule() throws Exception {
+        final Map<String, Object> call = start("child", "alpha");
+        call.put("rights", List.of("openThreads"));
+
+        assertThat(refused(call, ONE))
+                .isEqualTo(new ChildStartRefusal.RuleBroken("exceedsParent", "rights openThreads"));
+    }
+
+    @Test
+    void aStartIntoAnotherProjectOrNoneIsRefused() throws Exception {
+        final Map<String, Object> other = start("child", "alpha");
+        other.put("project", "other");
+        final Map<String, Object> none = start("child", "alpha");
+        none.remove("project");
+
+        assertThat(refused(other, ONE))
+                .isEqualTo(new ChildStartRefusal.ProjectNotItsOwn("other", "uc"));
+        assertThat(refused(none, ONE)).isEqualTo(new ChildStartRefusal.ProjectNotItsOwn("", "uc"));
+    }
+
+    @Test
+    void aStartInAnyModeButUnattendedIsRefusedNamingTheModeAsSent() throws Exception {
+        for (final Object mode : List.of("SHELL", "AGENT", "session", "", 7)) {
+            final Map<String, Object> call = start("child", "alpha");
+            call.put("mode", mode);
+            assertThat(refused(call, ONE))
+                    .as("mode %s", mode)
+                    .isEqualTo(new ChildStartRefusal.UnattendedOnly(String.valueOf(mode)));
+        }
+        for (final String mode : List.of("UNATTENDED", " unattended ")) {
+            final Map<String, Object> call = start("child", "alpha");
+            call.put("mode", mode);
+            admitted(call, ONE).reservation().release();
+        }
+    }
+
+    @Test
+    void aStartWithoutAPromptIsRefused() throws Exception {
+        final Map<String, Object> none = start("child", "alpha");
+        none.remove("prompt");
+        final Map<String, Object> blank = start("child", "alpha");
+        blank.put("prompt", "  ");
+
+        assertThat(refused(none, ONE)).isEqualTo(new ChildStartRefusal.PromptRequired());
+        assertThat(refused(blank, ONE)).isEqualTo(new ChildStartRefusal.PromptRequired());
+    }
+
+    @Test
+    void aRunShorterThanAMinuteOrLongerThanTheFileAllowsIsRefused() throws Exception {
+        for (final int minutes : new int[] {0, -1}) {
+            final Map<String, Object> call = start("child", "alpha");
+            call.put("minutes", minutes);
+            assertThat(refused(call, ONE)).isEqualTo(new ChildStartRefusal.RunTooShort(minutes));
+        }
+        final Map<String, Object> longer = start("child", "alpha");
+        longer.put("minutes", 61);
+        assertThat(refused(longer, ONE)).isEqualTo(new ChildStartRefusal.RunTooLong(61, 60));
+
+        final Map<String, Object> byDefault = start("child", "alpha");
+        byDefault.remove("minutes");
+        assertThat(refused(byDefault, endpoint(1, 20)))
+                .as("the default run must fit the file too")
+                .isEqualTo(new ChildStartRefusal.RunTooLong(TaskLaunch.DEFAULT_MINUTES, 20));
+    }
+
+    @Test
+    void anAgentOrModelTheFileDoesNotAllowIsRefused() throws Exception {
+        final List<String> allowed = List.of("alpha", "beta:small");
+        final Map<String, Object> large = start("child", "beta");
+        large.put("model", "large");
+
+        assertThat(refused(start("child", "gamma"), ONE))
+                .isEqualTo(new ChildStartRefusal.AgentNotAllowed("gamma", "", allowed));
+        assertThat(refused(large, ONE))
+                .isEqualTo(new ChildStartRefusal.AgentNotAllowed("beta", "large", allowed));
+        assertThat(refused(start("child", "beta"), ONE))
+                .as("an agent whose models are listed is not started on its own default")
+                .isEqualTo(new ChildStartRefusal.AgentNotAllowed("beta", "", allowed));
+        assertThat(refused(start("child", null), ONE))
+                .isEqualTo(new ChildStartRefusal.AgentNotAllowed("", "", allowed));
+    }
+
+    @Test
+    void aStartPastTheRunningChildrenIsRefused() throws Exception {
+        records.children.add("porelo-uc-first");
+
+        assertThat(refused(start("child", "alpha"), ONE))
+                .isEqualTo(new ChildStartRefusal.ChildLimitReached(LEAD, 1, 1));
+    }
+
+    @Test
+    void aStartStillInFlightHoldsItsPlaceUntilItIsReleased() throws Exception {
+        final ChildStartAdmission.Admitted first = admitted(start("first", "alpha"), ONE);
+
+        assertThat(refused(start("second", "alpha"), ONE))
+                .as("the place of a start in flight is taken")
+                .isEqualTo(new ChildStartRefusal.ChildLimitReached(LEAD, 1, 1));
+        assertThat(refused(start("first", "alpha"), endpoint(2, 60)))
+                .as("the same task, started twice at once")
+                .isEqualTo(new ChildStartRefusal.AlreadyStarting("porelo-uc-first"));
+
+        // A start that failed frees its place as one that ended does.
+        first.reservation().release();
+        first.reservation().release();
+        admitted(start("second", "alpha"), ONE).reservation().release();
+    }
+
+    @Test
+    void aRefusedStartFreesNoOtherStartsPlace() throws Exception {
+        final ChildStartAdmission.Admitted first = admitted(start("first", "alpha"), ONE);
+        refused(start("first", "alpha"), endpoint(2, 60));
+
+        assertThat(refused(start("second", "alpha"), ONE))
+                .isEqualTo(new ChildStartRefusal.ChildLimitReached(LEAD, 1, 1));
+        first.reservation().release();
+    }
+
+    @Test
+    void bringingBackAnotherTasksChildOrOneWithoutParentIsNotItsOwn() throws Exception {
+        records.child("porelo-uc-theirs", "porelo-uc-other", "alpha");
+        records.child("porelo-uc-persons", null, "alpha");
+
+        assertThat(refused(start("theirs", "alpha"), ONE))
+                .isEqualTo(new ChildStartRefusal.NotItsOwn("porelo-uc-theirs", "porelo-uc-other"));
+        assertThat(refused(start("persons", "alpha"), ONE))
+                .isEqualTo(new ChildStartRefusal.NotItsOwn("porelo-uc-persons", ""));
+    }
+
+    @Test
+    void bringingBackItsOwnTaskWithOtherPartsIsRightsChanged() throws Exception {
+        records.child("porelo-uc-own", LEAD, "alpha");
+        final Map<String, Object> fewer = start("own", "alpha");
+        fewer.put("rights", List.of("push"));
+
+        assertThat(refused(fewer, ONE)).isEqualTo(new ChildStartRefusal.RightsChanged());
+    }
+
+    @Test
+    void bringingBackItsOwnTaskWhosePartsDoNotReadOrExceedTheParentsIsRefused() throws Exception {
+        records.child("porelo-uc-own", LEAD, "alpha");
+        records.parts.remove("porelo-uc-own");
+        assertThat(refused(start("own", "alpha"), ONE))
+                .isEqualTo(
+                        new ChildStartRefusal.RuleBroken(
+                                "exceedsParent", "no recorded parts that read"));
+
+        records.parts.put(
+                "porelo-uc-own",
+                new TaskParts(
+                        TaskParts.Workspace.OWN,
+                        List.of(),
+                        true,
+                        Set.of(Right.PUSH, Right.OPEN_THREADS),
+                        false));
+        assertThat(refused(start("own", "alpha"), ONE))
+                .isEqualTo(new ChildStartRefusal.RuleBroken("exceedsParent", "rights openThreads"));
+    }
+
+    @Test
+    void bringingBackItsOwnTaskTakesOnlyTheAgentAndModelItWasMadeWith() throws Exception {
+        records.child("porelo-uc-small", LEAD, "beta");
+        records.made.put("porelo-uc-small", new ChildStartAdmission.Made(LEAD, "beta", "small"));
+        final Map<String, Object> large = start("small", "beta");
+        large.put("model", "large");
+
+        assertThat(refused(start("small", "alpha"), ONE))
+                .isEqualTo(
+                        new ChildStartRefusal.MadeWithAnother("porelo-uc-small", "beta", "small"));
+        assertThat(refused(large, ONE))
+                .isEqualTo(
+                        new ChildStartRefusal.MadeWithAnother("porelo-uc-small", "beta", "small"));
+
+        final ChildStartAdmission.Admitted back = admitted(start("small", null), ONE);
+        assertThat(back.request().agent()).as("its own agent, named by nothing").isEqualTo("beta");
+        assertThat(back.request().model()).as("its own model").isEqualTo("small");
+        assertThat(back.request().task())
+                .as("brought back by its container")
+                .isEqualTo("porelo-uc-small");
+        back.reservation().release();
+    }
+
+    @Test
+    void twoStartsAtOnceAgainstALimitOfOneAdmitExactlyOne() throws Exception {
+        // Both are let to count at the same time, if the lock lets them: a check apart from the
+        // reservation would let both see the one free place.
+        final CyclicBarrier together = new CyclicBarrier(2);
+        records.whileCounting =
+                () -> {
+                    try {
+                        together.await(2, TimeUnit.SECONDS);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    } catch (BrokenBarrierException | TimeoutException alone) {
+                        // The other start waits for the lock; this one counts alone.
+                    }
+                };
+        final List<CompletableFuture<ChildStartAdmission.Answer>> starts = new ArrayList<>();
+        for (final String name : List.of("one", "two")) {
+            starts.add(
+                    CompletableFuture.supplyAsync(
+                            () -> {
+                                try {
+                                    return admit(start(name, "alpha"), ONE);
+                                } catch (Exception ex) {
+                                    throw new IllegalStateException(ex);
+                                }
+                            }));
+        }
+        final List<ChildStartAdmission.Answer> answers = new ArrayList<>();
+        for (final CompletableFuture<ChildStartAdmission.Answer> each : starts) {
+            answers.add(each.get(30, TimeUnit.SECONDS));
+        }
+
+        assertThat(answers)
+                .as("one start takes the one place, the other is refused")
+                .filteredOn(ChildStartAdmission.Admitted.class::isInstance)
+                .hasSize(1);
+        assertThat(answers)
+                .filteredOn(ChildStartAdmission.Refused.class::isInstance)
+                .singleElement()
+                .extracting(answer -> ((ChildStartAdmission.Refused) answer).refusal())
+                .isEqualTo(new ChildStartRefusal.ChildLimitReached(LEAD, 1, 1));
+    }
+}

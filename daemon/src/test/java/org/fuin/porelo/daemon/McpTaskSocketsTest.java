@@ -1407,7 +1407,8 @@ class McpTaskSocketsTest {
         }
 
         assertNothingStarted();
-        assertThat(TaskRightsPolicy.START_PARAMETERS).doesNotContain("certifiedAhead", "callerKey");
+        assertThat(org.fuin.porelo.app.task.ChildStartAdmission.PARAMETERS)
+                .doesNotContain("certifiedAhead", "callerKey");
     }
 
     @Test
@@ -1576,7 +1577,8 @@ class McpTaskSocketsTest {
         assertThat(IdlCutter.cut(description, Set.of("Start")))
                 .contains("method Start(")
                 .doesNotContain("stopOnExit", "endWithAgent");
-        assertThat(TaskRightsPolicy.START_PARAMETERS).doesNotContain("stopOnExit", "endWithAgent");
+        assertThat(org.fuin.porelo.app.task.ChildStartAdmission.PARAMETERS)
+                .doesNotContain("stopOnExit", "endWithAgent");
     }
 
     private static Set<String> names(final String kind, final String idl) {
@@ -2003,6 +2005,168 @@ class McpTaskSocketsTest {
                 Map.of("project", "other", "own", "uc"));
         refused(socket, "Start", none, "ProjectNotItsOwn", Map.of("project", "", "own", "uc"));
         assertNothingStarted();
+    }
+
+    @Test
+    void aStartFromATaskWithoutAnIdentityIsNotItsOwn() throws IOException {
+        // Harm: a socket whose task's records are gone started tasks as no task at all.
+        context(HEAD + SECTION);
+        final var endpoint =
+                org.fuin.porelo.core.project.ProjectReader.endpoint(dir.resolve("project.yml"))
+                        .orElseThrow();
+
+        assertThatThrownBy(
+                        () ->
+                                sockets.start(
+                                        Callers.task("porelo-uc-ghost"),
+                                        endpoint,
+                                        start("alpha", null, 30),
+                                        null,
+                                        (caller, request, replies) -> {
+                                            throw new AssertionError("no start was expected");
+                                        }))
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        ex -> {
+                            assertThat(ex.getErrorName())
+                                    .isEqualTo(PoreloDaemon.INTERFACE + ".NotItsOwn");
+                            assertThat(ex.getParameters())
+                                    .as("the caller itself, with no parent")
+                                    .isEqualTo(Map.of("task", "porelo-uc-ghost", "parent", ""));
+                        });
+        assertNothingStarted();
+    }
+
+    @Test
+    void aStartBringingBackItsOwnTaskWhosePartsDoNotReadIsRefused() throws IOException {
+        // Harm: a child whose recorded parts are unreadable came back with the parts of the start.
+        final Path socket = opened(HEAD + SECTION);
+        final Path state = sockets.context().paths().tasks().containerState("porelo-uc-own");
+        made(state, "alpha", null, LEAD);
+        Files.writeString(state.resolve("run-place"), "{\"parts\": 7}");
+        runner.answering("ps", stopped("porelo-uc-own", "uc"));
+
+        refused(
+                socket,
+                "Start",
+                named("own", start("alpha", null, 30)),
+                "StartRuleBroken",
+                Map.of("rule", "exceedsParent", "detail", "no recorded parts that read"));
+        assertNothingStarted();
+    }
+
+    @Test
+    void aStartBringingBackItsOwnTaskWithPartsBeyondItsParentsIsRefused() throws IOException {
+        // Harm: a parent that lost a right brought back a child that still held it.
+        final Path socket = opened(HEAD + SECTION);
+        final Path state = sockets.context().paths().tasks().containerState("porelo-uc-own");
+        made(state, "alpha", null, LEAD);
+        new RunPlace(
+                        new TaskParts(
+                                TaskParts.Workspace.OWN,
+                                List.of(),
+                                true,
+                                Set.of(Right.PUSH, Right.OPEN_THREADS),
+                                false),
+                        null,
+                        "own")
+                .writeTo(state);
+        runner.answering("ps", stopped("porelo-uc-own", "uc"));
+
+        refused(
+                socket,
+                "Start",
+                named("own", start("alpha", null, 30)),
+                "StartRuleBroken",
+                Map.of("rule", "exceedsParent", "detail", "rights openThreads"));
+        assertNothingStarted();
+    }
+
+    @Test
+    void aStartWithSeveralFaultsIsAnsweredForTheFirstInTheOrderTheStartJudgesThem()
+            throws IOException {
+        // Harm: a changed order answers a caller another refusal than before for the same call.
+        final Path socket = opened(HEAD + SECTION);
+
+        final Map<String, Object> twoKeys = start("alpha", null, 30);
+        twoKeys.put("zeta", "x");
+        twoKeys.put("clearance", "off");
+        refused(socket, "Start", twoKeys, "ParameterNotAllowed", Map.of("parameter", "clearance"));
+
+        final Map<String, Object> beyondAndElsewhere = start("gamma", null, 0);
+        beyondAndElsewhere.put("rights", List.of("openThreads"));
+        beyondAndElsewhere.put("project", "other");
+        refused(
+                socket,
+                "Start",
+                beyondAndElsewhere,
+                "StartRuleBroken",
+                Map.of("rule", "exceedsParent", "detail", "rights openThreads"));
+
+        final Map<String, Object> elsewhere = start("gamma", null, 0);
+        elsewhere.put("project", "other");
+        elsewhere.put("mode", "SHELL");
+        elsewhere.remove("prompt");
+        refused(
+                socket,
+                "Start",
+                elsewhere,
+                "ProjectNotItsOwn",
+                Map.of("project", "other", "own", "uc"));
+
+        final Map<String, Object> shellWithoutPrompt = start("gamma", null, 0);
+        shellWithoutPrompt.put("mode", "SHELL");
+        shellWithoutPrompt.remove("prompt");
+        refused(socket, "Start", shellWithoutPrompt, "UnattendedOnly", Map.of("mode", "SHELL"));
+
+        final Map<String, Object> noPromptNoTime = start("gamma", null, 0);
+        noPromptNoTime.remove("prompt");
+        refused(socket, "Start", noPromptNoTime, "PromptRequired", Map.of());
+
+        refused(
+                socket,
+                "Start",
+                start("gamma", null, 61),
+                "RunTooLong",
+                Map.of("minutes", 61L, "limit", 60L));
+        assertNothingStarted();
+    }
+
+    @Test
+    void aStartWithMinutesOfAnotherTypeIsAnInvalidParameter() throws IOException {
+        final Path socket = opened(HEAD + SECTION);
+        final Map<String, Object> start = start("alpha", null, 30);
+        start.put("minutes", "half an hour");
+
+        refused(
+                socket,
+                "Start",
+                start,
+                "org.varlink.service.InvalidParameter",
+                Map.of("parameter", "minutes"));
+        assertNothingStarted();
+    }
+
+    @Test
+    void aStartThatFailsFreesItsPlace() throws Exception {
+        // Harm: a start that failed held its place for good, and the task could start no other.
+        context(HEAD + SECTION);
+        final Object failed =
+                attempt(
+                                named("first", start("alpha", null, 30)),
+                                (caller, request, replies) -> {
+                                    throw new IOException("the preflight failed");
+                                })
+                        .get(30, TimeUnit.SECONDS);
+        assertThat(failed).as("the first start failed").isInstanceOf(IOException.class);
+
+        final HeldStart next = new HeldStart();
+        next.letGo();
+        assertThat(
+                        attempt(named("second", start("alpha", null, 30)), next)
+                                .get(30, TimeUnit.SECONDS))
+                .as("another start takes the one place")
+                .isEqualTo(Map.of("exitCode", 0));
     }
 
     /** Keeps what the start handed on to the daemon's own Start. */

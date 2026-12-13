@@ -18,7 +18,7 @@ class McpStartSignInTest {
                 .as("the description used to list a task's tools must omit the sign-in wait")
                 .contains("method Start(", "agent: ?string")
                 .doesNotContain("waitForSignIn");
-        assertThat(TaskRightsPolicy.START_PARAMETERS)
+        assertThat(org.fuin.porelo.app.task.ChildStartAdmission.PARAMETERS)
                 .as("a task cannot smuggle the wait into Start even if it knows its name")
                 .doesNotContain("waitForSignIn");
     }

@@ -6,12 +6,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.model.EndpointRights;
-import org.fuin.porelo.app.model.StartRules;
 import org.fuin.porelo.core.project.McpEndpoint;
-import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 
 /**
@@ -21,34 +18,6 @@ import org.fuin.porelo.wire.varlink.VarlinkException;
 final class TaskRightsPolicy {
 
     private TaskRightsPolicy() {}
-
-    /**
-     * The parameters a start over a task's socket may carry; any other is refused by name. What
-     * widens what the started task may reach, hold or spend is the file's or the person's: its
-     * clearance, gate, credentials, upstream, token, provider and subagents, and so are a removal,
-     * a certificate and a start that returns before its run. The started task's parts may be named,
-     * each held to what the calling task holds.
-     */
-    static final Set<String> START_PARAMETERS =
-            Set.of(
-                    "rights",
-                    "readLanded",
-                    "projectServices",
-                    "task",
-                    "project",
-                    "repository",
-                    "branch",
-                    "from",
-                    "prompt",
-                    "agent",
-                    "model",
-                    "effort",
-                    "minutes",
-                    "mode",
-                    "maxTurns",
-                    "parameters",
-                    "dryRun",
-                    "steps");
 
     /**
      * The methods a task's endpoint may carry beside the reading ones, each only where the task's
@@ -99,25 +68,6 @@ final class TaskRightsPolicy {
             }
         }
         return List.copyOf(refused);
-    }
-
-    /**
-     * Refuses a child's parts that exceed its parent's, or that break one of Porelo's own start
-     * rules.
-     *
-     * @param child The parts the child gets, every default resolved.
-     * @param parent The parts of the task that starts it.
-     * @throws VarlinkException {@code StartRuleBroken}, naming the rule and the part.
-     */
-    static void refuseBeyond(final TaskParts child, final TaskParts parent) {
-        // Credentials and clearance are refused by name before: a task's start names neither.
-        final Optional<TaskParts.Broken> broken =
-                child.exceeds(parent).or(() -> StartRules.broken(child, false, null));
-        if (broken.isPresent()) {
-            throw new VarlinkException(
-                    INTERFACE + ".StartRuleBroken",
-                    Map.of("rule", broken.get().rule(), "detail", broken.get().detail()));
-        }
     }
 
     /** Whether a base names one of Porelo's own refs, in full or in git's short spelling. */

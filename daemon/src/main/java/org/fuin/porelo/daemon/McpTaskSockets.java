@@ -16,7 +16,6 @@ import static org.fuin.porelo.daemon.TaskRightsPolicy.HELD;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.PROJECT_LISTS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.PROJECT_ROWS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.SIGN_FOR;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.START_PARAMETERS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.TASK_LISTS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.TASK_ROWS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.WRITING;
@@ -24,7 +23,6 @@ import static org.fuin.porelo.daemon.TaskRightsPolicy.againstRefused;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.namesPoreloRef;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.noSuchPush;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.readsTheRun;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.refuseBeyond;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.takingAProject;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.takingATask;
 
@@ -57,10 +55,8 @@ import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
-import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
 import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.Caller;
@@ -114,14 +110,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     private final TaskControl control;
     private final Map<String, Served> open = new ConcurrentHashMap<>();
 
-    /**
-     * The starts running now over the tasks' sockets, one entry per call under a token of its own,
-     * so two starts at once both count and one ending frees only its own place. Guarded by itself.
-     */
-    private final Map<Object, Starting> starting = new java.util.HashMap<>();
-
-    /** One start running now: who asked for it, and the container it is making or bringing back. */
-    private record Starting(String caller, String container) {}
+    /** Decides each start over the tasks' sockets and holds the starts running now. */
+    private final org.fuin.porelo.app.task.ChildStartAdmission admission;
 
     /** One socket, the thread serving it, and what releases its kept readings. */
     private record Served(TaskSocket server, Thread thread, ReadingSweep sweep) {}
@@ -216,6 +206,9 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         this.signIns = signIns;
         this.context = context;
         this.inventory = TaskInventory.deriving(context);
+        this.admission =
+                new org.fuin.porelo.app.task.ChildStartAdmission(
+                        new org.fuin.porelo.app.task.ChildStartRecords(context, inventory));
         this.control = new TaskControl(context);
     }
 
@@ -436,10 +429,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     }
 
     /**
-     * Refuses a start the file's limits do not allow, and otherwise runs it while counting it as
-     * one of the caller's: a prompt run unattended, in the caller's own project, with only the
-     * parameters a task may set, and a task brought back only when it is the caller's and with the
-     * agent and model it was made with.
+     * Runs a start the task's admission allows while it holds its place among the caller's
+     * children, and otherwise answers the admission's refusal.
      */
     void start(
             final Caller.Task task,
@@ -448,57 +439,48 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final VarlinkServer.Replies replies,
             final TypedMethods.Handler<StartRequest> start)
             throws IOException {
-        final String caller = task.task();
         final String project = task.project();
-        if (!(new TaskIdentities(context).lookup(caller, project)
-                instanceof TaskIdentities.Found)) {
-            throw notItsOwn(caller, null);
-        }
-        for (final String parameter : new java.util.TreeSet<>(parameters.keySet())) {
-            if (!START_PARAMETERS.contains(parameter)) {
-                throw new VarlinkException(
-                        INTERFACE + ".ParameterNotAllowed", Map.of("parameter", parameter));
-            }
-        }
-        // Read at this call, never kept: a record that does not read holds no right.
-        final TaskParts parent = partsOf(caller);
-        if (parent == null || !parent.holds(Right.START)) {
-            throw notCarried("Start");
-        }
-        final StartRequest asked = StartRequest.from(parameters);
-        final Object token = new Object();
-        final StartRequest held;
+        final org.fuin.porelo.app.task.ChildStartAdmission.Answer answer;
         try {
-            // Before any other task's name is looked up: a start asking more is refused alike
-            // whether or not a task of that name exists.
-            final StartParts taken = childParts(project, asked);
-            refuseBeyond(taken.parts(), parent);
-            refuseProjectModeAndPrompt(project, parameters);
-            refuseMinutes(parameters, asked, endpoint);
-            final boolean unnamed = asked.named().isEmpty();
-            // Chosen once, here: the name the request carries, the one moved on below and the note
-            // a task is told are one value.
-            final org.fuin.porelo.app.model.TaskNames.Chosen first =
-                    unnamed ? TaskRequestMapper.unnamed(asked, context) : null;
-            final LaunchRequest request = TaskRequestMapper.request(asked, context, first, task);
-            synchronized (starting) {
-                held =
-                        reserve(
-                                caller,
-                                project,
-                                endpoint,
-                                parameters,
-                                asked,
-                                request,
-                                first,
-                                parent,
-                                taken,
-                                token);
-            }
+            answer =
+                    admission.admit(
+                            task,
+                            parameters.keySet(),
+                            StartRequest.from(parameters),
+                            endpoint,
+                            new org.fuin.porelo.app.task.ChildStartAdmission.Launch() {
+                                @Override
+                                public StartParts taken(final StartRequest asked) {
+                                    return childParts(project, asked);
+                                }
+
+                                @Override
+                                public org.fuin.porelo.app.task.ChildStartAdmission.Naming naming(
+                                        final StartRequest asked) {
+                                    final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen
+                                            first =
+                                                    asked.named().isEmpty()
+                                                            ? TaskRequestMapper.unnamed(
+                                                                    asked, context)
+                                                            : null;
+                                    final LaunchRequest request =
+                                            TaskRequestMapper.request(asked, context, first, task);
+                                    return new org.fuin.porelo.app.task.ChildStartAdmission.Naming(
+                                            request.task(), request.shortName(), first);
+                                }
+                            });
         } catch (final BadRequest bad) {
             // Judged where the start judged it before it read records.
             throw TypedMethods.invalid(bad);
         }
+        final org.fuin.porelo.app.task.ChildStartAdmission.Admitted admitted =
+                switch (answer) {
+                    case org.fuin.porelo.app.task.ChildStartAdmission.Refused refused ->
+                            throw TaskRefusals.of(refused.refusal());
+                    case org.fuin.porelo.app.task.ChildStartAdmission.Admitted allowed -> allowed;
+                };
+        final org.fuin.porelo.app.task.ChildStartAdmission.Reservation place =
+                admitted.reservation();
         try {
             // Credential preflight and its wait belong inside the reservation, before launch
             // effects.
@@ -506,243 +488,11 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             // gets neither through Start.
             start.call(
                     task,
-                    held,
-                    released(token, readsTheRun(endpoint) ? replies : withoutTheRun(replies)));
+                    admitted.request(),
+                    released(place, readsTheRun(endpoint) ? replies : withoutTheRun(replies)));
         } finally {
-            synchronized (starting) {
-                starting.remove(token);
-            }
+            place.release();
         }
-    }
-
-    /** The project, the mode and the prompt a task's start may carry. */
-    private static void refuseProjectModeAndPrompt(
-            final String project, final Map<String, Object> parameters) {
-        final String asked = VarlinkParameters.text(parameters, "project");
-        if (!project.equals(asked)) {
-            throw new VarlinkException(
-                    INTERFACE + ".ProjectNotItsOwn", Map.of("project", asked, "own", project));
-        }
-        final Object mode = parameters.get("mode");
-        if (mode != null
-                && !(mode instanceof String named
-                        && TaskMode.parse(named, TaskMode.SHELL) == TaskMode.UNATTENDED)) {
-            throw new VarlinkException(
-                    INTERFACE + ".UnattendedOnly", Map.of("mode", String.valueOf(mode)));
-        }
-        if (VarlinkParameters.absent(parameters, "prompt") == null) {
-            // Without one the container stays up with no run to end it.
-            throw new VarlinkException(INTERFACE + ".PromptRequired", Map.of());
-        }
-    }
-
-    /** The minutes a start asks for, within what the endpoint allows. */
-    private static void refuseMinutes(
-            final Map<String, Object> parameters,
-            final StartRequest asked,
-            final McpEndpoint endpoint) {
-        // Read as the daemon's own Start reads it, so both refuse the same values; a whole number
-        // below one is this endpoint's own, shorter refusal.
-        final java.util.OptionalInt whole =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(parameters.get("minutes"));
-        final int minutes =
-                whole.isPresent() && whole.getAsInt() < 1 ? whole.getAsInt() : asked.minutesAsked();
-        if (minutes < 1) {
-            // Over before it began, the run would leave its container up.
-            throw new VarlinkException(INTERFACE + ".RunTooShort", Map.of("minutes", minutes));
-        }
-        if (minutes > endpoint.minutes()) {
-            throw new VarlinkException(
-                    INTERFACE + ".RunTooLong",
-                    Map.of("minutes", minutes, "limit", endpoint.minutes()));
-        }
-    }
-
-    /** The task a start is made for: its name, its container and the note about its name. */
-    private record Place(boolean found, String name, String container, @Nullable String said) {}
-
-    /** The agent and model a start runs with. */
-    private record Made(String runs, @Nullable String asks) {}
-
-    /**
-     * Settles the name, the container and the agent of one start, and counts it as the caller's;
-     * called holding the lock on the starts.
-     *
-     * @return What the start is called with.
-     */
-    private StartRequest reserve(
-            final String caller,
-            final String project,
-            final McpEndpoint endpoint,
-            final Map<String, Object> parameters,
-            final StartRequest asked,
-            final LaunchRequest request,
-            final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen first,
-            final TaskParts parent,
-            final StartParts taken,
-            final Object token)
-            throws IOException {
-        final boolean unnamed = asked.named().isEmpty();
-        final TaskIdentities identities = new TaskIdentities(context);
-        // As the launch names it: a task given by its container name is the same task.
-        final var selected = identities.lookup(request.task(), project);
-        if (selected instanceof TaskIdentities.Refused refused
-                && refused.reason() != TaskIdentities.Reason.MISSING) {
-            throw notItsOwn(request.task(), null);
-        }
-        if (selected instanceof TaskIdentities.Refused && ContainerName.isPorelo(request.task())) {
-            throw notItsOwn(request.task(), null);
-        }
-        final Place place = placeOf(identities, project, request, first, selected, unnamed);
-        if (beingStarted(place.container())) {
-            throw new VarlinkException(
-                    INTERFACE + ".AlreadyStarting", Map.of("task", place.container()));
-        }
-        // The name settled once: the start would otherwise pick an unnamed task's again, and
-        // another than the one counted here once a task of that name exists.
-        final StartRequest named =
-                asked.settled(
-                        !unnamed && place.found() ? place.container() : place.name(), unnamed);
-        final String said = place.said();
-        final Made made = madeWith(caller, endpoint, parameters, selected, place, parent, taken);
-        countStart(caller, endpoint, place.container(), token);
-        return (said == null ? named : named.withNameNote(said))
-                .withAgent(made.runs(), made.asks());
-    }
-
-    private Place placeOf(
-            final TaskIdentities identities,
-            final String project,
-            final LaunchRequest request,
-            final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen first,
-            final TaskIdentities.Result selected,
-            final boolean unnamed)
-            throws IOException {
-        final String picked =
-                selected instanceof TaskIdentities.Found found
-                        ? found.identity().task()
-                        : request.task();
-        String name = picked;
-        int at = 1;
-        org.fuin.porelo.app.model.TaskNames.Chosen chosen =
-                first != null ? first : org.fuin.porelo.app.model.TaskNames.Chosen.free(picked);
-        // Unnamed, past the name another start picked and has not made yet.
-        while (unnamed) {
-            final String holder = heldBy(identities, project, name, request.shortName());
-            if (holder == null) {
-                break;
-            }
-            name = picked + "-" + (++at);
-            chosen = chosen.movedOn(name, holder);
-        }
-        // Said to the caller as to a person: a task starting another one is as misled by a name it
-        // did not get.
-        final String said = unnamed ? chosen.note() : null;
-        final String container =
-                !unnamed && selected instanceof TaskIdentities.Found found
-                        ? found.identity().container()
-                        : newContainer(project, name, request.shortName());
-        return new Place(selected instanceof TaskIdentities.Found, name, container, said);
-    }
-
-    /** The agent and model a start runs with, those a task brought back was made with. */
-    private Made madeWith(
-            final String caller,
-            final McpEndpoint endpoint,
-            final Map<String, Object> parameters,
-            final TaskIdentities.Result selected,
-            final Place place,
-            final TaskParts parent,
-            final StartParts taken) {
-        final String agent = VarlinkParameters.text(parameters, "agent");
-        final String model = VarlinkParameters.text(parameters, "model");
-        String runs = agent;
-        @Nullable String asks = model.isEmpty() ? null : model;
-        final TaskProfile existing = recorded(place.container());
-        if (existing != null) {
-            if (!(selected instanceof TaskIdentities.Found)) {
-                throw notItsOwn(place.container(), existing.parent());
-            }
-            if (!caller.equals(existing.parent())) {
-                // Bringing back a task it did not start would run its prompt in another's work.
-                throw notItsOwn(place.container(), existing.parent());
-            }
-            refuseBroughtBack(place.container(), parent, taken);
-            final String made = existing.agent() == null ? "" : existing.agent();
-            if (!agent.isEmpty() && !agent.equals(made)
-                    || !model.isEmpty() && !model.equals(existing.model())) {
-                throw new VarlinkException(
-                        INTERFACE + ".MadeWithAnother",
-                        Map.of(
-                                "task",
-                                place.container(),
-                                "agent",
-                                made,
-                                "model",
-                                existing.model() == null ? "" : existing.model()));
-            }
-            runs = made;
-            asks = existing.model();
-        }
-        if (runs.isEmpty() || !endpoint.allows(runs, asks)) {
-            throw new VarlinkException(
-                    INTERFACE + ".AgentNotAllowed",
-                    Map.of(
-                            "agent",
-                            runs,
-                            "model",
-                            asks == null ? "" : asks,
-                            "allowed",
-                            endpoint.allowed()));
-        }
-        return new Made(runs, asks);
-    }
-
-    /** Brought back with the parts it recorded, which stay within its parent's. */
-    private void refuseBroughtBack(
-            final String container, final TaskParts parent, final StartParts taken) {
-        final TaskParts kept = partsOf(container);
-        if (kept == null) {
-            throw new VarlinkException(
-                    INTERFACE + ".StartRuleBroken",
-                    Map.of(
-                            "rule",
-                            TaskParts.EXCEEDS_PARENT,
-                            "detail",
-                            "no recorded parts that read"));
-        }
-        // A member the start names must be the recorded one; one it leaves out keeps it.
-        if (taken.asked().changes(kept)) {
-            throw new VarlinkException(INTERFACE + ".RightsChanged", Map.of());
-        }
-        refuseBeyond(kept, parent);
-    }
-
-    /** Each start running counts once, and a running child once unless a start holds it. */
-    private void countStart(
-            final String caller,
-            final McpEndpoint endpoint,
-            final String container,
-            final Object token) {
-        int running = 0;
-        final Set<String> counted = new HashSet<>();
-        for (final Starting other : starting.values()) {
-            if (other.caller().equals(caller)) {
-                running++;
-                counted.add(other.container());
-            }
-        }
-        for (final String child : children(caller)) {
-            if (!counted.contains(child) && !child.equals(container)) {
-                running++;
-            }
-        }
-        if (running + 1 > endpoint.tasks()) {
-            throw new VarlinkException(
-                    INTERFACE + ".ChildLimitReached",
-                    Map.of("parent", caller, "running", running, "limit", endpoint.tasks()));
-        }
-        starting.put(token, new Starting(caller, container));
     }
 
     /**
@@ -986,12 +736,13 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      * Returns replies whose last one first ends the start's reservation: a caller told the start
      * ended may start the task again at once, before the start's thread has returned.
      *
-     * @param token The start's place among those starting.
+     * @param place The start's place among those starting.
      * @param replies Where the replies go.
      * @return The replies to answer through.
      */
-    private VarlinkServer.Replies released(
-            final Object token, final VarlinkServer.Replies replies) {
+    private static VarlinkServer.Replies released(
+            final org.fuin.porelo.app.task.ChildStartAdmission.Reservation place,
+            final VarlinkServer.Replies replies) {
         return new VarlinkServer.Replies() {
             @Override
             public void more(final Map<String, Object> parameters) throws IOException {
@@ -1000,9 +751,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
 
             @Override
             public void last(final Map<String, Object> parameters) throws IOException {
-                synchronized (starting) {
-                    starting.remove(token);
-                }
+                place.release();
                 replies.last(parameters);
             }
 
@@ -1019,71 +768,11 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     }
 
     /**
-     * Says what holds an unnamed start's name, under the starts' lock.
-     *
-     * @param identities The machine's tasks.
-     * @param project The project.
-     * @param name The name asked.
-     * @param shortName The start's short spelling.
-     * @return {@code the task <name>}, {@code a start reserving it}, or {@code null} when the name
-     *     is free.
-     * @throws IOException When the reservations cannot be read.
-     */
-    private @Nullable String heldBy(
-            final TaskIdentities identities,
-            final String project,
-            final String name,
-            final @Nullable String shortName)
-            throws IOException {
-        if (beingStarted(newContainer(project, name, shortName))
-                || new TaskReservations(context).tasks(project).contains(name)) {
-            return "a start reserving it";
-        }
-        return identities.lookup(name, project) instanceof TaskIdentities.Refused refusal
-                        && refusal.reason() == TaskIdentities.Reason.MISSING
-                ? null
-                : "the task " + name;
-    }
-
-    /** Tells whether a start running now makes or brings back a container; under its lock. */
-    private boolean beingStarted(final String container) {
-        for (final Starting other : starting.values()) {
-            if (other.container().equals(container)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * Returns a task's record: where the running task keeps it, or else where it is kept across a
      * reboot, before a resume puts it back.
      */
     private @Nullable TaskProfile recorded(final String container) {
-        final TaskProfile profile =
-                TaskProfile.readFrom(context.paths().tasks().containerState(container));
-        return profile != null
-                ? profile
-                : TaskProfile.readFrom(context.paths().tasks().taskRecord(container));
-    }
-
-    /** The caller's tasks that are running, by container name. */
-    private Set<String> children(final String caller) {
-        final Set<String> children = new HashSet<>();
-        for (final TaskInventory.Task task : inventory.tasks()) {
-            if (!task.running()) {
-                continue;
-            }
-            final TaskProfile profile =
-                    TaskProfile.readFrom(context.paths().tasks().containerState(task.name()));
-            if (profile != null
-                    && caller.equals(profile.parent())
-                    && new TaskIdentities(context).lookup(task.name(), null)
-                            instanceof TaskIdentities.Found) {
-                children.add(task.name());
-            }
-        }
-        return children;
+        return org.fuin.porelo.app.task.ChildStartRecords.profile(context, container);
     }
 
     /**
@@ -1100,12 +789,12 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         final TaskIdentities identities = new TaskIdentities(context);
         final var source = identities.lookup(caller, null);
         if (!(source instanceof TaskIdentities.Found own)) {
-            throw notItsOwn(task, null);
+            throw TaskRefusals.notItsOwn(task, null);
         }
         final var target = identities.lookup(task, own.identity().project());
         if (!(target instanceof TaskIdentities.Found found)
                 || !task.equals(found.identity().container())) {
-            throw notItsOwn(task, null);
+            throw TaskRefusals.notItsOwn(task, null);
         }
         if (itself && task.equals(caller)) {
             return;
@@ -1113,14 +802,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         final TaskProfile profile = recorded(task);
         final String parent = profile == null ? null : profile.parent();
         if (!caller.equals(parent)) {
-            throw notItsOwn(task, parent);
+            throw TaskRefusals.notItsOwn(task, parent);
         }
-    }
-
-    private static VarlinkException notItsOwn(final String task, final @Nullable String parent) {
-        return new VarlinkException(
-                INTERFACE + ".NotItsOwn",
-                Map.of("task", task, "parent", parent == null ? "" : parent));
     }
 
     /**
@@ -1511,25 +1194,6 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                                     return null;
                                 });
             };
-        }
-    }
-
-    /**
-     * The name a new task of the project is made under, as the launch makes it. A project that
-     * cannot be read, or a name too long for one, gets the old spelling here: the start refuses it,
-     * and until then it only keys the starts in flight.
-     */
-    private String newContainer(String project, String task, @Nullable String taskShort) {
-        try {
-            return context.tasks()
-                    .containerName(
-                            ProjectReader.read(
-                                    org.fuin.porelo.app.model.ProjectSource.require(
-                                            context, project)),
-                            task,
-                            taskShort);
-        } catch (ProjectException | IllegalArgumentException unreadable) {
-            return ContainerName.contract(project, task);
         }
     }
 
