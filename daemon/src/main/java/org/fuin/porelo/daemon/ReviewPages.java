@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.gate.ReviewPageRequest;
 import org.fuin.porelo.gate.PatchFiles;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.varlink.VarlinkException;
@@ -23,9 +24,6 @@ import org.jspecify.annotations.Nullable;
  * log's pages use, so each page fits one message.
  */
 final class ReviewPages {
-
-    /** The parts a review is paged in, in the order a reply holds them. */
-    static final List<String> PARTS = List.of("files", "commits", "log", "diff");
 
     /** What one page's content may take on the wire, inside its brackets or quotes. */
     static final long ROOM = LogPages.MOST_SENT - 2L;
@@ -49,7 +47,7 @@ final class ReviewPages {
      * @throws VarlinkException InvalidParameter naming {@code part} or {@code from}.
      */
     static Map<String, Object> page(final String part, final Object whole, final int from) {
-        if (!PARTS.contains(part)) {
+        if (!ReviewPageRequest.PARTS.contains(part)) {
             throw invalid("part");
         }
         final Map<String, Object> reply = new LinkedHashMap<>();

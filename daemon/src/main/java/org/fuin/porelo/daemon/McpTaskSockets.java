@@ -10,7 +10,6 @@ import static org.fuin.porelo.daemon.ReplyFilters.ownProject;
 import static org.fuin.porelo.daemon.ReplyFilters.ownProjectRows;
 import static org.fuin.porelo.daemon.ReplyFilters.ownPrompts;
 import static org.fuin.porelo.daemon.ReplyFilters.ownRows;
-import static org.fuin.porelo.daemon.ReplyFilters.settled;
 import static org.fuin.porelo.daemon.ReplyFilters.withoutTheRun;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.AT_ITS_PLACE;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.HELD;
@@ -40,15 +39,19 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.McpDaemonSockets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.gate.ReviewRequest;
 import org.fuin.porelo.app.model.EndpointRights;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.LaunchRequest;
+import org.fuin.porelo.app.task.SignForRequest;
+import org.fuin.porelo.app.task.StartRequest;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.ProjectException;
@@ -316,16 +319,17 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                         server, context, inventory, control, signIns, sweep, reviews, null);
                 // Registered on a task's own socket alone, for its task alone, and answered only
                 // while its file allows.
-                server.method(
-                        SIGN_FOR,
+                TypedMethods.register(
+                        server,
+                        TaskRequests.SIGN_FOR,
                         Allowed.TASK,
-                        (caller, parameters, replies) ->
+                        (caller, request, replies) ->
                                 replies.last(
                                         signFor(
                                                 context,
                                                 asTask(caller, SIGN_FOR),
                                                 ALLOWED.get(),
-                                                parameters)));
+                                                request)));
                 // Once every method is registered: its description names only what it may call.
                 server.allow(endpoint);
                 thread = Thread.ofPlatform().daemon().name("porelod-mcp-" + task).start(server);
@@ -443,7 +447,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final McpEndpoint endpoint,
             final Map<String, Object> parameters,
             final VarlinkServer.Replies replies,
-            final VarlinkServer.Method start)
+            final TypedMethods.Handler<StartRequest> start)
             throws IOException {
         final String caller = task.task();
         final String project = task.project();
@@ -462,32 +466,39 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         if (parent == null || !parent.holds(Right.START)) {
             throw notCarried("Start");
         }
-        // Before any other task's name is looked up: a start asking more is refused alike whether
-        // or not a task of that name exists.
-        final StartParts taken = childParts(project, parameters);
-        refuseBeyond(taken.parts(), parent);
-        refuseProjectModeAndPrompt(project, parameters);
-        refuseMinutes(parameters, endpoint);
-        final boolean unnamed = VarlinkParameters.text(parameters, "task").isEmpty();
-        // Chosen once, here: the name the request carries, the one moved on below and the note a
-        // task is told are one value.
-        final org.fuin.porelo.app.model.TaskNames.Chosen first =
-                unnamed ? TaskRequestMapper.unnamed(parameters, context) : null;
-        final LaunchRequest request = TaskRequestMapper.request(parameters, context, first, task);
+        final StartRequest asked = StartRequest.from(parameters);
         final Object token = new Object();
-        final Map<String, Object> held;
-        synchronized (starting) {
-            held =
-                    reserve(
-                            caller,
-                            project,
-                            endpoint,
-                            parameters,
-                            request,
-                            first,
-                            parent,
-                            taken,
-                            token);
+        final StartRequest held;
+        try {
+            // Before any other task's name is looked up: a start asking more is refused alike
+            // whether or not a task of that name exists.
+            final StartParts taken = childParts(project, asked);
+            refuseBeyond(taken.parts(), parent);
+            refuseProjectModeAndPrompt(project, parameters);
+            refuseMinutes(parameters, asked, endpoint);
+            final boolean unnamed = asked.named().isEmpty();
+            // Chosen once, here: the name the request carries, the one moved on below and the note
+            // a task is told are one value.
+            final org.fuin.porelo.app.model.TaskNames.Chosen first =
+                    unnamed ? TaskRequestMapper.unnamed(asked, context) : null;
+            final LaunchRequest request = TaskRequestMapper.request(asked, context, first, task);
+            synchronized (starting) {
+                held =
+                        reserve(
+                                caller,
+                                project,
+                                endpoint,
+                                parameters,
+                                asked,
+                                request,
+                                first,
+                                parent,
+                                taken,
+                                token);
+            }
+        } catch (final BadRequest bad) {
+            // Judged where the start judged it before it read records.
+            throw TypedMethods.invalid(bad);
         }
         try {
             // Credential preflight and its wait belong inside the reservation, before launch
@@ -528,15 +539,15 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
 
     /** The minutes a start asks for, within what the endpoint allows. */
     private static void refuseMinutes(
-            final Map<String, Object> parameters, final McpEndpoint endpoint) {
+            final Map<String, Object> parameters,
+            final StartRequest asked,
+            final McpEndpoint endpoint) {
         // Read as the daemon's own Start reads it, so both refuse the same values; a whole number
         // below one is this endpoint's own, shorter refusal.
         final java.util.OptionalInt whole =
                 org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(parameters.get("minutes"));
         final int minutes =
-                whole.isPresent() && whole.getAsInt() < 1
-                        ? whole.getAsInt()
-                        : VarlinkParameters.minutes(parameters);
+                whole.isPresent() && whole.getAsInt() < 1 ? whole.getAsInt() : asked.minutesAsked();
         if (minutes < 1) {
             // Over before it began, the run would leave its container up.
             throw new VarlinkException(INTERFACE + ".RunTooShort", Map.of("minutes", minutes));
@@ -560,18 +571,19 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      *
      * @return What the start is called with.
      */
-    private Map<String, Object> reserve(
+    private StartRequest reserve(
             final String caller,
             final String project,
             final McpEndpoint endpoint,
             final Map<String, Object> parameters,
+            final StartRequest asked,
             final LaunchRequest request,
             final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen first,
             final TaskParts parent,
             final StartParts taken,
             final Object token)
             throws IOException {
-        final boolean unnamed = VarlinkParameters.text(parameters, "task").isEmpty();
+        final boolean unnamed = asked.named().isEmpty();
         final TaskIdentities identities = new TaskIdentities(context);
         // As the launch names it: a task given by its container name is the same task.
         final var selected = identities.lookup(request.task(), project);
@@ -589,21 +601,14 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         }
         // The name settled once: the start would otherwise pick an unnamed task's again, and
         // another than the one counted here once a task of that name exists.
-        final Map<String, Object> held =
-                settled(
-                        new LinkedHashMap<>(parameters),
-                        !unnamed && place.found() ? place.container() : place.name(),
-                        unnamed);
-        if (place.said() != null) {
-            held.put(TaskRequestMapper.NAME_NOTE, new TaskRequestMapper.Own(place.said()));
-        }
+        final StartRequest named =
+                asked.settled(
+                        !unnamed && place.found() ? place.container() : place.name(), unnamed);
+        final String said = place.said();
         final Made made = madeWith(caller, endpoint, parameters, selected, place, parent, taken);
-        held.put("agent", made.runs());
-        if (made.asks() != null) {
-            held.put("model", made.asks());
-        }
         countStart(caller, endpoint, place.container(), token);
-        return held;
+        return (said == null ? named : named.withNameNote(said))
+                .withAgent(made.runs(), made.asks());
     }
 
     private Place placeOf(
@@ -748,17 +753,17 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      * @param context The machine.
      * @param task The task its socket established for the call.
      * @param endpoint What the project's file allows now, whose {@code signed} lists the services.
-     * @param parameters The call's {@code service} and {@code bytes}.
+     * @param request The call's {@code service} and {@code bytes}.
      * @return The reply: the armored signature and the principal it names.
      */
     private static Map<String, Object> signFor(
             final PoreloContext context,
             final Caller.Task task,
             final McpEndpoint endpoint,
-            final Map<String, Object> parameters) {
+            final SignForRequest request) {
         final String container = task.task();
         final String project = task.project();
-        final String service = VarlinkParameters.text(parameters, "service");
+        final String service = request.service();
         if (!McpEndpoint.SERVICE.matcher(service).matches()) {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "service"));
@@ -768,9 +773,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         }
         final byte[] bytes;
         try {
-            bytes =
-                    java.util.Base64.getDecoder()
-                            .decode(VarlinkParameters.text(parameters, "bytes"));
+            bytes = java.util.Base64.getDecoder().decode(request.bytes());
         } catch (IllegalArgumentException notBase64) {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "bytes"));
@@ -874,13 +877,13 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      * @throws VarlinkException {@code InvalidParameter} for a member of the wrong shape, {@code
      *     StartRuleBroken} for parts that break one of Porelo's own rules.
      */
-    private StartParts childParts(final String project, final Map<String, Object> parameters) {
-        final String repository = VarlinkParameters.text(parameters, "repository");
+    private StartParts childParts(final String project, final StartRequest asked) {
+        final String repository = asked.repositoryNamed();
         return RunPlaces.taken(
                 context,
-                parameters,
+                asked,
                 org.fuin.porelo.app.model.ProjectSource.require(context, project),
-                VarlinkParameters.text(parameters, "task"),
+                asked.named(),
                 repository.isEmpty() ? null : repository);
     }
 
@@ -938,7 +941,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             throw noSuchPush();
         }
         final String head = waiting.commit();
-        final Map<String, Object> held = new LinkedHashMap<>(parameters);
+        // The base checked when the call named one, by its commit.
+        String base = null;
         if ("ReviewPage".equals(method)) {
             // The commit checked, never one the push moved to before the gate reads it: the gate
             // pages whatever head it then finds, so long as the call names that one.
@@ -949,7 +953,6 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 throw againstRefused();
             }
         } else if (!against.isBlank()) {
-            final String base;
             try {
                 base = gate.namedBase(against);
             } catch (GateException ex) {
@@ -958,11 +961,20 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             if (!gate.contains(head, base)) {
                 throw againstRefused();
             }
-            // The commit checked, not the name again: a ref moved since would read past it.
-            held.put("against", base);
         }
         try {
-            call.call(caller, held, ofCommit(head, replies));
+            if ("Review".equals(method)) {
+                // Review is handed its request as read, its base the commit checked, never the
+                // name again: a ref moved since would read past it.
+                final ReviewRequest review = TypedMethods.read(GateRequests.REVIEW, parameters);
+                TypedMethods.handler(call, GateRequests.REVIEW)
+                        .call(
+                                caller,
+                                base == null ? review : review.withAgainst(base),
+                                ofCommit(head, replies));
+            } else {
+                call.call(caller, parameters, ofCommit(head, replies));
+            }
         } catch (GateException ex) {
             if (gate.waiting(place.name()) == null) {
                 throw noSuchPush();
@@ -1390,10 +1402,12 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             // Every method is registered and the file is asked at the call, so a later open can
             // allow a method or take it away; one not allowed answers as an unregistered one does.
             final TaskCall held;
-            if ("Start".equals(name)) {
+            if (TaskRequests.START.method().equals(name)) {
+                final TypedMethods.Handler<StartRequest> typed =
+                        TypedMethods.handler(registered, TaskRequests.START);
                 held =
                         (caller, parameters, replies) ->
-                                start(caller, ALLOWED.get(), parameters, replies, method);
+                                start(caller, ALLOWED.get(), parameters, replies, typed);
             } else if ("Stop".equals(name) || takingATask.contains(name)) {
                 // A stop takes its children alone; any other call naming a task, the caller too.
                 final boolean itself = !"Stop".equals(name);

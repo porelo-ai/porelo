@@ -1,7 +1,6 @@
 package org.fuin.porelo.daemon;
 
 import static org.fuin.porelo.daemon.TaskRequestMapper.key;
-import static org.fuin.porelo.daemon.VarlinkParameters.address;
 import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.nio.file.Files;
@@ -643,43 +642,47 @@ public final class PoreloDaemon {
      * @return Their names.
      */
     static java.util.Set<String> alreadyUpstream(
-            Map<String, Object> parameters, PoreloContext context) {
-        final Project project = GateSupport.project(projectFile(parameters, context));
-        return GateSupport.alreadyUpstream(context, project, gateRepository(parameters, project));
-    }
-
-    /**
-     * Returns the repository whose gate a call names; every gate a call opens is that one's.
-     *
-     * @param parameters The call's parameters.
-     * @param project The project the call names.
-     * @return The repository named, or the project's own.
-     */
-    static org.fuin.porelo.core.project.Repository gateRepository(
-            Map<String, Object> parameters, Project project) {
-        return GateSupport.repository(project, text(parameters, "repository"));
+            org.fuin.porelo.app.gate.GateNaming named, PoreloContext context) {
+        final Project project = GateSupport.project(projectFile(named.project(), context));
+        return GateSupport.alreadyUpstream(
+                context, project, GateSupport.repository(project, named.repositoryName()));
     }
 
     static GitGate gate(Map<String, Object> parameters, PoreloContext context) {
+        return gate(org.fuin.porelo.app.gate.GateAddress.from(parameters), context);
+    }
+
+    /**
+     * Returns the gate a call names, which must hold a mirror.
+     *
+     * @param named The project, repository and upstream the call names.
+     * @param context The machine.
+     * @return The gate.
+     */
+    static GitGate gate(org.fuin.porelo.app.gate.GateNaming named, PoreloContext context) {
         // Only a task's start makes a mirror. A call here only reads or forwards: cloning from the
         // upstream reached out where a host must not, once per repository a view asked about.
-        final GitGate gate = opened(parameters, context);
+        final GitGate gate = opened(named, context);
         GateSupport.held(gate);
         return gate;
     }
 
     /** Builds the gate a call names, making nothing: its mirror may not be there. */
-    static GitGate opened(Map<String, Object> parameters, PoreloContext context) {
-        final Project project = GateSupport.project(projectFile(parameters, context));
-        final String upstream = address(parameters, "upstream");
-        final GitGate gate =
-                GateSupport.gate(
-                        context,
-                        project,
-                        gateRepository(parameters, project),
-                        upstream.isEmpty() ? null : upstream,
-                        null);
-        return gate;
+    static GitGate opened(org.fuin.porelo.app.gate.GateNaming named, PoreloContext context) {
+        final Project project = GateSupport.project(projectFile(named.project(), context));
+        // Judged once the project is known, as it always was: a call naming none is told that.
+        final String upstream;
+        try {
+            upstream = named.upstreamAddress();
+        } catch (final org.fuin.porelo.app.base.BadRequest ex) {
+            throw TypedMethods.invalid(ex);
+        }
+        return GateSupport.gate(
+                context,
+                project,
+                GateSupport.repository(project, named.repositoryName()),
+                upstream,
+                null);
     }
 
     /**

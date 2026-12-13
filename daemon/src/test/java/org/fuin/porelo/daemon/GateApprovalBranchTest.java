@@ -166,7 +166,10 @@ class GateApprovalBranchTest {
         assertThatThrownBy(
                         () ->
                                 GateMethods.approvalBranch(
-                                        Map.of("project", "uc", "name", "t", "branch", "main"),
+                                        org.fuin.porelo.app.gate.ApproveRequest.from(
+                                                Map.of(
+                                                        "project", "uc", "name", "t", "branch",
+                                                        "main")),
                                         context))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -180,7 +183,9 @@ class GateApprovalBranchTest {
         assertThatThrownBy(
                         () ->
                                 GateMethods.approvalBranch(
-                                        Map.of("project", "uc", "name", "t"), context))
+                                        org.fuin.porelo.app.gate.ApproveRequest.from(
+                                                Map.of("project", "uc", "name", "t")),
+                                        context))
                 .as("no branch named and none recorded")
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -197,15 +202,28 @@ class GateApprovalBranchTest {
 
         assertThat(
                         GateMethods.approvalBranch(
-                                Map.of("project", "uc", "name", "t", "branch", "release"), context))
+                                org.fuin.porelo.app.gate.ApproveRequest.from(
+                                        Map.of("project", "uc", "name", "t", "branch", "release")),
+                                context))
                 .as("a named branch")
                 .isEqualTo("release");
-        assertThat(GateMethods.approvalBranch(Map.of("project", "uc", "name", "t"), context))
+        assertThat(
+                        GateMethods.approvalBranch(
+                                org.fuin.porelo.app.gate.ApproveRequest.from(
+                                        Map.of("project", "uc", "name", "t")),
+                                context))
                 .as("no branch named: the task's branch")
                 .isEqualTo("porelo/t");
         assertThat(
                         GateMethods.approvalBranch(
-                                Map.of("project", "uc", "repository", "plain", "name", "t"),
+                                org.fuin.porelo.app.gate.ApproveRequest.from(
+                                        Map.of(
+                                                "project",
+                                                "uc",
+                                                "repository",
+                                                "plain",
+                                                "name",
+                                                "t")),
                                 context))
                 .as("an upstream that is a plain git remote takes the same default")
                 .isEqualTo("porelo/t");

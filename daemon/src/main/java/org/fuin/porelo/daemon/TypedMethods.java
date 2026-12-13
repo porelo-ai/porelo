@@ -68,11 +68,85 @@ final class TypedMethods {
             final RequestType<R> type,
             final Allowed allowed,
             final Handler<R> handler) {
-        server.method(
-                type.method(),
-                allowed,
-                (caller, parameters, replies) ->
-                        handler.call(caller, read(type, parameters), replies));
+        server.method(type.method(), allowed, new Typed<>(type, handler));
+    }
+
+    /**
+     * Registers a method that reads its call as the type's record and ends with its caller, as
+     * {@link VarlinkServer#methodEndingWithItsCaller} does.
+     *
+     * @param <R> The request record.
+     * @param server Where.
+     * @param type The method and its record.
+     * @param allowed Which callers it answers.
+     * @param handler What it does with the record.
+     */
+    static <R extends Record> void registerEndingWithItsCaller(
+            final VarlinkServer server,
+            final RequestType<R> type,
+            final Allowed allowed,
+            final Handler<R> handler) {
+        server.methodEndingWithItsCaller(type.method(), allowed, new Typed<>(type, handler));
+    }
+
+    /**
+     * A registered method that reads its call as a record, which a guard may also hand a record
+     * already read.
+     *
+     * @param <R> The request record.
+     * @param type The method and its record.
+     * @param handler What it does with the record.
+     */
+    record Typed<R extends Record>(RequestType<R> type, Handler<R> handler)
+            implements VarlinkServer.Method {
+
+        @Override
+        public void call(
+                final Caller caller,
+                final Map<String, Object> parameters,
+                final VarlinkServer.Replies replies)
+                throws IOException {
+            handler.call(caller, read(type, parameters), replies);
+        }
+
+        /**
+         * Runs the method on a request already read.
+         *
+         * @param caller Who makes the call.
+         * @param request The request, of this method's record.
+         * @param replies Where to send replies.
+         * @throws IOException If a reply cannot be sent.
+         * @throws ClassCastException For a request of another record.
+         */
+        void callRead(
+                final Caller caller, final Record request, final VarlinkServer.Replies replies)
+                throws IOException {
+            handler.call(caller, type.type().cast(request), replies);
+        }
+    }
+
+    /**
+     * Hands a method a request already read, as a guard that changed one of its fields does: the
+     * handler gets the record, never a map read again.
+     *
+     * @param method The method as it was registered.
+     * @param caller Who makes the call.
+     * @param request The request.
+     * @param replies Where to send replies.
+     * @throws IOException If a reply cannot be sent.
+     * @throws IllegalStateException For a method not registered as a request record.
+     */
+    static void callRead(
+            final VarlinkServer.Method method,
+            final Caller caller,
+            final Record request,
+            final VarlinkServer.Replies replies)
+            throws IOException {
+        if (!(method instanceof Typed<?> typed)) {
+            throw new IllegalStateException(
+                    "the method is not registered as its request record, so it cannot be handed one");
+        }
+        typed.callRead(caller, request, replies);
     }
 
     /**

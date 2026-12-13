@@ -518,6 +518,123 @@ class McpTaskEndpointRightsTest {
         assertThat(dir.resolve("elsewhere.git")).as("nothing made there").doesNotExist();
     }
 
+    @Test
+    void anUpstreamThatReadsAsAnOptionIsRefusedOnATasksSocketAndNeverReachesGit()
+            throws IOException {
+        // Harm: a task's upstream handed to git as one of its options.
+        final PoreloContext context = context(HEAD + section("Pending", "Review", "ReviewPage"));
+        at(context, new RunPlace(ownWorkWith(Right.PUSH), null, "lead"));
+        mirror(context);
+        runner.answering("for-each-ref", WAITING);
+        runner.answering("log -1 --format=%H%n%s", MINE + "\nmine\n");
+        final Path socket = sockets.open(LEAD, "uc").orElseThrow();
+        final String option = "--upload-pack=echo marker";
+        final Map<String, Object> page = pageOf(MINE);
+        page.put("upstream", option);
+
+        refused(
+                socket,
+                "Pending",
+                Map.of("project", "uc", "upstream", option),
+                "org.varlink.service.InvalidParameter",
+                Map.of("parameter", "upstream"));
+        refused(
+                socket,
+                "Review",
+                Map.of("project", "uc", "name", "lead", "upstream", option),
+                "org.varlink.service.InvalidParameter",
+                Map.of("parameter", "upstream"));
+        refused(
+                socket,
+                "ReviewPage",
+                page,
+                "org.varlink.service.InvalidParameter",
+                Map.of("parameter", "upstream"));
+        // Another task's push is not its own, whatever the upstream says.
+        refused(
+                socket,
+                "Review",
+                Map.of("project", "uc", "name", "other", "upstream", option),
+                "NoSuchPush",
+                Map.of());
+        assertThat(runner.lines()).as("git never saw it").noneMatch(line -> line.contains(option));
+    }
+
+    /** A commit of the mirror's own history, as {@code main} names it. */
+    private static final String BASE = "c".repeat(40);
+
+    @Test
+    void aBaseOutsideItsOwnPushsHistoryIsRefusedNamingAgainst() throws IOException {
+        // Harm: a diff against another task's commit, named by a branch or in full, showed its
+        // work.
+        final PoreloContext context = context(HEAD + section("Review", "ReviewPage"));
+        at(context, new RunPlace(ownWorkWith(Right.PUSH), null, "lead"));
+        mirror(context);
+        runner.answering("log -1 --format=%H%n%s", MINE + "\nmine\n");
+        runner.answering("--end-of-options main^{commit}", BASE + "\n");
+        runner.failing("merge-base --is-ancestor", 1, "");
+        final Path socket = sockets.open(LEAD, "uc").orElseThrow();
+        final Map<String, Object> page = pageOf(MINE);
+        page.put("against", BASE);
+
+        refused(
+                socket,
+                "Review",
+                Map.of("project", "uc", "name", "lead", "against", "main"),
+                "org.varlink.service.InvalidParameter",
+                Map.of("parameter", "against"));
+        refused(
+                socket,
+                "ReviewPage",
+                page,
+                "org.varlink.service.InvalidParameter",
+                Map.of("parameter", "against"));
+    }
+
+    @Test
+    void aReviewOfAPushMovedPastItsPinIsNoSuchPush() throws IOException {
+        // Harm: a task pinned to one head read the work pushed after it.
+        final PoreloContext context = context(HEAD + section("Review"));
+        mirror(context);
+        runner.answering("log -1 --format=%H%n%s", MINE + "\nmine\n");
+        final Path socket = sockets.open(LEAD, "uc").orElseThrow();
+        at(
+                context,
+                new RunPlace(TaskParts.anothersWork(List.of(Right.REPLY)), null, "lead")
+                        .pinnedTo(new RunPlace.Pin(THEIRS, null, null, "a".repeat(12))));
+
+        refused(socket, "Review", Map.of("project", "uc", "name", "lead"), "NoSuchPush", Map.of());
+    }
+
+    @Test
+    void theReviewReadsTheBaseCommitTheGuardCheckedNotTheNameAgain() throws IOException {
+        // Harm: a branch moved between the check and the read made the review compare with a
+        // commit nobody checked was in the task's own history.
+        final PoreloContext context = context(HEAD + section("Review"));
+        at(context, new RunPlace(ownWorkWith(Right.PUSH), null, "lead"));
+        mirror(context);
+        runner.answering("log -1 --format=%H%n%s", MINE + "\nmine\n");
+        runner.answering("--end-of-options main^{commit}", BASE + "\n");
+        runner.answering("--end-of-options " + BASE + "^{commit}", BASE + "\n");
+        runner.answering(
+                "for-each-ref --format=%(refname) refs/porelo/incoming/",
+                "refs/porelo/incoming/lead\n");
+        final Path socket = sockets.open(LEAD, "uc").orElseThrow();
+
+        try {
+            call(socket, "Review", Map.of("project", "uc", "name", "lead", "against", "main"));
+        } catch (VarlinkException answered) {
+            // What the fake gate answers is not the point here, only which base it reads.
+        }
+        assertThat(runner.lines())
+                .as("the name is resolved once, by the guard")
+                .filteredOn(line -> line.contains("main^{commit}"))
+                .hasSize(1);
+        assertThat(runner.lines())
+                .as("the review reads the commit the guard resolved")
+                .anyMatch(line -> line.contains("--end-of-options " + BASE + "^{commit}"));
+    }
+
     private static final String WAITING =
             "refs/porelo/incoming/lead\t"
                     + MINE

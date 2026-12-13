@@ -75,7 +75,8 @@ class GateRejectThreadsTest {
 
         final Map<String, Object> reply =
                 GateMethods.reject(
-                        Map.of("project", "uc", "name", "t", "repository", "backend"),
+                        org.fuin.porelo.app.gate.RejectRequest.from(
+                                Map.of("project", "uc", "name", "t", "repository", "backend")),
                         waiting.context(),
                         store,
                         (push, threads, cursor) -> {
@@ -118,7 +119,8 @@ class GateRejectThreadsTest {
         final Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
         GateMethods.reject(
-                Map.of("project", "uc", "name", "t", "repository", "backend"),
+                org.fuin.porelo.app.gate.RejectRequest.from(
+                        Map.of("project", "uc", "name", "t", "repository", "backend")),
                 waiting.context(),
                 threads,
                 (asked, open, cursor) -> new ReviewWriter.Page("{\"runs\":[]}", null),
@@ -140,7 +142,8 @@ class GateRejectThreadsTest {
         final Waiting waiting = waiting();
 
         GateMethods.reject(
-                Map.of("project", "uc", "name", "t", "repository", "backend"),
+                org.fuin.porelo.app.gate.RejectRequest.from(
+                        Map.of("project", "uc", "name", "t", "repository", "backend")),
                 waiting.context(),
                 new Store(),
                 (push, threads, cursor) -> {
@@ -160,7 +163,8 @@ class GateRejectThreadsTest {
 
         final Map<String, Object> reply =
                 GateMethods.reject(
-                        Map.of("project", "uc", "name", "t", "repository", "backend"),
+                        org.fuin.porelo.app.gate.RejectRequest.from(
+                                Map.of("project", "uc", "name", "t", "repository", "backend")),
                         waiting.context(),
                         new Store(),
                         (push, threads, cursor) -> {
@@ -184,7 +188,8 @@ class GateRejectThreadsTest {
 
         final Map<String, Object> reply =
                 GateMethods.reject(
-                        Map.of("project", "uc", "name", "t", "repository", "backend"),
+                        org.fuin.porelo.app.gate.RejectRequest.from(
+                                Map.of("project", "uc", "name", "t", "repository", "backend")),
                         waiting.context(),
                         new Store(),
                         (push, threads, cursor) -> {
@@ -204,7 +209,10 @@ class GateRejectThreadsTest {
         unwritableEnds(waiting);
 
         final Map<String, Object> reply =
-                GateMethods.approve(approval(waiting), waiting.context(), PERSON);
+                GateMethods.approve(
+                        org.fuin.porelo.app.gate.ApproveRequest.from(approval(waiting)),
+                        waiting.context(),
+                        PERSON);
 
         assertThat(reply)
                 .containsEntry("forwarded", "t")
@@ -221,7 +229,10 @@ class GateRejectThreadsTest {
         final Waiting waiting = waiting();
 
         final Map<String, Object> reply =
-                GateMethods.approve(approval(waiting), waiting.context(), PERSON);
+                GateMethods.approve(
+                        org.fuin.porelo.app.gate.ApproveRequest.from(approval(waiting)),
+                        waiting.context(),
+                        PERSON);
 
         assertThat(reply).containsOnlyKeys("forwarded", "branch");
         assertThat(byOf(waiting, "approved"))
@@ -240,15 +251,16 @@ class GateRejectThreadsTest {
 
         final Map<String, Object> reply =
                 GateMethods.landed(
-                        Map.of(
-                                "project",
-                                "uc",
-                                "repository",
-                                "backend",
-                                "name",
-                                "t",
-                                "branch",
-                                "main"),
+                        org.fuin.porelo.app.gate.LandedRequest.from(
+                                Map.of(
+                                        "project",
+                                        "uc",
+                                        "repository",
+                                        "backend",
+                                        "name",
+                                        "t",
+                                        "branch",
+                                        "main")),
                         waiting.context());
 
         assertThat(reply)
@@ -269,15 +281,16 @@ class GateRejectThreadsTest {
 
         final Map<String, Object> reply =
                 GateMethods.landed(
-                        Map.of(
-                                "project",
-                                "uc",
-                                "repository",
-                                "backend",
-                                "name",
-                                "t",
-                                "branch",
-                                "main"),
+                        org.fuin.porelo.app.gate.LandedRequest.from(
+                                Map.of(
+                                        "project",
+                                        "uc",
+                                        "repository",
+                                        "backend",
+                                        "name",
+                                        "t",
+                                        "branch",
+                                        "main")),
                         waiting.context());
 
         assertThat(reply).containsOnlyKeys("landed", "commit", "detail");

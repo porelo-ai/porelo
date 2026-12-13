@@ -52,10 +52,11 @@ final class AdapterMethods {
      * @param context The machine.
      */
     static void register(final VarlinkServer server, final PoreloContext context) {
-        server.method(
-                "Adapters",
+        TypedMethods.register(
+                server,
+                GateRequests.ADAPTERS,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
+                (caller, request, replies) ->
                         replies.last(
                                 Map.of(
                                         "adapters",

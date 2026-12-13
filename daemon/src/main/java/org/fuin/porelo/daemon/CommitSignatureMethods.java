@@ -4,6 +4,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.app.base.BadRequest;
+import org.fuin.porelo.app.gate.VerifyCommitSignatureRequest;
 import org.fuin.porelo.app.task.CommitSignatureCheck;
 import org.fuin.porelo.app.task.TaskSignatureCheck;
 import org.fuin.porelo.wire.varlink.Allowed;
@@ -22,21 +24,27 @@ final class CommitSignatureMethods {
     private CommitSignatureMethods() {}
 
     static void register(final VarlinkServer server) {
-        server.method(
-                "VerifyCommitSignature",
+        TypedMethods.registerDeferring(
+                server,
+                GateRequests.VERIFY_COMMIT_SIGNATURE,
+                VerifyCommitSignatureRequest::malformed,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> replies.last(verify(parameters)));
+                (caller, request, malformed, replies) -> replies.last(verify(request, malformed)));
     }
 
     /**
      * Judges the commit the call carries.
      *
-     * @param parameters {@code commit}, base64 or base64url, and {@code allowedSigners}.
+     * @param request The commit, base64 or base64url, and the allowed signers.
+     * @param malformed The call's first field of a wrong type, raised once the commit is judged.
      * @return The signing key's fingerprint and its principal.
      */
-    static Map<String, Object> verify(final Map<String, Object> parameters) {
-        final byte[] commit = commit(parameters);
-        final List<String> signers = signers(parameters);
+    static Map<String, Object> verify(
+            final VerifyCommitSignatureRequest request, final TypedMethods.Malformed malformed) {
+        // The commit is judged whole, its size and encoding too, before the signers are.
+        final byte[] commit = commit(request.commit());
+        malformed.raise();
+        final List<String> signers = signers(request.allowedSigners());
         try {
             final CommitSignatureCheck.Answer signed = CommitSignatureCheck.check(commit, signers);
             return Map.of("fingerprint", signed.fingerprint(), "principal", signed.principal());
@@ -60,9 +68,8 @@ final class CommitSignatureMethods {
     }
 
     /** The commit object, refusing one that is no base64 or beyond the bound. */
-    private static byte[] commit(final Map<String, Object> parameters) {
-        if (!(parameters.get("commit") instanceof String text)
-                || text.isEmpty()
+    private static byte[] commit(final String text) {
+        if (text.isEmpty()
                 // Four base64 characters hold three bytes; anything longer is beyond the bound.
                 || text.length() > (CommitSignatureCheck.MOST_COMMIT_BYTES / 3 + 1) * 4) {
             throw invalid("commit");
@@ -80,28 +87,18 @@ final class CommitSignatureMethods {
     }
 
     /**
-     * The allowed-signers lines, refusing a list that is missing, too long or not lines of text.
+     * The allowed-signers lines, read as a list of strings already, refusing one too long or not
+     * lines an allowed-signers file holds.
      */
-    private static List<String> signers(final Map<String, Object> parameters) {
-        if (!(parameters.get("allowedSigners") instanceof List<?> values)
-                || values.size() > CommitSignatureCheck.MOST_SIGNERS) {
-            throw invalid("allowedSigners");
-        }
-        final List<String> lines = new java.util.ArrayList<>(values.size());
-        for (final Object value : values) {
-            if (!(value instanceof String line)) {
-                throw invalid("allowedSigners");
-            }
-            lines.add(line);
-        }
-        if (!CommitSignatureCheck.acceptable(lines)) {
+    private static List<String> signers(final List<String> lines) {
+        if (lines.size() > CommitSignatureCheck.MOST_SIGNERS
+                || !CommitSignatureCheck.acceptable(lines)) {
             throw invalid("allowedSigners");
         }
         return lines;
     }
 
     private static VarlinkException invalid(final String parameter) {
-        return new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
+        return TypedMethods.invalid(new BadRequest(parameter));
     }
 }

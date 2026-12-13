@@ -155,7 +155,7 @@ class ReviewPagesTest {
         assertThat(paged.get("logBytes")).isEqualTo(utf8(reply.get("log")));
         assertThat(paged.get("diffBytes")).isEqualTo(utf8(reply.get("diff")));
         assertThat(paged.get("base")).as("the base the pages are read against").isEqualTo(BASE);
-        for (final String part : ReviewPages.PARTS) {
+        for (final String part : org.fuin.porelo.app.gate.ReviewPageRequest.PARTS) {
             final String key =
                     switch (part) {
                         case "log" -> "logNext";

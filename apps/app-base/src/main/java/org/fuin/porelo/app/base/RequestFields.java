@@ -114,7 +114,19 @@ public final class RequestFields {
      * @throws BadRequest For a value that starts with a dash.
      */
     public static String address(final Map<String, Object> fields, final String name) {
-        final String value = text(fields, name);
+        return address(text(fields, name), name);
+    }
+
+    /**
+     * Judges a text already read that becomes an argument of another program, as {@link
+     * #address(Map, String)} does, for a record that judges it only where its method does.
+     *
+     * @param value The text read.
+     * @param name The field it was read from.
+     * @return The value.
+     * @throws BadRequest For a value that starts with a dash.
+     */
+    public static String address(final String value, final String name) {
         if (value.startsWith("-")) {
             throw new BadRequest(name);
         }

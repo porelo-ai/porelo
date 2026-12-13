@@ -165,6 +165,41 @@ class VerifyCommitSignatureMethodTest {
                 .isEqualTo("allowedSigners");
     }
 
+    // Harm: a call with two wrong fields names another one than before, and a client that fixes the
+    // field it was told about is refused again for one it was never told of.
+    @Test
+    void theCommitIsJudgedWhollyBeforeTheSignersAreLookedAt() throws Exception {
+        final String commit =
+                Base64.getEncoder()
+                        .encodeToString("tree x\n\nm\n".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(invalid(Map.of())).isEqualTo("commit");
+        assertThat(invalid(Map.of("commit", 5, "allowedSigners", "x"))).isEqualTo("commit");
+        assertThat(invalid(Map.of("commit", "not base64!", "allowedSigners", "x")))
+                .isEqualTo("commit");
+        assertThat(
+                        invalid(
+                                Map.of(
+                                        "commit",
+                                        Base64.getEncoder()
+                                                .encodeToString(new byte[1024 * 1024 + 1]),
+                                        "allowedSigners",
+                                        List.of(5))))
+                .isEqualTo("commit");
+        assertThat(invalid(Map.of("commit", commit, "allowedSigners", "x")))
+                .isEqualTo("allowedSigners");
+        assertThat(invalid(Map.of("commit", commit, "allowedSigners", List.of(5))))
+                .isEqualTo("allowedSigners");
+        assertThat(
+                        invalid(
+                                Map.of(
+                                        "commit",
+                                        commit,
+                                        "allowedSigners",
+                                        Collections.nCopies(1001, 5))))
+                .isEqualTo("allowedSigners");
+    }
+
     @Test
     void noAgentIsOfferedTheCheck() {
         assertThat(McpMethods.NEVER).contains("VerifyCommitSignature");
