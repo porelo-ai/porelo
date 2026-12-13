@@ -3,6 +3,7 @@ package org.fuin.porelo.app.task;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.core.feature.Features;
 
@@ -32,7 +33,8 @@ final class StartFeatures {
      * first start and for one that brings a stopped task back.
      *
      * @param features The machine's feature locks.
-     * @param hostForge Whether the task runs on a host, which holds a token of its forge.
+     * @param hostForge Whether the task runs on a host, which holds a token of its forge; it throws
+     *     the host's refusal when that cannot be read, which refuses the start.
      * @return The refusal, or empty when the start goes on.
      */
     static Optional<StartResult.Refused> refusal(
@@ -43,7 +45,21 @@ final class StartFeatures {
                         Features.FILTER,
                         StartRefusal.FILTER_BEING_TAKEN_OUT,
                         "the message filter");
-        if (filter.isPresent() || !hostForge.getAsBoolean()) {
+        if (filter.isPresent()) {
+            return filter;
+        }
+        final boolean onHost;
+        try {
+            onHost = hostForge.getAsBoolean();
+        } catch (HostPerson.Refused ex) {
+            // Fail closed: a task is not started where whether it runs on a host is unknown.
+            return Optional.of(
+                    new StartResult.Refused(
+                            StartRefusal.HOST_REFUSED,
+                            List.of(String.valueOf(ex.getMessage())),
+                            true));
+        }
+        if (!onHost) {
             return filter;
         }
         return check(

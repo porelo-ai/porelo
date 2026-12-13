@@ -15,6 +15,7 @@ import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskHelpers;
+import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -313,6 +314,7 @@ class StartExistingPinTest {
         task(context, RUNNING);
         // A host that carries the project: a new task of it would first ask the host to follow,
         // which this machine cannot do, so it would be refused.
+        HostKinds.record(context.paths().hostDirectory(), "host");
         final Path carried =
                 Files.createDirectories(
                         context.paths().hostDirectory().resolve("organization/projects"));
@@ -336,6 +338,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         installHooks(context);
         task(context, STOPPED);
+        HostKinds.record(context.paths().hostDirectory(), "host");
         final Path carried =
                 Files.createDirectories(
                         context.paths().hostDirectory().resolve("organization/projects"));
@@ -891,7 +894,14 @@ class StartExistingPinTest {
             final PoreloContext context,
             final LaunchRequest.Builder request,
             final boolean goingIn) {
-        final TaskLaunch launch = new TaskLaunch(context, request.build());
+        // The host's record is the test's own file, read as root's.
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        request.build(),
+                        new org.fuin.porelo.app.model.StartSteps(step -> {}),
+                        HostKinds.reading(context, context.paths().hostProgram()),
+                        null);
         final LaunchExisting existing =
                 launch.startExisting(
                         new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),

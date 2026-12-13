@@ -16,12 +16,14 @@ import org.fuin.porelo.app.base.TaskResult;
 import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.base.Teardown;
 import org.fuin.porelo.app.base.TerminalText;
+import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.DefaultProposal;
 import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.model.EcosystemLookup;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.NoAgent;
+import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.RunPlace;
@@ -517,6 +519,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      * Asks whether to start a task without a certificate on a host in test mode; a test answers it.
      */
     Offer.Asker uncertifiedAsker = Offer.Asker.terminal();
+
+    /** The host's helper for this machine; a test names one whose files read as root's. */
+    java.util.function.Function<PoreloContext, HostPerson> hosts = HostPerson::new;
 
     /**
      * Asks whether to propose an UNASKED repository's tools in {@code default}; a test answers it.
@@ -1981,6 +1986,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         context,
                         request,
                         new StartSteps(step -> StartSteps.render(out, step), err),
+                        hosts.apply(context),
+                        TaskLaunch.agentSocket(),
+                        OrganizationProjects.of(context),
+                        context::agents,
                         options.build());
 
         // A person at a terminal who typed 'start' wants to work in the task, running or not; a

@@ -55,18 +55,25 @@ record LaunchParts(
      * @return The ports.
      */
     static LaunchParts of(final PoreloContext context) {
-        return of(context, () -> GivenScreen.installed(context));
+        return of(
+                context,
+                () -> GivenScreen.installed(context),
+                () -> new org.fuin.porelo.app.messaging.HostPerson(context).present());
     }
 
     /**
-     * Returns a machine's ports, screening given files by another filter.
+     * Returns a machine's ports, with whether it is a host answered by the launch that asks.
      *
      * @param context The machine.
      * @param givenFilter The filter, asked only for a start that screens given files.
+     * @param hostForge Whether this machine is a host; throws the host's refusal when that cannot
+     *     be read.
      * @return The ports.
      */
     static LaunchParts of(
-            final PoreloContext context, final Supplier<GivenScreen.Filter> givenFilter) {
+            final PoreloContext context,
+            final Supplier<GivenScreen.Filter> givenFilter,
+            final BooleanSupplier hostForge) {
         final TaskIdentities identities = new TaskIdentities(context);
         return new LaunchParts(
                 () -> TaskInit.missing(context),
@@ -76,6 +83,6 @@ record LaunchParts(
                 identities::lookup,
                 identities::newTaskRefusal,
                 FeatureLocks.system(),
-                () -> new org.fuin.porelo.app.messaging.HostPerson(context).present());
+                hostForge);
     }
 }

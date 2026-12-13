@@ -18,6 +18,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.ProjectRegistry;
 import org.fuin.porelo.app.base.VaultPrompt;
+import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.task.BuildStatus;
 import org.fuin.porelo.app.task.BuildStatusCommand;
@@ -118,9 +119,10 @@ class BuildStatusCommandTest {
         project(true);
     }
 
-    /** This machine as a host: its helper is there. */
+    /** This machine as a host: its installation records it, and its helper is there. */
     private HostPerson onAHost() throws IOException {
-        return new HostPerson(
+        HostKinds.record(context.paths().hostDirectory(), "host");
+        return HostKinds.reading(
                 context, Files.writeString(directory.resolve("porelo-host"), "#!/bin/sh\n"));
     }
 
@@ -344,6 +346,38 @@ class BuildStatusCommandTest {
         assertThat(answer.json())
                 .as("only tasks carry a structured missing credential")
                 .doesNotContainKeys("missing", "buildsCredential");
+    }
+
+    @Test
+    void aMachineWhoseKindCannotBeReadIsRefusedNamingWhyAndAsksNoForge() throws Exception {
+        project(false);
+        final OrganizationProjects host = hostNamingBuilds();
+        HostKinds.record(context.paths().hostDirectory(), "server");
+
+        assertThatThrownBy(
+                        () ->
+                                BuildStatus.read(
+                                        context,
+                                        new BuildStatus.Request(
+                                                "acme", null, "main", null, "failure"),
+                                        (machine, forge, socket) -> {
+                                            starts++;
+                                            return reader;
+                                        },
+                                        new PrintWriter(err),
+                                        HostKinds.reading(context, directory.resolve("no-helper")),
+                                        host))
+                .isInstanceOfSatisfying(
+                        BuildStatus.Refused.class,
+                        refused -> {
+                            assertThat(refused.code()).isEqualTo(78);
+                            assertThat(refused.getMessage())
+                                    .contains("whether this machine is a host cannot be said")
+                                    .contains(
+                                            "host.yml: installation server is neither local nor"
+                                                    + " host");
+                        });
+        assertThat(starts).as("no reader started").isZero();
     }
 
     @Test

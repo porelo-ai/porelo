@@ -83,6 +83,7 @@ public record BuildStatus(
         REPOSITORY_REQUIRED(64),
         INVALID_REVISION(64),
         NO_BUILDS(78),
+        HOST_UNREAD(78),
         CREDENTIAL_UNAVAILABLE(77),
         READER_UNAVAILABLE(69),
         NO_BRANCH(69),
@@ -175,7 +176,7 @@ public record BuildStatus(
         }
         final var builds =
                 project.builds() == null
-                        ? BuildsWiring.hostBuilds(project, host.present(), hosted)
+                        ? BuildsWiring.hostBuilds(project, onHost(host), hosted)
                         : project.builds();
         if (builds == null) {
             throw noBuilds(project.name());
@@ -383,6 +384,15 @@ public record BuildStatus(
 
     private static String redacted(final String text, final Target target) {
         return text.replace(target.token(), "[redacted]");
+    }
+
+    /** Whether this is a host, whose file may add builds; refused when that cannot be read. */
+    private static boolean onHost(final HostPerson host) {
+        try {
+            return host.present();
+        } catch (HostPerson.Refused ex) {
+            throw new Refused(Reason.HOST_UNREAD, String.valueOf(ex.getMessage()));
+        }
     }
 
     private static Refused noBuilds(final String project) {

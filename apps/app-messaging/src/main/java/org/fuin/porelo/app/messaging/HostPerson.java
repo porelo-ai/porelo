@@ -4,30 +4,38 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.HostForgeLending;
+import org.fuin.porelo.app.model.MachineInstallation;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.RootOwnedFile;
 
 /**
  * A task's start and end told to the host it runs on, through the host's own helper for its
  * persons, {@code porelo-host}.
  *
  * <p>A host records every task's certificate and makes the task's forge token itself; the token
- * goes to the task's gate, never into its container. A machine without host configuration or the
- * tool starts tasks as before. A configured host requires the installed tool. The contract is the
- * host's: the certificate on the helper's input, the token alone on its output, and exit 64, 65, 69
- * or 73 for wrong use, a refusal, an unreachable forge and a host file.
+ * goes to the task's gate, never into its container. A machine is a host only when its
+ * installation's record says so ({@link MachineInstallation#host}); every other machine starts
+ * tasks as before, and a host requires the installed tool. The contract is the host's: the
+ * certificate on the helper's input, the token alone on its output, and exit 64, 65, 69 or 73 for
+ * wrong use, a refusal, an unreachable forge and a host file.
  */
 public final class HostPerson {
 
     private final PoreloContext context;
 
+    /** The exit code of a refusal for a machine whose installation kind cannot be read. */
+    public static final int KIND_UNREAD = 78;
+
     private final Path program;
     private final Path hostDirectory;
+    private final RootOwnedFile.Attributes attributes;
 
     /**
      * Constructor for the host's helper.
@@ -50,22 +58,46 @@ public final class HostPerson {
 
     /** Public for the tests that use it, which live in another package. */
     public HostPerson(PoreloContext context, Path program, Path hostDirectory) {
-        this.context = context;
-        this.program = program;
-        this.hostDirectory = hostDirectory;
+        this(context, program, hostDirectory, HostCentral.ATTRIBUTES);
     }
 
     /**
-     * Whether this machine is a host whose persons start tasks.
+     * Public for the tests that use it, which live in another package: their files are their own
+     * account's, and {@code attributes} reads them as root's.
+     */
+    public HostPerson(
+            PoreloContext context,
+            Path program,
+            Path hostDirectory,
+            RootOwnedFile.Attributes attributes) {
+        this.context = context;
+        this.program = program;
+        this.hostDirectory = hostDirectory;
+        this.attributes = attributes;
+    }
+
+    /**
+     * Whether this machine is a host whose persons start tasks: its installation's record says
+     * {@code installation: host}, as {@link MachineInstallation#host} reads it.
      *
-     * <p>Whether it is there, not whether this account may run it: a host keeps it root's alone,
-     * mode {@code 0700}, and reaches it through sudo, so asking for executable read every person on
-     * a real host as no host.
+     * <p>Neither the helper nor the host's configuration directory alone makes a host: a local
+     * installation carries both. Whether the helper may be run is not asked either: a host keeps it
+     * root's alone, mode {@code 0700}, and reaches it through sudo.
      *
-     * @return {@code true} when host configuration or the installed tool is present.
+     * @return {@code true} on a host; {@code false} on a machine without the host's configuration
+     *     directory, with that directory but no {@code host.yml}, or with a local installation.
+     * @throws Refused With {@link #KIND_UNREAD} when {@code host.yml} is there and the kind cannot
+     *     be read, or the directory's attributes cannot be, naming why: never answered as no host,
+     *     nor as a host.
      */
     public boolean present() {
-        return Files.isRegularFile(program) || Files.isDirectory(hostDirectory);
+        try {
+            return MachineInstallation.host(hostDirectory, attributes);
+        } catch (MachineInstallation.Unread ex) {
+            throw new Refused(
+                    KIND_UNREAD,
+                    "whether this machine is a host cannot be said: " + ex.getMessage());
+        }
     }
 
     /**
@@ -255,7 +287,8 @@ public final class HostPerson {
         /**
          * Returns the helper's exit code.
          *
-         * @return It, or 69 when it could not be run.
+         * @return It, 69 when it could not be run, or {@link #KIND_UNREAD} when whether this
+         *     machine is a host cannot be read.
          */
         public int code() {
             return code;

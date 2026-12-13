@@ -1,0 +1,2 @@
+title: "Porelo takes a machine for a host only when `/etc/porelo-host/host.yml` says `installation: host`, read as root's alone; the host program or directory alone no longer makes one, a directory without `host.yml` is no host, and where `host.yml` is there and its kind cannot be read, a start, `CanStart` (`HOST_UNREAD`), `porelo build status`, `porelo task certificate` and a message's signer refuse, naming why"
+type: changed

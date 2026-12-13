@@ -1614,7 +1614,13 @@ type StartOutcome (
   # a project admin or a developer with access to that repository. 'file' and 'commit' name it,
   # 'detail' says it in words; a history rewritten under the change this machine took last is refused
   # the same way, with 'commit' "". Nothing here can allow it: a person signs with their own commit.
-  SETTINGS_UNSIGNED
+  SETTINGS_UNSIGNED,
+  # /etc/porelo-host holds a host.yml the installation's kind cannot be read from (not root's alone,
+  # not YAML, or no installation local or host), or the directory's owner and mode cannot be read, so
+  # whether this machine is a host cannot be said; the directory without host.yml is no host. 'detail'
+  # names the file and why. Answered whatever else would be; Start refuses every start the same way
+  # (exitCode 65).
+  HOST_UNREAD
 )
 
 # One setting a repository's porelo.yml asks for that this machine has not allowed.

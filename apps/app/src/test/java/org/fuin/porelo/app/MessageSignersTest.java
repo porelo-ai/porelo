@@ -14,6 +14,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.MessageDelivery;
 import org.fuin.porelo.app.messaging.MessageIntake;
@@ -49,7 +50,8 @@ class MessageSignersTest {
                 new HostPerson(
                         context,
                         dir.resolve("absent-program"),
-                        Files.createDirectory(dir.resolve("configured-host")));
+                        HostKinds.record(dir.resolve("configured-host"), "host").getParent(),
+                        HostKinds.AS_ROOTS);
         final TaskCertificateRecords records = new TaskCertificateRecords(context);
         final MessageSigners signers =
                 new MessageSigners(
@@ -62,6 +64,31 @@ class MessageSignersTest {
         assertThat(signers.certified(task.keyBlob()))
                 .as("the record walk refuses the same unavailable host")
                 .isFalse();
+    }
+
+    @Test
+    void aHostWhoseKindCannotBeReadIsATracedRefusalNamingWhy() throws Exception {
+        final CertifiedTaskKeys keys = new CertifiedTaskKeys(dir);
+        final SigningKey task = keys.task("p", "build");
+        final PoreloContext context = context();
+        final HostPerson host =
+                new HostPerson(
+                        context,
+                        dir.resolve("absent-program"),
+                        HostKinds.record(dir.resolve("configured-host"), "server").getParent(),
+                        HostKinds.AS_ROOTS);
+        final TaskCertificateRecords records = new TaskCertificateRecords(context);
+        final MessageSigners signers =
+                new MessageSigners(
+                        () -> task,
+                        fingerprint -> records.certificate(fingerprint, host),
+                        "p",
+                        java.util.List::of);
+        assertThat(signers.trace(task.keyBlob(), Instant.now()).refusal())
+                .contains(
+                        "whether this machine is a host cannot be said",
+                        "host.yml: installation server is neither local nor host");
+        assertThat(signers.certified(task.keyBlob())).isFalse();
     }
 
     private Mailbox mailbox() throws IOException {

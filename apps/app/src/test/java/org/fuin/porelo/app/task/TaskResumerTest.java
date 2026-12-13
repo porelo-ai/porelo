@@ -95,6 +95,33 @@ class TaskResumerTest {
     }
 
     @Test
+    void aStoppedTaskIsNotStartedWhereTheInstallationKindCannotBeRead(
+            @org.junit.jupiter.api.io.TempDir final Path features) throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        org.fuin.porelo.app.messaging.HostKinds.record(context.paths().hostDirectory(), "server");
+        final org.fuin.porelo.app.messaging.HostPerson host =
+                org.fuin.porelo.app.messaging.HostKinds.reading(context, dir.resolve("helper"));
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed =
+                new TaskResumer(
+                                context,
+                                org.fuin.porelo.core.feature.FeatureLocks.at(features),
+                                host::present)
+                        .resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.FEATURES_UNCHECKED);
+        assertThat(resumed.problems())
+                .singleElement()
+                .asString()
+                .startsWith("whether this machine is a host cannot be said")
+                .contains("installation server is neither local nor host");
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .as("no container start")
+                .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
     void aStoppedTaskIsNotStartedWhileTheFilterOrTheHostsForgeIsBeingTakenOut(
             @org.junit.jupiter.api.io.TempDir final Path features) throws Exception {
         final PoreloContext context = task("Exited (0)");

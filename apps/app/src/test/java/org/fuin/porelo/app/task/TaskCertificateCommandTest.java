@@ -12,6 +12,7 @@ import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.TaskCertificateRecords;
 import org.fuin.porelo.app.model.HostForgeLending;
@@ -114,6 +115,43 @@ class TaskCertificateCommandTest {
                 + "\n";
     }
 
+    /** The installation's kind the host's record names, or {@code null} for none. */
+    private @org.jspecify.annotations.Nullable String hostKind = "host";
+
+    /** With no kind recorded: whether the host's configuration directory is there all the same. */
+    private boolean hostDirectoryOnly;
+
+    @Test
+    void aMachineThatIsNoHostIsNotAskedAndSaysNoneIsKept() {
+        // The helper is installed either way: it does not make a host. The host installation
+        // leaves its directory without the record after its down and during its up.
+        for (final String kind : new String[] {"local", "minimal", "minimal, its directory left"}) {
+            hostKind = "local".equals(kind) ? kind : null;
+            hostDirectoryOnly = kind.endsWith("left");
+            err.getBuffer().setLength(0);
+            assertThat(porelo("task", "certificate", "SHA256:" + "D".repeat(43)))
+                    .as("installation %s", kind)
+                    .isEqualTo(66);
+            assertThat(err.toString())
+                    .as("installation %s", kind)
+                    .contains("no certificate is kept");
+        }
+        assertThat(runner.invocations()).as("no host is asked").isEmpty();
+    }
+
+    @Test
+    void aMachineWhoseKindCannotBeReadIsRefusedNamingWhy() {
+        hostKind = "server";
+
+        assertThat(porelo("task", "certificate", "SHA256:" + "D".repeat(43)))
+                .isEqualTo(HostPerson.KIND_UNREAD);
+        assertThat(err.toString())
+                .contains("whether this machine is a host cannot be said")
+                .contains("host.yml: installation server is neither local nor host")
+                .doesNotContain("no certificate is kept");
+        assertThat(runner.invocations()).as("no host is asked").isEmpty();
+    }
+
     @Test
     void noneKeptAnywhereOrNoFingerprintIsSaid() {
         runner.failing("porelo-host", 65, "no such task key\n");
@@ -163,7 +201,20 @@ class TaskCertificateCommandTest {
         final CommandLine cli = PoreloCli.commandLine(machine);
         final TaskCertificateCommand command =
                 cli.getSubcommands().get("task").getSubcommands().get("certificate").getCommand();
-        command.setHost(new HostPerson(machine, helper, dir.resolve("host-configuration")));
+        final Path configuration = dir.resolve("host-configuration");
+        try {
+            // Each call lays the installation out anew, so one test may run several in turn.
+            Files.deleteIfExists(configuration.resolve("host.yml"));
+            Files.deleteIfExists(configuration);
+            if (hostKind != null) {
+                HostKinds.record(configuration, hostKind);
+            } else if (hostDirectoryOnly) {
+                Files.createDirectories(configuration);
+            }
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        command.setHost(new HostPerson(machine, helper, configuration, HostKinds.AS_ROOTS));
         cli.setOut(new PrintWriter(out, true));
         cli.setErr(new PrintWriter(err, true));
         return cli.execute(args);

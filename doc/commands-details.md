@@ -200,7 +200,7 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | 69 | The reader is not installed, the branch is absent, or the forge refuses the query; the message names the next action. |
 | 70 | The reader gave no answer or another unexpected failure occurred; the trace is in `failures.log`. |
 | 77 | The vault is shut or the credential entry is missing. |
-| 78 | The project has no `builds:` configuration, including `default`. |
+| 78 | The project has no `builds:` configuration, including `default`, or this machine's installation kind cannot be read ([hosts](hosts.md#a-task-certificate-judged-for-the-host)); the message names the file and why. |
 
 ## task
 
@@ -226,7 +226,7 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | `porelo task clearance TASK MODE` | Sets what happens to a blocked connection: `prompt`, `allow`, `deny` or `off`. |
 | `porelo task certify TASK [--host LOGIN@HOST --project PROJECT]` | Certifies a running task's key anew for another week, by your agent; with `--host`, the task of that project on that host, by its own name, reaching a host your organization lists as `task start --host` does. |
 | `porelo task certify --stock PROJECT --for PURPOSE --count N --until TIME [--host LOGIN@HOST]` | Fills a key stock: makes task keys on this machine, or with `--host` on that host, up to `N`, and certifies each by your agent until `TIME` (UTC, like `2030-01-01T00:00:00Z`, at most `task.certificate_days` away), which starts nothing. The stock is one per project and purpose; the purpose is any text of 1 to 200 characters without control characters, and Porelo reads no structure from it. A higher `N` later adds keys, the same adds none, and a new `TIME` holds for the new keys only. A key past its end is dropped and counts as missing. The command says how many certified keys are left and until when. The private halves stay in that machine's vault, so a shut vault refuses; `--end` drops every key of the stock that no start has drawn, without the vault. No task reaches a stock. |
-| `porelo task certificate FINGERPRINT [--json]` | Says which task a key signed for, who certified it and while, after the task is gone too; on a host, from the host's own record. |
+| `porelo task certificate FINGERPRINT [--json]` | Says which task a key signed for, who certified it and while, after the task is gone too; on a host, from the host's own record. Exit 78 when this machine's installation kind cannot be read ([hosts](hosts.md#a-task-certificate-judged-for-the-host)), naming the file and why. |
 | `porelo task check-certificate --task TASK --login LOGIN --keys FILE [--krl FILE] [--most-days DAYS] [--json]` | Run by a host's helper, not by hand: checks the task certificate on standard input before the host records it, and writes nothing ([the host's contract](hosts.md#a-task-certificate-judged-for-the-host)); `--most-days` is the longest it may hold, 1 to 3650 days, 7 without it, the host's own `certificate_days`. |
 
 ### task start

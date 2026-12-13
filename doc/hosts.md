@@ -669,8 +669,18 @@ cannot replace the result selected by an earlier caller. Organization details an
 
 ## A task certificate judged for the host
 
-A machine is a host whose persons start tasks when `/etc/porelo-host` or the installed `/usr/sbin/porelo-host` is
-there. The program is root's alone and reached by sudo. Porelo runs
+A machine is a host whose persons start tasks when its installation's record, `/etc/porelo-host/host.yml`, says
+`installation: host`, read only when it and every directory above it are root's and nobody else may write them. The
+program `/usr/sbin/porelo-host` and the directory `/etc/porelo-host` make no host on their own: a local installation
+(`installation: local`) carries both. A machine without `/etc/porelo-host`, or with it but without `host.yml`, is no
+host: the host installation leaves the directory without its record after its `down`, after `minimal` on a local
+installation and during `up` before the record is written. Where `host.yml` is there and the kind cannot be read
+(not root's alone, not YAML, or no `installation` that is `local` or `host`), or the directory's owner and mode cannot
+be read, Porelo neither takes the machine for a host nor for none: a start is refused with 65, `CanStart` answers
+`HOST_UNREAD`, `porelo build status` and `porelo task certificate` stop with 78, and a message signed by a task key
+kept only on the host is refused, each naming the file and why. A task's removal goes on, tells no host and says so:
+if the machine is a host, the host keeps the task's record, and the next start of that name is refused until the kind
+can be read and the task is removed again. The program is root's alone and reached by sudo. Porelo runs
 it only by that path, through `sudo -n`, never with a shell, and never passes a task name beginning with `-` or `@`:
 
 - **Start:** `porelo-host task start <task>`, standard input the task's certificate line and one line end, after

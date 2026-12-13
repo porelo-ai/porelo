@@ -1082,7 +1082,42 @@ public final class TaskLaunch {
     }
 
     private LaunchParts launchParts() {
-        return LaunchParts.of(context, this::givenFilter);
+        return LaunchParts.of(context, this::givenFilter, this::onHost);
+    }
+
+    /** Whether this machine is a host, read once for the launch; {@code null} until it is. */
+    private @Nullable Boolean onHost;
+
+    /**
+     * Says whether this machine is a host, as its installation's record says, read once so every
+     * step of the launch acts on one answer.
+     *
+     * @throws HostPerson.Refused When that cannot be read.
+     */
+    private boolean onHost() {
+        final Boolean known = onHost;
+        if (known != null) {
+            return known;
+        }
+        final boolean read = host.present();
+        onHost = read;
+        return read;
+    }
+
+    /**
+     * Refuses a start on a machine whose installation kind cannot be read, before anything is made:
+     * a start never guesses whether it runs on a host.
+     */
+    private java.util.Optional<StartResult> refusedUnreadHost(final LaunchReporter reporter) {
+        try {
+            onHost();
+            return CARRY_ON;
+        } catch (HostPerson.Refused ex) {
+            hostRefusal = ex.getMessage();
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.HOST_REFUSED, true, String.valueOf(ex.getMessage())));
+        }
     }
 
     /**
@@ -2455,6 +2490,7 @@ public final class TaskLaunch {
         final java.util.List<EarlyStep> inOrder =
                 java.util.List.of(
                         this::refusedRequest,
+                        this::refusedUnreadHost,
                         this::heldStart,
                         this::readProject,
                         this::settleRepository,
@@ -2628,7 +2664,7 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public boolean hostPresent() {
-                return host.present();
+                return onHost();
             }
 
             /** {@inheritDoc} */
@@ -3684,9 +3720,7 @@ public final class TaskLaunch {
                                     public boolean hostPresent() {
                                         // A key drawn from a stock certifies the task itself.
                                         return agentMustCertify(
-                                                true,
-                                                host.present(),
-                                                TaskLaunch.this.drawn != null);
+                                                true, onHost(), TaskLaunch.this.drawn != null);
                                     }
 
                                     /** {@inheritDoc} */
@@ -4295,7 +4329,7 @@ public final class TaskLaunch {
                                                 System.getProperty("user.name", ""),
                                                 certifiers,
                                                 remoteCertifier(
-                                                        project.name(), host.present(), certifiers),
+                                                        project.name(), onHost(), certifiers),
                                                 starterAgent,
                                                 TaskCertification.validity(context),
                                                 java.time.Clock.systemUTC(),
@@ -4305,7 +4339,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public boolean hostPresent() {
-                                        return host.present();
+                                        return onHost();
                                     }
 
                                     /** {@inheritDoc} */
@@ -4570,8 +4604,7 @@ public final class TaskLaunch {
                                     @Override
                                     public org.fuin.porelo.core.project.@Nullable Builds hostBuilds(
                                             final Project project) throws java.io.IOException {
-                                        return BuildsWiring.hostBuilds(
-                                                project, host.present(), projects);
+                                        return BuildsWiring.hostBuilds(project, onHost(), projects);
                                     }
 
                                     /** {@inheritDoc} */
@@ -4757,7 +4790,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public boolean hostPresent() {
-                                        return host.present();
+                                        return onHost();
                                     }
 
                                     /** {@inheritDoc} */
@@ -6228,11 +6261,11 @@ public final class TaskLaunch {
                 issued.principal(),
                 file,
                 // The host's own forge names a project's organization after the project.
-                host.present() ? hostRepository : null);
+                onHost() ? hostRepository : null);
     }
 
     /** The agent of the person starting the task, or {@code null} when there is none. */
-    private static java.nio.file.@org.jspecify.annotations.Nullable Path agentSocket() {
+    static java.nio.file.@org.jspecify.annotations.Nullable Path agentSocket() {
         final String socket = System.getenv("SSH_AUTH_SOCK");
         return socket == null || socket.isBlank() ? null : java.nio.file.Path.of(socket);
     }

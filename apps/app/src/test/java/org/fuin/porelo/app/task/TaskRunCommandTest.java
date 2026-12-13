@@ -38,6 +38,7 @@ import org.fuin.porelo.app.base.TaskLifecycle;
 import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.messaging.AgentWake;
+import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.MessageRecord;
 import org.fuin.porelo.app.messaging.TaskGuideText;
@@ -98,21 +99,55 @@ public class TaskRunCommandTest {
     private static final String RUNNING = String.valueOf(ProcessHandle.current().pid());
 
     @Test
-    void aHelperPlantedInTheContextMakesTaskStartRefuseCertification(@TempDir Path dir)
-            throws IOException {
-        final PoreloContext context = context(dir, true);
+    void aLocalInstallationsHelperAndDirectoryMakeNoHost(@TempDir Path dir) throws IOException {
+        final PoreloContext context = plantedHelper(context(dir, true));
+        HostKinds.record(context.paths().hostDirectory(), "local");
+        hostPeople = machine -> HostKinds.reading(machine, machine.paths().hostProgram());
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "--attach",
+                        "shell",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).as("a local installation starts the task: %s", err).isZero();
+        assertThat(err.toString())
+                .as("no host's certification rule on a local installation")
+                .doesNotContain("this host starts a task only with a key of its own");
+        assertThat(runner.lines())
+                .as("the start reaches container creation")
+                .anyMatch(line -> line.contains("podman create"));
+    }
+
+    /** Plants the host's helper in the context, as root's package installs it. */
+    private static PoreloContext plantedHelper(final PoreloContext context) throws IOException {
         final Path program = context.paths().hostProgram();
         Files.createDirectories(program.getParent());
         Files.writeString(program, "#!/bin/sh\nexit 0\n");
         Files.setPosixFilePermissions(
                 program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        return context;
+    }
 
-        assertThat(context.paths().hostDirectory())
-                .as("the helper alone must identify the host")
-                .doesNotExist();
-        assertThat(new HostPerson(context).present())
-                .as("host detection reads the helper planted in this context")
-                .isTrue();
+    /** A context whose installation records a host, with its helper planted, read as root's. */
+    private PoreloContext recordedHost(final PoreloContext context) throws IOException {
+        plantedHelper(context);
+        HostKinds.record(context.paths().hostDirectory(), "host");
+        hostPeople = machine -> HostKinds.reading(machine, machine.paths().hostProgram());
+        return context;
+    }
+
+    /** The host's helper every start of a test is given; this machine's unless a test says. */
+    private java.util.function.Function<PoreloContext, HostPerson> hostPeople = HostPerson::new;
+
+    @Test
+    void aHostRecordedInTheContextMakesTaskStartRefuseCertification(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = recordedHost(context(dir, true));
         final int code =
                 execute(
                         context,
@@ -132,14 +167,9 @@ public class TaskRunCommandTest {
                 .noneMatch(line -> line.contains("podman create"));
     }
 
-    /** Plants a host helper in the context; the fake runner answers what it is asked. */
+    /** Makes the context a host; the fake runner answers what it is asked. */
     private PoreloContext hostInTestMode(Path dir, String switches) throws IOException {
-        final PoreloContext context = context(dir, true);
-        final Path program = context.paths().hostProgram();
-        Files.createDirectories(program.getParent());
-        Files.writeString(program, "#!/bin/sh\nexit 0\n");
-        Files.setPosixFilePermissions(
-                program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final PoreloContext context = recordedHost(context(dir, true));
         runner.answering("test-switches --json", switches);
         return context;
     }
@@ -1096,6 +1126,7 @@ public class TaskRunCommandTest {
                 "test-passphrase".toCharArray());
         final Path events = Files.writeString(dir.resolve("start-events"), "");
         final Path helper = Files.writeString(dir.resolve("host-person"), "");
+        HostKinds.record(context.paths().hostDirectory(), "host");
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         final Path broker = dir.resolve("recording-porelo");
         Files.writeString(
@@ -1145,7 +1176,7 @@ public class TaskRunCommandTest {
                                             .repository("uc")
                                             .build(),
                                     new StartSteps(step -> {}, new PrintWriter(err)),
-                                    new HostPerson(context, helper),
+                                    HostKinds.reading(context, helper),
                                     null)
                             .launch(
                                     new PrintedNotices(
@@ -1770,6 +1801,7 @@ public class TaskRunCommandTest {
         final Path hostHelper = dir.resolve("host-person");
         if (onHost) {
             Files.writeString(hostHelper, "");
+            HostKinds.record(context.paths().hostDirectory(), "host");
         }
         final Path readers =
                 Files.createDirectories(context.paths().xdg().data().resolve("adapters"));
@@ -1832,7 +1864,7 @@ public class TaskRunCommandTest {
                                     context,
                                     launchRequest,
                                     new StartSteps(step -> {}),
-                                    new HostPerson(context, hostHelper),
+                                    HostKinds.reading(context, hostHelper),
                                     socket,
                                     projects,
                                     context::agents,
@@ -1920,6 +1952,14 @@ public class TaskRunCommandTest {
                         cmd.getSubcommands().get("task").getSubcommands().get("start").getCommand())
                 .refusingTo(refusedWith::add)
                 .screeningGivenBy(givenFilter);
+        ((TaskRunCommand)
+                                cmd.getSubcommands()
+                                        .get("task")
+                                        .getSubcommands()
+                                        .get("start")
+                                        .getCommand())
+                        .hosts =
+                hostPeople;
         startSet.accept(
                 (TaskRunCommand)
                         cmd.getSubcommands()
@@ -1986,6 +2026,7 @@ public class TaskRunCommandTest {
                         cmd.getSubcommands().get("task").getSubcommands().get("start").getCommand();
         start.terminal = () -> terminal;
         start.uncertifiedAsker = uncertifiedAnswer;
+        start.hosts = hostPeople;
         final List<String> all =
                 new ArrayList<>(List.of("task", "start", "shell", "--repository", "uc"));
         all.addAll(List.of(args));
@@ -8530,6 +8571,7 @@ public class TaskRunCommandTest {
         document.put("host", "build");
         Files.writeString(hostFiles.resolve("uc.json"), org.fuin.porelo.wire.Json.write(document));
         final Path hostHelper = Files.writeString(dir.resolve("host-person"), "");
+        HostKinds.record(context.paths().hostDirectory(), "host");
         assertThat(context.vault().exists())
                 .as("no vault here, so no task's key can be kept")
                 .isFalse();
@@ -8571,7 +8613,7 @@ public class TaskRunCommandTest {
                                     context,
                                     launchRequest,
                                     new StartSteps(step -> {}),
-                                    new HostPerson(context, hostHelper),
+                                    HostKinds.reading(context, hostHelper),
                                     socket,
                                     projects,
                                     context::agents,
@@ -13651,12 +13693,7 @@ public class TaskRunCommandTest {
     @Test
     void aCertifyStdinStartUnderJsonPutsItsRequestAheadOfItsAnswerOnStandardOutput(
             @TempDir Path dir) throws Exception {
-        final PoreloContext context = context(dir, true);
-        final Path program = context.paths().hostProgram();
-        Files.createDirectories(program.getParent());
-        Files.writeString(program, "#!/bin/sh\nexit 0\n");
-        Files.setPosixFilePermissions(
-                program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final PoreloContext context = recordedHost(context(dir, true));
         final Path person = dir.resolve("person");
         assertThat(
                         new ProcessBuilder(

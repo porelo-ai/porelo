@@ -18,6 +18,7 @@ import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationProjects;
@@ -454,17 +455,46 @@ class StartRefusalPinTest {
     }
 
     @Test
-    void unreadableHostProject(@TempDir Path dir) throws Exception {
+    void unreadableInstallationKind(@TempDir Path dir) throws Exception {
+        // The host program and directory are there, as on a host or a local installation; the
+        // record that tells them apart names neither.
         final PoreloContext context = context(dir);
-        final Path hostFiles = Files.createDirectories(dir.resolve("host-projects"));
-        final Path file = Files.writeString(hostFiles.resolve("acme.json"), "{}");
         final Path host = Files.writeString(dir.resolve("host-helper"), "");
+        HostKinds.record(context.paths().hostDirectory(), "server");
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
                         request(projectFile(dir, MINIMAL)).build(),
                         new StartSteps(step -> {}, new PrintWriter(err)),
-                        new HostPerson(context, host),
+                        HostKinds.reading(context, host),
+                        null);
+
+        assertRefusal(
+                launch,
+                65,
+                "porelo: whether this machine is a host cannot be said: "
+                        + context.paths().hostDirectory().resolve("host.yml")
+                        + ": installation server is neither local nor host\n"
+                        + "porelo: nothing was created\n");
+        assertThat(out.toString()).isEqualTo("");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused HOST_REFUSED, nothing created");
+    }
+
+    @Test
+    void unreadableHostProject(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Path hostFiles = Files.createDirectories(dir.resolve("host-projects"));
+        final Path file = Files.writeString(hostFiles.resolve("acme.json"), "{}");
+        final Path host = Files.writeString(dir.resolve("host-helper"), "");
+        HostKinds.record(context.paths().hostDirectory(), "host");
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        request(projectFile(dir, MINIMAL)).build(),
+                        new StartSteps(step -> {}, new PrintWriter(err)),
+                        HostKinds.reading(context, host),
                         null,
                         new OrganizationProjects(dir.resolve("placed"), hostFiles));
 

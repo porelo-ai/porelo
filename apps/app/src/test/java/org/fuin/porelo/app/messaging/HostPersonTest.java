@@ -21,43 +21,105 @@ class HostPersonTest {
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
     @Test
-    void aHostDirectoryInTheContextRequiresTheHelperEvenWhenItIsMissing() throws Exception {
+    void aMachineRecordedAsHostRequiresTheHelperEvenWhenItIsMissing() throws Exception {
         final PoreloContext context = context();
-        Files.createDirectories(context.paths().hostDirectory());
+        final HostPerson host = HostKinds.recorded(context, "host");
 
         assertThat(context.paths().hostProgram())
-                .as("configuration alone identifies a host whose helper is missing")
+                .as("the record alone identifies a host whose helper is missing")
                 .doesNotExist();
-        assertThat(new HostPerson(context).present())
-                .as("the default constructor reads this context's host directory")
-                .isTrue();
-        assertThat(new HostPerson(context, dir.resolve("absent-helper")).present())
-                .as("the helper override still uses this context's host directory")
-                .isTrue();
-        assertThatThrownBy(() -> new HostPerson(context).start("fix", "certificate"))
-                .as("a configured host must refuse when its helper is missing")
+        assertThat(host.present()).isTrue();
+        assertThatThrownBy(() -> host.start("fix", "certificate"))
+                .as("a host must refuse when its helper is missing")
                 .isInstanceOf(HostPerson.Refused.class)
                 .hasMessageContaining("install the porelo-host package");
     }
 
     @Test
-    void aHostIsOneWithItsPersonsHelper() throws Exception {
-        final Path helper = dir.resolve("porelo-host");
-        assertThat(new HostPerson(context(), helper, dir.resolve("absent-host")).present())
-                .isFalse();
+    void theHelperAndTheHostDirectoryOfALocalInstallationMakeNoHost() throws Exception {
+        final PoreloContext context = context();
+        final Path helper = context.paths().hostProgram();
+        Files.createDirectories(helper.getParent());
         Files.writeString(helper, "#!/bin/sh\n");
-        helper.toFile().setExecutable(true);
-        assertThat(new HostPerson(context(), helper, dir.resolve("absent-host")).present())
-                .isTrue();
+        final HostPerson host = HostKinds.recorded(context, "local");
+
+        assertThat(host.present()).isFalse();
+        assertThat(host.show("SHA256:" + "A".repeat(43)))
+                .as("no host is asked for a task record")
+                .isNull();
+        assertThat(runner.invocations()).isEmpty();
     }
 
     @Test
-    void aHelperOnlyRootMayRunStillMakesAHost() throws Exception {
+    void theHelperAloneMakesNoHost() throws Exception {
+        final Path helper = dir.resolve("porelo-host");
+        Files.writeString(helper, "#!/bin/sh\n");
+        helper.toFile().setExecutable(true);
+        assertThat(new HostPerson(context(), helper, dir.resolve("absent-host")).present())
+                .as("the minimal installation, whatever program lies at the helper's path")
+                .isFalse();
+    }
+
+    @Test
+    void aHelperOnlyRootMayRunServesAHost() throws Exception {
+        final PoreloContext context = context();
+        HostKinds.record(context.paths().hostDirectory(), "host");
         final Path helper = dir.resolve("porelo-host");
         Files.writeString(helper, "#!/bin/sh\n");
         helper.toFile().setExecutable(false);
-        assertThat(new HostPerson(context(), helper, dir.resolve("absent-host")).present())
-                .isTrue();
+        assertThat(HostKinds.reading(context, helper).present()).isTrue();
+    }
+
+    @Test
+    void aHostDirectoryWithoutItsRecordIsNoHost() throws Exception {
+        // As the host installation leaves it after its down or during its up.
+        final PoreloContext context = context();
+        Files.createDirectories(context.paths().hostDirectory());
+        final HostPerson host = HostKinds.reading(context, dir.resolve("helper"));
+
+        assertThat(host.present()).isFalse();
+        assertThat(host.show("SHA256:" + "A".repeat(43)))
+                .as("no host is asked for a task record")
+                .isNull();
+        assertThat(runner.invocations()).isEmpty();
+    }
+
+    @Test
+    void aRecordNamingAnUnknownKindIsRefusedNeverAnsweredEitherWay() throws Exception {
+        final PoreloContext context = context();
+        HostKinds.record(context.paths().hostDirectory(), "server");
+        final HostPerson host = HostKinds.reading(context, dir.resolve("helper"));
+
+        assertThatThrownBy(host::present)
+                .isInstanceOfSatisfying(
+                        HostPerson.Refused.class,
+                        ex -> {
+                            assertThat(ex.code()).isEqualTo(HostPerson.KIND_UNREAD);
+                            assertThat(ex.getMessage())
+                                    .startsWith("whether this machine is a host cannot be said")
+                                    .contains(
+                                            context.paths().hostDirectory().resolve("host.yml")
+                                                    + ": installation server is neither local"
+                                                    + " nor host");
+                        });
+        assertThatThrownBy(() -> host.show("SHA256:" + "A".repeat(43)))
+                .as("a task record is not taken for absent")
+                .isInstanceOf(HostPerson.Refused.class);
+        assertThat(runner.invocations()).isEmpty();
+    }
+
+    @Test
+    void aRecordNotRootsIsRefusedNeverAnsweredEitherWay() throws Exception {
+        // The test's own directory: with this machine's ownership check the record is not root's.
+        final PoreloContext context = context();
+        HostKinds.record(context.paths().hostDirectory(), "host");
+        assertThatThrownBy(() -> new HostPerson(context).present())
+                .isInstanceOfSatisfying(
+                        HostPerson.Refused.class,
+                        ex -> {
+                            assertThat(ex.code()).isEqualTo(HostPerson.KIND_UNREAD);
+                            assertThat(ex.getMessage()).contains("host.yml cannot be read");
+                        });
     }
 
     @Test
@@ -136,13 +198,14 @@ class HostPersonTest {
     }
 
     @Test
-    void everyCallOfTheHostIsGivenNoneOfTheSessionsEnvironment() {
+    void everyCallOfTheHostIsGivenNoneOfTheSessionsEnvironment() throws Exception {
         // A desktop session's bus address, passed on, is refused by the host program.
         runner.answering("task start fix", "token");
         runner.answering("task end acme fix", "{\"task\":\"fix\",\"ended\":true}\n");
         runner.answering("task show", "");
-        final HostPerson host =
-                new HostPerson(context(), dir.resolve("helper"), dir.resolve("absent-host"));
+        final PoreloContext context = context();
+        HostKinds.record(context.paths().hostDirectory(), "host");
+        final HostPerson host = HostKinds.reading(context, dir.resolve("helper"));
 
         host.start("fix", "cert");
         host.end("acme", "fix");
@@ -182,8 +245,9 @@ class HostPersonTest {
 
     @Test
     void aConfiguredHostWithoutTheToolStillAttemptsNoOldScript() throws Exception {
-        final Path configuration = Files.createDirectory(dir.resolve("host-configuration"));
-        final HostPerson host = new HostPerson(context(), dir.resolve("missing"), configuration);
+        final PoreloContext context = context();
+        HostKinds.record(context.paths().hostDirectory(), "host");
+        final HostPerson host = HostKinds.reading(context, dir.resolve("missing"));
         assertThat(host.present()).isTrue();
         assertThatThrownBy(() -> host.end("acme", "fix"))
                 .isInstanceOf(HostPerson.Refused.class)

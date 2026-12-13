@@ -176,6 +176,78 @@ class MachineInstallationTest {
     }
 
     @Test
+    void aMachineWithoutTheHostDirectoryIsNoHost() {
+        assertThat(MachineInstallation.host(directory.resolve("absent-host"), attributes))
+                .as("the minimal installation")
+                .isFalse();
+    }
+
+    @Test
+    void onlyAnInstallationRecordedAsHostIsAHost() throws IOException {
+        // A local installation carries the host program and /etc/porelo-host too.
+        Files.writeString(host.resolve("host.yml"), "installation: local\n");
+        assertThat(MachineInstallation.host(host, attributes)).as("local").isFalse();
+        Files.writeString(host.resolve("host.yml"), "limits: services=1.0\ninstallation: host\n");
+        assertThat(MachineInstallation.host(host, attributes)).as("host").isTrue();
+    }
+
+    @Test
+    void aHostDirectoryWithoutItsRecordIsNoHost() {
+        // The host installation leaves the directory so after its down, after minimal on a local
+        // installation and during up before the record is written.
+        assertThat(MachineInstallation.host(host, attributes))
+                .as("the minimal installation, as the whole read names it")
+                .isFalse();
+        assertThat(reader().read().kind()).isEqualTo("minimal");
+    }
+
+    @Test
+    void aHostDirectoryWhoseAttributesCannotBeReadIsNeitherHostNorNoHost() {
+        final RootOwnedFile.Attributes failing =
+                path -> {
+                    if (path.equals(host)) {
+                        throw new IOException("permission denied");
+                    }
+                    return attributes.read(path);
+                };
+        assertThatThrownBy(() -> MachineInstallation.host(host, failing))
+                .isInstanceOf(MachineInstallation.Unread.class)
+                .hasMessage(host + " cannot be read: permission denied");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "installation: minimal\n",
+                "installation: server\n",
+                "installation: [host]\n",
+                "limits: x\n",
+                "installation: [unclosed\n",
+                "- host\n"
+            })
+    void aRecordThatNamesNoKindIsNeitherHostNorNoHost(String text) throws IOException {
+        Files.writeString(host.resolve("host.yml"), text);
+        assertThatThrownBy(() -> MachineInstallation.host(host, attributes))
+                .isInstanceOf(MachineInstallation.Unread.class)
+                .hasMessageStartingWith(host.resolve("host.yml").toString());
+    }
+
+    @Test
+    void aRecordNotRootsAloneIsNeitherHostNorNoHost() throws IOException {
+        final Path file = Files.writeString(host.resolve("host.yml"), "installation: host\n");
+        overrides.put(file, Map.of("uid", 1000, "mode", 0100644));
+        assertThatThrownBy(() -> MachineInstallation.host(host, attributes))
+                .isInstanceOf(MachineInstallation.Unread.class)
+                .hasMessageContaining("not owned by root");
+        overrides.clear();
+        overrides.put(host, Map.of("uid", 0, "mode", 0040777));
+        assertThatThrownBy(() -> MachineInstallation.host(host, attributes))
+                .as("a directory others may write")
+                .isInstanceOf(MachineInstallation.Unread.class)
+                .hasMessageContaining("writable by group or others");
+    }
+
+    @Test
     void aHostDirectoryOthersCanWriteRefusesTheWholeRead() throws IOException {
         Files.writeString(host.resolve("host.yml"), "installation: host\n");
         overrides.put(host, Map.of("uid", 0, "mode", 0040777));

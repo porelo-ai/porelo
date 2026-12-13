@@ -100,9 +100,11 @@ public final class TaskCertificateRecords {
      * Finds the certificate of a key: what this machine kept, else what the host it runs on keeps.
      *
      * @param fingerprint The key's fingerprint, {@code SHA256:...}.
-     * @param host The host's helper for its persons, asked only where it is installed.
+     * @param host The host's helper for its persons, asked only on a host.
      * @return The certificate, its own signature checked and of exactly this key, or {@code null}
      *     when none is kept, or what is kept is not one.
+     * @throws HostPerson.Refused When none is kept here and whether this machine is a host cannot
+     *     be read, or the host could not be asked.
      */
     @Nullable
     public SshCertificate certificate(String fingerprint, HostPerson host) {

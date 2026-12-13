@@ -653,7 +653,7 @@ final class TaskStopper {
             // cannot say so while the vault is locked, and a record left behind refuses the next
             // start of the same name. A task the host never recorded is answered as such.
             final HostPerson host = hosts.apply(context);
-            if (host.present() && identity != null) {
+            if (identity != null && onHost(host, identity.task())) {
                 try {
                     host.end(identity.project(), identity.task());
                 } catch (final HostPerson.Refused ex) {
@@ -828,6 +828,27 @@ final class TaskStopper {
 
     /** An attempted rescue: the ref it landed on, or why it did not. */
     private record Rescue(@Nullable String ref, @Nullable String problem) {}
+
+    /**
+     * Says whether this machine is a host to tell of a task's end; where that cannot be read the
+     * removal goes on, tells none, and says why and what it leaves: a host keeps the task's record,
+     * which refuses the next start of the name.
+     */
+    private static boolean onHost(final HostPerson host, final String task) {
+        try {
+            return host.present();
+        } catch (final HostPerson.Refused ex) {
+            System.err.println(
+                    "porelo: no host was told that task "
+                            + task
+                            + " ended: "
+                            + ex.getMessage()
+                            + "; if this machine is a host, the host keeps the task's record, and"
+                            + " the next start of that name is refused until the installation kind"
+                            + " can be read and the task is removed again");
+            return false;
+        }
+    }
 
     /** How long a removal waits for its container to go before it names it a survivor. */
     static final java.time.Duration REMOVAL_WAIT = java.time.Duration.ofSeconds(3);

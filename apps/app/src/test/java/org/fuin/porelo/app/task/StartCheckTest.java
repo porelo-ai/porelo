@@ -9,6 +9,7 @@ import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskGiven;
+import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.TaskSecrets;
@@ -666,6 +667,34 @@ class StartCheckTest {
 
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.UNKNOWN_AGENT);
         assertThat(result.detail()).contains("not-installed");
+    }
+
+    @Test
+    void aMachineWhoseInstallationKindCannotBeReadIsAnsweredSoWhateverElseHolds(@TempDir Path dir)
+            throws Exception {
+        // As Start refuses every start there: neither a host's nor any other machine's answer.
+        final PoreloContext context = context(dir);
+        final StartCheckRequest request =
+                StartCheckRequest.builder()
+                        .projectFile(null)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .build();
+        assertThat(StartCheck.check(context, request).outcome())
+                .as("the minimal installation: no host directory, and no agent named")
+                .isEqualTo(StartCheck.Outcome.NO_AGENT);
+
+        // A record naming no kind the installation writes, in the test's own directory, so it is
+        // not root's either.
+        HostKinds.record(context.paths().hostDirectory(), "server");
+        final StartCheck.Result unread = StartCheck.check(context, request);
+
+        assertThat(unread.outcome()).isEqualTo(StartCheck.Outcome.HOST_UNREAD);
+        assertThat(unread.ready()).isFalse();
+        assertThat(unread.detail())
+                .contains("whether this machine is a host cannot be said")
+                .contains(context.paths().hostDirectory().resolve("host.yml").toString());
     }
 
     @Test

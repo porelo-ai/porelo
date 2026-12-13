@@ -101,7 +101,11 @@ class TaskCertificateRecordsTest {
         assertThat(
                         records.certificate(
                                 fingerprint,
-                                new HostPerson(context, program, dir.resolve("absent-host"))))
+                                new HostPerson(
+                                        context,
+                                        program,
+                                        HostKinds.record(dir.resolve("host"), "host").getParent(),
+                                        HostKinds.AS_ROOTS)))
                 .as("the host's record")
                 .extracting(SshCertificate::line)
                 .isEqualTo(keys.certificate(hosts).line());
@@ -131,7 +135,11 @@ class TaskCertificateRecordsTest {
                                 .certificate(
                                         fingerprint,
                                         new HostPerson(
-                                                context, program, dir.resolve("absent-host"))))
+                                                context,
+                                                program,
+                                                HostKinds.record(dir.resolve("host"), "host")
+                                                        .getParent(),
+                                                HostKinds.AS_ROOTS)))
                 .isNull();
     }
 

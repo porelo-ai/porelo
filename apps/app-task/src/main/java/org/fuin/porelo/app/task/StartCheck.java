@@ -251,12 +251,19 @@ public final class StartCheck {
                                 projectFile,
                                 repository)
                         : withoutAGate(chosen, projectFile, repository);
+        final boolean onHost;
+        try {
+            onHost = new HostPerson(context).present();
+        } catch (HostPerson.Refused ex) {
+            // As Start refuses every start on such a machine, whatever else it would answer.
+            return refused(Outcome.HOST_UNREAD, String.valueOf(ex.getMessage()));
+        }
         return withBuilds(
                 context,
                 answer,
                 projectFile,
                 needsRepository,
-                new HostPerson(context).present(),
+                onHost,
                 OrganizationProjects.of(context));
     }
 
@@ -441,7 +448,15 @@ public final class StartCheck {
          * rewritten under the change this machine took last. {@code file} and {@code commit} name
          * it; nothing here can allow it.
          */
-        SETTINGS_UNSIGNED
+        SETTINGS_UNSIGNED,
+
+        /**
+         * The host's configuration directory holds a {@code host.yml} the installation's kind
+         * cannot be read from, or the directory's owner and mode cannot be read, so whether this
+         * machine is a host cannot be said; the directory without {@code host.yml} is no host.
+         * {@code detail} names the file and why; Start refuses every start the same way.
+         */
+        HOST_UNREAD
     }
 
     /**

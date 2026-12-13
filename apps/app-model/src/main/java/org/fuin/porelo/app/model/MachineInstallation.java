@@ -323,10 +323,46 @@ public final class MachineInstallation {
     }
 
     private String kind() {
+        return kind(hostDirectory, attributes);
+    }
+
+    /**
+     * Says whether this machine is a host whose persons start tasks, from its installation's record
+     * alone: {@code installation: host} in {@code host.yml}, read as {@link #read()} reads the
+     * kind. Neither the host's program nor its configuration directory makes a host: a local
+     * installation carries both.
+     *
+     * <p>A directory without {@code host.yml} is the minimal installation and so no host: the host
+     * installation leaves the directory standing without its record after its {@code down}, after
+     * {@code minimal} on a local installation and during {@code up} before the record is written.
+     *
+     * @param hostDirectory The host's configuration directory, {@code /etc/porelo-host} on a real
+     *     machine.
+     * @param attributes Where each path's owner and mode are read from; {@link
+     *     HostCentral#ATTRIBUTES} on a real machine.
+     * @return {@code true} for a host; {@code false} where the directory is not there, holds no
+     *     {@code host.yml}, or the record says {@code local}.
+     * @throws Unread When the directory's attributes cannot be read, or {@code host.yml} is there
+     *     and is not root's alone, not YAML, or names no kind the installation writes.
+     */
+    public static boolean host(
+            final Path hostDirectory, final RootOwnedFile.Attributes attributes) {
+        try {
+            attributes.read(hostDirectory);
+        } catch (NoSuchFileException ex) {
+            return false;
+        } catch (IOException | RuntimeException ex) {
+            throw new Unread(hostDirectory + " cannot be read: " + why(ex));
+        }
+        return "host".equals(kind(hostDirectory, attributes));
+    }
+
+    private static String kind(
+            final Path hostDirectory, final RootOwnedFile.Attributes attributes) {
         final Path file = hostDirectory.resolve(HOST_FILE);
         final String text;
         try {
-            text = rootsText(file);
+            text = rootsText(file, attributes);
         } catch (NoSuchFileException ex) {
             return "minimal";
         } catch (IOException | IllegalArgumentException ex) {
@@ -505,6 +541,11 @@ public final class MachineInstallation {
     }
 
     private String rootsText(final Path file) throws IOException {
+        return rootsText(file, attributes);
+    }
+
+    private static String rootsText(final Path file, final RootOwnedFile.Attributes attributes)
+            throws IOException {
         final byte[] bytes = RootOwnedFile.read(file, MOST_BYTES, attributes, 0);
         try {
             return StandardCharsets.UTF_8

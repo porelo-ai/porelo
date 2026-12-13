@@ -22,6 +22,7 @@ import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskGuide;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.model.GateSupport;
@@ -75,6 +76,43 @@ class TaskStopSurvivorsTest {
     }
 
     @Test
+    void aRemovalWhereTheInstallationKindCannotBeReadGoesOnAndTellsNoHost(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir);
+        final Path program = Files.writeString(dir.resolve("porelo-host"), "");
+        final Path configuration =
+                HostKinds.record(dir.resolve("host-config"), "server").getParent();
+        final TaskControl control = new TaskControl(context);
+        TaskControlSeams.hosts(
+                control,
+                machine -> new HostPerson(machine, program, configuration, HostKinds.AS_ROOTS));
+
+        final java.io.ByteArrayOutputStream printed = new java.io.ByteArrayOutputStream();
+        final java.io.PrintStream original = System.err;
+        System.setErr(
+                new java.io.PrintStream(printed, true, java.nio.charset.StandardCharsets.UTF_8));
+        final TaskControl.Stopped result;
+        try {
+            result = control.remove(CONTAINER, false, true);
+        } finally {
+            System.setErr(original);
+        }
+
+        assertThat(result.removed()).as("the task is removed").isTrue();
+        assertThat(runner.lines())
+                .as("no host is told while whether this is one cannot be read")
+                .noneMatch(line -> line.contains(program + " task end"));
+        assertThat(printed.toString(java.nio.charset.StandardCharsets.UTF_8))
+                .as("the removal says what it leaves behind")
+                .contains("porelo: no host was told that task ")
+                .contains("installation server is neither local nor host")
+                .contains("the host keeps the task's record")
+                .contains(
+                        "the next start of that name is refused until the installation kind can"
+                                + " be read and the task is removed again");
+    }
+
+    @Test
     void aRemovalEndsTheHostsRecordWithoutTheVault(@TempDir Path dir) throws IOException {
         // A record left on the host refuses the next start of the same name with exit 65; a
         // removal with no unlocked vault cannot read the task's key, and must tell the host anyway.
@@ -84,7 +122,12 @@ class TaskStopSurvivorsTest {
         final TaskControl control = new TaskControl(context);
         TaskControlSeams.hosts(
                 control,
-                machine -> new HostPerson(machine, program, dir.resolve("no-host-config")));
+                machine ->
+                        new HostPerson(
+                                machine,
+                                program,
+                                recordedHost(dir.resolve("host-config")),
+                                HostKinds.AS_ROOTS));
 
         final TaskControl.Stopped result = control.remove(CONTAINER, false, true);
 
@@ -887,6 +930,14 @@ class TaskStopSurvivorsTest {
             return stat.substring(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3);
         } catch (IOException ex) {
             return "gone";
+        }
+    }
+
+    private static Path recordedHost(final Path directory) {
+        try {
+            return HostKinds.record(directory, "host").getParent();
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
         }
     }
 }
