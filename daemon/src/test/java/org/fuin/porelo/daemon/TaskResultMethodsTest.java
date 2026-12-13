@@ -156,21 +156,21 @@ class TaskResultMethodsTest {
         Files.createDirectories(dir.resolve("data/porelo/projects"));
         Files.writeString(dir.resolve("data/porelo/projects/uc"), project + "\n");
         assertThat(
-                        TaskRequestMapper.request(
+                        StartCalls.request(
                                         Map.of("project", "uc", "task", "x", "result", "idea.json"),
                                         context,
                                         Callers.PERSON)
                                 .resultRefusal())
                 .isNull();
         assertThat(
-                        TaskRequestMapper.request(
+                        StartCalls.request(
                                         Map.of("project", "uc", "task", "x", "result", "idea.json"),
                                         context,
                                         Callers.PERSON)
                                 .result())
                 .isEqualTo("idea.json");
         assertThat(
-                        TaskRequestMapper.request(
+                        StartCalls.request(
                                         Map.of(
                                                 "project",
                                                 "uc",
@@ -185,7 +185,7 @@ class TaskResultMethodsTest {
                 .contains("--result");
         assertThatThrownBy(
                         () ->
-                                TaskRequestMapper.request(
+                                StartCalls.request(
                                         Map.of("project", "uc", "task", "x", "result", 7),
                                         context,
                                         Callers.PERSON))
@@ -210,7 +210,7 @@ class TaskResultMethodsTest {
                 dir.resolve("data/porelo/projects/uc"), dir.resolve("project.yml") + "\n");
 
         assertThat(
-                        TaskRequestMapper.request(
+                        StartCalls.request(
                                         Map.of(
                                                 "project",
                                                 "uc",
@@ -226,7 +226,7 @@ class TaskResultMethodsTest {
                 .as("a shell has no agent to end with")
                 .contains("--end-with-agent", "agent");
         assertThat(
-                        TaskRequestMapper.request(
+                        StartCalls.request(
                                         Map.of(
                                                 "project",
                                                 "uc",
@@ -242,7 +242,7 @@ class TaskResultMethodsTest {
                 .as("an unattended run has no session to end")
                 .contains("--end-with-agent");
         assertThat(
-                        TaskRequestMapper.request(
+                        StartCalls.request(
                                         Map.of(
                                                 "project",
                                                 "uc",

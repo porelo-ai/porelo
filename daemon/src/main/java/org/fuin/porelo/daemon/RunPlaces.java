@@ -1,20 +1,17 @@
 package org.fuin.porelo.daemon;
 
 import java.nio.file.Path;
-import java.util.EnumSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.OwnPullRequests;
 import org.fuin.porelo.app.gate.RunPlaceCheck;
 import org.fuin.porelo.app.model.StartParts;
+import org.fuin.porelo.app.task.StartAsks;
+import org.fuin.porelo.app.task.StartPlace;
 import org.fuin.porelo.app.task.TaskBranch;
-import org.fuin.porelo.app.task.TaskLaunch;
-import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
@@ -26,26 +23,23 @@ import org.jspecify.annotations.Nullable;
  */
 final class RunPlaces {
 
-    /** Members the contract no longer has, refused by name rather than ignored. */
-    private static final List<String> GONE = List.of("role", "reads", "writeAs");
-
     private RunPlaces() {}
 
     /**
      * Returns the parts and place a start names, with the check every start asks.
      *
      * @param context The machine.
-     * @param parameters The call's parameters.
+     * @param parameters What the call asks.
      * @param projectFile The start's project file.
      * @param task The task's name within the project.
      * @param repository The task's repository, or {@code null} when the start names none.
      * @return The parts and place.
-     * @throws VarlinkException As {@link #taken(PoreloContext, Map, Path, String, String,
+     * @throws VarlinkException As {@link #taken(PoreloContext, StartAsks, Path, String, String,
      *     RunPlaceCheck.Forges, RunPlaceCheck.PullRequestStarts)}.
      */
     static StartParts taken(
             final PoreloContext context,
-            final Map<String, Object> parameters,
+            final StartAsks parameters,
             final Path projectFile,
             final String task,
             final @Nullable String repository) {
@@ -60,7 +54,7 @@ final class RunPlaces {
      * what it may have answers as it does without them.
      *
      * @param context The machine.
-     * @param parameters The call's parameters.
+     * @param parameters What the call asks.
      * @param projectFile The start's project file.
      * @param task The task's name within the project.
      * @param repository The task's repository, or {@code null} when the start names none.
@@ -72,7 +66,7 @@ final class RunPlaces {
      */
     static StartParts taken(
             final PoreloContext context,
-            final Map<String, Object> parameters,
+            final StartAsks parameters,
             final Path projectFile,
             final String task,
             final @Nullable String repository,
@@ -91,7 +85,7 @@ final class RunPlaces {
      * Returns the parts and place a start names, a task's own pull request found as given.
      *
      * @param context The machine.
-     * @param parameters The call's parameters.
+     * @param parameters What the call asks.
      * @param projectFile The start's project file.
      * @param task The task's name within the project.
      * @param repository The task's repository, or {@code null} when the start names none.
@@ -103,7 +97,7 @@ final class RunPlaces {
      */
     static StartParts taken(
             final PoreloContext context,
-            final Map<String, Object> parameters,
+            final StartAsks parameters,
             final Path projectFile,
             final String task,
             final @Nullable String repository,
@@ -121,7 +115,7 @@ final class RunPlaces {
 
     private static StartParts taken(
             final PoreloContext context,
-            final Map<String, Object> parameters,
+            final StartAsks parameters,
             final Path projectFile,
             final String task,
             final @Nullable String repository,
@@ -144,9 +138,8 @@ final class RunPlaces {
                     task,
                     placeRepository,
                     asked,
-                    parameters.get("credentials") instanceof Map<?, ?> credentials
-                            && !credentials.isEmpty(),
-                    parameters.get("clearance") instanceof String clearance ? clearance : null,
+                    parameters.carriesCredentials(),
+                    parameters.clearanceAsked(),
                     place,
                     () -> {
                         final TaskBranch.@Nullable Recorded found = recorded.get();
@@ -170,62 +163,17 @@ final class RunPlaces {
      * Returns what a Start or CanStart names of its task's parts, each member named or absent, with
      * its choice of workspace; a member the contract no longer has is refused by its name.
      *
-     * @param parameters The call's parameters.
+     * @param parameters What the call asks.
      * @return What it names.
      * @throws VarlinkException {@code InvalidParameter} naming a member of the wrong shape, or
      *     {@code role}, {@code reads} or {@code writeAs}.
      */
-    static TaskParts.Asked asked(final Map<String, Object> parameters) {
-        for (final String gone : GONE) {
-            if (parameters.containsKey(gone)) {
-                throw invalid(gone);
-            }
+    static TaskParts.Asked asked(final StartAsks parameters) {
+        try {
+            return parameters.parts();
+        } catch (final BadRequest bad) {
+            throw TypedMethods.invalid(bad);
         }
-        final Object services = parameters.get("projectServices");
-        if (services != null && !(services instanceof Boolean)) {
-            throw invalid("projectServices");
-        }
-        final boolean noAgent = Boolean.TRUE.equals(parameters.get("noAgent"));
-        final @Nullable Set<Right> rights = rights(parameters.get("rights"));
-        return new TaskParts.Asked(
-                // Named, and none: a start without an agent holds no right, which Start refuses
-                // beside it before this.
-                noAgent && rights == null ? EnumSet.noneOf(Right.class) : rights,
-                readLanded(parameters.get("readLanded")),
-                services instanceof Boolean named ? named : null,
-                Boolean.TRUE.equals(parameters.get("noGate")),
-                Boolean.TRUE.equals(parameters.get("readOnly")),
-                Boolean.TRUE.equals(parameters.get("allRepositories")),
-                noAgent);
-    }
-
-    private static @Nullable Set<Right> rights(final @Nullable Object given) {
-        if (given == null) {
-            return null;
-        }
-        if (!(given instanceof List<?> named)) {
-            throw invalid("rights");
-        }
-        final Set<Right> rights = EnumSet.noneOf(Right.class);
-        for (final Object each : named) {
-            final Optional<Right> right =
-                    each instanceof String word ? Right.named(word) : Optional.empty();
-            rights.add(right.orElseThrow(() -> invalid("rights")));
-        }
-        return rights;
-    }
-
-    private static @Nullable List<String> readLanded(final @Nullable Object given) {
-        if (given == null) {
-            return null;
-        }
-        if (given instanceof List<?> list && list.stream().allMatch(String.class::isInstance)) {
-            final List<String> names = list.stream().map(String.class::cast).toList();
-            if (TaskLaunch.unreadable(names) == null) {
-                return names;
-            }
-        }
-        throw invalid("readLanded");
     }
 
     /** Looks an existing task up once, and only when asked: it lists the runtime's containers. */
@@ -267,17 +215,13 @@ final class RunPlaces {
 
     /** The task's branch as the launch settles it from the same call, or null when it does not. */
     private static @Nullable String branch(
-            final Map<String, Object> parameters,
+            final StartAsks parameters,
             final Path projectFile,
             final String task,
             final @Nullable String repository) {
         try {
             return TaskBranch.of(
-                    projectFile,
-                    repository,
-                    task,
-                    VarlinkParameters.values(parameters),
-                    VarlinkParameters.empty(parameters, "branch"));
+                    projectFile, repository, task, parameters.values(), parameters.branchAsked());
         } catch (RuntimeException ex) {
             // Values the launch refuses are refused by it, in its own words.
             return null;
@@ -290,39 +234,28 @@ final class RunPlaces {
     }
 
     /** The place as given, with exactly one field set, or {@code null} when none was given. */
-    private static RunPlaceCheck.@Nullable Place place(final Map<String, Object> parameters) {
-        final Object given = parameters.get("place");
+    private static RunPlaceCheck.@Nullable Place place(final StartAsks parameters) {
+        final StartPlace given;
+        try {
+            given = parameters.placeAsked();
+        } catch (final BadRequest bad) {
+            throw TypedMethods.invalid(bad);
+        }
         if (given == null) {
             return null;
         }
-        if (!(given instanceof Map<?, ?> place)) {
-            throw invalid("place");
-        }
-        final Object push = place.get("gatePush");
-        final Object pullRequest = place.get("pullRequest");
-        final Object ownPullRequest = place.get("ownPullRequest");
-        final long set =
-                java.util.stream.Stream.of(push, pullRequest, ownPullRequest)
-                        .filter(Objects::nonNull)
-                        .count();
-        if (set != 1) {
-            throw invalid("place");
-        }
-        if (pullRequest instanceof String url) {
+        final String url = given.pullRequest();
+        if (url != null) {
             return new RunPlaceCheck.Place.PullRequest(url);
         }
-        if (ownPullRequest instanceof Boolean) {
+        if (given.ownPullRequest() != null) {
             return new RunPlaceCheck.Place.OwnPullRequest();
         }
-        if (push instanceof Map<?, ?> fields
-                && fields.get("name") instanceof String name
-                && (fields.get("repository") == null || fields.get("repository") instanceof String)
-                && (fields.get("commit") == null
-                        || fields.get("commit") instanceof String commit
-                                && RunPlaceCheck.Place.GatePush.fullCommit(commit))) {
-            return new RunPlaceCheck.Place.GatePush(
-                    (String) fields.get("repository"), name, (String) fields.get("commit"));
+        final StartPlace.GatePush push = Objects.requireNonNull(given.gatePush(), "one is set");
+        final String commit = push.commit();
+        if (commit != null && !RunPlaceCheck.Place.GatePush.fullCommit(commit)) {
+            throw invalid("place");
         }
-        throw invalid("place");
+        return new RunPlaceCheck.Place.GatePush(push.repository(), push.name(), commit);
     }
 }

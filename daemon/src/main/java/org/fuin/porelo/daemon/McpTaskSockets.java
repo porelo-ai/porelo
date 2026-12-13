@@ -44,7 +44,6 @@ import org.fuin.porelo.app.base.McpDaemonSockets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
-import org.fuin.porelo.app.gate.ReviewRequest;
 import org.fuin.porelo.app.model.EndpointRights;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
@@ -941,8 +940,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             throw noSuchPush();
         }
         final String head = waiting.commit();
-        // The base checked when the call named one, by its commit.
-        String base = null;
+        // Review is handed its request as read, its base the commit checked when it named one.
+        org.fuin.porelo.app.gate.ReviewRequest review = null;
         if ("ReviewPage".equals(method)) {
             // The commit checked, never one the push moved to before the gate reads it: the gate
             // pages whatever head it then finds, so long as the call names that one.
@@ -953,6 +952,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 throw againstRefused();
             }
         } else if (!against.isBlank()) {
+            final String base;
             try {
                 base = gate.namedBase(against);
             } catch (GateException ex) {
@@ -961,19 +961,18 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             if (!gate.contains(head, base)) {
                 throw againstRefused();
             }
+            // The commit checked, not the name again: a ref moved since would read past it.
+            review = TypedMethods.read(GateRequests.REVIEW, parameters).withAgainst(base);
+        }
+        if ("Review".equals(method) && review == null) {
+            review = TypedMethods.read(GateRequests.REVIEW, parameters);
         }
         try {
-            if ("Review".equals(method)) {
-                // Review is handed its request as read, its base the commit checked, never the
-                // name again: a ref moved since would read past it.
-                final ReviewRequest review = TypedMethods.read(GateRequests.REVIEW, parameters);
-                TypedMethods.handler(call, GateRequests.REVIEW)
-                        .call(
-                                caller,
-                                base == null ? review : review.withAgainst(base),
-                                ofCommit(head, replies));
-            } else {
+            if (review == null) {
                 call.call(caller, parameters, ofCommit(head, replies));
+            } else {
+                TypedMethods.handler(call, GateRequests.REVIEW)
+                        .call(caller, review, ofCommit(head, replies));
             }
         } catch (GateException ex) {
             if (gate.waiting(place.name()) == null) {

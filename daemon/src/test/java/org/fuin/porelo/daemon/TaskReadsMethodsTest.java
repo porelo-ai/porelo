@@ -16,15 +16,15 @@ class TaskReadsMethodsTest {
 
     @Test
     void aStartNamingNoTaskLeavesItAbsentAndAnEmptyListNamesNone() {
-        assertThat(RunPlaces.asked(Map.of()).readLanded()).as("readLanded is optional").isNull();
-        assertThat(RunPlaces.asked(Map.of("readLanded", List.of())).readLanded())
+        assertThat(StartCalls.asked(Map.of()).readLanded()).as("readLanded is optional").isNull();
+        assertThat(StartCalls.asked(Map.of("readLanded", List.of())).readLanded())
                 .as("named as none")
                 .isEmpty();
     }
 
     @Test
     void aStartNamingTasksReadsThem() {
-        assertThat(RunPlaces.asked(Map.of("readLanded", List.of("foo-1", "bar"))).readLanded())
+        assertThat(StartCalls.asked(Map.of("readLanded", List.of("foo-1", "bar"))).readLanded())
                 .containsExactly("foo-1", "bar");
     }
 
@@ -33,7 +33,7 @@ class TaskReadsMethodsTest {
         // A path or a ref pattern would unhide more than one task's work at the gate.
         for (final Object given :
                 List.of(List.of("foo/../bar"), List.of(""), List.of(1), "foo-1")) {
-            assertThatThrownBy(() -> RunPlaces.asked(Map.of("readLanded", given)))
+            assertThatThrownBy(() -> StartCalls.asked(Map.of("readLanded", given)))
                     .as("%s", given)
                     .isInstanceOfSatisfying(
                             VarlinkException.class,

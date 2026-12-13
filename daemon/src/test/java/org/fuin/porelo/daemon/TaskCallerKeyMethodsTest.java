@@ -15,20 +15,20 @@ class TaskCallerKeyMethodsTest {
 
     @Test
     void aStartWithoutAKeyHasNone() {
-        assertThat(TaskStart.callerKey(Map.of())).as("callerKey is optional").isNull();
+        assertThat(StartCalls.callerKey(Map.of())).as("callerKey is optional").isNull();
     }
 
     @Test
     void aStartsKeyIsTakenAsGiven() {
         // Opaque: neither trimmed nor judged, so the caller finds exactly what it gave.
         final String key = " offer 17/a:" + "x".repeat(188);
-        assertThat(TaskStart.callerKey(Map.of("callerKey", key))).isEqualTo(key);
+        assertThat(StartCalls.callerKey(Map.of("callerKey", key))).isEqualTo(key);
     }
 
     @Test
     void aKeyTooLongWithAControlCharacterOrNotAStringIsRefused() {
         for (final Object given : List.of("k".repeat(201), "a\nb", "a\u0000b", "\u007f", 17)) {
-            assertThatThrownBy(() -> TaskStart.callerKey(Map.of("callerKey", given)))
+            assertThatThrownBy(() -> StartCalls.callerKey(Map.of("callerKey", given)))
                     .as("%s", given)
                     .isInstanceOf(VarlinkException.class)
                     .hasMessageContaining("InvalidParameter");
@@ -57,18 +57,18 @@ class TaskCallerKeyMethodsTest {
 
     @Test
     void aStartDrawingFromAStockNeedsACallerKeyAndNoTaskName() {
-        assertThat(TaskStart.certifiedAheadRefused(Map.of())).as("not asked for").isNull();
-        assertThat(TaskStart.certifiedAheadRefused(Map.of("certifiedAhead", "")))
+        assertThat(StartCalls.certifiedAheadRefused(Map.of())).as("not asked for").isNull();
+        assertThat(StartCalls.certifiedAheadRefused(Map.of("certifiedAhead", "")))
                 .as("empty is none")
                 .isNull();
         assertThat(
-                        TaskStart.certifiedAheadRefused(
+                        StartCalls.certifiedAheadRefused(
                                 Map.of("certifiedAhead", "nightly", "callerKey", "k")))
                 .isNull();
-        assertThat(TaskStart.certifiedAheadRefused(Map.of("certifiedAhead", "nightly")))
+        assertThat(StartCalls.certifiedAheadRefused(Map.of("certifiedAhead", "nightly")))
                 .contains("needs a caller key");
         assertThat(
-                        TaskStart.certifiedAheadRefused(
+                        StartCalls.certifiedAheadRefused(
                                 Map.of(
                                         "certifiedAhead",
                                         "nightly",
@@ -77,7 +77,7 @@ class TaskCallerKeyMethodsTest {
                                         "task",
                                         "work")))
                 .contains("takes no task name");
-        assertThatThrownBy(() -> TaskStart.certifiedAhead(Map.of("certifiedAhead", 3)))
+        assertThatThrownBy(() -> StartCalls.certifiedAhead(Map.of("certifiedAhead", 3)))
                 .isInstanceOf(VarlinkException.class)
                 .hasMessageContaining("InvalidParameter");
     }

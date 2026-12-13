@@ -73,12 +73,10 @@ class PersonStartMinutesTest {
     void aPersonsStartOverTheFilesLongestRunIsTakenAsGiven() throws IOException {
         final PoreloContext context = context(HEAD + SECTION);
 
-        assertThat(
-                        TaskRequestMapper.request(asked(500, "alpha"), context, Callers.PERSON)
-                                .minutes())
+        assertThat(StartCalls.request(asked(500, "alpha"), context, Callers.PERSON).minutes())
                 .as("above the file's mcp.minutes")
                 .isEqualTo(500);
-        assertThat(TaskRequestMapper.request(asked(5, "alpha"), context, Callers.PERSON).minutes())
+        assertThat(StartCalls.request(asked(5, "alpha"), context, Callers.PERSON).minutes())
                 .as("below it")
                 .isEqualTo(5);
     }
@@ -87,9 +85,7 @@ class PersonStartMinutesTest {
     void aPersonsStartWithNoMinutesTakesWhatTheFileNames() throws IOException {
         final PoreloContext context = context(HEAD + SECTION);
 
-        assertThat(
-                        TaskRequestMapper.request(asked(null, "alpha"), context, Callers.PERSON)
-                                .minutes())
+        assertThat(StartCalls.request(asked(null, "alpha"), context, Callers.PERSON).minutes())
                 .isEqualTo(60);
     }
 
@@ -97,14 +93,10 @@ class PersonStartMinutesTest {
     void aStartWithNoMinutesTakesThirtyWhereTheFileNamesNone() throws IOException {
         final PoreloContext without = context(HEAD + SECTION.replace("  minutes: 60\n", ""));
 
-        assertThat(
-                        TaskRequestMapper.request(asked(null, "alpha"), without, Callers.PERSON)
-                                .minutes())
+        assertThat(StartCalls.request(asked(null, "alpha"), without, Callers.PERSON).minutes())
                 .as("an mcp section without minutes is not its 240")
                 .isEqualTo(TaskLaunch.DEFAULT_MINUTES);
-        assertThat(
-                        TaskRequestMapper.request(asked(500, "alpha"), without, Callers.PERSON)
-                                .minutes())
+        assertThat(StartCalls.request(asked(500, "alpha"), without, Callers.PERSON).minutes())
                 .isEqualTo(500);
     }
 
@@ -112,9 +104,9 @@ class PersonStartMinutesTest {
     void aStartInAProjectWithNoMcpSectionTakesThirtyOrItsOwn() throws IOException {
         final PoreloContext none = context(HEAD);
 
-        assertThat(TaskRequestMapper.request(asked(null, "alpha"), none, Callers.PERSON).minutes())
+        assertThat(StartCalls.request(asked(null, "alpha"), none, Callers.PERSON).minutes())
                 .isEqualTo(TaskLaunch.DEFAULT_MINUTES);
-        assertThat(TaskRequestMapper.request(asked(400, "alpha"), none, Callers.PERSON).minutes())
+        assertThat(StartCalls.request(asked(400, "alpha"), none, Callers.PERSON).minutes())
                 .isEqualTo(400);
     }
 
@@ -128,19 +120,16 @@ class PersonStartMinutesTest {
         own.put("project", "default");
         own.remove("repository");
 
-        assertThat(TaskRequestMapper.request(none, context, Callers.PERSON).minutes())
+        assertThat(StartCalls.request(none, context, Callers.PERSON).minutes())
                 .isEqualTo(TaskLaunch.DEFAULT_MINUTES);
-        assertThat(TaskRequestMapper.request(own, context, Callers.PERSON).minutes())
-                .isEqualTo(400);
+        assertThat(StartCalls.request(own, context, Callers.PERSON).minutes()).isEqualTo(400);
     }
 
     @Test
     void aPersonsStartNamingAnAgentTheFileDoesNotListIsNotRefusedForIt() throws IOException {
         final PoreloContext context = context(HEAD + SECTION);
 
-        assertThat(
-                        TaskRequestMapper.request(asked(null, "gamma"), context, Callers.PERSON)
-                                .agentName())
+        assertThat(StartCalls.request(asked(null, "gamma"), context, Callers.PERSON).agentName())
                 .isEqualTo("gamma");
     }
 
@@ -150,8 +139,7 @@ class PersonStartMinutesTest {
 
         final int[] minutes = new int[1];
         minutes[0] =
-                TaskRequestMapper.request(
-                                asked(null, "alpha"), context, Callers.task("porelo-uc-lead"))
+                StartCalls.request(asked(null, "alpha"), context, Callers.task("porelo-uc-lead"))
                         .minutes();
 
         assertThat(minutes[0]).isEqualTo(TaskLaunch.DEFAULT_MINUTES);

@@ -112,25 +112,6 @@ final class ReplyFilters {
     }
 
     /**
-     * Returns a start's parameters with the name the endpoint settled for it.
-     *
-     * @param parameters What the start carries.
-     * @param name The task's name, as given or as the endpoint picked it.
-     * @param unnamed Whether the start carried no name, so the endpoint picked it.
-     * @return A copy, marked as named by nobody when the endpoint picked the name.
-     */
-    static Map<String, Object> settled(
-            final Map<String, Object> parameters, final String name, final boolean unnamed) {
-        final Map<String, Object> held = new LinkedHashMap<>(parameters);
-        held.put("task", name);
-        if (unnamed) {
-            // Picked here, not given: the started task shows its short name.
-            held.put(TaskRequestMapper.UNNAMED, new TaskRequestMapper.Own(true));
-        }
-        return held;
-    }
-
-    /**
      * What a listed task carries of what its run said, which Logs and Tail read: the file it handed
      * back among it.
      */

@@ -60,7 +60,7 @@ class McpTaskSocketsTest {
 
     /** Holds preflight at the callback boundary after the start has reserved its place. */
     private static final class HeldStart
-            implements org.fuin.porelo.wire.varlink.VarlinkServer.Method {
+            implements TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> {
         private final CountDownLatch release = new CountDownLatch(1);
         private final AtomicInteger held = new AtomicInteger();
         private final CountDownLatch entered = new CountDownLatch(1);
@@ -68,7 +68,7 @@ class McpTaskSocketsTest {
         @Override
         public void call(
                 final org.fuin.porelo.wire.varlink.Caller caller,
-                final Map<String, Object> parameters,
+                final org.fuin.porelo.app.task.StartRequest request,
                 final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
                 throws IOException {
             held.incrementAndGet();
@@ -340,7 +340,7 @@ class McpTaskSocketsTest {
                 endpoint,
                 named("work", start("alpha", null, 30)),
                 null,
-                (caller, parameters, replies) -> selected.add((String) parameters.get("task")));
+                (caller, request, replies) -> selected.add(request.task()));
         assertThat(selected).containsExactly(actual);
         sockets.own(Callers.task(LEAD), Map.of("task", actual), false);
         sockets.own(Callers.task(LEAD), Map.of("task", actual), true);
@@ -1095,14 +1095,14 @@ class McpTaskSocketsTest {
         asked.put("project", "uc");
 
         assertThat(
-                        TaskRequestMapper.request(
+                        StartCalls.request(
                                         asked,
                                         context,
                                         new org.fuin.porelo.wire.varlink.Caller.Task("uc", LEAD))
                                 .parent())
                 .as("the socket's task, whatever the fields say")
                 .isEqualTo(LEAD);
-        assertThat(TaskRequestMapper.request(asked, context, Callers.PERSON).parent())
+        assertThat(StartCalls.request(asked, context, Callers.PERSON).parent())
                 .as("the owner's start has no parent, whatever the fields say")
                 .isNull();
     }
@@ -1438,12 +1438,12 @@ class McpTaskSocketsTest {
         asked.put("given", Map.of("the-item.md", "# The item\n"));
 
         final org.fuin.porelo.app.task.LaunchRequest reading =
-                TaskRequestMapper.request(asked, context, Callers.PERSON);
+                StartCalls.request(asked, context, Callers.PERSON);
 
         assertThat(reading.readOnly()).isTrue();
         assertThat(reading.given()).containsExactly(Map.entry("the-item.md", "# The item\n"));
         asked.put("given", Map.of("the-item.md", 7));
-        assertThatThrownBy(() -> TaskRequestMapper.request(asked, context, Callers.PERSON))
+        assertThatThrownBy(() -> StartCalls.request(asked, context, Callers.PERSON))
                 .as("a file's text is text")
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
     }
@@ -1456,14 +1456,13 @@ class McpTaskSocketsTest {
         asked.put("repository", "uc");
         asked.put("effort", "high");
 
-        assertThat(TaskRequestMapper.request(asked, context, Callers.PERSON).effort())
-                .isEqualTo("high");
+        assertThat(StartCalls.request(asked, context, Callers.PERSON).effort()).isEqualTo("high");
         asked.remove("effort");
-        assertThat(TaskRequestMapper.request(asked, context, Callers.PERSON).effort())
+        assertThat(StartCalls.request(asked, context, Callers.PERSON).effort())
                 .as("absent: none")
                 .isNull();
         asked.put("effort", 3);
-        assertThatThrownBy(() -> TaskRequestMapper.request(asked, context, Callers.PERSON))
+        assertThatThrownBy(() -> StartCalls.request(asked, context, Callers.PERSON))
                 .as("an effort is one of the agent's words")
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
     }
@@ -1475,17 +1474,14 @@ class McpTaskSocketsTest {
         asked.put("project", "uc");
         asked.put("repository", "uc");
 
-        assertThat(TaskRequestMapper.request(asked, context, Callers.PERSON).stopOnExit())
-                .isFalse();
-        assertThat(TaskRequestMapper.request(asked, context, Callers.PERSON).endWithAgent())
-                .isFalse();
+        assertThat(StartCalls.request(asked, context, Callers.PERSON).stopOnExit()).isFalse();
+        assertThat(StartCalls.request(asked, context, Callers.PERSON).endWithAgent()).isFalse();
         asked.put("stopOnExit", true);
-        assertThat(TaskRequestMapper.request(asked, context, Callers.PERSON).stopOnExit()).isTrue();
-        assertThat(TaskRequestMapper.request(asked, context, Callers.PERSON).endWithAgent())
-                .isFalse();
+        assertThat(StartCalls.request(asked, context, Callers.PERSON).stopOnExit()).isTrue();
+        assertThat(StartCalls.request(asked, context, Callers.PERSON).endWithAgent()).isFalse();
         asked.put("stopOnExit", false);
         asked.put("endWithAgent", true);
-        final var request = TaskRequestMapper.request(asked, context, Callers.PERSON);
+        final var request = StartCalls.request(asked, context, Callers.PERSON);
         assertThat(request.stopOnExit()).isTrue();
         assertThat(request.endWithAgent()).isTrue();
         assertThat(request.withTask("another").stopOnExit()).isTrue();
@@ -1529,7 +1525,7 @@ class McpTaskSocketsTest {
         asked.put("endWithAgent", true);
 
         final org.fuin.porelo.app.task.LaunchRequest request =
-                TaskRequestMapper.request(asked, context, Callers.PERSON);
+                StartCalls.request(asked, context, Callers.PERSON);
 
         assertThat(request.task()).isEqualTo("named-task");
         assertThat(request.projectFile()).isEqualTo(PoreloDaemon.projectFile(asked, context));
@@ -1639,7 +1635,7 @@ class McpTaskSocketsTest {
 
         final TaskRequestSeen seen = new TaskRequestSeen();
         seen.parent =
-                TaskRequestMapper.request(
+                StartCalls.request(
                                 Map.of(
                                         "project",
                                         "uc",
@@ -1654,7 +1650,7 @@ class McpTaskSocketsTest {
                         .parent();
         assertThat(seen.parent).isEqualTo(LEAD);
         assertThat(
-                        TaskRequestMapper.request(
+                        StartCalls.request(
                                         Map.of(
                                                 "project",
                                                 "uc",
@@ -1700,7 +1696,7 @@ class McpTaskSocketsTest {
         final PoreloContext context = context(HEAD + SECTION);
 
         final org.fuin.porelo.app.task.LaunchRequest reading =
-                TaskRequestMapper.request(
+                StartCalls.request(
                         Map.of("project", "uc", "allRepositories", true), context, Callers.PERSON);
         assertThat(reading.allRepositories()).isTrue();
         assertThat(reading.repository()).as("it names none").isNull();
@@ -1708,7 +1704,7 @@ class McpTaskSocketsTest {
                 .as("unnamed, after what it reads, as at the command line")
                 .isEqualTo(org.fuin.porelo.app.task.TaskLaunch.ALL_REPOSITORIES_TASK);
         assertThat(
-                        TaskRequestMapper.request(
+                        StartCalls.request(
                                         Map.of("project", "uc", "task", "x", "repository", "uc"),
                                         context,
                                         Callers.PERSON)
@@ -1725,7 +1721,8 @@ class McpTaskSocketsTest {
 
         assertThat(
                         TaskRequestMapper.request(
-                                        ReplyFilters.settled(unnamed, "child-2", true),
+                                        org.fuin.porelo.app.task.StartRequest.from(unnamed)
+                                                .settled("child-2", true),
                                         context,
                                         Callers.PERSON)
                                 .named())
@@ -1733,14 +1730,15 @@ class McpTaskSocketsTest {
                 .isNull();
         assertThat(
                         TaskRequestMapper.request(
-                                        ReplyFilters.settled(
-                                                start("alpha", null, 30), "child", false),
+                                        org.fuin.porelo.app.task.StartRequest.from(
+                                                        start("alpha", null, 30))
+                                                .settled("child", false),
                                         context,
                                         Callers.PERSON)
                                 .named())
                 .as("the calling task gave the name")
                 .isEqualTo("child");
-        assertThat(TaskRequestMapper.request(unnamed, context, Callers.PERSON).named())
+        assertThat(StartCalls.request(unnamed, context, Callers.PERSON).named())
                 .as("a start over the daemon's own socket that gave no name")
                 .isNull();
     }
@@ -2009,16 +2007,17 @@ class McpTaskSocketsTest {
 
     /** Keeps what the start handed on to the daemon's own Start. */
     private static final class SeenStart
-            implements org.fuin.porelo.wire.varlink.VarlinkServer.Method {
-        private volatile Map<String, Object> seen = Map.of();
+            implements TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> {
+        private volatile org.fuin.porelo.app.task.@org.jspecify.annotations.Nullable StartRequest
+                seen;
 
         @Override
         public void call(
                 final org.fuin.porelo.wire.varlink.Caller caller,
-                final Map<String, Object> parameters,
+                final org.fuin.porelo.app.task.StartRequest request,
                 final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
                 throws IOException {
-            seen = Map.copyOf(parameters);
+            seen = request;
             replies.last(Map.of("exitCode", 0));
         }
     }
@@ -2034,8 +2033,10 @@ class McpTaskSocketsTest {
 
         attempt(unnamed, seen).get(30, TimeUnit.SECONDS);
 
-        assertThat(seen.seen).containsEntry("task", "uc-2");
-        assertThat(String.valueOf(seen.seen.get(TaskRequestMapper.NAME_NOTE)))
+        final var request = java.util.Objects.requireNonNull(seen.seen, "the start was seen");
+        assertThat(request.task()).isEqualTo("uc-2");
+        assertThat(request.unnamed()).as("the endpoint picked the name").isTrue();
+        assertThat(request.nameNote())
                 .contains("name uc is held by a container of that name; this task is uc-2");
     }
 
@@ -2048,9 +2049,9 @@ class McpTaskSocketsTest {
 
         attempt(unnamed, seen).get(30, TimeUnit.SECONDS);
 
-        assertThat(seen.seen)
-                .containsEntry("task", "uc")
-                .doesNotContainKey(TaskRequestMapper.NAME_NOTE);
+        final var request = java.util.Objects.requireNonNull(seen.seen, "the start was seen");
+        assertThat(request.task()).isEqualTo("uc");
+        assertThat(request.nameNote()).isNull();
     }
 
     @Test
@@ -2058,10 +2059,9 @@ class McpTaskSocketsTest {
         // Any key with a dot is Porelo's: text a task sent there would be printed to a person as
         // Porelo's own line.
         final Path socket = opened(HEAD + SECTION);
-        for (final String key : List.of(TaskRequestMapper.NAME_NOTE, TaskRequestMapper.UNNAMED)) {
+        for (final String key : List.of(".nameNote", ".unnamed")) {
             final Map<String, Object> forged = start("alpha", null, 30);
-            forged.put(
-                    key, key.equals(TaskRequestMapper.UNNAMED) ? (Object) true : "name x is held");
+            forged.put(key, key.equals(".unnamed") ? (Object) true : "name x is held");
             refused(socket, "Start", forged, "ParameterNotAllowed", Map.of("parameter", key));
         }
         assertNothingStarted();
@@ -2129,7 +2129,7 @@ class McpTaskSocketsTest {
         context(HEAD + SECTION);
         final CountDownLatch answered = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method answersThenLingers =
+        final TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> answersThenLingers =
                 (caller, parameters, replies) -> {
                     replies.last(Map.of("exitCode", 0));
                     answered.countDown();
@@ -2871,7 +2871,7 @@ class McpTaskSocketsTest {
 
     private CompletableFuture<Object> attempt(
             final Map<String, Object> parameters,
-            final org.fuin.porelo.wire.varlink.VarlinkServer.Method preflight) {
+            final TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> preflight) {
         return CompletableFuture.supplyAsync(
                 () -> {
                     final Map<String, Object> answer = new java.util.LinkedHashMap<>();

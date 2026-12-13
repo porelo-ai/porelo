@@ -66,7 +66,7 @@ class AnotherTasksPushStartRulesTest {
                 catchThrowableOfType(
                         VarlinkException.class,
                         () ->
-                                RunPlaces.taken(
+                                StartCalls.taken(
                                         context,
                                         Map.of(
                                                 "rights",

@@ -39,12 +39,15 @@ final class RestartPasses {
         /**
          * Answers one start.
          *
-         * @param parameters The call's parameters.
+         * @param request What the start asks.
          * @param replies Where its answer goes.
          * @param begun Called once the task's agent's run has begun.
          * @throws IOException If a reply cannot be sent.
          */
-        void call(Map<String, Object> parameters, VarlinkServer.Replies replies, Runnable begun)
+        void call(
+                org.fuin.porelo.app.task.StartRequest request,
+                VarlinkServer.Replies replies,
+                Runnable begun)
                 throws IOException;
     }
 
@@ -151,13 +154,8 @@ final class RestartPasses {
                         () ->
                                 outcome.complete(
                                         answered(
-                                                Map.of(
-                                                        "project",
-                                                        project,
-                                                        "repository",
-                                                        repository,
-                                                        "task",
-                                                        shortName),
+                                                org.fuin.porelo.app.task.StartRequest.bringingBack(
+                                                        project, repository, shortName),
                                                 () ->
                                                         outcome.complete(
                                                                 new RestartReturns.Outcome(
@@ -174,7 +172,7 @@ final class RestartPasses {
 
     /** What one start came to when it ended, read from what it answered. */
     private RestartReturns.Outcome answered(
-            final Map<String, Object> parameters, final Runnable begun) {
+            final org.fuin.porelo.app.task.StartRequest request, final Runnable begun) {
         final List<Map<String, Object>> sent = new ArrayList<>();
         final VarlinkServer.Replies replies =
                 new VarlinkServer.Replies() {
@@ -203,7 +201,7 @@ final class RestartPasses {
                     }
                 };
         try {
-            start.call(parameters, replies, begun);
+            start.call(request, replies, begun);
         } catch (VarlinkException ex) {
             final String error = String.valueOf(ex.getErrorName());
             if (error.endsWith(".VaultLocked")) {

@@ -90,8 +90,8 @@ final class TypedMethods {
     }
 
     /**
-     * A registered method that reads its call as a record, which a guard may also hand a record
-     * already read.
+     * A method registered as its record: it reads the call and hands the record to its handler, and
+     * a guard that settles a call itself hands the handler a record of its own making.
      *
      * @param <R> The request record.
      * @param type The method and its record.
@@ -118,35 +118,27 @@ final class TypedMethods {
          * @throws IOException If a reply cannot be sent.
          * @throws ClassCastException For a request of another record.
          */
-        void callRead(
-                final Caller caller, final Record request, final VarlinkServer.Replies replies)
+        void handle(final Caller caller, final Record request, final VarlinkServer.Replies replies)
                 throws IOException {
             handler.call(caller, type.type().cast(request), replies);
         }
     }
 
     /**
-     * Hands a method a request already read, as a guard that changed one of its fields does: the
-     * handler gets the record, never a map read again.
+     * Returns the handler a method was registered with as its record.
      *
-     * @param method The method as it was registered.
-     * @param caller Who makes the call.
-     * @param request The request.
-     * @param replies Where to send replies.
-     * @throws IOException If a reply cannot be sent.
-     * @throws IllegalStateException For a method not registered as a request record.
+     * @param <R> The request record.
+     * @param method The method as registered.
+     * @param type The method and its record.
+     * @return Its handler, which takes a record made elsewhere.
+     * @throws IllegalStateException When the method was not registered as that record.
      */
-    static void callRead(
-            final VarlinkServer.Method method,
-            final Caller caller,
-            final Record request,
-            final VarlinkServer.Replies replies)
-            throws IOException {
-        if (!(method instanceof Typed<?> typed)) {
-            throw new IllegalStateException(
-                    "the method is not registered as its request record, so it cannot be handed one");
+    static <R extends Record> Handler<R> handler(
+            final VarlinkServer.Method method, final RequestType<R> type) {
+        if (!(method instanceof Typed<?> typed) || !typed.type().equals(type)) {
+            throw new IllegalStateException(type.method() + " is not registered as its record");
         }
-        typed.callRead(caller, request, replies);
+        return (caller, request, replies) -> typed.handle(caller, request, replies);
     }
 
     /**

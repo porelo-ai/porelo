@@ -1,0 +1,88 @@
+package org.fuin.porelo.app.task;
+
+import java.util.Map;
+import org.fuin.porelo.app.base.BadRequest;
+import org.fuin.porelo.core.project.Parameters;
+import org.fuin.porelo.gate.review.TaskParts;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What a {@code Start} and a {@code CanStart} both ask, read alike: the task, its place and its
+ * parts, so the check and the start name and refuse them the same way.
+ */
+public sealed interface StartAsks permits StartRequest, CanStartRequest {
+
+    /**
+     * Returns the task the call names.
+     *
+     * @return Its name, "" when the call named none or sent no string.
+     */
+    String named();
+
+    /**
+     * Returns the project the call names.
+     *
+     * @return Its name, "" when the call named none or sent no string.
+     */
+    String projectNamed();
+
+    /**
+     * Returns the repository the call names.
+     *
+     * @return Its key or full name, "" when the call named none or sent no string.
+     */
+    String repositoryNamed();
+
+    /**
+     * Returns whether the task reads every repository of its project.
+     *
+     * @return Whether the call sent {@code allRepositories} true.
+     */
+    boolean everyRepository();
+
+    /**
+     * Returns the parts the call names.
+     *
+     * @return Each member named or absent, with its choice of workspace.
+     * @throws BadRequest Naming {@code role}, {@code reads} or {@code writeAs}, which the contract
+     *     no longer has, or a member of the wrong shape.
+     */
+    TaskParts.Asked parts();
+
+    /**
+     * Returns the place the call names.
+     *
+     * @return It, or {@code null} when the call named none.
+     * @throws BadRequest Naming {@code place} for one of another shape.
+     */
+    @Nullable StartPlace placeAsked();
+
+    /**
+     * Returns whether the call names credentials.
+     *
+     * @return Whether it sent a map of at least one.
+     */
+    boolean carriesCredentials();
+
+    /**
+     * Returns the clearance the call asks for.
+     *
+     * @return It, or {@code null} when it sent none or no string.
+     */
+    @Nullable String clearanceAsked();
+
+    /**
+     * Returns the values the call hands in, as the project reads them.
+     *
+     * @return Each value with its origin; empty when the call names none.
+     * @throws BadRequest Naming {@code parameters} for a value whose values are not all strings.
+     */
+    Map<String, Parameters.Given> values();
+
+    /**
+     * Returns the branch the call names.
+     *
+     * @return It, or {@code null} when it sent none, an empty one or no string.
+     */
+    @Nullable String branchAsked();
+}

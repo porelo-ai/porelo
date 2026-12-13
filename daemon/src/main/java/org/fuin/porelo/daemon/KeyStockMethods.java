@@ -1,9 +1,7 @@
 package org.fuin.porelo.daemon;
 
 import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,19 +30,20 @@ final class KeyStockMethods {
      */
     static void register(final VarlinkServer server, final PoreloContext context) {
         final KeyStock stock = KeyStock.of(context);
-        server.method(
-                "KeyStock",
+        TypedMethods.register(
+                server,
+                TaskRequests.KEY_STOCK,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
+                (caller, request, replies) ->
                         replies.last(
                                 refusing(
                                         () -> {
                                             final KeyStock.Wants wants =
                                                     stock.keyStock(
-                                                            text(parameters, "project"),
-                                                            text(parameters, "purpose"),
-                                                            count(parameters),
-                                                            until(parameters));
+                                                            request.project(),
+                                                            request.purpose(),
+                                                            (int) request.count(),
+                                                            request.validUntil());
                                             final List<Map<String, Object>> wanted =
                                                     wants.wanted().stream()
                                                             .map(KeyStockMethods::row)
@@ -57,35 +56,36 @@ final class KeyStockMethods {
                                                     "certifiers",
                                                     wants.certifiers());
                                         })));
-        server.method(
-                "CertifyStock",
+        TypedMethods.register(
+                server,
+                TaskRequests.CERTIFY_STOCK,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
+                (caller, request, replies) ->
                         replies.last(
                                 refusing(
                                         () ->
                                                 Map.of(
                                                         "left",
                                                         stock.certify(
-                                                                text(parameters, "project"),
-                                                                text(parameters, "purpose"),
-                                                                certificates(parameters))))));
-        server.method(
-                "EndStock",
+                                                                request.project(),
+                                                                request.purpose(),
+                                                                request.certificates())))));
+        TypedMethods.register(
+                server,
+                TaskRequests.END_STOCK,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
+                (caller, request, replies) ->
                         replies.last(
                                 refusing(
                                         () -> {
-                                            stock.end(
-                                                    text(parameters, "project"),
-                                                    text(parameters, "purpose"));
+                                            stock.end(request.project(), request.purpose());
                                             return Map.of();
                                         })));
-        server.method(
-                "StockLeft",
+        TypedMethods.register(
+                server,
+                TaskRequests.STOCK_LEFT,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
+                (caller, request, replies) ->
                         replies.last(
                                 refusing(
                                         () ->
@@ -93,8 +93,8 @@ final class KeyStockMethods {
                                                         "left",
                                                         stock
                                                                 .left(
-                                                                        text(parameters, "project"),
-                                                                        text(parameters, "purpose"))
+                                                                        request.project(),
+                                                                        request.purpose())
                                                                 .stream()
                                                                 .map(
                                                                         each ->
@@ -134,35 +134,5 @@ final class KeyStockMethods {
                     INTERFACE + ".StockCertificateRefused",
                     Map.of("name", ex.name(), "reason", ex.reason()));
         }
-    }
-
-    private static int count(final Map<String, Object> parameters) {
-        if (parameters.get("count") instanceof Number number
-                && number.doubleValue() == number.longValue()
-                && number.longValue() >= Integer.MIN_VALUE
-                && number.longValue() <= Integer.MAX_VALUE) {
-            return number.intValue();
-        }
-        throw new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", "count"));
-    }
-
-    private static Instant until(final Map<String, Object> parameters) {
-        try {
-            return KeyStock.until(text(parameters, "until"));
-        } catch (KeyStock.BadParameter ex) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "until"));
-        }
-    }
-
-    private static List<String> certificates(final Map<String, Object> parameters) {
-        if (parameters.get("certificates") instanceof List<?> given
-                && given.size() <= KeyStock.COUNT_MOST
-                && given.stream().allMatch(String.class::isInstance)) {
-            return given.stream().map(String.class::cast).toList();
-        }
-        throw new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", "certificates"));
     }
 }

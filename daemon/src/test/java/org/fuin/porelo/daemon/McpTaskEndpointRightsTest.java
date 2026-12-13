@@ -23,7 +23,6 @@ import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -134,7 +133,7 @@ class McpTaskEndpointRightsTest {
         return start;
     }
 
-    private static final VarlinkServer.Method NEVER =
+    private static final TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> NEVER =
             (caller, parameters, replies) -> {
                 throw new AssertionError("a child was started");
             };
@@ -302,19 +301,19 @@ class McpTaskEndpointRightsTest {
         at(context, new RunPlace(lead(), null, "lead"));
         final Map<String, Object> asked = start();
         asked.put("rights", List.of("report"));
-        final List<Map<String, Object>> started = new java.util.ArrayList<>();
+        final List<org.fuin.porelo.app.task.StartRequest> started = new java.util.ArrayList<>();
 
         sockets.start(
                 Callers.task(LEAD),
                 STARTS,
                 asked,
                 null,
-                (caller, parameters, replies) -> started.add(Map.copyOf(parameters)));
+                (caller, request, replies) -> started.add(request));
 
         assertThat(started).hasSize(1);
-        assertThat(started.getFirst())
+        assertThat(started.getFirst().rights())
                 .as("its rights go on to the start as named")
-                .containsEntry("rights", List.of("report"));
+                .containsExactly(Right.REPORT);
     }
 
     @Test

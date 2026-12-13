@@ -218,7 +218,7 @@ class RunPlacesTest {
     @Test
     void aTaskAtItsOwnPushInAnotherRepositoryIsTakenNamedByIt() {
         assertThat(
-                        RunPlaces.taken(
+                        StartCalls.taken(
                                         context,
                                         Map.of("place", push("web", "fix")),
                                         projectFile,
@@ -455,7 +455,7 @@ class RunPlacesTest {
 
     /** Takes the own pull request of the task {@code fix}, naming {@code repository} or none. */
     private StartParts ownTaken(final @org.jspecify.annotations.Nullable String repository) {
-        return RunPlaces.taken(
+        return StartCalls.taken(
                 context,
                 Map.of("place", OWN),
                 projectFile,
@@ -855,7 +855,7 @@ class RunPlacesTest {
                 .containsEntry("rule", "foreignWorkNamesNoRights");
 
         asked.put("place", push(null, "fix"));
-        TaskStartMethods.canStartAt(context, asked, projectFile);
+        StartCalls.canStartAt(context, asked, projectFile);
     }
 
     @Test
@@ -863,10 +863,10 @@ class RunPlacesTest {
         final Map<String, Object> asked = new HashMap<>();
         asked.put("project", "demo");
         asked.put("repository", "web");
-        final String named = TaskRequestMapper.request(asked, context, Callers.PERSON).task();
+        final String named = StartCalls.request(asked, context, Callers.PERSON).task();
 
         asked.put("place", push("web", named));
-        TaskStartMethods.canStartAt(context, asked, projectFile);
+        StartCalls.canStartAt(context, asked, projectFile);
 
         asked.put("place", push("web", "shell"));
         assertThat(canStartRefused(asked).getParameters())
@@ -883,15 +883,14 @@ class RunPlacesTest {
             asked.put("repository", names[0]);
             asked.put("place", push(names[1], "fix"));
 
-            TaskStartMethods.canStartAt(context, asked, projectFile);
+            StartCalls.canStartAt(context, asked, projectFile);
             assertThat(
-                            RunPlaces.taken(
+                            StartCalls.taken(
                                             context,
                                             asked,
                                             projectFile,
                                             "fix",
-                                            TaskRequestMapper.request(
-                                                            asked, context, Callers.PERSON)
+                                            StartCalls.request(asked, context, Callers.PERSON)
                                                     .repository())
                                     .place())
                     .as("the task on %s, its push named by %s", names[0], names[1])
@@ -963,7 +962,7 @@ class RunPlacesTest {
                 .isEqualTo("org.varlink.service.InvalidParameter");
 
         asked.put("place", push(null, "fix"));
-        TaskStartMethods.canStartAt(context, asked, projectFile);
+        StartCalls.canStartAt(context, asked, projectFile);
     }
 
     /** Says to the runtime that the task of this name runs. */
@@ -981,14 +980,14 @@ class RunPlacesTest {
     private VarlinkException canStartRefused(final Map<String, Object> parameters) {
         final VarlinkException refused =
                 catchThrowableOfType(
-                        () -> TaskStartMethods.canStartAt(context, parameters, projectFile),
+                        () -> StartCalls.canStartAt(context, parameters, projectFile),
                         VarlinkException.class);
         assertThat(refused).as("refused: %s", parameters).isNotNull();
         return refused;
     }
 
     private StartParts taken(final Map<String, Object> parameters) {
-        return RunPlaces.taken(context, parameters, projectFile, "fix", "demo");
+        return StartCalls.taken(context, parameters, projectFile, "fix", "demo");
     }
 
     /** Another task's pull request, with the one right a start there names. */
@@ -999,7 +998,7 @@ class RunPlacesTest {
     /** Taken for the task of the repository without an upstream: no pull request is its own. */
     private RunPlace takenAt(final Map<String, Object> parameters) {
         final RunPlace taken =
-                RunPlaces.taken(
+                StartCalls.taken(
                                 context,
                                 parameters,
                                 projectFile,
@@ -1015,7 +1014,7 @@ class RunPlacesTest {
     /** Taken for the task of the repository with an upstream, its own pull request found. */
     private RunPlace ownAt(final Map<String, Object> parameters) {
         final RunPlace taken =
-                RunPlaces.taken(
+                StartCalls.taken(
                                 context,
                                 parameters,
                                 projectFile,

@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.agents.ModelsRequest;
+import org.fuin.porelo.app.task.NoParameter;
 import org.fuin.porelo.daemon.ContractParameters.Parameter;
 import org.fuin.porelo.daemon.TypedMethods.RequestType;
 import org.jspecify.annotations.Nullable;
@@ -55,6 +56,7 @@ class DaemonRequestsContractTest {
      */
     static final Set<String> CONVERTED_PARTS =
             Set.of(
+                    "15-task.varlink",
                     "20-project.varlink",
                     "30-vault.varlink",
                     "40-agent.varlink",
@@ -76,6 +78,26 @@ class DaemonRequestsContractTest {
             assertThat(registered).as("every method of " + part).containsAll(methods);
         }
     }
+
+    private record SettledByPorelo(
+            String provider,
+            @Nullable String agent,
+            @Nullable Boolean fresh,
+            @NoParameter @Nullable String note) {}
+
+    @Test
+    void aComponentPoreloSetsIsNoParameterAndOnlyItIsLeftOut() {
+        assertThat(faults(planted("Models", SettledByPorelo.class), PoreloDaemon.description()))
+                .isEmpty();
+        assertThat(faults(planted("Models", ModelsNoted.class), PoreloDaemon.description()))
+                .containsExactly("Models: record field note is no parameter");
+    }
+
+    private record ModelsNoted(
+            String provider,
+            @Nullable String agent,
+            @Nullable Boolean fresh,
+            @Nullable String note) {}
 
     @Test
     void onlyAJavaKeywordWithOneUnderscoreStandsForTheContractFieldOfThatName() {
@@ -251,6 +273,9 @@ class DaemonRequestsContractTest {
             parameters.forEach(parameter -> byName.put(parameter.name(), parameter));
             final Set<String> fields = new TreeSet<>();
             for (final RecordComponent component : request.type().getRecordComponents()) {
+                if (component.isAnnotationPresent(NoParameter.class)) {
+                    continue;
+                }
                 final String field = contractName(component.getName());
                 fields.add(field);
                 final Parameter parameter = byName.get(field);

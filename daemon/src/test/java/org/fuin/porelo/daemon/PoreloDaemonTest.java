@@ -908,20 +908,20 @@ class PoreloDaemonTest {
                 sweep);
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
-        start.get()
+        TypedMethods.handler(start.get(), TaskRequests.START)
                 .call(
                         Callers.PERSON,
-                        Map.of(
-                                "project",
-                                PROJECT,
-                                "repository",
-                                "uc",
-                                "task",
-                                "uc-2",
-                                TaskRequestMapper.NAME_NOTE,
-                                new TaskRequestMapper.Own(
+                        org.fuin.porelo.app.task.StartRequest.from(
+                                        Map.of(
+                                                "project",
+                                                PROJECT,
+                                                "repository",
+                                                "uc",
+                                                "task",
+                                                "uc-2"))
+                                .withNameNote(
                                         "name uc is held by a start reserving it;"
-                                                + " this task is uc-2")),
+                                                + " this task is uc-2"),
                         new VarlinkServer.Replies() {
                             @Override
                             public void more(Map<String, Object> reply) {
