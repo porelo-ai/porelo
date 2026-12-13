@@ -5,11 +5,12 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.app.base.OpenSshFloor;
+import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.runtime.HookInstaller;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Refuses a machine below podman's or OpenSSH's floor, or one whose commit hooks are not set.
+ * Refuses a machine below podman's, OpenSSH's or pasta's floor, or with unset commit hooks.
  *
  * <p>A start that finds the hooks missing or out of date registers them with podman before it goes
  * on, and says so; that write is not undone when a later step refuses.
@@ -32,6 +33,13 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
          * @return What it answered.
          */
         OpenSshFloor.Found openSsh();
+
+        /**
+         * Asks the machine's pasta for the host loopback mapping option.
+         *
+         * @return What it answered.
+         */
+        PastaFloor.Found pasta();
 
         /**
          * Returns the installer of podman's commit hooks.
@@ -68,6 +76,9 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
         // whichever 'ssh-keygen -Y' fails first. One that cannot be read refuses nothing, and
         // doctor says so.
         if (ports.openSsh() instanceof OpenSshFloor.TooOld old) {
+            return refused(old.refusal());
+        }
+        if (ports.pasta() instanceof PastaFloor.TooOld old) {
             return refused(old.refusal());
         }
         if (!hooksReady(notices)) {

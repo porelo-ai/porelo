@@ -165,6 +165,15 @@ class TransportDescriptionTest {
                                     // the fence runs the machine's pasta, whose options differ by
                                     // version, and this test is about reading the answer.
                                     final java.util.List<String> arguments = command.arguments();
+                                    if (arguments.getLast().equals("--help")) {
+                                        // The fence's question about pasta's options is answered
+                                        // here, so the machine's pasta is never run.
+                                        return new org.fuin.porelo.core.process.CommandResult(
+                                                command,
+                                                0,
+                                                "Usage: pasta [OPTION]...\n  --map-host-loopback ADDR\n",
+                                                "");
+                                    }
                                     asked.add(arguments.get(0));
                                     return real.run(
                                             org.fuin.porelo.core.process.Command.of(

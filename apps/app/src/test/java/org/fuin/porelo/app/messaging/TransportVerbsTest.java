@@ -50,15 +50,15 @@ class TransportVerbsTest {
         verbs.run(Command.of("/transport", "poll"));
         verbs.run(Command.of("/transport", "send"), line -> {});
 
-        assertThat(script(runner.invocations().getFirst()))
+        assertThat(script(launches(runner).getFirst()))
                 .as("the first verb is fenced to its own answer")
                 .contains("ip daddr 192.0.2.10 accept")
                 .doesNotContain("192.0.2.20");
-        assertThat(script(runner.invocations().getLast()))
+        assertThat(script(launches(runner).getLast()))
                 .as("the next verb is fenced to the next answer")
                 .contains("ip daddr 192.0.2.20 accept")
                 .doesNotContain("192.0.2.10");
-        assertThat(runner.invocations())
+        assertThat(launches(runner))
                 .as("both launch paths retain the supplied loopback resolver configuration")
                 .allSatisfy(
                         command ->
@@ -115,7 +115,7 @@ class TransportVerbsTest {
         verbs.reaching(List.of("127.0.0.1:8008", "192.0.2.10"), false)
                 .run(Command.of("/transport", verb));
 
-        final Command command = runner.invocations().getFirst();
+        final Command command = launches(runner).getFirst();
         assertThat(command.program()).as("%s must enter pasta", verb).isEqualTo("/usr/bin/pasta");
         assertThat(command.arguments())
                 .as("the verb, the factors before it and its only saved loopback port survive")
@@ -336,7 +336,7 @@ class TransportVerbsTest {
 
         verbs.project(context, "room", "p", false).run(Command.of("/transport", "poll"));
 
-        final Command command = runner.invocations().getFirst();
+        final Command command = launches(runner).getFirst();
         assertThat(command.arguments())
                 .as("offline still maps its own saved homeserver port")
                 .containsSubsequence("-T", "8008");
@@ -362,7 +362,7 @@ class TransportVerbsTest {
                 .project(context, "room", "p", false)
                 .run(Command.of("/transport", "poll"));
 
-        assertThat(script(runner.invocations().getFirst()))
+        assertThat(script(launches(runner).getFirst()))
                 .as("unknown policy grants no external access")
                 .doesNotContain("192.0.2.10", "ip daddr", "ip6 daddr");
     }
@@ -383,7 +383,7 @@ class TransportVerbsTest {
         assertThat(context.paths().xdg().state().resolve("transport/room/p.json"))
                 .as("the conversation remains available for a retry")
                 .exists();
-        assertThat(runner.invocations()).as("nothing follows the failed description").hasSize(1);
+        assertThat(launches(runner)).as("nothing follows the failed description").hasSize(1);
     }
 
     @Test
@@ -574,6 +574,13 @@ class TransportVerbsTest {
         Files.writeString(
                 directory.resolve(project + ".json"),
                 Json.write(Map.of("conversation", "!room", "reaches", reaches)));
+    }
+
+    /** Help probes do not start a namespace or a transport. */
+    private static List<Command> launches(final FakeCommandRunner runner) {
+        return runner.invocations().stream()
+                .filter(command -> !command.arguments().equals(List.of("/usr/bin/pasta", "--help")))
+                .toList();
     }
 
     private static String script(final Command command) {

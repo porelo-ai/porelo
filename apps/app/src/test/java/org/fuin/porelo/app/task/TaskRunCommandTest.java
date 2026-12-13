@@ -11274,7 +11274,9 @@ public class TaskRunCommandTest {
                                         || line.contains("porelo-init-check")
                                         || line.equals("ssh -V")
                                         || line.startsWith("podman ps ")
-                                        || line.equals("git -C . rev-parse --show-toplevel"));
+                                        || line.equals("git -C . rev-parse --show-toplevel")
+                                        // Asking pasta which options it knows reads only.
+                                        || line.endsWith("pasta --help"));
     }
 
     @Test

@@ -15,6 +15,7 @@ import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.OpenSshFloor;
 import org.fuin.porelo.app.base.OwnRepository;
+import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProjectRegistry;
@@ -3000,9 +3001,7 @@ public final class TaskLaunch {
         return ended(outcome);
     }
 
-    /**
-     * Refuses a machine below podman's or OpenSSH's floor, or one whose commit hooks are not set.
-     */
+    /** Refuses a machine below podman's, OpenSSH's or pasta's floor, or with unset commit hooks. */
     private java.util.Optional<StartResult> refusedByMachine(final LaunchReporter reporter) {
         return ended(machineCheck().run(new Requested(request), reporter.notices()));
     }
@@ -3020,6 +3019,12 @@ public final class TaskLaunch {
                     @Override
                     public OpenSshFloor.Found openSsh() {
                         return OpenSshFloor.ask(context.runner());
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public PastaFloor.Found pasta() {
+                        return PastaFloor.ask(context.runner());
                     }
 
                     /** {@inheritDoc} */

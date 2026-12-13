@@ -1,0 +1,2 @@
+title: "Doctor reports pasta without --map-host-loopback as unsupported, and task and transport starts refuse it with the action to install the distribution's current passt package."
+type: changed

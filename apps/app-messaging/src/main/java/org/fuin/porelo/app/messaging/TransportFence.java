@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.fuin.porelo.app.base.HelperEnvironment;
+import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -154,6 +155,10 @@ final class TransportFence implements CommandRunner {
                                     + " the distribution",
                             ex));
         }
+        if (PastaFloor.ask(runner, () -> Path.of(arguments.getFirst()))
+                instanceof PastaFloor.TooOld old) {
+            throw new CommandException(verb, new Unfenced(old.refusal(), null));
+        }
         arguments.addAll(verb.arguments());
         final Command chosen = verb.inheritsEnvironment() ? HelperEnvironment.chosen(verb) : verb;
         final Command fenced =
@@ -218,7 +223,7 @@ final class TransportFence implements CommandRunner {
             this.reach = true;
         }
 
-        Unfenced(final String message, final Throwable cause) {
+        Unfenced(final String message, final @Nullable Throwable cause) {
             super(message, cause);
             this.reach = false;
         }

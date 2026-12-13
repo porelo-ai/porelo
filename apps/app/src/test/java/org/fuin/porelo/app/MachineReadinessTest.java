@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.Probe;
+import org.fuin.porelo.core.process.CommandResult;
 import org.junit.jupiter.api.Test;
 
 /** A readiness answer must use the same findings it returns. */
@@ -45,6 +46,70 @@ class MachineReadinessTest {
     }
 
     @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir;
+
+    private Probe pasta(final String help) {
+        final var context =
+                new PoreloContext(
+                        command -> new CommandResult(command, 0, "", help),
+                        new PoreloPaths(
+                                org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                dir.resolve("bin")),
+                        arguments -> 0);
+        return new MachineReadiness(context).pasta(() -> java.nio.file.Path.of("/usr/bin/pasta"));
+    }
+
+    @Test
+    void pastaIsReportedImmediatelyAfterTheRootlessNetwork() {
+        final var context =
+                new PoreloContext(
+                                command -> new CommandResult(command, 0, "", ""),
+                                new PoreloPaths(
+                                        org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                        dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+
+        assertThat(new MachineReadiness(context).probes())
+                .extracting(Probe::name)
+                .containsSequence("rootless network", "pasta");
+    }
+
+    @Test
+    void pastaWithTheOptionSaysItKnowsTheOption() {
+        final Probe probe =
+                pasta("Usage: pasta [OPTION]... [COMMAND] [ARG]...\n  --map-host-loopback ADDR\n");
+
+        assertThat(probe.name()).isEqualTo("pasta");
+        assertThat(probe.state()).isEqualTo(Probe.State.OK);
+        assertThat(probe.detail()).isEqualTo("pasta knows --map-host-loopback");
+    }
+
+    @Test
+    void pastaWithoutTheOptionIsMissingWithThePackageToInstall() {
+        final Probe probe =
+                pasta(
+                        "pasta: unrecognized option '--map-host-loopback'\n"
+                                + "Usage: pasta [OPTION]... [COMMAND] [ARG]...\n"
+                                + "  --config-net  Configure networking in namespace\n");
+
+        assertThat(probe.name()).isEqualTo("pasta");
+        assertThat(probe.state()).isEqualTo(Probe.State.MISSING);
+        assertThat(probe.detail())
+                .isEqualTo(
+                        "pasta lacks --map-host-loopback; install the distribution's current passt"
+                                + " package");
+        assertThat(probe.action()).isEqualTo("install the distribution's current passt package");
+    }
+
+    @Test
+    void unreadablePastaHelpIsUnknownAndSaysAStartIsNotRefused() {
+        final Probe probe = pasta("");
+
+        assertThat(probe.name()).isEqualTo("pasta");
+        assertThat(probe.state()).isEqualTo(Probe.State.UNKNOWN);
+        assertThat(probe.detail()).contains("could not read", "not refused");
+        assertThat(probe.action()).contains("pasta --help");
+    }
 
     @Test
     void aProjectWhoseFileDoesNotReadIsNamedWithItsErrorAndIsNoLeftover() throws Exception {

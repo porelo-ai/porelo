@@ -402,7 +402,11 @@ class TransportConversationsTest {
         assertThat(reply.err())
                 .as("the refusal identifies the transport and missing verb")
                 .contains("room", "part");
-        assertThat(runner.invocations().subList(before, runner.invocations().size()))
+        assertThat(
+                        runner.invocations().subList(before, runner.invocations().size()).stream()
+                                // The fence's question to pasta about its options reads only.
+                                .filter(command -> !command.arguments().getLast().equals("--help"))
+                                .toList())
                 .as("only describe may run to discover support")
                 .allSatisfy(
                         command ->

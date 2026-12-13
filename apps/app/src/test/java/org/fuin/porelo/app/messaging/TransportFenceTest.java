@@ -32,6 +32,59 @@ class TransportFenceTest {
 
     @TempDir Path dir;
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void pastaWithoutTheOptionRefusesBothLaunchPathsBeforeTheTransportRuns(
+            final boolean streaming) {
+        final FakeCommandRunner runner =
+                new FakeCommandRunner()
+                        .answering(
+                                "/usr/bin/pasta --help",
+                                "",
+                                "pasta: unrecognized option '--map-host-loopback'\n"
+                                        + "Usage: pasta [OPTION]... [COMMAND] [ARG]...\n"
+                                        + "  --config-net  Configure networking in namespace\n");
+        final TransportFence fenced = fence(runner, List.of(), false);
+        final Command verb = Command.of("/transport", "members");
+
+        assertThatThrownBy(
+                        () -> {
+                            if (streaming) fenced.run(verb, line -> {});
+                            else fenced.run(verb);
+                        })
+                .isInstanceOfSatisfying(
+                        CommandException.class,
+                        ex -> {
+                            assertThat(TransportFence.refusal(ex))
+                                    .isEqualTo(
+                                            "pasta lacks --map-host-loopback; install the"
+                                                    + " distribution's current passt package");
+                            assertThat(TransportFence.reachRefusal(ex)).isNull();
+                        });
+        assertThat(runner.invocations())
+                .singleElement()
+                .satisfies(
+                        command ->
+                                assertThat(command.arguments())
+                                        .containsExactly("/usr/bin/pasta", "--help"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Usage: pasta\n  --map-host-loopback ADDR\n", ""})
+    void supportedOrUnreadablePastaHelpAllowsTheFencedLaunch(final String help) {
+        final FakeCommandRunner runner =
+                new FakeCommandRunner().answering("/usr/bin/pasta --help", help);
+
+        fence(runner, List.of(), false).run(Command.of("/transport", "members"));
+
+        assertThat(runner.invocations()).hasSize(2);
+        assertThat(runner.invocations().getFirst().arguments())
+                .containsExactly("/usr/bin/pasta", "--help");
+        assertThat(runner.invocations().getLast().arguments())
+                .contains("--map-host-loopback", "none")
+                .endsWith("/transport", "members");
+    }
+
     @Test
     void aSavedNameAllowsExactlyItsResolvedAddresses() throws IOException {
         // Harm: resolving a declared name opens destinations beyond its own answers.
@@ -59,7 +112,7 @@ class TransportFenceTest {
         assertThat(asked)
                 .as("each distinct host is resolved once, without its port")
                 .containsExactly("server.example.org");
-        assertThat(accepts(runner.invocations().getFirst()))
+        assertThat(accepts(launches(runner).getFirst()))
                 .as(
                         "only answer addresses, bounded discovery, loopback and the exact DNS"
                                 + " endpoint pass")
@@ -116,11 +169,11 @@ class TransportFenceTest {
         fenced.run(Command.of("/transport", "poll"));
         fenced.run(Command.of("/transport", "send"), line -> {});
 
-        assertThat(scriptOf(runner.invocations().getFirst()))
+        assertThat(scriptOf(launches(runner).getFirst()))
                 .as("the first run permits its own answer only")
                 .contains("ip daddr 192.0.2.10 accept")
                 .doesNotContain("192.0.2.20");
-        assertThat(scriptOf(runner.invocations().getLast()))
+        assertThat(scriptOf(launches(runner).getLast()))
                 .as("the second run replaces the first run's allowance")
                 .contains("ip daddr 192.0.2.20 accept")
                 .doesNotContain("192.0.2.10");
@@ -142,7 +195,7 @@ class TransportFenceTest {
                         resolvConf("# resolver fixture\n  nameserver " + resolvers + " # DNS\n"))
                 .run(Command.of("/transport", "poll"));
 
-        final Command command = runner.invocations().getFirst();
+        final Command command = launches(runner).getFirst();
         assertThat(forwardedPorts(command))
                 .as("DNS is added once and none is never mixed with a specific port")
                 .containsExactly("8008", "53");
@@ -168,7 +221,7 @@ class TransportFenceTest {
                         resolvConf("nameserver 127.0.0.53\n"))
                 .run(Command.of("/transport", "poll"));
 
-        assertThat(forwardedPorts(runner.invocations().getFirst()))
+        assertThat(forwardedPorts(launches(runner).getFirst()))
                 .as("the saved and DNS forwarding requirements share one TCP mapping")
                 .containsExactly("53");
     }
@@ -192,7 +245,7 @@ class TransportFenceTest {
                                         + "nameserver 192.0.2.53\n"))
                 .run(Command.of("/transport", "poll"));
 
-        final Command command = runner.invocations().getFirst();
+        final Command command = launches(runner).getFirst();
         assertThat(forwardedPorts(command))
                 .as("external DNS adds no host port mapping, including in mixed configurations")
                 .containsExactly("8008");
@@ -226,7 +279,7 @@ class TransportFenceTest {
         fence(runner, List.of(), false, name -> new InetAddress[0], resolvConf(configuration))
                 .run(Command.of("/transport", "send"));
 
-        final Command command = runner.invocations().getFirst();
+        final Command command = launches(runner).getFirst();
         assertThat(command.arguments())
                 .as("no DNS is offered and none is read from the host")
                 .containsSubsequence("-D", "none", "--");
@@ -243,7 +296,7 @@ class TransportFenceTest {
 
         fence(runner, List.of("127.0.0.1:8008"), true).run(Command.of("/transport", "poll"));
 
-        final List<String> arguments = runner.invocations().getFirst().arguments();
+        final List<String> arguments = launches(runner).getFirst().arguments();
         assertThat(arguments.subList(0, arguments.indexOf("--")))
                 .as("pasta says only its errors, which still fail the start")
                 .contains("--quiet");
@@ -257,7 +310,7 @@ class TransportFenceTest {
         fence(runner, List.of("127.0.0.1:8008", "server.example.org"), true)
                 .run(Command.of("/transport", "poll"));
 
-        final Command command = runner.invocations().getFirst();
+        final Command command = launches(runner).getFirst();
         assertThat(forwardedPorts(command))
                 .as("only the saved homeserver is mapped")
                 .containsExactly("8008");
@@ -420,7 +473,7 @@ class TransportFenceTest {
 
         fence(runner, List.of("192.0.2.10:443", "[2001:db8::10]:8448"), false).run(verb);
 
-        final Command started = runner.invocations().getFirst();
+        final Command started = launches(runner).getFirst();
         assertThat(started.arguments())
                 .as("pasta creates the namespace and configures its network before the wrapper")
                 .startsWith(
@@ -483,7 +536,7 @@ class TransportFenceTest {
                         false)
                 .run(Command.of("/transport", "send"));
 
-        assertThat(forwardedPorts(runner.invocations().getFirst()))
+        assertThat(forwardedPorts(launches(runner).getFirst()))
                 .as("each saved loopback port is mapped once, with no automatic forwarding")
                 .containsExactly("8008", "8009");
     }
@@ -496,7 +549,7 @@ class TransportFenceTest {
         fence(runner, List.of("127.0.0.1:8008", "192.0.2.10:443", "server.example.org"), true)
                 .run(Command.of("/transport", "poll"));
 
-        final Command command = runner.invocations().getFirst();
+        final Command command = launches(runner).getFirst();
         assertThat(forwardedPorts(command))
                 .as("offline still needs the host's one homeserver listener")
                 .containsExactly("8008");
@@ -517,7 +570,7 @@ class TransportFenceTest {
         fence(runner, List.of("127.0.0.1", "[::1]", "localhost", "192.0.2.10:8008"), true)
                 .run(Command.of("/transport", "receipt"));
 
-        assertThat(forwardedPorts(runner.invocations().getFirst()))
+        assertThat(forwardedPorts(launches(runner).getFirst()))
                 .as("no explicit loopback port means no host mapping")
                 .containsExactly("none");
     }
@@ -538,7 +591,7 @@ class TransportFenceTest {
 
         fence(runner, List.of("192.0.2.1"), false).run(Command.of("/transport", "members"));
 
-        assertThat(runner.invocations().getFirst().arguments())
+        assertThat(launches(runner).getFirst().arguments())
                 .as("a declared address must keep its destination on the host side of pasta")
                 .containsSubsequence("--map-host-loopback", "none", "--map-guest-addr", "none");
     }
@@ -551,7 +604,7 @@ class TransportFenceTest {
         fence(runner, List.of("192.0.2.10", "2001:db8::10", "server.example.org"), true)
                 .run(Command.of("/transport", "members"));
 
-        assertThat(scriptOf(runner.invocations().getFirst()))
+        assertThat(scriptOf(launches(runner).getFirst()))
                 .as("offline rules have one accept, for namespace loopback alone")
                 .contains("policy drop;", "oifname \"lo\" accept")
                 .doesNotContain(
@@ -571,7 +624,7 @@ class TransportFenceTest {
 
         fence(runner, List.of("2001:db8::10"), false).run(Command.of("/transport", "members"));
 
-        final String script = scriptOf(runner.invocations().getFirst());
+        final String script = scriptOf(launches(runner).getFirst());
         assertThat(script.lines().map(String::strip).filter(line -> line.endsWith(" accept")))
                 .as("only loopback, the declared reach and bounded discovery traffic pass")
                 .containsExactly(
@@ -670,7 +723,7 @@ class TransportFenceTest {
                 fence(runner, List.of(), false).run(Command.of("/transport", "members"));
 
         assertThat(result.exitCode()).as("the namespace failure is returned").isEqualTo(1);
-        assertThat(runner.invocations()).as("only the fenced launch was attempted").hasSize(1);
+        assertThat(launches(runner)).as("only the fenced launch was attempted").hasSize(1);
     }
 
     @Test
@@ -682,7 +735,13 @@ class TransportFenceTest {
                 new CommandRunner() {
                     @Override
                     public CommandResult run(final Command command) {
-                        throw new AssertionError("the streaming overload must be retained");
+                        assertThat(command.arguments())
+                                .as("only the help probe uses the non-streaming overload")
+                                .containsExactly("/usr/bin/pasta", "--help");
+                        assertThat(command.input()).isNull();
+                        assertThat(command.binaryInput()).isNull();
+                        assertThat(command.environment()).doesNotContainKey("TRANSPORT_CREDENTIAL");
+                        return new CommandResult(command, 0, "  --map-host-loopback ADDR\n", "");
                     }
 
                     @Override
@@ -740,7 +799,7 @@ class TransportFenceTest {
 
         fence(runner, List.of(), false).run(given);
 
-        final Command wrapped = runner.invocations().getFirst();
+        final Command wrapped = launches(runner).getFirst();
         assertThat(wrapped.input())
                 .as("text input, including empty or absent text, is preserved")
                 .isEqualTo(input);
@@ -837,6 +896,13 @@ class TransportFenceTest {
 
     private Path resolvConf(final String configuration) throws IOException {
         return Files.writeString(dir.resolve("resolv.conf"), configuration);
+    }
+
+    /** Help probes do not start a namespace or a transport. */
+    private static List<Command> launches(final FakeCommandRunner runner) {
+        return runner.invocations().stream()
+                .filter(command -> !command.arguments().equals(List.of("/usr/bin/pasta", "--help")))
+                .toList();
     }
 
     private static List<String> accepts(final Command command) {

@@ -56,4 +56,32 @@ class DoctorReadinessTest {
         // something failed. Answering false here would report a fault nobody could act on.
         assertThat(MachineReadiness.ready(List.of())).isTrue();
     }
+
+    @Test
+    void pastaReadinessFollowsTheOptionFinding(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        for (final var reading :
+                java.util.Map.of(
+                                "Usage: pasta\n", false,
+                                "Usage: pasta\n  --map-host-loopback ADDR\n", true,
+                                "", true)
+                        .entrySet()) {
+            final var context =
+                    new org.fuin.porelo.app.base.PoreloContext(
+                            command ->
+                                    new org.fuin.porelo.core.process.CommandResult(
+                                            command, 0, reading.getKey(), ""),
+                            new org.fuin.porelo.app.base.PoreloPaths(
+                                    org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                    dir.resolve("bin")),
+                            arguments -> 0);
+            final Probe pasta =
+                    new MachineReadiness(context)
+                            .pasta(() -> java.nio.file.Path.of("/usr/bin/pasta"));
+
+            assertThat(MachineReadiness.ready(List.of(pasta)))
+                    .as("readable help without the option refuses; supported or unreadable allows")
+                    .isEqualTo(reading.getValue());
+        }
+    }
 }

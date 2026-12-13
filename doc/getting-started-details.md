@@ -25,6 +25,7 @@ on your local network. Porelo refuses to start a task rather than run with less,
 `porelo doctor` says so. **Ubuntu 24.04 LTS cannot provide it**: it ships 4.9.3, and a stable
 release never changes a package's major version. Ubuntu 25.10 and 26.04, Debian 13,
 Fedora 43 and 44, and RHEL 10 ship podman 5.
+`pasta` must also support `--map-host-loopback`, provided by the distribution's current `passt` package.
 
 ### Supported distributions
 

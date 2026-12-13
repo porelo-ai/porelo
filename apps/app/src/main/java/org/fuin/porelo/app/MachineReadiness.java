@@ -4,6 +4,7 @@ import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.HelperEnvironment;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.OpenSshFloor;
+import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloVersion;
 import org.fuin.porelo.app.base.Probe;
@@ -1057,6 +1058,23 @@ public final class MachineReadiness {
     }
 
     /**
+     * Reports whether pasta lists the host loopback option every task and transport needs.
+     *
+     * @param program Supplies the checked distribution program path.
+     * @return Missing for an absent option, unknown for unreadable help.
+     */
+    Probe pasta(final java.util.function.Supplier<java.nio.file.Path> program) {
+        final String name = PastaFloor.NAME;
+        return switch (PastaFloor.ask(context.runner(), program)) {
+            case PastaFloor.Enough enough -> Probe.ok(name, enough.detail());
+            case PastaFloor.TooOld old -> Probe.missing(name, old.refusal(), PastaFloor.INSTALL);
+            case PastaFloor.Unread unread ->
+                    Probe.unknown(
+                            name, unread.sentence(), "run 'pasta --help' to see what it says here");
+        };
+    }
+
+    /**
      * Reports the systemd version, and whether Porelo will run on it.
      *
      * <p>Below the floor every scope a task starts fails, so this is missing; one that cannot be
@@ -1353,6 +1371,7 @@ public final class MachineReadiness {
         finished.accept(podmanVersion());
         finished.accept(hookRegistration());
         finished.accept(rootlessNetwork());
+        finished.accept(pasta(() -> org.fuin.porelo.wire.SystemProgram.find(PastaFloor.NAME)));
         required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.BLOCK, finished);
         finished.accept(
                 binary(

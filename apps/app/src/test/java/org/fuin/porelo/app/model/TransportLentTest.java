@@ -273,7 +273,9 @@ class TransportLentTest {
 
     private List<String> verbsRun() {
         return fake.lines().stream()
+                // The fence first asks pasta which options it knows; that reads, and runs no verb.
                 .filter(line -> !line.contains(" describe") && !line.contains(" settings"))
+                .filter(line -> !line.endsWith("pasta --help"))
                 .toList();
     }
 

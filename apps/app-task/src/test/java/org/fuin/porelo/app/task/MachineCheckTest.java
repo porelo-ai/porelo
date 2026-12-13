@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.app.base.OpenSshFloor;
+import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.runtime.HookInstaller;
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +17,8 @@ class MachineCheckTest {
     private Optional<String> podman = Optional.empty();
 
     private OpenSshFloor.Found openSsh = new OpenSshFloor.Enough("10.2p1");
+
+    private PastaFloor.Found pasta = new PastaFloor.Enough("pasta knows --map-host-loopback");
 
     private final Hooks hooks = new Hooks();
 
@@ -70,6 +73,11 @@ class MachineCheckTest {
                             @Override
                             public OpenSshFloor.Found openSsh() {
                                 return openSsh;
+                            }
+
+                            @Override
+                            public PastaFloor.Found pasta() {
+                                return pasta;
                             }
 
                             @Override
@@ -134,6 +142,29 @@ class MachineCheckTest {
     @Test
     void anOpenSshThatCannotBeReadRefusesNothing() {
         openSsh = new OpenSshFloor.Unread("no ssh");
+
+        assertThat(check(new RecordedNotices())).isInstanceOf(StepOutcome.GoOn.class);
+    }
+
+    @Test
+    void pastaWithoutTheOptionRefusesWithItsSentenceBeforeHooksAreWritten() {
+        final PastaFloor.TooOld old =
+                new PastaFloor.TooOld(
+                        "pasta lacks --map-host-loopback; install the distribution's current passt"
+                                + " package");
+        pasta = old;
+        hooks.first = HookInstaller.Registration.MISSING;
+
+        final StartResult.Refused refused = refusal(check(new RecordedNotices()));
+
+        assertThat(refused.reason()).isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);
+        assertThat(refused.detail()).containsExactly(old.refusal());
+        assertThat(hooks.installed).isFalse();
+    }
+
+    @Test
+    void pastaWhoseHelpCannotBeReadRefusesNothing() {
+        pasta = new PastaFloor.Unread("no help");
 
         assertThat(check(new RecordedNotices())).isInstanceOf(StepOutcome.GoOn.class);
     }
@@ -204,6 +235,11 @@ class MachineCheckTest {
                             @Override
                             public OpenSshFloor.Found openSsh() {
                                 return new OpenSshFloor.Enough("10.2p1");
+                            }
+
+                            @Override
+                            public PastaFloor.Found pasta() {
+                                return pasta;
                             }
 
                             @Override
