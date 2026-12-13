@@ -1,2 +1,2 @@
-title: A failed acceptance scenario prints the recent logs of the account's task run directories, so a helper that did not come up shows its own reason in the run's output
+title: A failed acceptance scenario prints the recent logs of the account's task run directories, porelod's journal since the scenario began and each task's porelo-mcp as it stands, and a call to a task's own endpoint that gets no answer prints at once porelod's threads, porelo-mcp's threads and the sockets on its path, so a helper that did not come up or a call that hung names its own place in the run's output; every secret the scenario knows is shown by its name only
 type: changed

@@ -270,7 +270,7 @@ public final class TaskPartsSteps {
      */
     @Then("the own endpoint of the task {string} offers {string} and not {string}")
     public void offers(String task, String offered, String lacking) throws IOException {
-        final Ssh.Output output = world.run(endpointCommand(container(task)), listRequest());
+        final Ssh.Output output = endpoint(container(task), listRequest());
         world.output(output);
         final List<String> tools = tools(answer(output.out()));
         assertThat(tools)
@@ -293,14 +293,40 @@ public final class TaskPartsSteps {
     public void calls(String task, String method, String arguments) throws IOException {
         final String container = container(task);
         final Ssh.Output output =
-                world.run(
-                        endpointCommand(container),
-                        callRequest(method, withContainer(arguments, container)));
+                endpoint(container, callRequest(method, withContainer(arguments, container)));
         world.output(output);
         final @Nullable String child = startedChild(method, output.out());
         if (child != null) {
             tasks.started(child, child);
         }
+    }
+
+    /**
+     * Sends one request to a task's own endpoint from inside its container; when no answer came,
+     * takes at once what the path from the task's gateway to porelo-mcp and porelod shows, before
+     * the scenario fails and its tasks are removed.
+     *
+     * @param container The calling task's container.
+     * @param request The request.
+     * @return What the call printed, its HTTP status last.
+     * @throws IOException If the machine cannot be reached.
+     */
+    private Ssh.Output endpoint(final String container, final String request) throws IOException {
+        final Ssh.Output output = world.run(endpointCommand(container), request);
+        if (EndpointHang.unanswered(output.out())) {
+            try {
+                System.out.println(
+                        world.redact(
+                                world.machine()
+                                        .run(EndpointHang.command(container))
+                                        .all()
+                                        .strip()));
+            } catch (final IOException | RuntimeException ex) {
+                System.out.println(
+                        world.redact("the endpoint's path could not be read: " + ex.getMessage()));
+            }
+        }
+        return output;
     }
 
     /**
