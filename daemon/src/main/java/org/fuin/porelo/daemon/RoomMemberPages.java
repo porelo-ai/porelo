@@ -1,7 +1,5 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -98,9 +96,7 @@ final class RoomMemberPages {
         final int limit = VarlinkConnection.MAX_MESSAGE;
         final Reading kept = readings.get(reading);
         if (kept == null || !kept.project().equals(project)) {
-            throw new VarlinkException(
-                    INTERFACE + ".RoomMembersReadingGone",
-                    Map.of("project", project, "reading", reading));
+            throw MessagingRefusals.readingGone(project, reading);
         }
         if (from < 0 || from >= kept.members().size()) {
             throw MessagePages.invalid("from");

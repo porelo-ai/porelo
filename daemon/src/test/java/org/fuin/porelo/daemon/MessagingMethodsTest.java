@@ -10,7 +10,11 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.messaging.AdmitMachineRequest;
 import org.fuin.porelo.app.messaging.Conversations;
+import org.fuin.porelo.app.messaging.DismissMachineRequest;
+import org.fuin.porelo.app.messaging.RemoveMessageMemberRequest;
+import org.fuin.porelo.app.messaging.SetUpMessagesRequest;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -54,7 +58,7 @@ class MessagingMethodsTest {
                         : org.fuin.porelo.wire.Json.write(Map.of(answer, user, "why", why)));
         final Map<String, Object> reply =
                 MessagingMethods.removeMessageMember(
-                        context, Map.of("project", "p", "person", "alice"));
+                        context, new RemoveMessageMemberRequest("p", "alice"));
 
         assertThat(reply)
                 .as("the wire carries the complete removal outcome")
@@ -314,7 +318,7 @@ class MessagingMethodsTest {
         assertThatThrownBy(
                         () ->
                                 MessagingMethods.removeMessageMember(
-                                        context, Map.of("project", "p", "person", "missing")))
+                                        context, new RemoveMessageMemberRequest("p", "missing")))
                 .as("an unlisted person is NoSuchMember")
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -340,7 +344,7 @@ class MessagingMethodsTest {
         assertThatThrownBy(
                         () ->
                                 MessagingMethods.removeMessageMember(
-                                        context, Map.of("project", "p", "person", "alice")))
+                                        context, new RemoveMessageMemberRequest("p", "alice")))
                 .as("the transport refusal crosses the wire")
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -380,7 +384,7 @@ class MessagingMethodsTest {
                 "{\"admission\":{\"room\":\"!r\"},\"secrets\":{\"registration_token\":\"t-12345678\"}}");
 
         final Map<String, Object> admitted =
-                MessagingMethods.admitMachine(context, Map.of("project", "p", "machine", "host2"));
+                MessagingMethods.admitMachine(context, new AdmitMachineRequest("p", "host2"));
 
         assertThat(admitted.get("admission"))
                 .as("what the other machine sets, holding no secret")
@@ -391,7 +395,7 @@ class MessagingMethodsTest {
         assertThatThrownBy(
                         () ->
                                 MessagingMethods.dismissMachine(
-                                        context, Map.of("project", "p", "machine", "--help")))
+                                        context, new DismissMachineRequest("p", "--help")))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex ->
@@ -465,7 +469,7 @@ class MessagingMethodsTest {
                         () ->
                                 MessagingMethods.setUpMessages(
                                         context,
-                                        Map.of("project", "demo"),
+                                        new SetUpMessagesRequest("demo"),
                                         projects,
                                         (machine, project) -> took.add(project)))
                 .as("the fake takes nothing, so the project is still not here")
@@ -493,7 +497,7 @@ class MessagingMethodsTest {
                         () ->
                                 MessagingMethods.setUpMessages(
                                         context,
-                                        Map.of("project", "demo"),
+                                        new SetUpMessagesRequest("demo"),
                                         projects,
                                         (machine, project) -> took.add(project)))
                 .isInstanceOf(VarlinkException.class);
@@ -513,7 +517,7 @@ class MessagingMethodsTest {
                         () ->
                                 MessagingMethods.setUpMessages(
                                         context,
-                                        Map.of("project", "demo"),
+                                        new SetUpMessagesRequest("demo"),
                                         projects,
                                         (machine, project) -> took.add(project)))
                 .isInstanceOf(VarlinkException.class)

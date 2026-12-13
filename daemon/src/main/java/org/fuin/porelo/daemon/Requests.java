@@ -23,7 +23,8 @@ final class Requests {
                             TaskRequests.ALL,
                             ProjectRequests.ALL,
                             GateRequests.ALL,
-                            EgressRequests.ALL)
+                            EgressRequests.ALL,
+                            MessagingRequests.ALL)
                     .flatMap(List::stream)
                     .toList();
 

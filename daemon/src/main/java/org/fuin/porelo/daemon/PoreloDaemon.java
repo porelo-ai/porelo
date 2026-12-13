@@ -835,22 +835,6 @@ public final class PoreloDaemon {
     /** How often the talk stream looks for new record lines. */
     static final java.time.Duration TALK_INTERVAL = java.time.Duration.ofSeconds(2);
 
-    static org.fuin.porelo.app.base.Mailbox mailboxOf(
-            PoreloContext context, Map<String, Object> parameters) {
-        final String task = text(parameters, "task");
-        if (!org.fuin.porelo.runtime.ContainerName.isTask(task)) {
-            // '' and '..' resolved to directories that exist; a name that is no task's is answered
-            // as one.
-            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
-        }
-        final org.fuin.porelo.app.base.Mailbox mailbox =
-                new org.fuin.porelo.app.base.Mailbox(context.paths().messaging().mailbox(task));
-        if (!mailbox.exists()) {
-            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
-        }
-        return mailbox;
-    }
-
     /**
      * Sends whatever the launch prints as it prints it.
      *

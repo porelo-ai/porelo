@@ -62,6 +62,7 @@ class DaemonRequestsContractTest {
                     "30-vault.varlink",
                     "35-gate.varlink",
                     "40-agent.varlink",
+                    "45-messaging.varlink",
                     "50-machine.varlink",
                     "55-events.varlink");
 

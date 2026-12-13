@@ -25,12 +25,16 @@ class RoomMembersTest {
     private final FakeCommandRunner runner = new FakeCommandRunner();
     private final RoomMemberPages pages = new RoomMemberPages(java.time.Instant::now);
 
+    /** A call of RoomMembers for project p. */
+    private static final org.fuin.porelo.app.messaging.RoomMembersRequest P =
+            new org.fuin.porelo.app.messaging.RoomMembersRequest("p");
+
     @Test
     void theDaemonAdapterReturnsTheJudgedRoomAndMembers() throws Exception {
         // A locally remembered join list cannot show helpers or current invitations.
         final PoreloContext context = context();
 
-        assertThat(MessagingMethods.roomMembers(context, pages, Map.of("project", "p")))
+        assertThat(MessagingMethods.roomMembers(context, pages, P))
                 .as("the live answer is projected into the reply")
                 .isEqualTo(
                         Map.of(
@@ -79,7 +83,7 @@ class RoomMembersTest {
         final PoreloContext context = context();
         runner.answering(" members ", "{\"room\":\"!p\",\"members\":[]}");
 
-        assertThat(MessagingMethods.roomMembers(context, pages, Map.of("project", "p")))
+        assertThat(MessagingMethods.roomMembers(context, pages, P))
                 .as("the empty room retains its identity")
                 .isEqualTo(Map.of("room", "!p", "members", List.of()));
     }
@@ -91,8 +95,7 @@ class RoomMembersTest {
         final PoreloContext context = context();
         runner.failing(" members ", code, "cannot read room");
 
-        assertThatThrownBy(
-                        () -> MessagingMethods.roomMembers(context, pages, Map.of("project", "p")))
+        assertThatThrownBy(() -> MessagingMethods.roomMembers(context, pages, P))
                 .as("the transport's failure crosses the boundary")
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -116,8 +119,7 @@ class RoomMembersTest {
         final PoreloContext context = context();
         runner.answering(" members ", "not-json");
 
-        assertThatThrownBy(
-                        () -> MessagingMethods.roomMembers(context, pages, Map.of("project", "p")))
+        assertThatThrownBy(() -> MessagingMethods.roomMembers(context, pages, P))
                 .as("the malformed answer is refused")
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -151,9 +153,7 @@ class RoomMembersTest {
                                         PoreloDaemon.INTERFACE + ".RoomMembers",
                                         Map.of("project", "p")))
                         .as("the registered method returns the same snapshot as its adapter")
-                        .isEqualTo(
-                                MessagingMethods.roomMembers(
-                                        context, pages, Map.of("project", "p")));
+                        .isEqualTo(MessagingMethods.roomMembers(context, pages, P));
             } finally {
                 server.close();
                 serving.join(java.time.Duration.ofSeconds(5));
@@ -274,8 +274,7 @@ class RoomMembersTest {
     }
 
     private void error(PoreloContext context, String name) {
-        assertThatThrownBy(
-                        () -> MessagingMethods.roomMembers(context, pages, Map.of("project", "p")))
+        assertThatThrownBy(() -> MessagingMethods.roomMembers(context, pages, P))
                 .as("the named failure is " + name)
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
