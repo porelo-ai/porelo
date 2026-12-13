@@ -1,0 +1,174 @@
+package org.fuin.porelo.daemon;
+
+import java.io.IOException;
+import java.util.Map;
+import java.util.function.Function;
+import org.fuin.porelo.app.base.BadRequest;
+import org.fuin.porelo.wire.varlink.Allowed;
+import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Registers a daemon method that reads its call as a request record: the record's reading runs
+ * first, and the handler gets the record, never the call's map.
+ *
+ * <p>A request the record cannot read ({@link BadRequest}) is answered with {@code
+ * org.varlink.service.InvalidParameter} naming the field, before the handler runs.
+ */
+final class TypedMethods {
+
+    /** The error a request that cannot be read is answered with. */
+    static final String INVALID_PARAMETER = "org.varlink.service.InvalidParameter";
+
+    private TypedMethods() {}
+
+    /**
+     * Handles one call, given its request already read.
+     *
+     * @param <R> The request record.
+     */
+    @FunctionalInterface
+    interface Handler<R extends Record> {
+
+        /**
+         * Runs the method.
+         *
+         * @param caller Who makes the call, as the server established it.
+         * @param request The call's fields, read.
+         * @param replies Where to send replies.
+         * @throws IOException If a reply cannot be sent.
+         */
+        void call(Caller caller, R request, VarlinkServer.Replies replies) throws IOException;
+    }
+
+    /**
+     * A contract method and the record its call is read as.
+     *
+     * @param <R> The request record.
+     * @param method The method's name in the contract.
+     * @param type The record.
+     * @param reader The record's reading, the only code that reads a field by name.
+     */
+    record RequestType<R extends Record>(
+            String method, Class<R> type, Function<Map<String, Object>, R> reader) {}
+
+    /**
+     * Registers a method that reads its call as the type's record.
+     *
+     * @param <R> The request record.
+     * @param server Where.
+     * @param type The method and its record.
+     * @param allowed Which callers it answers.
+     * @param handler What it does with the record.
+     */
+    static <R extends Record> void register(
+            final VarlinkServer server,
+            final RequestType<R> type,
+            final Allowed allowed,
+            final Handler<R> handler) {
+        server.method(
+                type.method(),
+                allowed,
+                (caller, parameters, replies) ->
+                        handler.call(caller, read(type, parameters), replies));
+    }
+
+    /**
+     * Handles one call whose malformed field is judged only after the method's own first checks.
+     *
+     * @param <R> The request record.
+     */
+    @FunctionalInterface
+    interface DeferringHandler<R extends Record> {
+
+        /**
+         * Runs the method.
+         *
+         * @param caller Who makes the call, as the server established it.
+         * @param request The call's fields, read leniently.
+         * @param malformed The call's first malformed field, raised where the method judges it.
+         * @param replies Where to send replies.
+         * @throws IOException If a reply cannot be sent.
+         */
+        void call(Caller caller, R request, Malformed malformed, VarlinkServer.Replies replies)
+                throws IOException;
+    }
+
+    /**
+     * The first malformed field of a call, or none, held until the method judges its fields.
+     *
+     * @param bad The field, or {@code null} when every field could be read.
+     */
+    record Malformed(@Nullable BadRequest bad) {
+
+        /**
+         * Refuses the call when one of its fields is malformed, as the method does at this point.
+         *
+         * @throws VarlinkException {@code InvalidParameter} naming the field.
+         */
+        void raise() {
+            if (bad != null) {
+                throw invalid(bad);
+            }
+        }
+    }
+
+    /**
+     * Registers a method that answers some refusals of its own before it judges a malformed field:
+     * the record reads every field leniently, and the record's own check names the first malformed
+     * one, which the handler raises at the point where the method judges its fields.
+     *
+     * @param <R> The request record.
+     * @param server Where.
+     * @param type The method and its record, whose reader never refuses.
+     * @param malformed The record's check, naming the first malformed field or {@code null}.
+     * @param allowed Which callers it answers.
+     * @param handler What it does with the record.
+     */
+    static <R extends Record> void registerDeferring(
+            final VarlinkServer server,
+            final RequestType<R> type,
+            final Function<Map<String, Object>, @Nullable BadRequest> malformed,
+            final Allowed allowed,
+            final DeferringHandler<R> handler) {
+        server.method(
+                type.method(),
+                allowed,
+                (caller, parameters, replies) ->
+                        handler.call(
+                                caller,
+                                read(type, parameters),
+                                new Malformed(malformed.apply(parameters)),
+                                replies));
+    }
+
+    /**
+     * Reads a call as the type's record.
+     *
+     * @param <R> The request record.
+     * @param type The method and its record.
+     * @param parameters What the call carried.
+     * @return The record.
+     * @throws VarlinkException {@code InvalidParameter} naming the field the record cannot read.
+     */
+    static <R extends Record> R read(
+            final RequestType<R> type, final Map<String, Object> parameters) {
+        try {
+            return type.reader().apply(parameters);
+        } catch (final BadRequest ex) {
+            throw invalid(ex);
+        }
+    }
+
+    /**
+     * The answer to a request that cannot be read.
+     *
+     * @param bad What could not be read.
+     * @return {@code InvalidParameter} naming the field.
+     */
+    static VarlinkException invalid(final BadRequest bad) {
+        return new VarlinkException(INVALID_PARAMETER, Map.of("parameter", bad.field()));
+    }
+}

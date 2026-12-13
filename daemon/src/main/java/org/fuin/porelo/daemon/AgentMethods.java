@@ -1,9 +1,6 @@
 package org.fuin.porelo.daemon;
 
 import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-import static org.fuin.porelo.daemon.VarlinkParameters.credentials;
-import static org.fuin.porelo.daemon.VarlinkParameters.flag;
-import static org.fuin.porelo.daemon.VarlinkParameters.text;
 import static org.fuin.porelo.daemon.WireRows.provider;
 
 import java.nio.file.Path;
@@ -55,10 +52,11 @@ final class AgentMethods {
             KnownAgents known) {
 
         // The same rows 'porelo providers' prints, from the same class.
-        server.method(
-                "Providers",
+        TypedMethods.register(
+                server,
+                AgentRequests.PROVIDERS,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
+                (caller, request, replies) ->
                         replies.last(
                                 org.fuin.porelo.app.agents.ProviderInventory.list(context)
                                         .asMap()));
@@ -67,59 +65,64 @@ final class AgentMethods {
         final org.fuin.porelo.app.agents.ModelLists models =
                 new org.fuin.porelo.app.agents.ModelLists(context.limits());
 
-        server.method(
-                "Models",
+        TypedMethods.register(
+                server,
+                AgentRequests.MODELS,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        replies.last(models(context, models, parameters, caller)));
+                (caller, request, replies) ->
+                        replies.last(models(context, models, request, caller)));
 
-        server.method(
-                "Agents",
+        TypedMethods.register(
+                server,
+                AgentRequests.AGENTS,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleAgents(context, known, parameters, replies));
+                (caller, request, replies) -> handleAgents(context, known, replies));
 
         // One per agent on the machine, kept for the daemon's life so a wait after a sign-in
         // ended hears how it ended.
-        server.method(
-                "AgentSignIns",
+        TypedMethods.register(
+                server,
+                AgentRequests.AGENT_SIGN_INS,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleAgentSignIns(context, known, signIns, parameters, replies));
+                (caller, request, replies) -> handleAgentSignIns(context, known, signIns, replies));
 
-        server.method(
-                "AgentSignInStart",
+        TypedMethods.register(
+                server,
+                AgentRequests.AGENT_SIGN_IN_START,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleAgentSignInStart(context, signIns, parameters, replies));
+                (caller, request, replies) ->
+                        handleAgentSignInStart(context, signIns, request, replies));
 
-        server.method(
-                "AgentSignInWait",
+        TypedMethods.register(
+                server,
+                AgentRequests.AGENT_SIGN_IN_WAIT,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
+                (caller, request, replies) -> {
                     final org.fuin.porelo.app.vault.AgentSignInRuns.Ended ended =
-                            signIns.await(text(parameters, "agent"));
+                            signIns.await(request.agent());
                     replies.last(Map.of("stored", ended.stored(), "reason", ended.reason()));
                 });
 
         // The first start's own question, so a window sees what a start would make of a checkout.
         final org.fuin.porelo.app.task.FirstStart firstStart = TaskStartMethods.firstStart(context);
 
-        server.method(
-                "Ecosystems",
+        TypedMethods.register(
+                server,
+                AgentRequests.ECOSYSTEMS,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleEcosystems(firstStart, parameters, replies));
+                (caller, request, replies) -> handleEcosystems(firstStart, request, replies));
 
-        server.method(
-                "Installable",
+        TypedMethods.register(
+                server,
+                AgentRequests.INSTALLABLE,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleInstallable(context, parameters, replies));
+                (caller, request, replies) -> handleInstallable(context, replies));
     }
 
     /** Answers {@code Agents}. */
     private static void handleAgents(
             PoreloContext context,
             KnownAgents known,
-            java.util.Map<String, Object> parameters,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -180,7 +183,6 @@ final class AgentMethods {
             PoreloContext context,
             KnownAgents known,
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
-            java.util.Map<String, Object> parameters,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -210,14 +212,14 @@ final class AgentMethods {
     private static void handleAgentSignInStart(
             PoreloContext context,
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.agents.AgentSignInStartRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String agent = text(parameters, "agent");
+        final String agent = request.agent();
         try {
             final org.fuin.porelo.app.vault.AgentSignInRuns.Started started =
-                    signIns.start(agent, flag(parameters, "force"), flag(parameters, "remote"));
+                    signIns.start(agent, request.forced(), request.fromElsewhere());
             replies.last(
                     Map.of(
                             "container",
@@ -251,15 +253,15 @@ final class AgentMethods {
     /** Answers {@code Ecosystems}. */
     private static void handleEcosystems(
             org.fuin.porelo.app.task.FirstStart firstStart,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.agents.EcosystemsRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         try {
             final Path checkout =
-                    parameters.get("checkout") == null
+                    request.checkout() == null
                             ? null
-                            : TaskStartMethods.checkout(parameters);
+                            : TaskStartMethods.checkout(request.checkout());
             replies.last(firstStart.ecosystems(checkout).asMap());
         } catch (org.fuin.porelo.app.task.FirstStart.Refused ex) {
             throw TaskStartMethods.firstStartRefused(ex);
@@ -275,9 +277,7 @@ final class AgentMethods {
 
     /** Answers {@code Installable}. */
     private static void handleInstallable(
-            PoreloContext context,
-            java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            PoreloContext context, org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // Asked of this machine's own package source, never of a list kept here: every
@@ -311,20 +311,20 @@ final class AgentMethods {
      *
      * @param context The machine.
      * @param models The daemon's one keeper of lists.
-     * @param parameters The call's.
+     * @param request The call's.
      * @param caller Who asks: a task's fresh ask takes what was kept.
      * @return The reply.
      */
     static Map<String, Object> models(
             final PoreloContext context,
             final org.fuin.porelo.app.agents.ModelLists models,
-            final Map<String, Object> parameters,
+            final org.fuin.porelo.app.agents.ModelsRequest request,
             final org.fuin.porelo.wire.varlink.Caller caller) {
         return models(
                 context.providers(),
                 context::readableCredentials,
                 models,
-                parameters,
+                request,
                 caller,
                 name -> {
                     try (var installed = context.agents()) {
@@ -339,7 +339,7 @@ final class AgentMethods {
      * @param providers The providers this machine declares, by name.
      * @param credentials What the vault holds, read only when a provider is asked.
      * @param models The daemon's one keeper of lists.
-     * @param parameters The call's.
+     * @param request The call's.
      * @param caller Who asks: a task's fresh ask takes what was kept.
      * @return The reply.
      */
@@ -349,9 +349,9 @@ final class AgentMethods {
                             java.util.Optional<Map<String, org.fuin.porelo.vault.VaultEntry>>>
                     credentials,
             final org.fuin.porelo.app.agents.ModelLists models,
-            final Map<String, Object> parameters,
+            final org.fuin.porelo.app.agents.ModelsRequest request,
             final org.fuin.porelo.wire.varlink.Caller caller) {
-        return models(providers, credentials, models, parameters, caller, name -> null);
+        return models(providers, credentials, models, request, caller, name -> null);
     }
 
     /** Answers with the installed agent definitions supplied by the caller. */
@@ -361,23 +361,22 @@ final class AgentMethods {
                             java.util.Optional<Map<String, org.fuin.porelo.vault.VaultEntry>>>
                     credentials,
             final ModelLists models,
-            final Map<String, Object> parameters,
+            final org.fuin.porelo.app.agents.ModelsRequest request,
             final org.fuin.porelo.wire.varlink.Caller caller,
             final java.util.function.Function<String, @Nullable AgentDefinition> agents) {
-        final Object requested = parameters.get("agent");
+        final String requested = request.agent();
         final AgentModels declared;
         if (requested == null) {
             declared = AgentModels.NONE;
         } else {
-            final AgentDefinition agent =
-                    requested instanceof String name ? agents.apply(name) : null;
+            final AgentDefinition agent = agents.apply(requested);
             if (agent == null) {
                 throw new org.fuin.porelo.wire.varlink.VarlinkException(
                         "org.varlink.service.InvalidParameter", Map.of("parameter", "agent"));
             }
             declared = agent.models();
         }
-        final String name = text(parameters, "provider");
+        final String name = request.provider();
         final org.fuin.porelo.agent.api.ProviderDefinition provider = providers.get(name);
         // An agent's menu cannot make an undeclared provider usable.
         if (provider == null) {
@@ -391,7 +390,7 @@ final class AgentMethods {
         try {
             // A task's agent takes what was kept: its fresh asks would spend the person's key.
             final boolean fresh =
-                    flag(parameters, "fresh")
+                    request.freshAsked()
                             && !(caller instanceof org.fuin.porelo.wire.varlink.Caller.Task);
             final ModelLists.Listing listing = models.list(provider, credentials, fresh);
             return "none".equals(listing.from()) && !fallback.isEmpty()

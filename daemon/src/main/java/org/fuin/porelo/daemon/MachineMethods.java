@@ -1,7 +1,6 @@
 package org.fuin.porelo.daemon;
 
 import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-import static org.fuin.porelo.daemon.VarlinkParameters.flag;
 
 import java.io.IOException;
 import java.util.Map;
@@ -37,10 +36,11 @@ final class MachineMethods {
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control) {
-        server.method(
-                "Doctor",
+        TypedMethods.register(
+                server,
+                MachineRequests.DOCTOR,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
+                (caller, request, replies) -> {
                     // The same probes the CLI prints, through the same object, so a machine cannot
                     // be called ready here and unready there.
                     final var result = new org.fuin.porelo.app.MachineReadiness(context).assess();
@@ -67,10 +67,11 @@ final class MachineMethods {
                                     result.ready()));
                 });
 
-        server.method(
-                "Node",
+        TypedMethods.register(
+                server,
+                MachineRequests.NODE,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
+                (caller, request, replies) -> {
                     // Minted on first ask and kept. A client cannot work this out: a hostname has
                     // many spellings and a forwarded socket looks nothing like your own tunnel to
                     // the same place, so the same node can sit twice in a list of machines and
@@ -82,10 +83,11 @@ final class MachineMethods {
                                             context.paths().nodeIdFile(), context.limits())));
                 });
 
-        server.method(
-                "Process",
+        TypedMethods.register(
+                server,
+                MachineRequests.PROCESS,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
+                (caller, request, replies) -> {
                     // Asked of the daemon: it is not dumpable, so /proc/<pid>/exe is root's to
                     // read, while a process always reads its own.
                     replies.last(
@@ -96,10 +98,11 @@ final class MachineMethods {
                                     executable()));
                 });
 
-        server.method(
-                "Limits",
+        TypedMethods.register(
+                server,
+                MachineRequests.LIMITS,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> {
+                (caller, request, replies) -> {
                     final org.fuin.porelo.wire.LimitFactors limits = context.limits();
                     replies.last(
                             Map.of(
@@ -110,10 +113,11 @@ final class MachineMethods {
                                     "retries", limits.retries().doubleValue()));
                 });
 
-        server.method(
-                "AccountSettings",
+        TypedMethods.register(
+                server,
+                MachineRequests.ACCOUNT_SETTINGS,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> {
+                (caller, request, replies) -> {
                     final org.fuin.porelo.app.base.AccountConfig account = context.account();
                     replies.last(
                             Map.of(
@@ -135,13 +139,14 @@ final class MachineMethods {
      * @param context The machine.
      */
     private static void registerTighten(final VarlinkServer server, final PoreloContext context) {
-        server.method(
-                "Tighten",
+        TypedMethods.register(
+                server,
+                MachineRequests.TIGHTEN,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
+                (caller, request, replies) -> {
                     final Tightening.Outcome outcome;
                     try {
-                        outcome = Tightening.of(context.paths().xdg(), flag(parameters, "dryRun"));
+                        outcome = Tightening.of(context.paths().xdg(), request.dryRun());
                     } catch (final IOException ex) {
                         throw new VarlinkException(
                                 INTERFACE + ".Failed",

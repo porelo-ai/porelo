@@ -68,7 +68,14 @@ class CallerScanTest {
     private static final String DAEMON = "daemon" + MAIN + "org/fuin/porelo/daemon/";
 
     private static final Pattern REGISTRATION =
-            Pattern.compile("(\\w+)\\s*\\.\\s*(?:method|methodEndingWithItsCaller)\\s*\\(");
+            Pattern.compile(
+                    "(\\w+)\\s*\\.\\s*(?:method|methodEndingWithItsCaller)\\s*\\("
+                            + "|(TypedMethods)\\s*\\.\\s*(?:register|registerDeferring|registerEndingWithItsCaller)\\s*\\(");
+
+    /**
+     * The daemon's typed registration, which hands each typed method's callers on to the server.
+     */
+    private static final String TYPED = "TypedMethods.java";
 
     /**
      * The callers a registration names: the whole argument just before its handler, the second of
@@ -234,6 +241,27 @@ class CallerScanTest {
     }
 
     @Test
+    void aTypedRegistrationIsScannedAndTheTypedHelperItselfIsNot(@TempDir final Path root) {
+        plant(
+                root,
+                DAEMON + "PlantedMethods.java",
+                "class PlantedMethods { static void register(Server server) {"
+                        + " TypedMethods.register(server, X.PEEK, open, (c, q, r) -> r.last());"
+                        + " TypedMethods.registerDeferring(server, X.OWNED, X::bad, Allowed.OWNER,"
+                        + " (c, q, m, r) -> r.last());"
+                        + " TypedMethods.registerEndingWithItsCaller(server, X.ENDED, (c, q, r) -> r.last());"
+                        + " } }\n");
+        plant(
+                root,
+                DAEMON + "TypedMethods.java",
+                "class TypedMethods { static void register(Server server, Allowed allowed) {"
+                        + " server.method(\"x\", allowed, (c, p, r) -> r.last()); } }\n");
+
+        assertThat(registrations(root, true)).containsExactly(Map.entry("PlantedMethods.java", 2));
+        assertThat(registrations(root, false)).containsExactly(Map.entry("PlantedMethods.java", 3));
+    }
+
+    @Test
     void anAllowedThatIsNotTheRegistrationsOwnArgumentNamesNoCallers(@TempDir final Path root) {
         // Named inside the handler, it says nothing about who may call.
         plant(
@@ -295,8 +323,10 @@ class CallerScanTest {
             final String code = JavaSource.withoutComments(source(file));
             final Matcher call = REGISTRATION.matcher(code);
             while (call.find()) {
-                // An override handing a registration on is no registration of its own.
-                if ("super".equals(call.group(1))) {
+                // An override, or the typed registration, handing a registration on is no
+                // registration of its own: the callers are named where it is called.
+                if ("super".equals(call.group(1))
+                        || TYPED.equals(file.getFileName().toString()) && call.group(2) == null) {
                     continue;
                 }
                 final List<String> arguments = arguments(code, call.end());

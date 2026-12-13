@@ -140,9 +140,10 @@ final class McpMethods {
     }
 
     static void register(final VarlinkServer server) {
-        server.method(
-                "McpMethods",
+        TypedMethods.register(
+                server,
+                MachineRequests.MCP_METHODS,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> replies.last(answer()));
+                (caller, request, replies) -> replies.last(answer()));
     }
 }

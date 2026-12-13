@@ -23,10 +23,7 @@ final class VarlinkParameters {
      * @return The values, never {@code null}.
      */
     static List<String> strings(Map<String, Object> parameters, String name) {
-        if (!(parameters.get(name) instanceof List<?> values)) {
-            return List.of();
-        }
-        return values.stream().map(String::valueOf).toList();
+        return org.fuin.porelo.app.base.RequestFields.strings(parameters, name);
     }
 
     static Map<String, String> credentials(Map<String, Object> parameters) {
@@ -192,13 +189,11 @@ final class VarlinkParameters {
      */
     static @org.jspecify.annotations.Nullable String empty(
             Map<String, Object> parameters, String name) {
-        final String value = text(parameters, name);
-        return value.isEmpty() ? null : value;
+        return org.fuin.porelo.app.base.RequestFields.empty(parameters, name);
     }
 
     static String text(Map<String, Object> parameters, String name) {
-        final Object value = parameters.get(name);
-        return value instanceof String string ? string : "";
+        return org.fuin.porelo.app.base.RequestFields.text(parameters, name);
     }
 
     /**
@@ -214,12 +209,11 @@ final class VarlinkParameters {
      * @throws VarlinkException {@code InvalidParameter} for a value that starts with a dash.
      */
     static String address(Map<String, Object> parameters, String name) {
-        final String value = text(parameters, name);
-        if (value.startsWith("-")) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", name));
+        try {
+            return org.fuin.porelo.app.base.RequestFields.address(parameters, name);
+        } catch (final org.fuin.porelo.app.base.BadRequest ex) {
+            throw TypedMethods.invalid(ex);
         }
-        return value;
     }
 
     /**
@@ -241,10 +235,10 @@ final class VarlinkParameters {
      */
     @org.jspecify.annotations.Nullable
     static String absent(Map<String, Object> parameters, String name) {
-        return parameters.get(name) instanceof String string && !string.isBlank() ? string : null;
+        return org.fuin.porelo.app.base.RequestFields.absent(parameters, name);
     }
 
     static boolean flag(Map<String, Object> parameters, String name) {
-        return Boolean.TRUE.equals(parameters.get(name));
+        return org.fuin.porelo.app.base.RequestFields.flag(parameters, name);
     }
 }

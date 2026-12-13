@@ -15,6 +15,7 @@ import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.agent.api.ProviderDefinitionReader;
 import org.fuin.porelo.app.agents.ModelLists;
+import org.fuin.porelo.app.agents.ModelsRequest;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -53,7 +54,7 @@ class ModelsMethodTest {
                                 AgentMethods.models(
                                         context(),
                                         new ModelLists(LimitFactors.DEFAULT),
-                                        Map.of("provider", "nowhere"),
+                                        ModelsRequest.from(Map.of("provider", "nowhere")),
                                         Callers.PERSON))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -132,10 +133,15 @@ class ModelsMethodTest {
                                                 "listing",
                                                 new org.fuin.porelo.vault.VaultEntry(
                                                         "key", "api-key")));
-        final Map<String, Object> fresh = Map.of("provider", "listing", "fresh", true);
+        final ModelsRequest fresh =
+                ModelsRequest.from(Map.of("provider", "listing", "fresh", true));
 
         AgentMethods.models(
-                providers, credentials, models, Map.of("provider", "listing"), Callers.PERSON);
+                providers,
+                credentials,
+                models,
+                ModelsRequest.from(Map.of("provider", "listing")),
+                Callers.PERSON);
         clock.now = clock.now.plus(java.time.Duration.ofMinutes(5));
         AgentMethods.models(providers, credentials, models, fresh, Callers.task("porelo-uc-lead"));
 
@@ -211,7 +217,7 @@ class ModelsMethodTest {
                 Map.of(provider.name(), provider),
                 credentials,
                 lists,
-                Map.of("provider", provider.name(), "agent", "example"),
+                ModelsRequest.from(Map.of("provider", provider.name(), "agent", "example")),
                 Callers.PERSON,
                 name -> agent("large"));
     }
@@ -335,7 +341,8 @@ class ModelsMethodTest {
                                                     "An unknown agent cannot read credentials");
                                         },
                                         noAsk(),
-                                        Map.of("provider", "listing", "agent", "absent"),
+                                        ModelsRequest.from(
+                                                Map.of("provider", "listing", "agent", "absent")),
                                         Callers.PERSON,
                                         name -> null))
                 .as("a misspelled agent must not silently choose provider models")
@@ -358,7 +365,8 @@ class ModelsMethodTest {
                                 AgentMethods.models(
                                         context(),
                                         noAsk(),
-                                        Map.of("provider", "listing", "agent", "absent"),
+                                        ModelsRequest.from(
+                                                Map.of("provider", "listing", "agent", "absent")),
                                         Callers.PERSON))
                 .as("the machine path resolves the supplied agent too")
                 .isInstanceOfSatisfying(
@@ -377,7 +385,8 @@ class ModelsMethodTest {
                                         Map.of(),
                                         stored(),
                                         noAsk(),
-                                        Map.of("provider", "listing", "agent", "example"),
+                                        ModelsRequest.from(
+                                                Map.of("provider", "listing", "agent", "example")),
                                         Callers.PERSON,
                                         name -> agent("large")))
                 .as("an undeclared provider is still refused")
@@ -398,7 +407,7 @@ class ModelsMethodTest {
                                     throw new AssertionError("No listing needs no vault");
                                 },
                                 noAsk(),
-                                Map.of("provider", "listing"),
+                                ModelsRequest.from(Map.of("provider", "listing")),
                                 Callers.PERSON))
                 .as("the agent parameter remains optional")
                 .containsEntry("from", "none")
@@ -423,7 +432,7 @@ class ModelsMethodTest {
                         providers,
                         stored(),
                         lists,
-                        Map.of("provider", "listing", "agent", "first"),
+                        ModelsRequest.from(Map.of("provider", "listing", "agent", "first")),
                         Callers.PERSON,
                         name -> agent(name));
         final var second =
@@ -431,7 +440,7 @@ class ModelsMethodTest {
                         providers,
                         stored(),
                         lists,
-                        Map.of("provider", "listing", "agent", "second"),
+                        ModelsRequest.from(Map.of("provider", "listing", "agent", "second")),
                         Callers.PERSON,
                         name -> agent(name));
         assertThat(first.get("models"))

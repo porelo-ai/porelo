@@ -30,14 +30,15 @@ final class EventMethods {
             final PoreloContext context,
             final org.fuin.porelo.app.model.TaskInventory inventory,
             final org.fuin.porelo.app.task.TaskControl control) {
-        server.method(
-                "Events",
+        TypedMethods.register(
+                server,
+                EventRequests.EVENTS,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> {
-                    final String since = VarlinkParameters.text(parameters, "since");
+                (caller, request, replies) -> {
+                    final String since = request.since();
                     final Instant from;
                     try {
-                        from = since.isEmpty() ? null : Instant.parse(since);
+                        from = since == null ? null : Instant.parse(since);
                     } catch (DateTimeParseException ex) {
                         throw new VarlinkException(
                                 PoreloDaemon.INTERFACE + ".Failed",
@@ -53,10 +54,11 @@ final class EventMethods {
                     }
                     replies.last(Map.of("events", events));
                 });
-        server.method(
-                "VerifyEvents",
+        TypedMethods.register(
+                server,
+                EventRequests.VERIFY_EVENTS,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
+                (caller, request, replies) -> {
                     final EventLog.Verification found;
                     try {
                         found = EventLog.of(context).verify();

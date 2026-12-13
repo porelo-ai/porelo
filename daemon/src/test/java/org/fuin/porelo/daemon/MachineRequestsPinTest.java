@@ -1,0 +1,176 @@
+package org.fuin.porelo.daemon;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * What the machine's methods answer for each shape of call a client can send, over the socket: a
+ * change to how a method reads its parameters keeps every one of these answers.
+ *
+ * <p>The harm guarded: a Tighten that a client meant as a dry run changing modes, or one meant as a
+ * run changing none, and a method that refuses a call it answered before.
+ */
+class MachineRequestsPinTest {
+
+    @TempDir Path dir;
+
+    private PoreloContext context() {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        return new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        args -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+    }
+
+    private interface Calls {
+        void with(VarlinkClient client) throws Exception;
+    }
+
+    private void serving(final Calls calls) throws Exception {
+        try (VarlinkServer server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
+            Thread.ofVirtual().start(server);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                calls.with(client);
+            }
+        }
+    }
+
+    private static Map<String, Object> call(
+            final VarlinkClient client, final String method, final Map<String, Object> parameters) {
+        return client.call(PoreloDaemon.INTERFACE + "." + method, parameters);
+    }
+
+    /** A file under the data root whose mode others can read, which Tighten takes away. */
+    private Path loose() throws Exception {
+        final Path registry = dir.resolve("data/porelo/projects/one");
+        Files.createDirectories(registry.getParent());
+        Files.writeString(registry, "x");
+        Files.setPosixFilePermissions(registry, PosixFilePermissions.fromString("rw-rw-r--"));
+        return registry;
+    }
+
+    private static Map<String, Object> change(final Path file) {
+        return Map.of("path", file.toString(), "from", "rw-rw-r--", "to", "rw-------");
+    }
+
+    @Test
+    void tightenWithDryRunGivenAsTextIsAnsweredAsARealRun() throws Exception {
+        final Path file = loose();
+        serving(
+                client -> {
+                    final Map<String, Object> reply =
+                            call(client, "Tighten", Map.of("dryRun", "true"));
+
+                    assertThat(reply.get("changes"))
+                            .as("the change is named as made")
+                            .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                            .contains(change(file));
+                    assertThat(reply).containsEntry("left", List.of());
+                    assertThat(Files.getPosixFilePermissions(file))
+                            .as("dryRun \"true\" is no boolean, so the run changed the mode")
+                            .containsExactlyInAnyOrder(
+                                    PosixFilePermission.OWNER_READ,
+                                    PosixFilePermission.OWNER_WRITE);
+                });
+    }
+
+    @Test
+    void tightenWithoutDryRunIsAnsweredAsARealRun() throws Exception {
+        final Path file = loose();
+        serving(
+                client -> {
+                    final Map<String, Object> reply = call(client, "Tighten", Map.of());
+
+                    assertThat(reply.get("changes"))
+                            .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                            .contains(change(file));
+                    assertThat(Files.getPosixFilePermissions(file))
+                            .as("a call without dryRun changes the mode")
+                            .containsExactlyInAnyOrder(
+                                    PosixFilePermission.OWNER_READ,
+                                    PosixFilePermission.OWNER_WRITE);
+                });
+    }
+
+    @Test
+    void tightenWithAnUnknownFieldBesideDryRunTrueChangesNothing() throws Exception {
+        final Path file = loose();
+        serving(
+                client -> {
+                    final Map<String, Object> reply =
+                            call(client, "Tighten", Map.of("dryRun", true, "unknown", "x"));
+
+                    assertThat(reply.get("changes"))
+                            .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                            .contains(change(file));
+                    assertThat(Files.getPosixFilePermissions(file))
+                            .as("still a dry run")
+                            .contains(PosixFilePermission.OTHERS_READ);
+                });
+    }
+
+    @Test
+    void theMethodsWithoutParametersAnswerAnUnknownFieldAsWithoutIt() throws Exception {
+        serving(
+                client -> {
+                    for (final String method :
+                            List.of("Node", "Limits", "AccountSettings", "McpMethods")) {
+                        assertThat(call(client, method, Map.of("unknown", "x")))
+                                .as("%s with a field it does not take", method)
+                                .isEqualTo(call(client, method, Map.of()));
+                    }
+                    final Map<String, Object> process = call(client, "Process", Map.of());
+                    assertThat(call(client, "Process", Map.of("unknown", 7)))
+                            .as("Process with a field it does not take")
+                            .isEqualTo(process);
+                    assertThat(((Number) process.get("pid")).longValue())
+                            .isEqualTo(ProcessHandle.current().pid());
+                });
+    }
+
+    @Test
+    void doctorAnswersAnUnknownFieldAsWithoutIt() throws Exception {
+        serving(
+                client -> {
+                    final Map<String, Object> plain = call(client, "Doctor", Map.of());
+                    final Map<String, Object> extra =
+                            call(client, "Doctor", Map.of("unknown", true));
+
+                    // The probes' details may hold measured values; their names and the verdict
+                    // are what a call decides.
+                    assertThat(extra).containsOnlyKeys("probes", "ready");
+                    assertThat(extra.get("ready")).isEqualTo(plain.get("ready"));
+                    assertThat(names(extra)).isNotEmpty().isEqualTo(names(plain));
+                });
+    }
+
+    private static List<Object> names(final Map<String, Object> doctor) {
+        return ((List<?>) doctor.get("probes"))
+                .stream().<Object>map(probe -> ((Map<?, ?>) probe).get("name")).toList();
+    }
+}
