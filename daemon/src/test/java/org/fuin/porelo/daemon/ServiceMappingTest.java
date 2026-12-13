@@ -171,7 +171,10 @@ class ServiceMappingTest {
                 refused(
                         () -> {
                             try {
-                                ProjectMethods.removeProject(context(), Map.of("name", "default"));
+                                ProjectMethods.removeProject(
+                                        context(),
+                                        org.fuin.porelo.app.project.RemoveProjectRequest.from(
+                                                Map.of("name", "default")));
                             } catch (IOException io) {
                                 throw new UncheckedIOException(io);
                             }

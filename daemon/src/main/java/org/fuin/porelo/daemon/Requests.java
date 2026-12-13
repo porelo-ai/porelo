@@ -20,7 +20,8 @@ final class Requests {
                             MachineRequests.ALL,
                             EventRequests.ALL,
                             VaultRequests.ALL,
-                            TaskRequests.ALL)
+                            TaskRequests.ALL,
+                            ProjectRequests.ALL)
                     .flatMap(List::stream)
                     .toList();
 

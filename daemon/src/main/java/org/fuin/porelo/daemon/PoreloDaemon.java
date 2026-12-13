@@ -601,7 +601,18 @@ public final class PoreloDaemon {
      * @return The project file.
      */
     static Path projectFile(Map<String, Object> parameters, PoreloContext context) {
-        final String name = text(parameters, "project");
+        return projectFile(text(parameters, "project"), context);
+    }
+
+    /**
+     * Returns the project file of the project a request names, refusing a request that names none.
+     *
+     * @param name The project's name, as the request read it; "" when it named none.
+     * @param context The machine.
+     * @return The project file.
+     * @see #projectFile(Map, PoreloContext)
+     */
+    static Path projectFile(String name, PoreloContext context) {
         if (name.isEmpty()) {
             throw new VarlinkException(INTERFACE + ".ProjectRequired", Map.of());
         }

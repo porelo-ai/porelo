@@ -759,6 +759,77 @@ class McpTaskSocketsTest {
                 .contains("Start");
     }
 
+    // Harm: an agent clears or removes the person's projects, restores or deletes a backup, trusts
+    // a host key or changes 'default' through its own socket, even where its file names the method.
+    @Test
+    void aTaskIsRefusedEveryProjectMethodButTheFourItMayRead() throws IOException {
+        final Set<String> forTasks =
+                Set.of("Projects", "WatchProjects", "ProjectFileSchema", "ProviderModels");
+        final Set<String> ownersOnly =
+                Set.of(
+                        "HostKeys",
+                        "TrustHostKey",
+                        "TakeProject",
+                        "SyncUpstream",
+                        "Backups",
+                        "RestoreBackup",
+                        "DeleteBackup",
+                        "DefaultRepositories",
+                        "AddToDefault",
+                        "RemoveFromDefault",
+                        "NamedDefaultRepositories",
+                        "LeaveDefault",
+                        "ProposeProject",
+                        "TakeProposal",
+                        "Prune",
+                        "RemoveProject",
+                        "Clear",
+                        "DeployKey",
+                        "CheckProjectFile");
+        final Set<String> part = new TreeSet<>();
+        ProjectRequests.ALL.forEach(type -> part.add(type.method()));
+        final Set<String> named = new TreeSet<>(forTasks);
+        named.addAll(ownersOnly);
+        assertThat(ownersOnly).hasSize(19);
+        assertThat(part).as("the project part's methods").isEqualTo(named);
+
+        final EveryMethod policy = new EveryMethod();
+        final Path socket =
+                openedNamingAll(
+                        policy,
+                        part.stream()
+                                .map(name -> "\"" + name + "\"")
+                                .collect(java.util.stream.Collectors.joining(", ", "[", "]")));
+        assertThat(ownersOn(LEAD))
+                .as("the person's methods on a task's socket")
+                .containsAll(ownersOnly)
+                .doesNotContainAnyElementsOf(forTasks);
+        policy.asked.clear();
+
+        for (final String method : ownersOnly) {
+            refused(
+                    socket,
+                    method,
+                    Map.of(),
+                    "org.varlink.service.MethodNotFound",
+                    Map.of("method", PoreloDaemon.INTERFACE + "." + method));
+        }
+        assertThat(policy.asked).as("nothing was asked of the file").isEmpty();
+
+        final Map<String, String> notFound = new java.util.TreeMap<>();
+        for (final String method : forTasks) {
+            try {
+                call(socket, method, Map.of());
+            } catch (VarlinkException ex) {
+                if ("org.varlink.service.MethodNotFound".equals(ex.getErrorName())) {
+                    notFound.put(method, String.valueOf(ex.getParameters()));
+                }
+            }
+        }
+        assertThat(notFound).as("each the file names reaches its handler").isEmpty();
+        assertThat(policy.asked).as("each was asked of the file").containsAll(forTasks);
+    }
+
     @Test
     void aStreamedCallOfThePersonsMethodFromATaskIsOneNotFoundAndNothingElse() throws Exception {
         final EveryMethod policy = new EveryMethod();

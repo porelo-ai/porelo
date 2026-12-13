@@ -1,14 +1,9 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 import static org.fuin.porelo.daemon.PoreloDaemon.messageKey;
 import static org.fuin.porelo.daemon.PoreloDaemon.projectFile;
 import static org.fuin.porelo.daemon.PoreloDaemon.sleep;
-import static org.fuin.porelo.daemon.VarlinkParameters.address;
-import static org.fuin.porelo.daemon.VarlinkParameters.empty;
-import static org.fuin.porelo.daemon.VarlinkParameters.flag;
-import static org.fuin.porelo.daemon.VarlinkParameters.text;
-import static org.fuin.porelo.daemon.WireRows.hosts;
+import static org.fuin.porelo.daemon.ProjectRefusals.proposing;
 import static org.fuin.porelo.daemon.WireRows.projectRow;
 
 import java.util.LinkedHashMap;
@@ -18,9 +13,26 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.project.AddToDefaultRequest;
+import org.fuin.porelo.app.project.BackupsRequest;
+import org.fuin.porelo.app.project.CheckProjectFileRequest;
+import org.fuin.porelo.app.project.ClearRequest;
+import org.fuin.porelo.app.project.DeleteBackupRequest;
+import org.fuin.porelo.app.project.DeployKeyRequest;
+import org.fuin.porelo.app.project.HostKeysRequest;
+import org.fuin.porelo.app.project.LeaveDefaultRequest;
+import org.fuin.porelo.app.project.ProposeProjectRequest;
+import org.fuin.porelo.app.project.ProviderModelsRequest;
+import org.fuin.porelo.app.project.PruneRequest;
+import org.fuin.porelo.app.project.RemoveFromDefaultRequest;
+import org.fuin.porelo.app.project.RemoveProjectRequest;
+import org.fuin.porelo.app.project.RestoreBackupRequest;
+import org.fuin.porelo.app.project.SyncUpstreamRequest;
+import org.fuin.porelo.app.project.TakeProjectRequest;
+import org.fuin.porelo.app.project.TakeProposalRequest;
+import org.fuin.porelo.app.project.TrustHostKeyRequest;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /**
@@ -53,42 +65,6 @@ final class ProjectMethods {
             final PoreloContext context) {
         return new org.fuin.porelo.app.model.DefaultProposal(
                 context, org.fuin.porelo.app.model.EcosystemDetector.INSTALLED);
-    }
-
-    /** One step of a proposal, which may be refused. */
-    @FunctionalInterface
-    private interface Proposing<T> {
-        T run()
-                throws org.fuin.porelo.app.model.DefaultProposal.NotProposable,
-                        org.fuin.porelo.app.model.DefaultProposal.NoSuchRepository,
-                        java.io.IOException;
-    }
-
-    /** Runs a step of a proposal, each refusal its named error. */
-    private static <T> T proposing(final Proposing<T> step) {
-        try {
-            return step.run();
-        } catch (org.fuin.porelo.app.model.DefaultProposal.NotProposable ex) {
-            throw new VarlinkException(INTERFACE + ".NotProposable", Map.of("reason", ex.reason()));
-        } catch (org.fuin.porelo.app.model.DefaultProposal.NoSuchRepository ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".NoSuchDefaultRepository",
-                    Map.of("name", String.valueOf(ex.getMessage())));
-        } catch (org.fuin.porelo.ecosystem.api.EcosystemException ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".EcosystemsNotListed",
-                    Map.of(
-                            "detail",
-                            org.fuin.porelo.vault.RegistryText.printable(
-                                    String.valueOf(ex.getMessage()))));
-        } catch (java.io.IOException ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".Failed",
-                    Map.of(
-                            "message",
-                            org.fuin.porelo.vault.RegistryText.printable(
-                                    FileFailure.said("no proposal could be made", ex))));
-        }
     }
 
     /**
@@ -170,147 +146,164 @@ final class ProjectMethods {
     private static void registerProjectWatchesAndProposals(
             VarlinkServer server, PoreloContext context) {
 
-        server.method(
-                "WatchProjects",
+        TypedMethods.register(
+                server,
+                ProjectRequests.WATCH_PROJECTS,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleWatchProjects(context, parameters, replies));
+                (caller, request, replies) -> handleWatchProjects(context, replies));
 
-        server.method(
-                "Projects",
+        TypedMethods.register(
+                server,
+                ProjectRequests.PROJECTS,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> {
+                (caller, request, replies) -> {
                     // The path in each answer is the one thing a client cannot work out: over a
                     // forwarded socket there is no filesystem on this side to look in, and every
                     // gate method takes one.
                     replies.last(Map.of("projects", projectRows(context)));
                 });
 
-        server.method(
-                "TakeProject",
+        TypedMethods.register(
+                server,
+                ProjectRequests.TAKE_PROJECT,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleTakeProject(context, parameters, replies));
+                (caller, request, replies) -> handleTakeProject(context, request, replies));
 
-        server.method(
-                "RestoreBackup",
+        TypedMethods.register(
+                server,
+                ProjectRequests.RESTORE_BACKUP,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleRestoreBackup(context, parameters, replies));
+                (caller, request, replies) -> handleRestoreBackup(context, request, replies));
 
-        server.method(
-                "DeleteBackup",
+        TypedMethods.register(
+                server,
+                ProjectRequests.DELETE_BACKUP,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleDeleteBackup(context, parameters, replies));
+                (caller, request, replies) -> handleDeleteBackup(context, request, replies));
 
-        server.method(
-                "SyncUpstream",
+        TypedMethods.register(
+                server,
+                ProjectRequests.SYNC_UPSTREAM,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleSyncUpstream(context, parameters, replies));
+                (caller, request, replies) -> handleSyncUpstream(context, request, replies));
 
-        server.method(
-                "Backups",
+        TypedMethods.register(
+                server,
+                ProjectRequests.BACKUPS,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleBackups(context, parameters, replies));
+                (caller, request, replies) -> handleBackups(context, request, replies));
 
-        server.method(
-                "HostKeys",
+        TypedMethods.register(
+                server,
+                ProjectRequests.HOST_KEYS,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleHostKeys(context, parameters, replies));
+                (caller, request, replies) -> handleHostKeys(context, request, replies));
 
-        server.method(
-                "TrustHostKey",
+        TypedMethods.register(
+                server,
+                ProjectRequests.TRUST_HOST_KEY,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleTrustHostKey(context, parameters, replies));
+                (caller, request, replies) -> handleTrustHostKey(context, request, replies));
 
-        server.method(
-                "DefaultRepositories",
+        TypedMethods.register(
+                server,
+                ProjectRequests.DEFAULT_REPOSITORIES,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleDefaultRepositories(context, parameters, replies));
+                (caller, request, replies) -> handleDefaultRepositories(context, replies));
 
-        server.method(
-                "AddToDefault",
+        TypedMethods.register(
+                server,
+                ProjectRequests.ADD_TO_DEFAULT,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleAddToDefault(context, parameters, replies));
+                (caller, request, replies) -> handleAddToDefault(context, request, replies));
 
-        server.method(
-                "ProposeProject",
+        TypedMethods.register(
+                server,
+                ProjectRequests.PROPOSE_PROJECT,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleProposeProject(context, parameters, replies));
+                (caller, request, replies) -> handleProposeProject(context, request, replies));
     }
 
     private static void registerProposalTakingAndProjectFiles(
             VarlinkServer server, PoreloContext context, TaskInventory inventory) {
 
-        server.method(
-                "TakeProposal",
+        TypedMethods.register(
+                server,
+                ProjectRequests.TAKE_PROPOSAL,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleTakeProposal(context, parameters, replies));
+                (caller, request, replies) -> handleTakeProposal(context, request, replies));
 
-        server.method(
-                "RemoveFromDefault",
+        TypedMethods.register(
+                server,
+                ProjectRequests.REMOVE_FROM_DEFAULT,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleRemoveFromDefault(context, parameters, replies));
+                (caller, request, replies) -> handleRemoveFromDefault(context, request, replies));
 
-        server.method(
-                "NamedDefaultRepositories",
+        TypedMethods.register(
+                server,
+                ProjectRequests.NAMED_DEFAULT_REPOSITORIES,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleNamedDefaultRepositories(context, parameters, replies));
+                (caller, request, replies) -> handleNamedDefaultRepositories(context, replies));
 
-        server.method(
-                "LeaveDefault",
+        TypedMethods.register(
+                server,
+                ProjectRequests.LEAVE_DEFAULT,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        replies.last(leaveDefault(context, inventory, parameters)));
+                (caller, request, replies) ->
+                        replies.last(leaveDefault(context, inventory, request)));
 
-        server.method(
-                "Prune",
+        TypedMethods.register(
+                server,
+                ProjectRequests.PRUNE,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handlePrune(context, parameters, replies));
+                (caller, request, replies) -> handlePrune(context, request, replies));
 
         // Everything of a project, or of the account, in one step: the same code as 'porelo clear',
         // so the terminal and an interface clear the same things and answer them in the same words.
-        server.method(
-                "Clear",
+        TypedMethods.register(
+                server,
+                ProjectRequests.CLEAR,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleClear(context, parameters, replies));
+                (caller, request, replies) -> handleClear(context, request, replies));
 
-        server.method(
-                "RemoveProject",
+        TypedMethods.register(
+                server,
+                ProjectRequests.REMOVE_PROJECT,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> replies.last(removeProject(context, parameters)));
+                (caller, request, replies) -> replies.last(removeProject(context, request)));
 
         // Tasks1 retains retired methods so existing clients receive a named refusal.
-        server.method(
-                "DeployKey",
+        TypedMethods.register(
+                server,
+                ProjectRequests.DEPLOY_KEY,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleDeployKey(context, parameters, replies));
+                (caller, request, replies) -> {
+                    throw ProjectRefusals.deployKeyRefused(deployKeyHost(context, request));
+                });
 
-        server.method(
-                "ProjectFileSchema",
+        TypedMethods.register(
+                server,
+                ProjectRequests.PROJECT_FILE_SCHEMA,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) -> handleProjectFileSchema(parameters, replies));
+                (caller, request, replies) -> handleProjectFileSchema(replies));
 
         // What a start that names no model would run on, per provider, so a client shows it first.
-        server.method(
-                "ProviderModels",
+        TypedMethods.register(
+                server,
+                ProjectRequests.PROVIDER_MODELS,
                 Allowed.OWNER_OR_TASK,
-                (caller, parameters, replies) ->
-                        handleProviderModels(context, parameters, replies));
+                (caller, request, replies) -> handleProviderModels(context, request, replies));
 
-        server.method(
-                "CheckProjectFile",
+        TypedMethods.register(
+                server,
+                ProjectRequests.CHECK_PROJECT_FILE,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleCheckProjectFile(context, parameters, replies));
+                (caller, request, replies) -> handleCheckProjectFile(context, request, replies));
     }
 
     /** Answers {@code WatchProjects}. */
     private static void handleWatchProjects(
-            PoreloContext context,
-            java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            PoreloContext context, org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         if (!replies.streaming()) {
@@ -338,13 +331,13 @@ final class ProjectMethods {
     /** Answers {@code TakeProject}. */
     private static void handleTakeProject(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            TakeProjectRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
         replies.last(
                 taken(
                         context,
-                        text(parameters, "project"),
+                        request.project(),
                         org.fuin.porelo.app.model.OrganizationProjects.of(context),
                         org.fuin.porelo.app.task.ProjectTaking::take));
     }
@@ -352,18 +345,18 @@ final class ProjectMethods {
     /** Answers {@code RestoreBackup}. */
     private static void handleRestoreBackup(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            RestoreBackupRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         final org.fuin.porelo.app.gate.BackupRestore.Result result =
                 org.fuin.porelo.app.gate.BackupRestore.restore(
                         context,
-                        text(parameters, "project"),
-                        empty(parameters, "repository"),
-                        java.nio.file.Path.of(text(parameters, "bundle")),
-                        flag(parameters, "dryRun"),
-                        flag(parameters, "force"));
+                        request.project(),
+                        request.repository(),
+                        java.nio.file.Path.of(request.bundle()),
+                        request.previewed(),
+                        request.forced());
         replies.last(
                 Map.of(
                         "outcome",
@@ -379,7 +372,7 @@ final class ProjectMethods {
     /** Answers {@code DeleteBackup}. */
     private static void handleDeleteBackup(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            DeleteBackupRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -387,23 +380,22 @@ final class ProjectMethods {
                 new org.fuin.porelo.app.project.BackupDeleting(context)
                         .delete(
                                 new org.fuin.porelo.app.project.BackupDeleting.Request(
-                                        text(parameters, "project"),
-                                        java.nio.file.Path.of(text(parameters, "bundle"))
-                                                .toAbsolutePath(),
-                                        flag(parameters, "dryRun")));
+                                        request.project(),
+                                        java.nio.file.Path.of(request.bundle()).toAbsolutePath(),
+                                        request.previewed()));
         replies.last(backupDeleted(result));
     }
 
     /** Answers {@code SyncUpstream}. */
     private static void handleSyncUpstream(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            SyncUpstreamRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         final org.fuin.porelo.app.project.UpstreamSync.Result result =
                 org.fuin.porelo.app.project.UpstreamSync.sync(
-                        context, text(parameters, "project"), empty(parameters, "repository"));
+                        context, request.project(), request.repository());
         replies.last(
                 Map.of(
                         "outcome",
@@ -421,7 +413,7 @@ final class ProjectMethods {
     /** Answers {@code Backups}. */
     private static void handleBackups(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            BackupsRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -432,10 +424,8 @@ final class ProjectMethods {
                                         context.paths().gate().backupRecords())
                                         .of(
                                                 org.fuin.porelo.app.model.GateSupport.recordKey(
-                                                        text(parameters, "project"),
-                                                        text(parameters, "repository").isEmpty()
-                                                                ? text(parameters, "project")
-                                                                : text(parameters, "repository")))
+                                                        request.project(),
+                                                        request.repositoryOrOwn()))
                                         .stream()
                                         .map(
                                                 backup ->
@@ -452,14 +442,14 @@ final class ProjectMethods {
     /** Answers {@code HostKeys}. */
     private static void handleHostKeys(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            HostKeysRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // What a host offers, so a person can compare it with what they were told.
         // Shown, never recorded: recording is TrustHostKey, and it takes the
         // fingerprint back.
-        final String host = hostName(parameters);
+        final String host = request.host();
         replies.last(
                 Map.of(
                         "host",
@@ -475,7 +465,7 @@ final class ProjectMethods {
     /** Answers {@code TrustHostKey}. */
     private static void handleTrustHostKey(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            TrustHostKeyRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
@@ -483,19 +473,13 @@ final class ProjectMethods {
         // and compared it with what they were told out of band. Asking the host again
         // here is not a second opinion - it stops a key that arrived in between from
         // being the one written down.
-        final String host = hostName(parameters);
+        final String host = request.host();
         final org.fuin.porelo.app.model.HostKeys.Offered recorded;
         try {
             recorded =
-                    org.fuin.porelo.app.model.HostKeys.trust(
-                            context, host, text(parameters, "fingerprint"));
+                    org.fuin.porelo.app.model.HostKeys.trust(context, host, request.fingerprint());
         } catch (java.io.IOException ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".Failed",
-                    Map.of(
-                            "message",
-                            FileFailure.said(
-                                    "the host key of " + host + " cannot be recorded", ex)));
+            throw ProjectRefusals.failed("the host key of " + host + " cannot be recorded", ex);
         }
         if (recorded == null) {
             replies.last(
@@ -526,9 +510,7 @@ final class ProjectMethods {
 
     /** Answers {@code DefaultRepositories}. */
     private static void handleDefaultRepositories(
-            PoreloContext context,
-            java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            PoreloContext context, org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         final java.util.List<Map<String, Object>> rows = new java.util.ArrayList<>();
@@ -542,31 +524,29 @@ final class ProjectMethods {
     /** Answers {@code AddToDefault}. */
     private static void handleAddToDefault(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            AddToDefaultRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         try {
             final org.fuin.porelo.app.model.DefaultProject.Entry entry =
                     new org.fuin.porelo.app.model.DefaultProject(context)
-                            .add(address(parameters, "upstream"), empty(parameters, "name"), "");
+                            .add(request.upstream(), request.name(), "");
             replies.last(Map.of("repository", defaultRow(context, entry)));
         } catch (org.fuin.porelo.app.model.DefaultProject.Refused ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
+            throw ProjectRefusals.failed(ex);
         }
     }
 
     /** Answers {@code ProposeProject}. */
     private static void handleProposeProject(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            ProposeProjectRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         if (!replies.streaming()) {
-            throw new VarlinkException(
-                    INTERFACE + ".StreamRequired", Map.of("method", "ProposeProject"));
+            throw ProjectRefusals.streamRequired(ProjectRequests.PROPOSE_PROJECT.method());
         }
         final Map<String, Object> proposal =
                 proposing(
@@ -574,8 +554,8 @@ final class ProjectMethods {
                             try {
                                 return proposals(context)
                                         .propose(
-                                                text(parameters, "project"),
-                                                text(parameters, "repository"),
+                                                request.project(),
+                                                request.repository(),
                                                 done -> {
                                                     try {
                                                         replies.more(
@@ -594,27 +574,16 @@ final class ProjectMethods {
     /** Answers {@code TakeProposal}. */
     private static void handleTakeProposal(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            TakeProposalRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final org.fuin.porelo.app.model.DefaultProposal.Choice choice;
-        try {
-            choice =
-                    org.fuin.porelo.app.model.DefaultProposal.Choice.valueOf(
-                            text(parameters, "choice"));
-        } catch (IllegalArgumentException ex) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "choice"));
-        }
+        final org.fuin.porelo.app.model.DefaultProposal.Choice choice = request.chosen();
         final org.fuin.porelo.app.model.DefaultProposal.Taken taken =
                 proposing(
                         () ->
                                 proposals(context)
-                                        .take(
-                                                text(parameters, "project"),
-                                                text(parameters, "repository"),
-                                                choice));
+                                        .take(request.project(), request.repository(), choice));
         final Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("repository", defaultRow(context, taken.entry()));
         if (taken.draft() != null) {
@@ -626,13 +595,12 @@ final class ProjectMethods {
     /** Answers {@code RemoveFromDefault}. */
     private static void handleRemoveFromDefault(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            RemoveFromDefaultRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         final List<org.fuin.porelo.app.model.LeftDeployKeys.Key> forgotten =
-                new org.fuin.porelo.app.model.DefaultProject(context)
-                        .remove(text(parameters, "name"));
+                new org.fuin.porelo.app.model.DefaultProject(context).remove(request.name());
         replies.last(
                 Map.of(
                         "removed",
@@ -647,9 +615,7 @@ final class ProjectMethods {
 
     /** Answers {@code NamedDefaultRepositories}. */
     private static void handleNamedDefaultRepositories(
-            PoreloContext context,
-            java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            PoreloContext context, org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
         replies.last(
                 Map.of(
@@ -662,55 +628,35 @@ final class ProjectMethods {
     /** Answers {@code Prune}. */
     private static void handlePrune(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            PruneRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
         replies.last(
                 new org.fuin.porelo.app.project.Prune(context)
-                        .run(flag(parameters, "apply"), flag(parameters, "includingWork"))
+                        .run(request.applied(), request.work())
                         .asMap());
     }
 
     /** Answers {@code Clear}. */
     private static void handleClear(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            ClearRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String project = empty(parameters, "project");
+        final String project = request.project();
         final org.fuin.porelo.app.project.Clearing clearing =
                 new org.fuin.porelo.app.project.Clearing(context);
         final org.fuin.porelo.app.project.Clearing.Result result =
                 project == null
-                        ? clearing.account(flag(parameters, "dryRun"), flag(parameters, "force"))
-                        : clearing.project(
-                                project, flag(parameters, "dryRun"), flag(parameters, "force"));
+                        ? clearing.account(request.previewed(), request.forced())
+                        : clearing.project(project, request.previewed(), request.forced());
         replies.last(result.asMap());
-    }
-
-    /** Answers {@code DeployKey}. */
-    private static void handleDeployKey(
-            PoreloContext context,
-            java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
-        final String host = deployKeyHost(context, parameters);
-        throw new VarlinkException(
-                INTERFACE + ".DeployKeyRefused",
-                Map.of(
-                        "message",
-                        "Porelo makes no deploy keys; git reaches the repository with your own ssh key (an ssh address) or your token declared as a credential for "
-                                + host
-                                + " (an https address)"));
     }
 
     /** Answers {@code ProjectFileSchema}. */
     private static void handleProjectFileSchema(
-            java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies) throws java.io.IOException {
         replies.last(
                 Map.of(
                         "sections", org.fuin.porelo.core.project.ProjectReader.schema(),
@@ -724,19 +670,18 @@ final class ProjectMethods {
     /** Answers {@code ProviderModels}. */
     private static void handleProviderModels(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            ProviderModelsRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final java.nio.file.Path file = projectFile(parameters, context);
+        final java.nio.file.Path file = projectFile(request.project(), context);
         final List<org.fuin.porelo.app.model.ModelChoice.ProviderModel> models;
         try {
             models =
                     org.fuin.porelo.app.model.ModelChoice.defaults(
-                            context, file, empty(parameters, "repository"));
+                            context, file, request.repository());
         } catch (final org.fuin.porelo.core.project.ProjectException ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
+            throw ProjectRefusals.failed(ex);
         }
         replies.last(
                 Map.of(
@@ -749,26 +694,26 @@ final class ProjectMethods {
     /** Answers {@code CheckProjectFile}. */
     private static void handleCheckProjectFile(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            CheckProjectFileRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
         // Which methods an MCP endpoint may carry only the daemon knows.
         replies.last(
                 McpTaskSockets.checked(
-                        org.fuin.porelo.app.project.ProjectFileCheck.check(
-                                        context, text(parameters, "text"))
+                        org.fuin.porelo.app.project.ProjectFileCheck.check(context, request.text())
                                 .asMap(),
-                        text(parameters, "text")));
+                        request.text()));
     }
 
     private static String deployKeyHost(
-            final PoreloContext context, final Map<String, Object> parameters) {
-        String upstream = text(parameters, "upstream");
-        final String name = text(parameters, "project");
+            final PoreloContext context, final DeployKeyRequest request) {
+        final String given = request.upstream();
+        String upstream = given == null ? "" : given;
+        final String name = request.project();
         try {
             final org.fuin.porelo.core.project.Project project = GateSupport.byName(context, name);
             final org.fuin.porelo.core.project.Repository repository =
-                    GateSupport.repository(project, empty(parameters, "repository"));
+                    GateSupport.repository(project, request.repository());
             if (repository.upstream() != null) {
                 upstream = repository.upstream();
             } else if (repository.name().equals(project.name())) {
@@ -786,31 +731,14 @@ final class ProjectMethods {
     }
 
     /**
-     * Reads the host a call names, on its port, as every answer names it.
-     *
-     * @param parameters What the call carried.
-     * @return {@code host}, or {@code host:port} off port 22.
-     * @throws VarlinkException {@code InvalidParameter} for a value that is no host.
-     */
-    private static String hostName(final Map<String, Object> parameters) {
-        try {
-            return org.fuin.porelo.app.model.HostKeys.Address.of(address(parameters, "host"))
-                    .name();
-        } catch (IllegalArgumentException ex) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "host"));
-        }
-    }
-
-    /**
      * Takes a repository out of 'default' on the person's word, refusing one a task of 'default'
      * still works on and a name 'default' does not have.
      */
     static Map<String, Object> leaveDefault(
             final PoreloContext context,
             final TaskInventory inventory,
-            final Map<String, Object> parameters) {
-        final String name = text(parameters, "name");
+            final LeaveDefaultRequest request) {
+        final String name = request.name();
         final org.fuin.porelo.app.model.DefaultNamed.Removal removal =
                 org.fuin.porelo.app.model.DefaultNamed.remove(context, inventory.tasks(), name);
         return switch (removal) {
@@ -834,13 +762,9 @@ final class ProjectMethods {
                                 .toList());
             }
             case org.fuin.porelo.app.model.DefaultNamed.Removal.InUse used ->
-                    throw new VarlinkException(
-                            INTERFACE + ".DefaultRepositoryInUse",
-                            Map.of("name", used.repository(), "tasks", used.tasks()));
+                    throw ProjectRefusals.defaultRepositoryInUse(used.repository(), used.tasks());
             case org.fuin.porelo.app.model.DefaultNamed.Removal.NotThere missing ->
-                    throw new VarlinkException(
-                            INTERFACE + ".NoSuchDefaultRepository",
-                            Map.of("name", missing.repository()));
+                    throw ProjectRefusals.noSuchDefaultRepository(missing.repository());
         };
     }
 
@@ -870,30 +794,26 @@ final class ProjectMethods {
     }
 
     /** Removes a project of this machine alone, refusing the organization's and the built-in. */
-    static Map<String, Object> removeProject(PoreloContext context, Map<String, Object> parameters)
+    static Map<String, Object> removeProject(PoreloContext context, RemoveProjectRequest request)
             throws java.io.IOException {
-        final String name = text(parameters, "name");
+        final String name = request.name();
         final org.fuin.porelo.app.project.ProjectRemoving.Result result;
         try {
             result =
                     new org.fuin.porelo.app.project.ProjectRemoving(context)
                             .remove(
                                     new org.fuin.porelo.app.project.ProjectRemoving.Request(
-                                            name,
-                                            flag(parameters, "dryRun"),
-                                            flag(parameters, "force")));
+                                            name, request.previewed(), request.forced()));
         } catch (org.fuin.porelo.app.project.ProjectRemoving.NotAllowed ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".NotAllowed", Map.of("message", String.valueOf(ex.getMessage())));
+            throw ProjectRefusals.notAllowed(ex);
         }
         final org.fuin.porelo.app.project.ProjectDeletion.Result deleted = result.deletion();
         if (deleted.outcome() == org.fuin.porelo.app.project.ProjectDeletion.Outcome.BUILT_IN) {
-            throw new VarlinkException(
-                    INTERFACE + ".Failed", Map.of("message", String.valueOf(deleted.detail())));
+            throw ProjectRefusals.failed(deleted.detail());
         }
         if (deleted.outcome()
                 == org.fuin.porelo.app.project.ProjectDeletion.Outcome.NO_SUCH_PROJECT) {
-            throw new VarlinkException(INTERFACE + ".NoSuchProject", Map.of("project", name));
+            throw ProjectRefusals.noSuchProject(name);
         }
         final List<Map<String, Object>> keys =
                 result.keys().stream()
