@@ -294,6 +294,68 @@ class GateReviewOpenMethodTest {
                 "role");
     }
 
+    /** A reply or a refusal, compared as a client sees either. */
+    private record Outcome(@Nullable String error, Map<String, Object> fields) {}
+
+    private Outcome outcome(final Map<String, Object> call) {
+        try {
+            return new Outcome(null, client.call(method("ReviewOpen"), call));
+        } catch (VarlinkException ex) {
+            return new Outcome(
+                    ex.getErrorName(), new java.util.LinkedHashMap<>(ex.getParameters()));
+        }
+    }
+
+    // Harm: a malformed place is read as another place, or a malformed call names another field.
+    @Test
+    void eachMalformedPlaceIsThePlacesInvalidParameter() {
+        final List<Object> places = new java.util.ArrayList<>();
+        places.add("shop-2");
+        places.add(List.of());
+        places.add(Map.of("gatePush", "shop-2"));
+        places.add(Map.of("gatePush", Map.of()));
+        places.add(Map.of("gatePush", Map.of("name", 5)));
+        places.add(Map.of("gatePush", Map.of("name", " ")));
+        places.add(Map.of("gatePush", Map.of("name", "shop-2", "repository", 5)));
+        places.add(Map.of("pullRequest", 5));
+        places.add(Map.of("pullRequest", "https://forge.example/uc/shop/pull/7 x"));
+        places.add(Map.of("ownPullRequest", false));
+        places.add(Map.of("ownPullRequest", "true"));
+        places.add(Map.of("gatePush", Map.of("name", "shop-2"), "ownPullRequest", true));
+        for (final Object place : places) {
+            invalid(asked(place, "task", "shop-2"), "place");
+        }
+        invalid(Map.of("project", "uc"), "place");
+        invalid(asked("shop-2", "task", 5, "role", "OWNER"), "place");
+    }
+
+    // Harm: a task of another type is read as none, so the asking task's side is not the one asked.
+    @Test
+    void aTaskOfAnotherTypeIsRefusedAndAnEmptyOneIsNone() {
+        invalid(asked(gatePush("shop-2"), "task", 5), "task");
+        invalid(asked(gatePush("shop-2"), "task", 5, "role", "OWNER"), "task");
+        invalid(asked(Map.of("ownPullRequest", true), "task", ""), "task");
+        invalid(asked(Map.of("ownPullRequest", true), "role", "OWNER"), "task");
+        invalid(asked(gatePush("shop-2"), "role", 5), "role");
+        final Outcome answered = outcome(asked(gatePush("shop-2")));
+        assertThat(answered.error()).isNull();
+        assertThat(outcome(asked(gatePush("shop-2"), "task", ""))).isEqualTo(answered);
+        assertThat(outcome(asked(Map.of("gatePush", Map.of("name", "shop-2", "repository", " ")))))
+                .as("a blank repository is the task's own")
+                .isEqualTo(answered);
+    }
+
+    // Harm: a wrong-typed project answers another project's place.
+    @Test
+    void aProjectOfAnotherTypeIsReadAsNone() {
+        final Map<String, Object> wrong = asked(gatePush("shop-2"));
+        wrong.put("project", 5);
+        final Map<String, Object> none = asked(gatePush("shop-2"));
+        none.remove("project");
+
+        assertThat(outcome(wrong)).isEqualTo(outcome(none));
+    }
+
     private void invalid(final Map<String, Object> call, final String parameter) {
         assertThatThrownBy(() -> client.call(method("ReviewOpen"), call))
                 .as("%s refused", call)

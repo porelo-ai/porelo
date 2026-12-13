@@ -344,6 +344,107 @@ class GateHeldMethodsTest {
         assertThat(sent).as("one sending pass after the release").containsExactly("pass");
     }
 
+    /** A reply or a refusal, compared as a client sees either. */
+    private record Outcome(@Nullable String error, Map<String, Object> fields) {}
+
+    private static Outcome outcome(
+            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+        try {
+            return new Outcome(null, client.call(PoreloDaemon.INTERFACE + "." + method, fields));
+        } catch (VarlinkException ex) {
+            return new Outcome(ex.getErrorName(), new LinkedHashMap<>(ex.getParameters()));
+        }
+    }
+
+    private static Map<String, Object> with(
+            final Map<String, Object> call, final String name, final @Nullable Object value) {
+        final Map<String, Object> changed = new LinkedHashMap<>(call);
+        if (value == null) {
+            changed.remove(name);
+        } else {
+            changed.put(name, value);
+        }
+        return changed;
+    }
+
+    private static Outcome invalid(final String parameter) {
+        return new Outcome("org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
+    }
+
+    // Harm: a malformed task or cursor lists another task's items, or names another field.
+    @Test
+    void heldItemsRefusesAMalformedTaskFirstAndReadsAnEmptyOneAsEveryTask() throws Exception {
+        holds.with(outgoing("h1", "Keep the order.", 1));
+        final VarlinkClient client = serving();
+
+        final Outcome every = outcome(client, "HeldItems", Map.of());
+        assertThat(every.error()).isNull();
+        assertThat(outcome(client, "HeldItems", Map.of("task", ""))).isEqualTo(every);
+        assertThat(outcome(client, "HeldItems", Map.of("cursor", ""))).isEqualTo(every);
+        assertThat(outcome(client, "HeldItems", Map.of("task", 5))).isEqualTo(invalid("task"));
+        assertThat(outcome(client, "HeldItems", Map.of("task", "no task")))
+                .isEqualTo(invalid("task"));
+        assertThat(outcome(client, "HeldItems", Map.of("cursor", 5))).isEqualTo(invalid("cursor"));
+        assertThat(outcome(client, "HeldItems", Map.of("task", TASK, "cursor", List.of())))
+                .isEqualTo(invalid("cursor"));
+        assertThat(outcome(client, "HeldItems", Map.of("task", 5, "cursor", 5)))
+                .as("the task before the cursor")
+                .isEqualTo(invalid("task"));
+    }
+
+    // Harm: a malformed cursor hides that a task's journal cannot be read.
+    @Test
+    void aTaskWhoseJournalCannotBeReadIsSaidBeforeAMalformedCursor() throws Exception {
+        final Path root = dir.resolve("holds");
+        final HoldJournal journal = new HoldJournal(root);
+        final String broken = "porelo-uc_shop-3";
+        HeldStandIns.heldIn(journal, broken);
+        java.nio.file.Files.writeString(root.resolve(broken).resolve("holds"), "not json\n");
+        final VarlinkClient client = serving(journal);
+
+        final Outcome unreadable = outcome(client, "HeldItems", Map.of("task", broken));
+        assertThat(unreadable.error()).as("the journal's failure").isNotNull();
+        assertThat(outcome(client, "HeldItems", Map.of("task", broken, "cursor", 5)))
+                .isEqualTo(unreadable);
+    }
+
+    // Harm: a malformed decision decides something, or names another field than the first.
+    @Test
+    void decideItemRefusesItsMalformedFieldsInOrderAndReadsAWrongTypedIdAsNone() throws Exception {
+        final Held one = outgoing("h1", "Keep the order.", 1);
+        holds.with(one);
+        final VarlinkClient client = serving();
+        final Map<String, Object> asked = decide(one, "refuse");
+
+        assertThat(outcome(client, "DecideItem", with(asked, "task", 5)))
+                .isEqualTo(invalid("task"));
+        assertThat(outcome(client, "DecideItem", with(asked, "task", null)))
+                .isEqualTo(invalid("task"));
+        assertThat(outcome(client, "DecideItem", with(asked, "task", "no task")))
+                .isEqualTo(invalid("task"));
+        assertThat(outcome(client, "DecideItem", with(asked, "decision", 5)))
+                .isEqualTo(invalid("decision"));
+        assertThat(outcome(client, "DecideItem", with(asked, "decision", null)))
+                .isEqualTo(invalid("decision"));
+        assertThat(outcome(client, "DecideItem", with(asked, "decision", "Release")))
+                .isEqualTo(invalid("decision"));
+        assertThat(
+                        outcome(
+                                client,
+                                "DecideItem",
+                                with(with(asked, "task", 5), "decision", "approve")))
+                .as("the task before the decision")
+                .isEqualTo(invalid("task"));
+        assertThat(outcome(client, "DecideItem", with(asked, "id", 5)))
+                .as("an id of another type names none")
+                .isEqualTo(new Outcome(PoreloDaemon.INTERFACE + ".NoSuchItem", Map.of("id", "")));
+        assertThat(outcome(client, "DecideItem", with(asked, "digest", 5)))
+                .as("a digest of another type is none")
+                .isEqualTo(outcome(client, "DecideItem", with(asked, "digest", "")));
+        assertThat(holds.decided).as("nothing decided").isEmpty();
+        assertThat(outcome(client, "DecideItem", asked)).isEqualTo(new Outcome(null, Map.of()));
+    }
+
     /** An answer's object, its keys as text, so it can be asserted by name. */
     private static Map<String, Object> fields(final Object value) {
         final Map<String, Object> fields = new java.util.LinkedHashMap<>();

@@ -344,8 +344,23 @@ class HostGatherPushTest {
         centralVault(false);
         final var failure = refused(push(), new java.util.ArrayList<>());
         assertThat(failure.kind()).isEqualTo(HostGatherRefusal.Kind.VAULT_SHUT);
-        assertThat(failure.details())
-                .containsEntry("unlockCommand", java.util.List.of("porelo", "vault", "unlock"));
+        assertThat(failure.unlock()).isEqualTo(HostGatherRefusal.Unlock.PASSPHRASE);
+        assertThat(runner.invocations()).isEmpty();
+        assertThat(prompts.get()).isZero();
+    }
+
+    @Test
+    void noVaultSendsThePersonToMakeOneAndRunsNothing() {
+        // A person without a vault must be sent to make one, never to unlock one that is not there.
+        final var failure = refused(push(), new java.util.ArrayList<>());
+        assertThat(failure.kind()).isEqualTo(HostGatherRefusal.Kind.VAULT_SHUT);
+        assertThat(failure.code()).as("the shut vault's exit code").isEqualTo(69);
+        assertThat(failure.unlock())
+                .as("the route for a machine without a vault")
+                .isEqualTo(HostGatherRefusal.Unlock.INIT);
+        assertThat(failure.unlock().command())
+                .as("the command a client shows for it")
+                .containsExactly("porelo", "vault", "init");
         assertThat(runner.invocations()).isEmpty();
         assertThat(prompts.get()).isZero();
     }
@@ -515,12 +530,8 @@ class HostGatherPushTest {
         push.opener = () -> java.util.Optional.of(VaultFile.Opener.share(stale));
         final var error = refused(push, new java.util.ArrayList<>());
         assertThat(error.kind()).isEqualTo(HostGatherRefusal.Kind.VAULT_SHUT);
-        assertThat(error.details())
-                .containsEntry(
-                        "unlockCommand",
-                        host
-                                ? java.util.List.of("porelo", "host", "unlock", "<host>")
-                                : java.util.List.of());
+        assertThat(error.unlock())
+                .isEqualTo(host ? HostGatherRefusal.Unlock.HOST : HostGatherRefusal.Unlock.DEVICE);
         assertThat(runner.invocations()).isEmpty();
         assertThat(prompts.get()).isZero();
     }

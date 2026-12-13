@@ -2,6 +2,8 @@ package org.fuin.porelo.daemon;
 
 import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.gate.review.ReviewError;
 import org.fuin.porelo.wire.varlink.VarlinkException;
@@ -114,5 +116,127 @@ final class GateRefusals {
      */
     static VarlinkException failed(final String message) {
         return new VarlinkException(INTERFACE + ".Failed", Map.of("message", message));
+    }
+
+    /**
+     * Says a refused gathered push as the contract's error of its kind, with the fields it carries;
+     * a field the refusal does not name reads as empty.
+     *
+     * @param ex The refusal.
+     * @return The error.
+     * @throws IllegalStateException For a central token refusal that names no need, or a shut
+     *     vault's that names no unlock route.
+     */
+    static VarlinkException gathered(final org.fuin.porelo.app.vault.HostGatherRefusal ex) {
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("repository", "");
+        details.put("pushed", List.of());
+        details.put("upToDate", List.of());
+        details.put("reason", "transfer");
+        details.put("branch", "");
+        details.put("storeCommand", List.of());
+        details.putAll(ex.details());
+        return switch (ex.kind()) {
+            case VAULT_SHUT -> {
+                final org.fuin.porelo.app.vault.HostGatherRefusal.Unlock unlock = ex.unlock();
+                if (unlock == null) {
+                    throw new IllegalStateException("a shut vault's refusal names no unlock route");
+                }
+                final Map<String, Object> fields = new LinkedHashMap<>();
+                fields.put("unlock", unlock.word());
+                fields.put("unlockCommand", unlock.command());
+                yield new VarlinkException(INTERFACE + ".CentralVaultShut", fields);
+            }
+            case MISSING_CENTRAL_TOKEN -> {
+                needIn(details);
+                final Map<String, Object> fields = fields(details, "need", "storeCommand");
+                if (details.containsKey("credential")) {
+                    fields.put("credential", details.get("credential"));
+                }
+                yield new VarlinkException(INTERFACE + ".MissingCentralToken", fields);
+            }
+            case CENTRAL_TOKEN_REFUSED -> {
+                needIn(details);
+                final Map<String, Object> fields =
+                        fields(details, "need", "storeCommand", "repository", "pushed", "upToDate");
+                for (final String name : List.of("credential", "forge", "status")) {
+                    if (details.containsKey(name)) {
+                        fields.put(name, details.get(name));
+                    }
+                }
+                yield new VarlinkException(INTERFACE + ".CentralTokenRefused", fields);
+            }
+            case NOTHING_TO_PUSH ->
+                    new VarlinkException(
+                            INTERFACE + ".NothingToPush", fields(details, "pushed", "upToDate"));
+            case HOST_TOKEN -> {
+                // Only the busy lock is said as such; any other reason is the issuer's.
+                if (!"busy".equals(details.get("reason"))) {
+                    details.put("reason", "issuer");
+                }
+                details.put("storeCommand", List.of("porelo", "host", "forge-token", "--if-forge"));
+                yield new VarlinkException(
+                        INTERFACE + ".HostPushTokenUnavailable",
+                        fields(details, "reason", "storeCommand"));
+            }
+            case PUSH ->
+                    new VarlinkException(
+                            INTERFACE + ".CentralPushRefused",
+                            fields(
+                                    details,
+                                    "repository",
+                                    "reason",
+                                    "branch",
+                                    "pushed",
+                                    "upToDate"));
+            case CANCELLED ->
+                    new VarlinkException(
+                            INTERFACE + ".CentralPushUncertain",
+                            fields(details, "repository", "pushed", "upToDate"));
+            case HOST -> {
+                details.put("code", ex.code());
+                yield new VarlinkException(
+                        INTERFACE + ".HostPushRefused",
+                        fields(details, "reason", "code", "repository", "pushed", "upToDate"));
+            }
+        };
+    }
+
+    /**
+     * A gathered push that failed in a way no refusal names, said without its message, which may
+     * hold a child process's secret.
+     *
+     * @return {@code HostPushRefused} as {@code unexpected}.
+     */
+    static VarlinkException gatheredUnexpectedly() {
+        return new VarlinkException(
+                INTERFACE + ".HostPushRefused",
+                Map.of(
+                        "reason",
+                        "unexpected",
+                        "code",
+                        70,
+                        "repository",
+                        "",
+                        "pushed",
+                        List.of(),
+                        "upToDate",
+                        List.of()));
+    }
+
+    /** The need a central refusal states, as the contract's Need; its absence is a defect. */
+    private static void needIn(final Map<String, Object> details) {
+        if (!(details.get("need") instanceof Map<?, ?> need) || need.isEmpty()) {
+            throw new IllegalStateException("a central token refusal names no need");
+        }
+    }
+
+    private static Map<String, Object> fields(
+            final Map<String, Object> details, final String... names) {
+        final Map<String, Object> selected = new LinkedHashMap<>();
+        for (final String name : names) {
+            selected.put(name, details.getOrDefault(name, ""));
+        }
+        return selected;
     }
 }

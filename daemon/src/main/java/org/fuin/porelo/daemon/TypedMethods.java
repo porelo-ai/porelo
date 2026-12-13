@@ -179,6 +179,16 @@ final class TypedMethods {
                 throw invalid(bad);
             }
         }
+
+        /**
+         * Whether a field of the call is malformed, for a method that answers a malformed field
+         * with a refusal of its own contract rather than {@code InvalidParameter}.
+         *
+         * @return {@code true} when one is.
+         */
+        boolean present() {
+            return bad != null;
+        }
     }
 
     /**

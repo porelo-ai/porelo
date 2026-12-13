@@ -6,9 +6,6 @@ import static org.fuin.porelo.daemon.PoreloDaemon.gate;
 import static org.fuin.porelo.daemon.PoreloDaemon.opened;
 import static org.fuin.porelo.daemon.PoreloDaemon.projectFile;
 import static org.fuin.porelo.daemon.PoreloDaemon.sleep;
-import static org.fuin.porelo.daemon.VarlinkParameters.empty;
-import static org.fuin.porelo.daemon.VarlinkParameters.flag;
-import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -285,123 +282,12 @@ final class GateMethods {
                             () -> !replies.streaming() || replies.open());
             replies.last(Map.of("pushed", result.pushed(), "upToDate", result.upToDate()));
         } catch (org.fuin.porelo.app.vault.HostGatherRefusal ex) {
-            final var details = new LinkedHashMap<String, Object>();
-            details.put("repository", "");
-            details.put("pushed", List.of());
-            details.put("upToDate", List.of());
-            details.put("reason", "transfer");
-            details.put("branch", "");
-            details.put("storeCommand", List.of());
-            details.putAll(ex.details());
-            throw switch (ex.kind()) {
-                case VAULT_SHUT -> {
-                    final Object command = details.get("unlockCommand");
-                    final String route =
-                            List.of("porelo", "vault", "init").equals(command)
-                                    ? "init"
-                                    : List.of("porelo", "host", "unlock", "<host>").equals(command)
-                                            ? "host"
-                                            : List.of().equals(command) ? "device" : "passphrase";
-                    details.put("unlock", route);
-                    yield new VarlinkException(
-                            INTERFACE + ".CentralVaultShut",
-                            fields(details, "unlock", "unlockCommand"));
-                }
-                case MISSING_CENTRAL_TOKEN -> {
-                    needIn(details);
-                    final var parameters = fields(details, "need", "storeCommand");
-                    if (details.containsKey("credential"))
-                        parameters.put("credential", details.get("credential"));
-                    yield new VarlinkException(INTERFACE + ".MissingCentralToken", parameters);
-                }
-                case CENTRAL_TOKEN_REFUSED -> {
-                    needIn(details);
-                    final var parameters =
-                            fields(
-                                    details,
-                                    "need",
-                                    "storeCommand",
-                                    "repository",
-                                    "pushed",
-                                    "upToDate");
-                    for (String name : List.of("credential", "forge", "status"))
-                        if (details.containsKey(name)) parameters.put(name, details.get(name));
-                    yield new VarlinkException(INTERFACE + ".CentralTokenRefused", parameters);
-                }
-                case NOTHING_TO_PUSH ->
-                        new VarlinkException(
-                                INTERFACE + ".NothingToPush",
-                                fields(details, "pushed", "upToDate"));
-                case HOST_TOKEN -> {
-                    details.putIfAbsent("reason", "issuer");
-                    if (!"busy".equals(details.get("reason"))) details.put("reason", "issuer");
-                    details.put(
-                            "storeCommand", List.of("porelo", "host", "forge-token", "--if-forge"));
-                    yield new VarlinkException(
-                            INTERFACE + ".HostPushTokenUnavailable",
-                            fields(details, "reason", "storeCommand"));
-                }
-                case PUSH ->
-                        new VarlinkException(
-                                INTERFACE + ".CentralPushRefused",
-                                fields(
-                                        details,
-                                        "repository",
-                                        "reason",
-                                        "branch",
-                                        "pushed",
-                                        "upToDate"));
-                case CANCELLED ->
-                        new VarlinkException(
-                                INTERFACE + ".CentralPushUncertain",
-                                fields(details, "repository", "pushed", "upToDate"));
-                case HOST -> {
-                    details.put("code", ex.code());
-                    yield new VarlinkException(
-                            INTERFACE + ".HostPushRefused",
-                            fields(details, "reason", "code", "repository", "pushed", "upToDate"));
-                }
-            };
+            throw GateRefusals.gathered(ex);
         } catch (RuntimeException ex) {
             // VarlinkServer otherwise returns exception messages, which may hold child-process
             // secrets.
-            throw new VarlinkException(
-                    INTERFACE + ".HostPushRefused",
-                    Map.of(
-                            "reason",
-                            "unexpected",
-                            "code",
-                            70,
-                            "repository",
-                            "",
-                            "pushed",
-                            List.of(),
-                            "upToDate",
-                            List.of()));
+            throw GateRefusals.gatheredUnexpectedly();
         }
-    }
-
-    private static List<String> repositories(Map<String, Object> parameters) {
-        final Object value = parameters.get("repositories");
-        if (value == null) return List.of();
-        if (!(value instanceof List<?> names)
-                || names.stream().anyMatch(name -> !(name instanceof String)))
-            throw org.fuin.porelo.app.vault.HostGatherRefusal.host(
-                    "selection", 64, "repositories must be strings");
-        return names.stream().map(String.class::cast).toList();
-    }
-
-    /** The need a central refusal states, as the contract's Need; its absence is a defect. */
-    private static void needIn(Map<String, Object> details) {
-        if (!(details.get("need") instanceof Map<?, ?> need) || need.isEmpty()) {
-            throw new IllegalStateException("a central token refusal names no need");
-        }
-    }
-
-    private static Map<String, Object> fields(Map<String, Object> details, String... names) {
-        final Map<String, Object> selected = new LinkedHashMap<>();
-        for (String name : names) selected.put(name, details.getOrDefault(name, ""));
-        return selected;
     }
 
     /**
@@ -469,10 +355,14 @@ final class GateMethods {
 
         sweep.add(keptReviews::release);
 
-        server.method(
-                "PushToCentral",
+        // A selection that is no list of strings is the push's own refusal, said as it runs.
+        TypedMethods.registerDeferring(
+                server,
+                GateRequests.PUSH_TO_CENTRAL,
+                org.fuin.porelo.app.gate.PushToCentralRequest::malformed,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handlePushToCentral(context, parameters, replies));
+                (caller, request, malformed, replies) ->
+                        handlePushToCentral(context, request, malformed, replies));
 
         TypedMethods.register(
                 server,
@@ -483,23 +373,29 @@ final class GateMethods {
                                 org.fuin.porelo.app.gate.HostArrivalLedger.read(
                                         request.project(), request.repository())));
 
-        server.method(
-                "PullRequests",
+        TypedMethods.register(
+                server,
+                GateRequests.PULL_REQUESTS,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handlePullRequests(context, pullRequestPages, parameters, replies));
+                (caller, request, replies) ->
+                        handlePullRequests(context, pullRequestPages, request.project(), replies));
 
-        server.method(
-                "PullRequestsPage",
+        TypedMethods.register(
+                server,
+                GateRequests.PULL_REQUESTS_PAGE,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handlePullRequestsPage(pullRequestPages, parameters, replies));
+                (caller, request, replies) ->
+                        replies.last(
+                                pullRequestPages.page(
+                                        request.project(), request.reading(), request.from())));
 
-        server.method(
-                "WatchPullRequests",
+        TypedMethods.register(
+                server,
+                GateRequests.WATCH_PULL_REQUESTS,
                 Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        handleWatchPullRequests(context, pullRequestPages, parameters, replies));
+                (caller, request, replies) ->
+                        handleWatchPullRequests(
+                                context, pullRequestPages, request.project(), replies));
 
         TypedMethods.register(
                 server,
@@ -579,17 +475,19 @@ final class GateMethods {
     /** Answers {@code PushToCentral}. */
     private static void handlePushToCentral(
             PoreloContext context,
-            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.app.gate.PushToCentralRequest request,
+            TypedMethods.Malformed malformed,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
         pushToCentral(
-                (progress, open) ->
-                        new org.fuin.porelo.app.project.HostGatherPush(context)
-                                .push(
-                                        text(parameters, "project"),
-                                        repositories(parameters),
-                                        progress,
-                                        open),
+                (progress, open) -> {
+                    final var push = new org.fuin.porelo.app.project.HostGatherPush(context);
+                    if (malformed.present()) {
+                        throw org.fuin.porelo.app.vault.HostGatherRefusal.host(
+                                "selection", 64, "repositories must be strings");
+                    }
+                    return push.push(request.project(), request.selected(), progress, open);
+                },
                 replies);
     }
 
@@ -597,11 +495,10 @@ final class GateMethods {
     private static void handlePullRequests(
             PoreloContext context,
             PullRequestPages pullRequestPages,
-            java.util.Map<String, Object> parameters,
+            String project,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String project = text(parameters, "project");
         final var reader = new org.fuin.porelo.app.model.HostPullRequestReader(context);
         replies.last(
                 pullRequestReply(
@@ -615,29 +512,14 @@ final class GateMethods {
                         project));
     }
 
-    /** Answers {@code PullRequestsPage}. */
-    private static void handlePullRequestsPage(
-            PullRequestPages pullRequestPages,
-            java.util.Map<String, Object> parameters,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-        replies.last(
-                pullRequestPages.page(
-                        text(parameters, "project"),
-                        text(parameters, "reading"),
-                        org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(
-                                parameters, "from")));
-    }
-
     /** Answers {@code WatchPullRequests}. */
     private static void handleWatchPullRequests(
             PoreloContext context,
             PullRequestPages pullRequestPages,
-            java.util.Map<String, Object> parameters,
+            String project,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String project = text(parameters, "project");
         final var reader = new org.fuin.porelo.app.model.HostPullRequestReader(context);
         watchPullRequests(
                 takingWhereCarried(
@@ -1020,60 +902,65 @@ final class GateMethods {
     static void registerComments(
             final VarlinkServer server, final org.fuin.porelo.app.gate.CommentIntake.Parts parts) {
 
-        server.method(
-                "Comment",
+        TypedMethods.register(
+                server,
+                GateRequests.COMMENT,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleComment(parts, parameters, replies));
+                (caller, request, replies) -> handleComment(parts, request, replies));
 
-        server.method(
-                "Reply",
+        TypedMethods.register(
+                server,
+                GateRequests.REPLY,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleReply(parts, parameters, replies));
+                (caller, request, replies) -> handleReply(parts, request, replies));
 
-        server.method(
-                "Comments",
+        TypedMethods.register(
+                server,
+                GateRequests.COMMENTS,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleComments(parts, parameters, replies));
+                (caller, request, replies) -> handleComments(parts, request, replies));
 
-        server.method(
-                "ResolveThread",
+        TypedMethods.register(
+                server,
+                GateRequests.RESOLVE_THREAD,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleResolveThread(parts, parameters, replies));
+                (caller, request, replies) -> handleResolveThread(parts, request, replies));
 
-        server.method(
-                "ReviewSummary",
+        TypedMethods.register(
+                server,
+                GateRequests.REVIEW_SUMMARY,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> handleReviewSummary(parts, parameters, replies));
+                (caller, request, replies) -> handleReviewSummary(parts, request, replies));
     }
 
     /** Answers {@code Comment}. */
     private static void handleComment(
             final org.fuin.porelo.app.gate.CommentIntake.Parts parts,
-            java.util.Map<String, Object> parameters,
+            final org.fuin.porelo.app.gate.CommentRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // An empty replacement is one: it proposes taking the lines out.
-        final String replacement = optionalText(parameters, "replacement");
-        final String id = optionalName(parameters, "id");
-        final Push push = reviewed(parameters, parts);
+        final String replacement = request.replacement();
+        final Push push = reviewed(request, request.commit(), parts);
         // The records refuse these shapes themselves; each is answered by the
         // contract's name before any check runs, never as an internal error.
         final Side side;
         try {
-            side = Side.named(text(parameters, "side"));
+            side = Side.named(request.side());
         } catch (IllegalArgumentException ex) {
             throw refused(new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, null), push);
         }
-        final int start = line(parameters, "startLine", push);
-        final int end = line(parameters, "endLine", push);
+        // A line that is absent or no whole number was read as 0, which no line is.
+        final int start = request.startLine();
+        final int end = request.endLine();
         if (start < 1 || end < start) {
             throw refused(new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, null), push);
         }
-        if (text(parameters, "path").isBlank()) {
+        if (request.path().isBlank()) {
             throw refused(new ReviewRefusal(ReviewError.TEXT_REFUSED, "path: empty"), push);
         }
-        if (text(parameters, "text").isBlank()) {
+        if (request.text().isBlank()) {
             throw refused(new ReviewRefusal(ReviewError.TEXT_REFUSED, "empty"), push);
         }
         if (replacement != null && side == Side.OLD) {
@@ -1084,41 +971,40 @@ final class GateMethods {
                 parts,
                 push,
                 new ReviewComment(
-                        new LineAnchor(text(parameters, "path"), side, start, end),
-                        new Body(text(parameters, "text")),
+                        new LineAnchor(request.path(), side, start, end),
+                        new Body(request.text()),
                         replacement == null ? null : new Suggestion(replacement)),
-                id);
+                request.retry());
     }
 
     /** Answers {@code Reply}. */
     private static void handleReply(
             final org.fuin.porelo.app.gate.CommentIntake.Parts parts,
-            java.util.Map<String, Object> parameters,
+            final org.fuin.porelo.app.gate.ReplyRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String id = optionalName(parameters, "id");
-        final Push push = reviewed(parameters, parts);
-        if (text(parameters, "thread").isBlank()) {
+        final Push push = reviewed(request, request.commit(), parts);
+        if (request.thread().isBlank()) {
             throw refused(new ReviewRefusal(ReviewError.NO_SUCH_THREAD, null), push);
         }
         kept(
                 replies,
                 parts,
                 push,
-                new ReviewReply(text(parameters, "thread"), new Body(text(parameters, "text"))),
-                id);
+                new ReviewReply(request.thread(), new Body(request.text())),
+                request.retry());
     }
 
     /** Answers {@code Comments}. */
     private static void handleComments(
             final org.fuin.porelo.app.gate.CommentIntake.Parts parts,
-            java.util.Map<String, Object> parameters,
+            final org.fuin.porelo.app.gate.CommentsRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final String cursor = optionalName(parameters, "cursor");
-        final Push push = waiting(parameters, parts);
+        final String cursor = request.startingAt();
+        final Push push = waiting(request, parts);
         final ReviewWriter.Page page;
         try {
             page = parts.writer().page(push, parts.store().threads(push), cursor);
@@ -1136,11 +1022,11 @@ final class GateMethods {
     /** Answers {@code ResolveThread}. */
     private static void handleResolveThread(
             final org.fuin.porelo.app.gate.CommentIntake.Parts parts,
-            java.util.Map<String, Object> parameters,
+            final org.fuin.porelo.app.gate.ResolveThreadRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final Push push = waiting(parameters, parts);
+        final Push push = waiting(request, parts);
         final ReviewThread thread;
         try {
             // Only the thread's state: no finding is cleared, no approval changed.
@@ -1148,10 +1034,8 @@ final class GateMethods {
                     parts.store()
                             .state(
                                     push,
-                                    text(parameters, "thread"),
-                                    flag(parameters, "reopen")
-                                            ? ThreadState.OPEN
-                                            : ThreadState.RESOLVED,
+                                    request.thread(),
+                                    request.reopening() ? ThreadState.OPEN : ThreadState.RESOLVED,
                                     // Never offered to a task: the owner account's.
                                     org.fuin.porelo.gate.review.Origin.of(
                                             new org.fuin.porelo.gate.review.OwnerAccount()));
@@ -1169,12 +1053,13 @@ final class GateMethods {
     /** Answers {@code ReviewSummary}. */
     private static void handleReviewSummary(
             final org.fuin.porelo.app.gate.CommentIntake.Parts parts,
-            java.util.Map<String, Object> parameters,
+            final org.fuin.porelo.app.gate.ReviewSummaryRequest request,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
         // Counts of the commit the caller read, never of one the push moved to since.
-        final ReviewCounts.Counts counts = parts.counts().of(reviewed(parameters, parts));
+        final ReviewCounts.Counts counts =
+                parts.counts().of(reviewed(request, request.commit(), parts));
         final List<Map<String, Object>> runs =
                 counts.runs().stream()
                         .map(
@@ -1206,30 +1091,20 @@ final class GateMethods {
      */
     static void registerReviewOpen(
             final VarlinkServer server, final org.fuin.porelo.app.gate.ReviewOpen open) {
-        server.method(
-                "ReviewOpen",
+        // The parameters are refused as such, as the request is read, before anything is read.
+        TypedMethods.register(
+                server,
+                GateRequests.REVIEW_OPEN,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    final org.fuin.porelo.app.gate.ReviewOpen.Place place = place(parameters);
-                    final String task = optionalName(parameters, "task");
-                    // A pull request's open points are its asking task's: its side and its held
-                    // items.
-                    if (!(place instanceof org.fuin.porelo.app.gate.ReviewOpen.GatePush)
-                            && task == null) {
-                        throw new VarlinkException(
-                                "org.varlink.service.InvalidParameter",
-                                Map.of("parameter", "task"));
-                    }
-                    // The parameters are refused as such before anything is read.
-                    final String project = text(parameters, "project");
-                    if (parameters.containsKey("role")) {
-                        // No member of the contract any more: the answer follows the task's
-                        // recorded parts.
-                        throw invalid("role");
-                    }
+                (caller, request, replies) -> {
                     final Map<String, Object> answer;
                     try {
-                        answer = open.answer(project, place, task).fields();
+                        answer =
+                                open.answer(
+                                                request.project(),
+                                                request.place().named(),
+                                                request.asking())
+                                        .fields();
                     } catch (org.fuin.porelo.app.gate.ReviewOpen.Refused ex) {
                         throw new VarlinkException(INTERFACE + "." + ex.error(), ex.fields());
                     } catch (RuntimeException ex) {
@@ -1283,14 +1158,14 @@ final class GateMethods {
             final VarlinkServer server,
             final org.fuin.porelo.gate.review.ReviewHolds holds,
             final Runnable released) {
-        server.method(
-                "HeldItems",
+        // A malformed cursor is judged once the items are read, as a page of them is cut.
+        TypedMethods.registerDeferring(
+                server,
+                GateRequests.HELD_ITEMS,
+                org.fuin.porelo.app.gate.HeldItemsRequest::malformed,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    final String task = optionalName(parameters, "task");
-                    if (task != null && !task.matches(org.fuin.porelo.gate.review.Task.NAME)) {
-                        throw invalid("task");
-                    }
+                (caller, request, malformed, replies) -> {
+                    final String task = request.listed();
                     // Every task's listing passes a journal that cannot be read and names it, so
                     // one damaged journal never hides every other task's items.
                     final org.fuin.porelo.gate.review.ReviewHolds.Undecided undecided =
@@ -1298,13 +1173,12 @@ final class GateMethods {
                                     ? holds.everyUndecided()
                                     : new org.fuin.porelo.gate.review.ReviewHolds.Undecided(
                                             holds.undecided(task), List.of());
+                    malformed.raise();
                     final org.fuin.porelo.app.gate.HeldItemRows.Page page;
                     try {
                         page =
                                 org.fuin.porelo.app.gate.HeldItemRows.page(
-                                        undecided.items(),
-                                        task,
-                                        optionalName(parameters, "cursor"));
+                                        undecided.items(), task, request.startingAt());
                     } catch (ReviewRefused ex) {
                         throw refused(ex.refusal(), null);
                     }
@@ -1318,83 +1192,27 @@ final class GateMethods {
                     }
                     replies.last(reply);
                 });
-        server.method(
-                "DecideItem",
+        TypedMethods.register(
+                server,
+                GateRequests.DECIDE_ITEM,
                 Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    final String task = text(parameters, "task");
-                    if (!task.matches(org.fuin.porelo.gate.review.Task.NAME)) {
-                        throw invalid("task");
-                    }
-                    final org.fuin.porelo.gate.review.Decision decision;
+                (caller, request, replies) -> {
+                    final org.fuin.porelo.gate.review.Decision decision = request.decision();
                     try {
-                        decision =
-                                org.fuin.porelo.app.gate.HeldItemRows.decision(
-                                        text(parameters, "decision"));
-                    } catch (IllegalArgumentException ex) {
-                        throw invalid("decision");
-                    }
-                    try {
-                        holds.decide(
-                                task, text(parameters, "id"), text(parameters, "digest"), decision);
+                        holds.decide(request.task(), request.id(), request.digest(), decision);
                     } catch (org.fuin.porelo.gate.review.HoldRefused ex) {
                         throw new VarlinkException(
                                 INTERFACE + "." + ex.reason().wireName(), Map.of("id", ex.id()));
                     } catch (IllegalArgumentException ex) {
                         // A decision for the other direction.
-                        throw invalid("decision");
+                        throw TypedMethods.invalid(
+                                new org.fuin.porelo.app.base.BadRequest("decision"));
                     }
                     replies.last(Map.of());
                     if (decision == org.fuin.porelo.gate.review.Decision.RELEASE) {
                         released.run();
                     }
                 });
-    }
-
-    /** The place a ReviewOpen names: exactly one field set, else InvalidParameter. */
-    private static org.fuin.porelo.app.gate.ReviewOpen.Place place(
-            final Map<String, Object> parameters) {
-        if (!(parameters.get("place") instanceof Map<?, ?> place)) {
-            throw invalid("place");
-        }
-        final Object gatePush = place.get("gatePush");
-        final Object pullRequest = place.get("pullRequest");
-        final Object ownPullRequest = place.get("ownPullRequest");
-        final int set =
-                (gatePush == null ? 0 : 1)
-                        + (pullRequest == null ? 0 : 1)
-                        + (ownPullRequest == null ? 0 : 1);
-        if (set != 1) {
-            throw invalid("place");
-        }
-        if (gatePush instanceof Map<?, ?> push) {
-            final Object repository = push.get("repository");
-            if (!(push.get("name") instanceof String name)
-                    || name.isBlank()
-                    || (repository != null && !(repository instanceof String))) {
-                throw invalid("place");
-            }
-            final String named = (String) repository;
-            return new org.fuin.porelo.app.gate.ReviewOpen.GatePush(
-                    named == null || named.isBlank() ? null : named, name);
-        }
-        if (pullRequest instanceof String address) {
-            try {
-                return new org.fuin.porelo.app.gate.ReviewOpen.PullRequest(
-                        org.fuin.porelo.gate.review.PullRequestRef.of(new java.net.URI(address)));
-            } catch (java.net.URISyntaxException | IllegalArgumentException ex) {
-                throw invalid("place");
-            }
-        }
-        if (Boolean.TRUE.equals(ownPullRequest)) {
-            return new org.fuin.porelo.app.gate.ReviewOpen.OwnPullRequest();
-        }
-        throw invalid("place");
-    }
-
-    private static VarlinkException invalid(final String parameter) {
-        return new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
     }
 
     /** Keeps an item from the owner account and answers its id and thread. */
@@ -1416,14 +1234,10 @@ final class GateMethods {
 
     /** The push a call names, as it waits now. */
     private static Push waiting(
-            final Map<String, Object> parameters,
+            final org.fuin.porelo.app.gate.WaitingPushNaming named,
             final org.fuin.porelo.app.gate.CommentIntake.Parts parts) {
         try {
-            return parts.pushes()
-                    .waiting(
-                            text(parameters, "project"),
-                            empty(parameters, "repository"),
-                            text(parameters, "name"));
+            return parts.pushes().waiting(named.project(), named.repositoryNamed(), named.name());
         } catch (ReviewRefused ex) {
             throw refused(ex.refusal(), null);
         }
@@ -1431,50 +1245,16 @@ final class GateMethods {
 
     /** The push a call names, refused when it moved past the commit the caller reviewed. */
     private static Push reviewed(
-            final Map<String, Object> parameters,
+            final org.fuin.porelo.app.gate.WaitingPushNaming named,
+            final String reviewed,
             final org.fuin.porelo.app.gate.CommentIntake.Parts parts) {
-        final Push push = waiting(parameters, parts);
-        final String commit = text(parameters, "commit").strip();
+        final Push push = waiting(named, parts);
+        final String commit = reviewed.strip();
         if (!push.head().equals(commit)) {
             // A comment's lines are of the commit the caller read; on another they point elsewhere.
             throw GateRefusals.moved(push.name(), commit, push.head());
         }
         return push;
-    }
-
-    /**
-     * Reads an optional text parameter as given, "" included: null when absent, InvalidParameter
-     * when it is there but no string, never read as absent.
-     */
-    private static @org.jspecify.annotations.Nullable String optionalText(
-            final Map<String, Object> parameters, final String name) {
-        final Object value = parameters.get(name);
-        if (value == null) {
-            return null;
-        }
-        if (!(value instanceof String text)) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", name));
-        }
-        return text;
-    }
-
-    /** Reads an optional id or cursor: "" names none, as absent does. */
-    private static @org.jspecify.annotations.Nullable String optionalName(
-            final Map<String, Object> parameters, final String name) {
-        final String value = optionalText(parameters, name);
-        return value == null || value.isEmpty() ? null : value;
-    }
-
-    /** A comment's line: a whole number, or AnchorOutsideBlob when it is none or missing. */
-    private static int line(
-            final Map<String, Object> parameters, final String name, final Push push) {
-        final java.util.OptionalInt line =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(parameters.get(name));
-        if (line.isEmpty()) {
-            throw refused(new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, null), push);
-        }
-        return line.getAsInt();
     }
 
     /**

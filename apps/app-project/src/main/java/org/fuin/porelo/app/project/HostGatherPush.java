@@ -295,11 +295,7 @@ public final class HostGatherPush {
 
     private VaultState vaultBeforePrograms(boolean asking) {
         if (!context.vault().exists())
-            throw new HostGatherRefusal(
-                    HostGatherRefusal.Kind.VAULT_SHUT,
-                    69,
-                    "there is no vault; run 'porelo vault init' first",
-                    Map.of("unlockCommand", List.of("porelo", "vault", "init")));
+            throw vaultShut("there is no vault; run 'porelo vault init' first");
         final var opened = opener.get();
         if (opened.isPresent()) {
             try {
@@ -320,17 +316,10 @@ public final class HostGatherPush {
             }
         }
         if (context.vault().isHostVault())
-            throw new HostGatherRefusal(
-                    HostGatherRefusal.Kind.VAULT_SHUT,
-                    69,
-                    "the host vault is shut; run 'porelo host unlock <host>' from your own computer first",
-                    Map.of("unlockCommand", List.of("porelo", "host", "unlock", "<host>")));
+            throw vaultShut(
+                    "the host vault is shut; run 'porelo host unlock <host>' from your own computer first");
         if (!context.vault().hasPassphrase())
-            throw new HostGatherRefusal(
-                    HostGatherRefusal.Kind.VAULT_SHUT,
-                    69,
-                    "the vault is shut; unlock it with an enrolled device",
-                    Map.of("unlockCommand", List.of()));
+            throw vaultShut("the vault is shut; unlock it with an enrolled device");
         if ((!asking || !terminal.getAsBoolean()))
             throw vaultShut("the vault is shut; run 'porelo vault unlock' first");
         return new VaultState(java.util.Optional.empty());
@@ -479,20 +468,35 @@ public final class HostGatherPush {
 
     private HostGatherRefusal vaultShut(int code, String words) {
         try {
-            final List<String> command =
-                    context.vault().isHostVault()
-                            ? List.of("porelo", "host", "unlock", "<host>")
-                            : context.vault().hasPassphrase()
-                                    ? List.of("porelo", "vault", "unlock")
-                                    : List.of();
-            return new HostGatherRefusal(
-                    HostGatherRefusal.Kind.VAULT_SHUT,
-                    code,
-                    words,
-                    Map.of("unlockCommand", command));
+            // A host vault is never asked for a passphrase it does not keep.
+            final boolean exists = context.vault().exists();
+            final boolean host = exists && context.vault().isHostVault();
+            return HostGatherRefusal.vaultShut(
+                    code, words, shutRoute(exists, host, !host && context.vault().hasPassphrase()));
         } catch (VaultException ex) {
             return HostGatherRefusal.host("vault", code, words);
         }
+    }
+
+    /**
+     * Returns how a shut vault is opened: one that does not exist is made first, a host vault is
+     * opened from the person's own computer, any other by its passphrase when it has one, else only
+     * with an enrolled device.
+     *
+     * @param exists Whether the vault exists.
+     * @param hostVault Whether it is the host's vault.
+     * @param passphrase Whether a passphrase opens it.
+     * @return The route.
+     */
+    static HostGatherRefusal.Unlock shutRoute(
+            final boolean exists, final boolean hostVault, final boolean passphrase) {
+        if (!exists) {
+            return HostGatherRefusal.Unlock.INIT;
+        }
+        if (hostVault) {
+            return HostGatherRefusal.Unlock.HOST;
+        }
+        return passphrase ? HostGatherRefusal.Unlock.PASSPHRASE : HostGatherRefusal.Unlock.DEVICE;
     }
 
     private static HostGatherRefusal cancelled() {
