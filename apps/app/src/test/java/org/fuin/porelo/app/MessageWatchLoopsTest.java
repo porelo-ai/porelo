@@ -155,8 +155,12 @@ class MessageWatchLoopsTest {
             watch.close();
         }
         for (final Thread thread : Thread.getAllStackTraces().keySet()) {
+            // The started watch's own passes too: one still writing under the test's folder makes
+            // its removal fail.
             if (thread.getName().startsWith("porelo-direct-porelo-p-")
-                    || thread.getName().equals("porelo-conversation-p")) {
+                    || thread.getName().equals("porelo-conversation-p")
+                    || thread.getName().equals("porelo-conversations")
+                    || thread.getName().equals("porelo-messages")) {
                 thread.interrupt();
                 thread.join(5000);
             }
