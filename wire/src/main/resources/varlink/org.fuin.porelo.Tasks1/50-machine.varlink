@@ -131,3 +131,58 @@ method AccountSettings() -> (
 # names is marked true.
 # x-mcp: true
 method McpMethods() -> (never: []string)
+
+# What this machine carries of Porelo: the installation's kind and each feature's state, as the
+# installation records them under /etc/porelo-host, with every holder of an installed feature. A read:
+# it runs the package database's own query for the filter and changes nothing. Refused with
+# InstallationUnread when host.yml is there and cannot be read, is not root's alone, or names no kind
+# the installation writes: never answered as minimal.
+# x-mcp: false the machine's own paths, packages and probes are the person's to read
+method Installation() -> (
+  # minimal (no host.yml), local or host.
+  kind: string,
+  # matrix, forge, kvm, vm-pool and filter, always all five and in this order.
+  features: []InstalledFeature,
+  # Under minimal only: one sentence naming the step to the full installation, for a window or a
+  # planner to show as it stands.
+  step: ?string,
+  # Under minimal only: the console command for that step, the installation's root entry run as
+  # root for the account the daemon runs for.
+  command: ?string
+)
+
+# One feature of the installation.
+type InstalledFeature (
+  name: string,
+  # installed   its install ended
+  # absent      no record: never installed, or its removal ended
+  # installing  a run that holds the installation lock is installing it
+  # removing    a run that holds the installation lock is taking it out
+  # partial     a run stopped halfway (stopped says where), or the filter's package stands in a state
+  #             the package database names other than installed
+  # unread      its record, its holders or the package database could not be read (reason says why);
+  #             never taken for absent
+  state: string,
+  # For partial from a record: installing or removing, what the stopped run was doing.
+  stopped: ?string,
+  # For unread: why, naming what could not be read.
+  reason: ?string,
+  # Every process that holds the feature's lock, as porelo feature holders --json gives them; empty
+  # unless installed.
+  holders: []FeatureHolder
+)
+
+# One holder of a feature's lock. A holder that wrote no record has holder, since and why null and
+# comm set; one that has ended has user, start and comm null too.
+type FeatureHolder (
+  holder: ?string,
+  user: ?string,
+  pid: int,
+  start: ?int,
+  since: ?string,
+  why: ?string,
+  comm: ?string
+)
+
+# The installation's kind cannot be read; nothing is answered.
+error InstallationUnread(reason: string)

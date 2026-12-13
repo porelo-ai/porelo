@@ -36,6 +36,12 @@ record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays) 
     /** The key holding how many days a lent token is kept. */
     static final String LENT_TOKEN_DAYS = "lent_token_days";
 
+    /** The key the installation writes, naming its kind; porelo-host takes no limit from it. */
+    static final String INSTALLATION = "installation";
+
+    /** The kinds of installation the installation writes. */
+    private static final java.util.List<String> INSTALLATIONS = java.util.List.of("local", "host");
+
     /** A task certificate's days when the file names none. */
     static final int DEFAULT_CERTIFICATE_DAYS = 7;
 
@@ -56,8 +62,9 @@ record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays) 
      * @return What the file names.
      * @throws HostRefusal With exit code 69, naming the file and what is wrong, when it is there
      *     but not a plain file of root's alone, unreadable, no YAML mapping, holds another key or
-     *     one key twice, its limits line is refused, or a day count is no whole number from 1 to
-     *     3650 written as a plain decimal.
+     *     one key twice, its limits line is refused, a day count is no whole number from 1 to 3650
+     *     written as a plain decimal, or its installation is neither {@code local} nor {@code
+     *     host}.
      */
     static HostLimits read(HostFiles files) {
         final Path path = files.path(FILE);
@@ -98,6 +105,17 @@ record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays) 
                 throw refused(path, path + " holds the key " + key + "; it holds only " + KEYS);
             }
         }
+        if (map.containsKey(INSTALLATION) && !INSTALLATIONS.contains(map.get(INSTALLATION))) {
+            throw refused(
+                    path,
+                    path
+                            + ": "
+                            + INSTALLATION
+                            + " "
+                            + map.get(INSTALLATION)
+                            + " is none of "
+                            + INSTALLATIONS);
+        }
         LimitFactors factors = LimitFactors.DEFAULT;
         if (map.containsKey(LIMITS)) {
             if (!(map.get(LIMITS) instanceof String line)) {
@@ -116,7 +134,7 @@ record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays) 
     }
 
     private static final java.util.List<String> KEYS =
-            java.util.List.of(LIMITS, CERTIFICATE_DAYS, LENT_TOKEN_DAYS);
+            java.util.List.of(LIMITS, CERTIFICATE_DAYS, LENT_TOKEN_DAYS, INSTALLATION);
 
     private static int days(Path path, Map<?, ?> map, String key, int otherwise) {
         if (!map.containsKey(key)) {

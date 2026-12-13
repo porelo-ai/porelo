@@ -1,0 +1,2 @@
+title: The forge checks ask the host program only where root's forge.conf names a forge, and the porelo package makes /run/porelo-features.
+type: changed

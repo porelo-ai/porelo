@@ -51,6 +51,7 @@ class HostForgeAccessTest {
                         name -> null),
                 fetchFrom,
                 FetchAccess.NONE,
+                () -> true,
                 () -> true);
     }
 
@@ -190,7 +191,8 @@ class HostForgeAccessTest {
                                 args -> 0),
                         GATE,
                         FetchAccess.NONE,
-                        () -> false);
+                        () -> false,
+                        () -> true);
         assertThatThrownBy(() -> missing.lend(GATE))
                 .isInstanceOfSatisfying(
                         HostForgeAccess.Denied.class,
@@ -219,5 +221,43 @@ class HostForgeAccessTest {
         assertThatThrownBy(() -> access(GATE, answering(0, out)).lend(GATE))
                 .isInstanceOfSatisfying(
                         HostForgeAccess.Denied.class, ex -> assertThat(ex.code()).isEqualTo(69));
+    }
+
+    @Test
+    void aMachineWithTheHostProgramAndNoForgeConfAsksNothing() {
+        final HostForgeAccess noForge =
+                new HostForgeAccess(
+                        new PoreloContext(
+                                command -> {
+                                    commands.add(command);
+                                    return new CommandResult(command, 0, TOKEN + "\n", "");
+                                },
+                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                args -> 0),
+                        GATE,
+                        FetchAccess.NONE,
+                        () -> true,
+                        () -> false);
+        assertThat(noForge.asksFor(GATE)).isFalse();
+        noForge.lend(GATE).close();
+        assertThat(commands).as("the host program is never asked").isEmpty();
+    }
+
+    @Test
+    void theMachinesForgeIsReadFromRootsForgeConfUnderTheHostDirectory() throws Exception {
+        final PoreloContext context =
+                new PoreloContext(
+                        command -> new CommandResult(command, 0, TOKEN + "\n", ""),
+                        new PoreloPaths(
+                                XdgPaths.of(name -> dir.resolve(name).toString(), dir),
+                                dir.resolve("bin")),
+                        args -> 0,
+                        name -> null);
+        final Path conf = context.paths().hostDirectory().resolve("forge.conf");
+        java.nio.file.Files.createDirectories(conf.getParent());
+        java.nio.file.Files.writeString(conf, "name=forge.example.org\ngit_port=3000\n");
+        assertThat(new HostForgeAccess(context, GATE, FetchAccess.NONE).asksFor(GATE))
+                .as("a forge.conf that is not root's alone names no forge")
+                .isFalse();
     }
 }

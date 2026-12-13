@@ -188,4 +188,23 @@ class HostLimitsTest {
                 .satisfies(ex -> assertThat(((HostRefusal) ex).exitCode()).isEqualTo(69))
                 .hasMessageContaining(fixture.path(HostLimits.FILE) + " holds a key twice");
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"local", "host"})
+    void theInstallationsKindIsTakenBesideTheLimits(String kind) throws IOException {
+        // The installation writes its kind into the same file; a host run must go on past it.
+        fixture.put(HostLimits.FILE, "installation: " + kind + "\nlimits: " + LINE + "\n");
+        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.parse(LINE), 7, 1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"minimal", "Host", "''", "1", "[local]"})
+    void anInstallationOfAnotherKindIsRefusedByName(String kind) throws IOException {
+        fixture.put(HostLimits.FILE, "installation: " + kind + "\n");
+        assertThatThrownBy(this::read)
+                .isInstanceOf(HostRefusal.class)
+                .satisfies(ex -> assertThat(((HostRefusal) ex).exitCode()).isEqualTo(69))
+                .hasMessageContaining(fixture.path(HostLimits.FILE) + ": installation ")
+                .hasMessageContaining("is none of [local, host]");
+    }
 }

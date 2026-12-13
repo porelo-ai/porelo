@@ -383,12 +383,21 @@ class BuildsNeedTest {
     }
 
     @Test
-    void forgeSettingsWithoutTheHostProgramAreNoHost() throws IOException {
+    void rootsForgeSettingsAloneNameTheHostsForgeWithoutTheHostProgram() throws IOException {
         assertThat(
                         BuildsNeed.onHostForge(
                                 host("name=forge.example\naccount=f\ngit_port=3001\n", false),
                                 at("http://127.0.0.1:3001/", null),
                                 ROOTS))
+                .as("forge.conf decides, never whether the host program is there")
+                .isTrue();
+    }
+
+    @Test
+    void theHostProgramWithoutForgeSettingsIsNoHostForge() throws IOException {
+        final PoreloContext host = host("", true);
+        Files.delete(host.paths().hostDirectory().resolve("forge.conf"));
+        assertThat(BuildsNeed.onHostForge(host, at("http://127.0.0.1:3001/", null), ROOTS))
                 .isFalse();
     }
 

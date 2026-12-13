@@ -213,4 +213,32 @@ class FeatureLocksTest {
                         new ProcLocks.Entry(4242, 0, 0x1a, 1234, true),
                         new ProcLocks.Entry(4545, 0xfd, 1, 99, false));
     }
+
+    @Test
+    void aFlockOnAFileIsSeenWithoutTakingIt() throws Exception {
+        final Path lock = directory.resolve("installation.lock");
+        assertThat(locks.flockHeld(lock)).as("no file is held by nobody").isFalse();
+        Files.createFile(lock);
+        assertThat(locks.flockHeld(lock)).isFalse();
+        try (FeatureFlock held = FeatureFlock.open(lock)) {
+            assertThat(held.tryLock(FeatureFlock.LOCK_EX)).isZero();
+            assertThat(locks.flockHeld(lock)).isTrue();
+            assertThat(locks.flockHeld(directory.resolve("forge.lock")))
+                    .as("another file's lock is not this one's")
+                    .isFalse();
+        }
+        assertThat(locks.flockHeld(lock)).as("the lock went with its holder").isFalse();
+    }
+
+    @Test
+    void aLockListThatCannotBeReadCannotSay() throws Exception {
+        final Path proc = Files.createDirectory(directory.resolve("proc"));
+        final FeatureLocks unread = new FeatureLocks(directory, proc);
+        assertThatThrownBy(() -> unread.flockHeld(directory.resolve("forge.lock")))
+                .isInstanceOf(java.io.IOException.class);
+        Files.writeString(proc.resolve("locks"), "1: FLOCK  ADVISORY  WRITE 4242 broken 0 EOF\n");
+        assertThatThrownBy(() -> unread.flockHeld(directory.resolve("forge.lock")))
+                .isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("names no file");
+    }
 }

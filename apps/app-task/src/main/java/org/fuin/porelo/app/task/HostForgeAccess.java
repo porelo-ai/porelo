@@ -5,7 +5,9 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.HostForgeLending;
+import org.fuin.porelo.app.model.HostForgeSettings;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -16,10 +18,12 @@ import org.jspecify.annotations.Nullable;
  * What a fetch through a host's own gate uses: a forge token the host's helper makes for this
  * person, for that fetch alone. The gate answers no one without one, and no vault holds it.
  *
- * <p><strong>Only the root-owned host file's {@code fetch_from}, on this machine's
- * loopback.</strong> Any other address, a project's own or a redirect's, gets what the caller lends
- * otherwise. The token goes to git in its environment, with redirects off; what the helper or git
- * says never goes into a word of a refusal, because either can hold it.
+ * <p><strong>Only the root-owned host file's {@code fetch_from}, on this machine's loopback, and
+ * only where root's {@code forge.conf} names the host's forge.</strong> A machine without that file
+ * asks nothing, whether the host program is there or not. Any other address, a project's own or a
+ * redirect's, gets what the caller lends otherwise. The token goes to git in its environment, with
+ * redirects off; what the helper or git says never goes into a word of a refusal, because either
+ * can hold it.
  */
 final class HostForgeAccess implements FetchAccess {
 
@@ -34,6 +38,7 @@ final class HostForgeAccess implements FetchAccess {
 
     private final FetchAccess otherwise;
     private final java.util.function.BooleanSupplier installed;
+    private final java.util.function.BooleanSupplier forge;
 
     /**
      * Constructor.
@@ -50,18 +55,35 @@ final class HostForgeAccess implements FetchAccess {
                 context,
                 fetchFrom,
                 otherwise,
-                () -> java.nio.file.Files.isRegularFile(context.paths().hostProgram()));
+                () -> java.nio.file.Files.isRegularFile(context.paths().hostProgram()),
+                () ->
+                        HostForgeSettings.read(
+                                        context.paths().hostDirectory().resolve("forge.conf"),
+                                        HostCentral.ATTRIBUTES)
+                                != null);
     }
 
+    /**
+     * Constructor.
+     *
+     * @param context The machine.
+     * @param fetchFrom The host file's {@code fetch_from}, or {@code null} when it names none.
+     * @param otherwise What any other address is lent.
+     * @param installed Whether the host program is there, said when it is asked and is not.
+     * @param forge Whether root's {@code forge.conf} names a forge on this machine: without it,
+     *     nothing is asked of the host program, whether it is there or not.
+     */
     HostForgeAccess(
             final PoreloContext context,
             final @Nullable String fetchFrom,
             final FetchAccess otherwise,
-            final java.util.function.BooleanSupplier installed) {
+            final java.util.function.BooleanSupplier installed,
+            final java.util.function.BooleanSupplier forge) {
         this.context = context;
         this.fetchFrom = fetchFrom;
         this.otherwise = otherwise;
         this.installed = installed;
+        this.forge = forge;
     }
 
     /**
@@ -71,7 +93,7 @@ final class HostForgeAccess implements FetchAccess {
      * @return Whether it does.
      */
     boolean asksFor(final String address) {
-        return address.equals(fetchFrom) && GATE.matcher(address).matches();
+        return address.equals(fetchFrom) && GATE.matcher(address).matches() && forge.getAsBoolean();
     }
 
     /**

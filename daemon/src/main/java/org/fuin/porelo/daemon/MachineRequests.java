@@ -15,10 +15,19 @@ final class MachineRequests {
     static final RequestType<NoRequest> LIMITS = NoRequest.type("Limits");
     static final RequestType<NoRequest> ACCOUNT_SETTINGS = NoRequest.type("AccountSettings");
     static final RequestType<NoRequest> MCP_METHODS = NoRequest.type("McpMethods");
+    static final RequestType<NoRequest> INSTALLATION = NoRequest.type("Installation");
 
     /** Every method of the part, in the contract's order. */
     static final List<RequestType<?>> ALL =
-            List.of(DOCTOR, NODE, PROCESS, TIGHTEN, LIMITS, ACCOUNT_SETTINGS, MCP_METHODS);
+            List.of(
+                    DOCTOR,
+                    NODE,
+                    PROCESS,
+                    TIGHTEN,
+                    LIMITS,
+                    ACCOUNT_SETTINGS,
+                    MCP_METHODS,
+                    INSTALLATION);
 
     private MachineRequests() {}
 }

@@ -337,6 +337,29 @@ public final class FeatureLocks {
         return Optional.of(List.copyOf(holders.values()));
     }
 
+    /**
+     * Whether any process holds a {@code flock} on a file, as {@code /proc/locks} shows it: how a
+     * reader tells a running change from a stopped one by a lock it never takes.
+     *
+     * @param file The file, its last part not followed when it is a link.
+     * @return Whether a granted {@code flock} lies on it; {@code false} when it does not exist.
+     * @throws IOException When the file or {@code /proc/locks} cannot be read: cannot say.
+     */
+    public boolean flockHeld(Path file) throws IOException {
+        final FeatureFlock.FileIdentity identity;
+        try {
+            identity = FeatureFlock.identity(file);
+        } catch (NoSuchFileException ex) {
+            return false;
+        }
+        final String locks = Files.readString(proc.resolve("locks"), StandardCharsets.US_ASCII);
+        try {
+            return ProcLocks.parse(locks).stream().anyMatch(entry -> entry.on(identity));
+        } catch (IllegalArgumentException ex) {
+            throw new IOException(ex.getMessage(), ex);
+        }
+    }
+
     private FeatureHolder holder(String feature, long pid) {
         final Optional<Long> start = pid > 0 ? Processes.start(proc, pid) : Optional.empty();
         if (start.isEmpty()) return new FeatureHolder(pid, null, null, null, null);

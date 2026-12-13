@@ -35,7 +35,7 @@ public final class HostForgeAddress {
 
     /** Constructor for this machine. */
     public HostForgeAddress() {
-        this(HostForgeLending.FORGE_CONF);
+        this(HostForgeSettings.FILE);
     }
 
     /**

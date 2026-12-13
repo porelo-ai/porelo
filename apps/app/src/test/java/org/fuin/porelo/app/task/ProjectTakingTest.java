@@ -249,12 +249,16 @@ class ProjectTakingTest {
     }
 
     private ProjectTaking taking() {
-        return new ProjectTaking(
-                context,
-                organization.opener(),
-                FetchAccess.NONE,
-                new OrganizationProjects(
-                        context.paths().projects().organizationProjects(), hostFiles));
+        final ProjectTaking taking =
+                new ProjectTaking(
+                        context,
+                        organization.opener(),
+                        FetchAccess.NONE,
+                        new OrganizationProjects(
+                                context.paths().projects().organizationProjects(), hostFiles));
+        // Root's forge.conf names the host's forge: no test lays it out as root's.
+        taking.hostForge = () -> true;
+        return taking;
     }
 
     private void hostFile(final String homeserver, final String room) throws IOException {

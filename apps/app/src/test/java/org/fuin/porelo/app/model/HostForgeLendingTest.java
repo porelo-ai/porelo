@@ -147,6 +147,9 @@ class HostForgeLendingTest {
 
         assertThat(lending.forUrl("http://127.0.0.1:3001/demo/first.git").environment())
                 .containsEntry("FROM", "vault");
+        assertThat(runner.invocations())
+                .as("the host program is there and is never asked without forge.conf")
+                .isEmpty();
     }
 
     @Test

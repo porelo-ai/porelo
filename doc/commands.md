@@ -13,7 +13,7 @@ Use a project name from `porelo project list` wherever it says PROJECT.
 
 | You want to… | Go to |
 |---|---|
-| Set up your account | [setup](#setup), [doctor](#doctor) |
+| Set up your account | [setup](#setup), [doctor](#doctor), [installation](#installation) |
 | Choose an agent or provider | [agents](#agents), [providers](#providers), [ecosystems](#ecosystems) |
 | Sign in and store credentials | [vault](#vault), [credentials](#credentials), [host](#host) |
 | Start, find or stop work | [task](#task), [panic](#panic), [lift](#lift) |
@@ -610,6 +610,16 @@ Run `porelo doctor`. Each check shows a state and, when needed, the next thing t
 Use `--json` for a program, or `--color=always|never` to choose terminal colors.
 
 [Options and behavior](commands-details.md#doctor).
+
+## installation
+
+You want to know what this machine carries of Porelo.
+Run `porelo installation`. It names the installation, `minimal`, `local` or `host`, then each feature (`matrix`,
+`forge`, `kvm`, `vm-pool`, `filter`) with its state and every program that holds it.
+
+Use `--json` for a program.
+
+[Options and behavior](commands-details.md#installation).
 
 ## limits
 

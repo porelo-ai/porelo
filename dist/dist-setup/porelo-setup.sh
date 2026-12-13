@@ -12,6 +12,12 @@
 #   --distribution <d>  Which published distribution to install from. Default: the one the
 #                       installed Porelo came from, snapshots for a snapshot, else releases
 #   --with <package>    Also install this package. May be given several times.
+#   --without filter    Leaves out the feature 'filter', the message filter, which every installation
+#                       has unless this is given. Unsafe: without it nothing a task sends is
+#                       screened. Asked to be confirmed at a terminal; elsewhere it is kept unless
+#                       --unsafe-confirmed is given as well
+#   --unsafe-confirmed  Confirms --without filter without asking, knowing that nothing a task sends
+#                       is then screened
 #   --between-users off
 #                       Removes what an earlier version set up for messaging between the Unix users
 #                       of this machine. 'on' is retired with the spool transport that used it.
@@ -22,9 +28,10 @@
 #   --os-release <file> Read the system description from here instead of /etc/os-release
 #   --help              This text
 #
-# What is always installed: Porelo and the message filter. The filter because without it nothing
-# leaves, which is the point of it. Agents and transports are chosen - '--list' says what there is,
-# '--with' installs them. A project messages only through a transport it configures; without one its
+# What is installed: Porelo, and the feature 'filter', the message filter, in every installation
+# unless it is left out after a warning and a confirmation. Without the filter nothing a task sends
+# is screened, which is the point of it. Agents and transports are chosen - '--list' says what there
+# is, '--with' installs them. A project messages only through a transport it configures; without one its
 # tasks work alone.
 #
 # Exit codes, which a caller may rely on:
@@ -46,6 +53,8 @@ LIST=no
 JSON=no
 BETWEEN=
 WITH=
+FILTER_WANTED=yes
+UNSAFE_CONFIRMED=no
 OS_RELEASE=/etc/os-release
 BASE=https://fuinorg.jfrog.io/artifactory
 
@@ -62,6 +71,20 @@ while [ $# -gt 0 ]; do
     --with)
         WITH="$WITH ${2:?--with needs a package name}"
         shift 2
+        ;;
+    --without)
+        case "${2:?--without needs a feature}" in
+        filter) FILTER_WANTED=no ;;
+        *)
+            echo "porelo-setup: --without takes the feature 'filter', not '$2'" >&2
+            exit 2
+            ;;
+        esac
+        shift 2
+        ;;
+    --unsafe-confirmed)
+        UNSAFE_CONFIRMED=yes
+        shift
         ;;
     --between-users)
         BETWEEN="${2:?--between-users needs 'on' or 'off'}"
@@ -467,14 +490,45 @@ if [ "$LIST" = yes ]; then
     cat <<LISTED
 
    Install one with:  porelo-setup.sh --with <package>
-   Always installed, and not listed as a choice: porelo, the message filter. Without the
-   filter nothing leaves a task, which is what it is for - there is no second one to pick.
+   Installed in every installation, and not listed as a choice: porelo, and the feature 'filter',
+   the message filter. Without the filter nothing a task sends is screened, which is what it is
+   for - there is no second one to pick. Only '--without filter' leaves it out, after a warning.
 LISTED
     exit 0
 fi
 
 # ---------------------------------------------------------------- Porelo itself
 
+# The feature 'filter', on by default in every installation, because without it nothing a task sends
+# is screened. Left out only when asked, after a warning that says why that is unsafe, and only once
+# that is confirmed: at a terminal by typing it, elsewhere by --unsafe-confirmed. Which transport
+# carries messages is the machine's choice ('--with'), and a project messages only through one it
+# configures.
+say "the feature 'filter', the message filter"
+if [ "$FILTER_WANTED" = no ]; then
+    {
+        echo "porelo-setup: leaving out the message filter is unsafe."
+        echo "   Without it nothing a task sends is screened: what an agent writes to a person, to"
+        echo "   another task or into a review would leave as it wrote it, a secret or an instruction"
+        echo "   meant for someone else included. Porelo then exchanges no message between tasks."
+    } >&2
+    if [ "$UNSAFE_CONFIRMED" = yes ]; then
+        note "left out, as --unsafe-confirmed says"
+    elif [ "$SHOW" != yes ] && [ -t 0 ]; then
+        printf '   Leave out the message filter anyway? Type "unsafe" to confirm: ' >&2
+        ANSWER=
+        read -r ANSWER || ANSWER=
+        if [ "$ANSWER" = unsafe ]; then
+            note "left out, as confirmed"
+        else
+            FILTER_WANTED=yes
+            note "not confirmed, so the message filter stays selected" >&2
+        fi
+    else
+        FILTER_WANTED=yes
+        note "not confirmed - nobody to ask and no --unsafe-confirmed - so the message filter stays selected" >&2
+    fi
+fi
 say "Porelo"
 # Plain install, deliberately not '--reinstall'. This script prepares a machine; it does not
 # update one. '--reinstall' fails outright on a machine carrying a version the repository does not
@@ -485,13 +539,29 @@ say "Porelo"
 FILTER_PACKAGE=porelo-message-filter
 FILTER_WAS=no
 is_installed "$FILTER_PACKAGE" && FILTER_WAS=yes
-ensure porelo porelo
+if [ "$FILTER_WANTED" = no ]; then
+    # porelo recommends the filter, so the confirmed choice installs it without its recommendations
+    # and names the one other it recommends in the same install: only the filter stays out.
+    WHOLE="$INSTALL"
+    if [ "$FAMILY" = apt ]; then
+        INSTALL="$INSTALL --no-install-recommends"
+    else
+        INSTALL="$INSTALL --setopt=install_weak_deps=False"
+    fi
+    ensure porelo porelo porelo-ecosystem-maven
+    INSTALL="$WHOLE"
+else
+    ensure porelo porelo
+fi
 
-# Always: the filter, because without it nothing leaves a task. Which transport carries messages is
-# the machine's choice ('--with'), and a project messages only through one it configures.
 say "the message filter"
 MESSAGING=no
-if is_installed "$FILTER_PACKAGE" || offered "$FILTER_PACKAGE"; then
+if [ "$FILTER_WANTED" = no ]; then
+    if is_installed "$FILTER_PACKAGE"; then
+        note "the message filter is already installed; this prepares a machine and removes nothing"
+        MESSAGING=yes
+    fi
+elif is_installed "$FILTER_PACKAGE" || offered "$FILTER_PACKAGE"; then
     ensure filter "$FILTER_PACKAGE"
     # Recommended by porelo, so its install may have brought it.
     if [ "$FILTER_WAS" = no ]; then

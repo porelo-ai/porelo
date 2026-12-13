@@ -40,6 +40,7 @@ class NativeAppCommandsTest {
                     FeatureKeepCommand.class,
                     FeatureTakeCommand.class,
                     HostWhoamiCommand.class,
+                    InstallationCommand.class,
                     KeepCommand.class,
                     LimitsCommand.class,
                     PoreloCli.class,

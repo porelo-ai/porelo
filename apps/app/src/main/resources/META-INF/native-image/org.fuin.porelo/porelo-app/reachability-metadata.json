@@ -238,6 +238,23 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.InstallationCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.KeepCommand",
       "fields": [
         {

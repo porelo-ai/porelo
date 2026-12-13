@@ -1,0 +1,2 @@
+title: porelo-setup.sh offers the message filter as the feature filter, on in every installation and left out only with --without filter after a warning and a confirmation.
+type: changed

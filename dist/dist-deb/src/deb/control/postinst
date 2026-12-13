@@ -1,6 +1,9 @@
 #!/bin/sh
 # Run by dpkg after the porelo package is unpacked.
 #
+# Makes /run/porelo-features from the package's tmpfiles.d file where systemd-tmpfiles exists, as
+# the next boot would.
+#
 # Loads Porelo's AppArmor profiles from /etc/apparmor.d, where this package puts them: 'porelo',
 # the label Porelo's binaries wear, and 'porelo-task', which a task's agent runs in and which may
 # connect to no unix socket whose peer is not one of Porelo's binaries. Where AppArmor does not
@@ -13,6 +16,11 @@ LOAD="sudo apparmor_parser -r -W /etc/apparmor.d/porelo /etc/apparmor.d/porelo-t
 
 case "$1" in
 configure)
+    # The feature locks' directory at once, not only from the next boot; never fails the install.
+    if command -v systemd-tmpfiles >/dev/null 2>&1; then
+        systemd-tmpfiles --create /usr/lib/tmpfiles.d/porelo-features.conf ||
+            echo "porelo: /run/porelo-features was not made; run: sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/porelo-features.conf" >&2
+    fi
     if [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || true)" = "Y" ]; then
         if ! command -v apparmor_parser >/dev/null 2>&1; then
             echo "porelo: AppArmor runs and apparmor_parser is not installed, so the task profile is not loaded; install apparmor and run: $LOAD" >&2

@@ -91,6 +91,7 @@ import picocli.CommandLine.Spec;
             SetupCommand.class,
             DoctorCommand.class,
             LimitsCommand.class,
+            InstallationCommand.class,
             EventsCommand.class,
             PruneCommand.class,
             TightenCommand.class,

@@ -182,4 +182,48 @@ class MachineRequestsPinTest {
         return ((List<?>) doctor.get("probes"))
                 .stream().<Object>map(probe -> ((Map<?, ?>) probe).get("name")).toList();
     }
+
+    @Test
+    void installationWithoutHostYamlIsMinimalNamingEveryFeatureInOrder() throws Exception {
+        serving(
+                client -> {
+                    final Map<String, Object> reply = call(client, "Installation", Map.of());
+                    assertThat(reply).containsOnlyKeys("kind", "features", "step", "command");
+                    assertThat((String) reply.get("command"))
+                            .startsWith(
+                                    "sudo /usr/libexec/porelo-host/installation full --person ");
+                    assertThat(reply).containsEntry("kind", "minimal");
+                    assertThat(
+                                    ((List<?>) reply.get("features"))
+                                            .stream()
+                                                    .<Object>map(
+                                                            feature ->
+                                                                    ((Map<?, ?>) feature)
+                                                                            .get("name"))
+                                                    .toList())
+                            .containsExactly("matrix", "forge", "kvm", "vm-pool", "filter");
+                });
+    }
+
+    @Test
+    void installationWhoseHostYamlIsNotRootsIsRefusedNeverMinimal() throws Exception {
+        // The test's directory is the account's own, so the file is not root's alone.
+        final Path file = context().paths().hostDirectory().resolve("host.yml");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "installation: local\n");
+        serving(
+                client ->
+                        assertThatThrownBy(() -> call(client, "Installation", Map.of()))
+                                .isInstanceOfSatisfying(
+                                        VarlinkException.class,
+                                        ex -> {
+                                            assertThat(ex.getErrorName())
+                                                    .isEqualTo(
+                                                            PoreloDaemon.INTERFACE
+                                                                    + ".InstallationUnread");
+                                            assertThat(ex.getParameters().get("reason"))
+                                                    .asString()
+                                                    .contains(file.toString());
+                                        }));
+    }
 }

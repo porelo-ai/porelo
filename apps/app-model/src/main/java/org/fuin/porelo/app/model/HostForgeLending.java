@@ -21,9 +21,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class HostForgeLending implements GitCredentials {
 
-    /** Where a host names its forge's {@code git_port}. */
-    static final Path FORGE_CONF = Path.of("/etc/porelo-host/forge.conf");
-
     /**
      * The system's sudo, by its path: a bare name is looked up in the caller's own {@code PATH},
      * where a directory of the person's could hold another, not in the environment chosen below.
@@ -52,7 +49,8 @@ public final class HostForgeLending implements GitCredentials {
      *
      * @param context The machine.
      * @param otherwise What any other address is lent.
-     * @param forgeConf Where the host names its forge's port.
+     * @param forgeConf Where the host names its forge's port: {@code forge.conf} under the
+     *     context's host directory, which alone decides whether the host program is asked.
      */
     HostForgeLending(
             final PoreloContext context, final GitCredentials otherwise, final Path forgeConf) {

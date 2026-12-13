@@ -763,4 +763,37 @@ class OldForgeEntriesTest {
         assertThat(records().get(0).confirmed()).isFalse();
         assertThat(vault().get(moved.vaultName()).value()).isEqualTo("marker-replaced");
     }
+
+    /** Every path is root's, as a host's are; a test's own files are not. */
+    private static final org.fuin.porelo.wire.RootOwnedFile.Attributes ROOTS =
+            path -> {
+                if (!Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    throw new java.nio.file.NoSuchFileException(path.toString());
+                }
+                return Map.of(
+                        "uid",
+                        0,
+                        "mode",
+                        Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                                ? 0040755
+                                : 0100644);
+            };
+
+    @Test
+    void theHostsForgeIsReadFromForgeConfAloneWithoutTheHostProgram() throws IOException {
+        final Path conf = context.paths().hostDirectory().resolve("forge.conf");
+        Files.createDirectories(conf.getParent());
+        Files.writeString(conf, "name=" + HOST + "\naccount=porelo-forge\ngit_port=3001\n");
+        assertThat(context.paths().hostProgram()).doesNotExist();
+        final HostForgeSettings settings = OldForgeEntries.settings(context, ROOTS);
+        assertThat(settings).as("forge.conf decides, not the host program").isNotNull();
+        assertThat(settings.port()).isEqualTo(3001);
+    }
+
+    @Test
+    void theHostProgramWithoutForgeConfIsNoHostsForge() throws IOException {
+        Files.createDirectories(context.paths().hostProgram().getParent());
+        Files.writeString(context.paths().hostProgram(), "");
+        assertThat(OldForgeEntries.settings(context, ROOTS)).isNull();
+    }
 }

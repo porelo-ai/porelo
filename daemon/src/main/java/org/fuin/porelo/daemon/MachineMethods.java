@@ -128,6 +128,23 @@ final class MachineMethods {
                                     "keptDays", account.keptDays()));
                 });
 
+        TypedMethods.register(
+                server,
+                MachineRequests.INSTALLATION,
+                Allowed.OWNER,
+                (caller, request, replies) -> {
+                    // The same reader the CLI prints, so the two cannot answer one machine apart.
+                    final org.fuin.porelo.app.model.MachineInstallation.Answer answer;
+                    try {
+                        answer = org.fuin.porelo.app.model.MachineInstallation.of(context).read();
+                    } catch (final org.fuin.porelo.app.model.MachineInstallation.Unread ex) {
+                        throw new VarlinkException(
+                                INTERFACE + ".InstallationUnread",
+                                Map.of("reason", ex.getMessage()));
+                    }
+                    replies.last(answer.json());
+                });
+
         registerTighten(server, context);
         McpMethods.register(server);
     }

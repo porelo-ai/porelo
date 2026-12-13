@@ -134,6 +134,11 @@ if [ "$1" -ge 2 ] && command -v semodule >/dev/null 2>&1 && semodule -l 2>/dev/n
         echo "porelo: the SELinux module was not reloaded, checkpolicy is not installed; install it and run: sudo /usr/share/porelo/selinux/install-selinux-policy.sh"
     fi
 fi
+# The feature locks' directory at once, not only from the next boot; never fails the install.
+if command -v systemd-tmpfiles >/dev/null 2>&1; then
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/porelo-features.conf \
+        || echo "porelo: /run/porelo-features was not made; run: sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/porelo-features.conf"
+fi
 exit 0
 ]]></script>
                             </afterInstallation>
@@ -225,6 +230,14 @@ exit 0
                                 <entry>
                                     <name>/usr/lib/systemd/user/porelod.service</name>
                                     <file>${project.basedir}/../../systemd/porelod.service</file>
+                                    <mode>0644</mode>
+                                    <user>root</user>
+                                    <group>root</group>
+                                </entry>
+                                <!-- The feature locks' directory under /run, made at every boot and by %post. -->
+                                <entry>
+                                    <name>/usr/lib/tmpfiles.d/porelo-features.conf</name>
+                                    <file>${project.basedir}/../../systemd/porelo-features.conf</file>
                                     <mode>0644</mode>
                                     <user>root</user>
                                     <group>root</group>

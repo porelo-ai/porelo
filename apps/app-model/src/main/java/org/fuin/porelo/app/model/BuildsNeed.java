@@ -215,8 +215,8 @@ public final class BuildsNeed {
     }
 
     /**
-     * Returns the host's own forge settings when this machine is a host and the address is its
-     * forge's.
+     * Returns the host's own forge settings when root's {@code forge.conf} names a forge and the
+     * address is its forge's; whether the host program is there decides nothing.
      *
      * @param context The machine.
      * @param address The address to place.
@@ -228,9 +228,6 @@ public final class BuildsNeed {
             final PoreloContext context,
             final String address,
             final RootOwnedFile.Attributes attributes) {
-        if (!Files.isRegularFile(context.paths().hostProgram())) {
-            return null;
-        }
         final URI uri = URI.create(address);
         final String scheme = String.valueOf(uri.getScheme()).toLowerCase(Locale.ROOT);
         final String name = String.valueOf(uri.getHost()).toLowerCase(Locale.ROOT);

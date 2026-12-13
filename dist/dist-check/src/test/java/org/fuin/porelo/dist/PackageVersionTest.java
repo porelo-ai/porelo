@@ -100,6 +100,34 @@ class PackageVersionTest {
     }
 
     @Test
+    void porelosPackagesShipTheFeatureLocksDirectorysLine() throws Exception {
+        final Path deb = newest(property("porelo.check.deb"), "porelo_*.deb");
+        final Path rpm = newest(property("porelo.check.rpm"), "porelo-*.rpm");
+        assertThat(
+                        run(
+                                "sh",
+                                "-c",
+                                "dpkg-deb --fsys-tarfile \"$1\" | tar -xOf - ."
+                                        + FeaturesDirectoryTest.INSTALLED,
+                                "sh",
+                                deb.toString()))
+                .as(deb.toString())
+                .endsWith(FeaturesDirectoryTest.LINE);
+        assertThat(
+                        run(
+                                "sh",
+                                "-c",
+                                "rpm2cpio \"$1\" | cpio -i --quiet --to-stdout ."
+                                        + FeaturesDirectoryTest.INSTALLED,
+                                "sh",
+                                rpm.toString()))
+                .as(rpm.toString())
+                .endsWith(FeaturesDirectoryTest.LINE);
+        assertThat(run("rpm", "-qp", "--scripts", rpm.toString()))
+                .contains("systemd-tmpfiles --create " + FeaturesDirectoryTest.INSTALLED);
+    }
+
+    @Test
     void theStubAgentsPackagesCarryTheProjectsVersion() throws Exception {
         debCarries(
                 newest(property("porelo.check.stub"), "porelo-agent-stub_*.deb"),

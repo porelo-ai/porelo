@@ -33,6 +33,7 @@ import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.wire.RootOwnedFile;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.jspecify.annotations.Nullable;
 
@@ -92,7 +93,7 @@ public final class OldForgeEntries {
                 context,
                 new CredentialDeclarations(context),
                 () -> described(context),
-                () -> settings(context),
+                () -> settings(context, HostCentral.ATTRIBUTES),
                 () -> pushedTo(context),
                 () -> ForgeAdapters.of(context).names(),
                 line -> {
@@ -638,12 +639,18 @@ public final class OldForgeEntries {
                 .toList();
     }
 
-    private static @Nullable HostForgeSettings settings(final PoreloContext context) {
-        if (!Files.isRegularFile(context.paths().hostProgram())) {
-            return null;
-        }
+    /**
+     * The host's forge settings, read from root's {@code forge.conf} alone: whether the host
+     * program is there decides nothing.
+     *
+     * @param context The machine.
+     * @param attributes Where the settings' ownership is read from.
+     * @return The settings, or {@code null} without the file or when it is not root's.
+     */
+    static @Nullable HostForgeSettings settings(
+            final PoreloContext context, final RootOwnedFile.Attributes attributes) {
         return HostForgeSettings.read(
-                context.paths().hostDirectory().resolve("forge.conf"), HostCentral.ATTRIBUTES);
+                context.paths().hostDirectory().resolve("forge.conf"), attributes);
     }
 
     /** The central forges the person's push files name, as {@code https://host[:port]}. */

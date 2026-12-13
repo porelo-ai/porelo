@@ -2608,6 +2608,42 @@ locked, lies on the other side and is not counted.
 It runs external programs, so it takes a moment and is not something to poll.
 
 
+## installation
+
+```
+porelo installation [--json]
+```
+
+Prints the installation's kind, then one line per feature in the installation's order, `matrix`, `forge`, `kvm`,
+`vm-pool`, `filter`, each with its state, and under an installed feature one line per program that
+[holds it](feature-locks.md). It reads the installation's records under `/etc/porelo-host` as Tasks1's
+`Installation` answers them, and needs neither the daemon nor an open vault. Every record is read only when it and
+every directory above it are root's and nobody else may write them.
+
+- **The kind** is `installation` in `/etc/porelo-host/host.yml`, `local` or `host`; with no such file it is `minimal`.
+- **A feature's state** is `installed`, `absent`, `installing` or `removing` while a run holds the installation lock,
+  `partial` for a run that stopped halfway (the line names what it was doing), or `unread`, naming what could not be
+  read: a record that is not root's, holds a key or a state the installation never writes, or a package database
+  that does not answer. An unread feature is never shown as absent.
+- **The filter** has no record: its package `porelo-message-sluice-filter` is asked of the package database,
+  `dpkg-query` on Debian and Ubuntu, `rpm` on Fedora and the distributions like it. A package removed with its
+  configuration files left counts as absent. The setup script asks for the virtual package
+  `porelo-message-filter` instead, so another package providing it is a filter to the script and absent here.
+- **Whether a run holds the installation lock** is read from `/proc/locks` before and after the records, and the
+  records are read again when the two differ. The lock file is not checked for its owner: anybody who holds a lock on
+  it changes only whether a stopped run shows as running.
+
+Under a minimal installation it also prints the step to the full one and its console command,
+`sudo /usr/libexec/porelo-host/installation full --person <login>` for the account it runs as; where that entry is not
+installed, the step names the package `porelo-host-collection` first. A window and a planner show the same words.
+
+`--json` prints the object Tasks1's `Installation` answers: `kind` and `features`, each with `name`, `state`,
+`stopped` or `reason` where set, and `holders` as `porelo feature holders --json` gives them; under minimal also
+`step` and `command`.
+
+Exit 0 with the answer; 69 when `host.yml` is there and cannot be read, is not root's alone or names no kind the
+installation writes, with the reason on standard error and nothing on standard output; 64 for wrong use.
+
 ## limits
 
 `porelo limits --line` prints the account's limits line on standard output, one line and nothing else: all four

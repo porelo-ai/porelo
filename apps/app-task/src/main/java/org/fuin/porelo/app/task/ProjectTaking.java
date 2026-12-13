@@ -88,6 +88,12 @@ public final class ProjectTaking {
 
     private final OrganizationProjects projects;
 
+    /**
+     * Whether root's {@code forge.conf} names a forge here, for a test that lays none out as
+     * root's; {@code null} reads the machine's own.
+     */
+    java.util.function.@Nullable BooleanSupplier hostForge;
+
     /** Keeps what was placed; replaced by a test whose record cannot be written. */
     Recording recording;
 
@@ -171,8 +177,18 @@ public final class ProjectTaking {
             final OrganizationProjects.Placed host = projects.host(name);
             if (host != null) {
                 final String from = host.fetchFrom() == null ? host.address() : host.fetchFrom();
+                final java.util.function.@Nullable BooleanSupplier named = hostForge;
                 final HostForgeAccess forge =
-                        new HostForgeAccess(context, host.fetchFrom(), access);
+                        named == null
+                                ? new HostForgeAccess(context, host.fetchFrom(), access)
+                                : new HostForgeAccess(
+                                        context,
+                                        host.fetchFrom(),
+                                        access,
+                                        () ->
+                                                java.nio.file.Files.isRegularFile(
+                                                        context.paths().hostProgram()),
+                                        named);
                 place(
                         name,
                         host.address(),

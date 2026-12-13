@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Holds the setup script to the channel the machine's Porelo came from.
@@ -200,6 +202,103 @@ class SetupScriptChannelTest {
 
         assertThat(said.strip().lines().toList()).contains("nothing changed");
         assertThat(standardOutput).isEqualTo("{\"changed\":false,\"parts\":[]}\n");
+    }
+
+    @Test
+    void theFilterIsAFeatureEveryInstallationHasUnlessLeftOut() throws Exception {
+        final String said = prepared("ubuntu", false, false);
+
+        assertThat(said)
+                .contains("the feature 'filter', the message filter")
+                .contains("apt-get install -y -qq porelo-message-filter")
+                .doesNotContain("unsafe");
+    }
+
+    @Test
+    void leavingOutTheFilterWithNobodyToAskWarnsWhyAndKeepsIt() throws Exception {
+        // No terminal on standard input, as for a playbook: nobody can confirm.
+        final String said = prepared("ubuntu", false, false, "--without", "filter");
+
+        assertThat(said)
+                .contains("leaving out the message filter is unsafe")
+                .contains("Without it nothing a task sends is")
+                .contains("screened")
+                .contains("the message filter stays selected")
+                .contains("apt-get install -y -qq porelo-message-filter");
+        // The warning goes to standard error; the last word is standard output's.
+        assertThat(standardOutput.strip().lines().toList().getLast()).contains(" filter ");
+    }
+
+    @Test
+    void leavingOutTheFilterConfirmedWarnsAndInstallsNoFilter() throws Exception {
+        final String said =
+                prepared("ubuntu", false, false, "--without", "filter", "--unsafe-confirmed");
+
+        assertThat(said)
+                .contains("leaving out the message filter is unsafe")
+                .contains("left out, as --unsafe-confirmed says")
+                .doesNotContain("apt-get install -y -qq porelo-message-filter")
+                .contains("It cannot exchange messages between tasks");
+        assertThat(standardOutput.strip().lines().toList().getLast())
+                .isEqualTo("would change: packages key source porelo account linger subids");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {"ubuntu|apt-get install -y -qq porelo", "fedora|dnf install -y -q porelo"})
+    void porelosOwnInstallKeepsItsRecommendationsWithTheFilter(String id, String install)
+            throws Exception {
+        assertThat(prepared(id, false, false).lines().map(String::strip))
+                .as("porelo installs as it always did, its recommendations with it")
+                .contains("$ " + install);
+        assertThat(prepared(id, false, false, "--without", "filter").lines().map(String::strip))
+                .as("not confirmed: the filter stays, and so does the plain install")
+                .contains("$ " + install);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "ubuntu|apt-get install -y -qq --no-install-recommends porelo porelo-ecosystem-maven",
+                "fedora|dnf install -y -q --setopt=install_weak_deps=False porelo"
+                        + " porelo-ecosystem-maven"
+            })
+    void aConfirmedFilterLeftOutKeepsItOutOfPorelosRecommendationsAlone(String id, String install)
+            throws Exception {
+        final String said = prepared(id, false, false, "--without", "filter", "--unsafe-confirmed");
+
+        assertThat(said.lines().map(String::strip))
+                .as("porelo without its recommendations, the other one it recommends named")
+                .contains("$ " + install);
+        assertThat(said).doesNotContain("porelo-message-filter\n");
+        assertThat(standardOutput.strip().lines().toList().getLast()).doesNotContain("filter");
+    }
+
+    @Test
+    void aFilterAlreadyInstalledIsSaidAndNotRemovedWhenLeftOut() throws Exception {
+        final String said =
+                prepared("ubuntu", true, false, "--without", "filter", "--unsafe-confirmed");
+
+        assertThat(said)
+                .contains("the message filter is already installed")
+                .doesNotContain("apt-get remove", "apt-get purge", "apt-get install");
+    }
+
+    @Test
+    void theConfirmationAloneLeavesNothingOut() throws Exception {
+        final String said = prepared("ubuntu", false, false, "--unsafe-confirmed");
+
+        assertThat(said).doesNotContain("unsafe.").contains("porelo-message-filter");
+    }
+
+    @Test
+    void anotherFeatureCannotBeLeftOutHere() throws Exception {
+        expectedExit = 2;
+
+        assertThat(prepared("ubuntu", false, false, "--without", "forge"))
+                .contains("--without takes the feature 'filter', not 'forge'");
     }
 
     private String status = "ii ";
