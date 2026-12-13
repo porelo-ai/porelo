@@ -72,6 +72,8 @@ public final class TransportLifecycle {
 
         private final boolean vaultShut;
 
+        private final boolean beingTakenOut;
+
         Refused(String message, int code) {
             this(message, code, StartStep.cleanCause(message));
         }
@@ -81,10 +83,34 @@ public final class TransportLifecycle {
         }
 
         private Refused(String message, int code, String cause, boolean vaultShut) {
+            this(message, code, cause, vaultShut, false);
+        }
+
+        private Refused(
+                String message, int code, String cause, boolean vaultShut, boolean beingTakenOut) {
             super(message);
             this.code = code;
             this.cause = cause;
             this.vaultShut = vaultShut;
+            this.beingTakenOut = beingTakenOut;
+        }
+
+        /**
+         * A part of the installation the conversation needs is being taken out, so the transport
+         * was never run; answers 75.
+         */
+        private static Refused takenOut(String message) {
+            return new Refused(message, 75, StartStep.cleanCause(message), false, true);
+        }
+
+        /**
+         * Says whether a part of the installation the conversation needs is being taken out, which
+         * a 75 of the transport's own, a temporary failure, is not.
+         *
+         * @return {@code true} when the transport was not run for that reason.
+         */
+        boolean beingTakenOut() {
+            return beingTakenOut;
         }
 
         /** The vault could not lend what a verb borrows, so the transport was never run. */
@@ -406,6 +432,25 @@ public final class TransportLifecycle {
      * @throws Refused If the transport refused, or its secrets or its name cannot be kept.
      */
     public void enroll(
+            String scheme,
+            String project,
+            String task,
+            @Nullable String agent,
+            Map<String, Object> settings,
+            boolean loopbackOnly)
+            throws Refused {
+        lendable(scheme, "enroll");
+        writable(scheme);
+        try (FeatureHeld _ = featureHeld(scheme, settings)) {
+            enrollHeld(scheme, project, task, agent, settings, loopbackOnly);
+        }
+    }
+
+    /**
+     * Enrolls a task as {@link #enroll(String, String, String, String, Map, boolean)} does, for a
+     * caller that holds the conversation's feature already, from before its setup on.
+     */
+    void enrollHeld(
             String scheme,
             String project,
             String task,
@@ -1753,13 +1798,31 @@ public final class TransportLifecycle {
      * @param account The name, one vault path segment, under which the account the transport
      *     registers at that instance is kept: the host and a port that is not the scheme's own,
      *     encoded so that no two servers share one; {@code null} when it names no instance.
+     * @param feature The part of the installation the conversation needs, by its feature name, as
+     *     {@code doc/feature-locks.md} names them; {@code null} when it needs none.
      */
     public record SettingsCheck(
             List<String> refused,
             List<String> warnings,
             Map<String, String> lent,
             @Nullable String person,
-            @Nullable String account) {}
+            @Nullable String account,
+            @Nullable String feature) {}
+
+    /** The machine's feature locks; another only in a test. */
+    private org.fuin.porelo.core.feature.FeatureLocks features =
+            org.fuin.porelo.core.feature.FeatureLocks.system();
+
+    /**
+     * Uses other feature locks than the machine's, for a test.
+     *
+     * @param locks The feature locks.
+     * @return This.
+     */
+    TransportLifecycle featuresAt(final org.fuin.porelo.core.feature.FeatureLocks locks) {
+        this.features = locks;
+        return this;
+    }
 
     /**
      * Asks a transport what it makes of the settings a project gives it, without the network, the
@@ -1785,7 +1848,8 @@ public final class TransportLifecycle {
         if (!refused.isEmpty()) {
             // Settings it refuses name no instance to lend at or register at, whatever else it
             // said.
-            return new SettingsCheck(refused, strings(said.get("warnings")), Map.of(), null, null);
+            return new SettingsCheck(
+                    refused, strings(said.get("warnings")), Map.of(), null, null, null);
         }
         final String person = personInstance(scheme, said.get("person"));
         return new SettingsCheck(
@@ -1793,7 +1857,99 @@ public final class TransportLifecycle {
                 strings(said.get("warnings")),
                 lentInstances(scheme, adapter, said.get("lent")),
                 person,
-                accountName(scheme, said));
+                accountName(scheme, said),
+                feature(scheme, said.get("feature")));
+    }
+
+    /**
+     * The feature a settings answer names, or {@code null} when it has no such key.
+     *
+     * @throws Refused When its value is no feature's name; the value is not repeated, as the
+     *     transport chose it.
+     */
+    private static @Nullable String feature(String scheme, @Nullable Object named) throws Refused {
+        if (named == null) {
+            return null;
+        }
+        if (!(named instanceof String text)
+                || !org.fuin.porelo.core.feature.Features.NAME.matcher(text).matches()) {
+            throw new Refused(
+                    "the "
+                            + scheme
+                            + " transport's settings answer gives 'feature' a value that is no"
+                            + " feature's name, "
+                            + org.fuin.porelo.core.feature.Features.NAME.pattern(),
+                    70);
+        }
+        return text;
+    }
+
+    /** A conversation's feature held for one request; closing it lets the feature go. */
+    interface FeatureHeld extends AutoCloseable {
+
+        /** Lets the feature go; closing the descriptor does so whatever it says. */
+        @Override
+        void close();
+    }
+
+    /**
+     * Holds the installation feature a conversation needs, as the transport's settings answer names
+     * it, for one request, writing no record: what takes a task into the conversation runs under
+     * it, so the feature is not taken out between its check and its use. The daemon holds it for
+     * the conversation from its next pass on.
+     *
+     * @param scheme The transport.
+     * @param settings What the project says to it.
+     * @return The hold; one that holds nothing when the conversation names no feature.
+     * @throws Refused 75 while the feature is being taken out, 69 when it is not installed or
+     *     cannot be checked.
+     */
+    FeatureHeld featureHeld(String scheme, Map<String, Object> settings) throws Refused {
+        final SettingsCheck said = settings(scheme, settings);
+        final String feature = said == null ? null : said.feature();
+        if (feature == null) {
+            return () -> {};
+        }
+        final org.fuin.porelo.core.feature.FeatureLocks.RequestOutcome outcome;
+        try {
+            outcome = features.forRequest(feature);
+        } catch (IOException ex) {
+            throw new Refused(
+                    "whether this installation's "
+                            + feature
+                            + ", which the "
+                            + scheme
+                            + " conversation needs, is being taken out cannot be checked: "
+                            + ex.getMessage(),
+                    69);
+        }
+        switch (outcome) {
+            case org.fuin.porelo.core.feature.FeatureLocks.ForRequest held -> {
+                return () -> {
+                    try {
+                        held.lock().close();
+                    } catch (Exception ex) {
+                        // Closing the descriptor lets the lock go whatever it says.
+                    }
+                };
+            }
+            case org.fuin.porelo.core.feature.FeatureLocks.BeingTakenOut _ ->
+                    throw Refused.takenOut(
+                            "this installation's "
+                                    + feature
+                                    + " is being taken out, which the "
+                                    + scheme
+                                    + " conversation needs; start the task again once that"
+                                    + " removal has ended");
+            case org.fuin.porelo.core.feature.FeatureLocks.NotInstalled _ ->
+                    throw new Refused(
+                            "this installation's "
+                                    + feature
+                                    + " is not installed, which the "
+                                    + scheme
+                                    + " conversation needs",
+                            69);
+        }
     }
 
     /** The transport's raw answer to a settings call, or {@code null} if it offers none. */

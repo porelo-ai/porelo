@@ -175,7 +175,7 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
         } catch (GateException ex) {
             err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
-            return 70;
+            return ex.exitCode();
         } catch (RuntimeException ex) {
             err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
@@ -275,7 +275,7 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
         } catch (GateException ex) {
             err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
-            exit = 70;
+            exit = ex.exitCode();
             return null;
         } catch (RuntimeException ex) {
             err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));

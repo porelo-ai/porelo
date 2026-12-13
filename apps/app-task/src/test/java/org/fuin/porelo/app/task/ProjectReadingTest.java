@@ -60,7 +60,10 @@ class ProjectReadingTest {
                 files,
                 name -> none(),
                 lookup,
-                (project, task) -> Optional.empty());
+                (project, task) -> Optional.empty(),
+                org.fuin.porelo.core.feature.FeatureLocks.at(
+                        java.nio.file.Path.of("/nonexistent-porelo-features")),
+                () -> false);
     }
 
     private static StepOutcome<ProjectRead> read(
@@ -158,7 +161,10 @@ class ProjectReadingTest {
                         base.projectFiles(),
                         base.organization(),
                         base.taskLookup(),
-                        (project, task) -> Optional.of("the name is too long"));
+                        (project, task) -> Optional.of("the name is too long"),
+                        org.fuin.porelo.core.feature.FeatureLocks.at(
+                                java.nio.file.Path.of("/nonexistent-porelo-features")),
+                        () -> false);
 
         final StepOutcome<ProjectRead> outcome = read(refusing, request("marker"), new Notices());
 

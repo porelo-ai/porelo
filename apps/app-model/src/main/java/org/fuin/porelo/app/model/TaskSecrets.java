@@ -420,6 +420,43 @@ public final class TaskSecrets {
         return identified(container, () -> forgeTokenHeld(container));
     }
 
+    /**
+     * Names every task whose forge token of a host's forge is kept, in one read of the vault, for
+     * the daemon to hold the forge while such a task runs.
+     *
+     * @return Their containers, or empty when the vault is shut or cannot be read now, which says
+     *     nothing about the tokens.
+     */
+    public Optional<java.util.Set<String>> withForgeToken() {
+        final Optional<VaultFile.Opener> opener = context.opener();
+        if (!context.vault().exists()) {
+            return Optional.of(java.util.Set.of());
+        }
+        if (opener.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            final java.util.Set<String> found = new java.util.TreeSet<>();
+            context.vault()
+                    .read(opener.get())
+                    .forEach(
+                            (name, entry) -> {
+                                if (name.startsWith(PREFIX)
+                                        && name.endsWith(FORGE)
+                                        && name.length() > PREFIX.length() + FORGE.length()
+                                        && value(entry) != null) {
+                                    found.add(
+                                            name.substring(
+                                                    PREFIX.length(),
+                                                    name.length() - FORGE.length()));
+                                }
+                            });
+            return Optional.of(java.util.Set.copyOf(found));
+        } catch (VaultException ex) {
+            return Optional.empty();
+        }
+    }
+
     private Optional<String> forgeTokenHeld(String container) {
         final Optional<VaultFile.Opener> opener = context.opener();
         if (!context.vault().exists() || opener.isEmpty()) {

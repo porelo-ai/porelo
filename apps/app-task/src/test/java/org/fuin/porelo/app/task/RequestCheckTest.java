@@ -2,12 +2,16 @@ package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.core.feature.FeatureLocks;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Tests {@link RequestCheck} alone, over hand-built requests and fake ports. */
 class RequestCheckTest {
@@ -30,9 +34,21 @@ class RequestCheckTest {
 
     private static LaunchParts parts(
             final Optional<String> missingInit, final Optional<String> filterRule) {
+        return parts(
+                missingInit,
+                (peer, text) -> filterRule,
+                FeatureLocks.at(Path.of("/nonexistent-porelo-features")),
+                false);
+    }
+
+    private static LaunchParts parts(
+            final Optional<String> missingInit,
+            final GivenScreen.Filter filter,
+            final FeatureLocks features,
+            final boolean hostForge) {
         return new LaunchParts(
                 () -> missingInit,
-                () -> (peer, text) -> filterRule,
+                () -> filter,
                 file -> {
                     throw new AssertionError("a request check reads no project file");
                 },
@@ -44,7 +60,152 @@ class RequestCheckTest {
                 },
                 (project, task) -> {
                     throw new AssertionError("a request check judges no task name");
-                });
+                },
+                features,
+                () -> hostForge);
+    }
+
+    /** The features' directory of a machine with the filter and the forge installed. */
+    private static FeatureLocks installed(final Path directory) throws IOException {
+        for (final String feature : List.of("filter", "forge")) {
+            Files.createFile(directory.resolve(feature + ".lock"));
+            Files.createDirectory(directory.resolve(feature + ".d"));
+        }
+        return FeatureLocks.at(directory);
+    }
+
+    private static StepOutcome<Requested> checkWith(
+            final LaunchRequest request, final FeatureLocks features, final boolean hostForge) {
+        return new RequestCheck(
+                        parts(
+                                Optional.empty(),
+                                (peer, text) -> Optional.empty(),
+                                features,
+                                hostForge))
+                .run(new Requested(request), new Silent());
+    }
+
+    @Test
+    void aStartWhileTheFilterIsBeingTakenOutIsRefusedSayingSo(@TempDir Path dir) throws Exception {
+        final FeatureLocks features = installed(dir);
+        final var removal = (FeatureLocks.Taken) features.take("filter");
+        final StartResult.Refused refused;
+        try (AutoCloseable taken = removal.lock()) {
+            refused = refusedBy(checkWith(request().build(), features, false));
+        }
+
+        assertThat(refused.reason()).isEqualTo(StartRefusal.FILTER_BEING_TAKEN_OUT);
+        assertThat(refused.reason().exitCode()).isEqualTo(75);
+        assertThat(refused.nothingCreated()).isTrue();
+        assertThat(refused.detail())
+                .singleElement()
+                .asString()
+                .contains("message filter is being taken out");
+    }
+
+    @Test
+    void aStartWithAGivenFileWhileTheFilterIsBeingTakenOutIsRefusedForThatBeforeAnyScreening(
+            @TempDir Path dir) throws Exception {
+        final FeatureLocks features = installed(dir);
+        final List<String> screened = new ArrayList<>();
+        final var removal = (FeatureLocks.Taken) features.take("filter");
+        final StartResult.Refused refused;
+        try (AutoCloseable taken = removal.lock()) {
+            refused =
+                    refusedBy(
+                            new RequestCheck(
+                                            parts(
+                                                    Optional.empty(),
+                                                    (peer, text) -> {
+                                                        screened.add(text);
+                                                        return Optional.of("rejected");
+                                                    },
+                                                    features,
+                                                    false))
+                                    .run(
+                                            new Requested(
+                                                    request()
+                                                            .given(Map.of("notes.txt", "marker"))
+                                                            .build()),
+                                            new Silent()));
+        }
+
+        assertThat(refused.reason()).isEqualTo(StartRefusal.FILTER_BEING_TAKEN_OUT);
+        assertThat(screened).as("the filter being taken out is not asked").isEmpty();
+    }
+
+    @Test
+    void aStartWithTheFilterInstalledAndFreeGoesOnAndHoldsNothingAfter(@TempDir Path dir)
+            throws Exception {
+        final FeatureLocks features = installed(dir);
+        final LaunchRequest asked = request().build();
+
+        assertThat(checkWith(asked, features, true))
+                .isEqualTo(new StepOutcome.GoOn<>(new Requested(asked)));
+        assertThat(dir.resolve("filter.d"))
+                .as("a hold for one request writes no record")
+                .isEmptyDirectory();
+        final var taken = features.take("filter");
+        assertThat(taken)
+                .as("the start's hold ended with its check")
+                .isInstanceOf(FeatureLocks.Taken.class);
+        ((FeatureLocks.Taken) taken).lock().close();
+    }
+
+    @Test
+    void aStartWithTheFilterNotInstalledGoesOnAsBefore(@TempDir Path dir) {
+        final LaunchRequest asked = request().build();
+
+        assertThat(checkWith(asked, FeatureLocks.at(dir), true))
+                .as("nothing it sends leaves, as before; the start itself is not refused")
+                .isEqualTo(new StepOutcome.GoOn<>(new Requested(asked)));
+    }
+
+    @Test
+    void aStartWithTheFiltersAdapterMissingAndAGivenFileIsRefusedAsUnscreened(@TempDir Path dir) {
+        final StartResult.Refused refused =
+                refusedBy(
+                        new RequestCheck(
+                                        parts(
+                                                Optional.empty(),
+                                                (peer, text) -> {
+                                                    throw new IOException(
+                                                            "no message filter is installed");
+                                                },
+                                                FeatureLocks.at(dir),
+                                                false))
+                                .run(
+                                        new Requested(
+                                                request()
+                                                        .given(Map.of("notes.txt", "marker"))
+                                                        .build()),
+                                        new Silent()));
+
+        assertThat(refused.reason())
+                .as("never given unscreened: the filter's adapter and its lock file are missing")
+                .isEqualTo(StartRefusal.GIVEN_UNSCREENED);
+    }
+
+    @Test
+    void aStartOnAHostWhileItsForgeIsBeingTakenOutIsRefusedSayingSo(@TempDir Path dir)
+            throws Exception {
+        final FeatureLocks features = installed(dir);
+        final var removal = (FeatureLocks.Taken) features.take("forge");
+        try (AutoCloseable taken = removal.lock()) {
+            final StartResult.Refused refused =
+                    refusedBy(checkWith(request().build(), features, true));
+            assertThat(refused.reason()).isEqualTo(StartRefusal.FORGE_BEING_TAKEN_OUT);
+            assertThat(refused.reason().exitCode()).isEqualTo(75);
+            assertThat(refused.detail())
+                    .singleElement()
+                    .asString()
+                    .contains("forge is being taken out");
+
+            final LaunchRequest asked = request().build();
+            assertThat(checkWith(asked, features, false))
+                    .as("a machine whose tasks take no host forge token does not ask the forge")
+                    .isEqualTo(new StepOutcome.GoOn<>(new Requested(asked)));
+        }
     }
 
     private static StepOutcome<Requested> check(

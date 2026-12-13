@@ -219,6 +219,24 @@ public enum StartRefusal {
     GIVEN_UNSCREENED(69),
 
     /**
+     * The message filter is being taken out of this machine, so no task starts whose messages it
+     * would screen; nothing was made, and the start may be made again once the removal ended.
+     */
+    FILTER_BEING_TAKEN_OUT(75),
+
+    /**
+     * The host's forge is being taken out, so no task starts that would hold a forge token for it;
+     * nothing was made, and the start may be made again once the removal ended.
+     */
+    FORGE_BEING_TAKEN_OUT(75),
+
+    /**
+     * A part of the installation the task's conversation needs is being taken out, so the task was
+     * not enrolled in it; the start may be made again once the removal ended.
+     */
+    CONVERSATION_BEING_TAKEN_OUT(75),
+
+    /**
      * The checkout already has tasks of the project and nobody said which to go into, so nothing
      * was started; each is named, to be started or attached by name.
      */

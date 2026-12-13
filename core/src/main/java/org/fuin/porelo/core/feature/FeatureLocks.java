@@ -36,11 +36,22 @@ public final class FeatureLocks {
      */
     public record Held(FeatureHold hold) implements HoldOutcome {}
 
+    /** What became of a hold for one request, which writes no record. */
+    public sealed interface RequestOutcome {}
+
+    /**
+     * The feature is held, with no record, until the lock is closed: for one command or one
+     * request.
+     *
+     * @param lock The shared lock.
+     */
+    public record ForRequest(AutoCloseable lock) implements RequestOutcome {}
+
     /** The feature has no lock file: it is not installed, or its removal ended. */
-    public record NotInstalled() implements HoldOutcome {}
+    public record NotInstalled() implements HoldOutcome, RequestOutcome {}
 
     /** A removal holds the lock exclusively: the feature is being taken out. */
-    public record BeingTakenOut() implements HoldOutcome {}
+    public record BeingTakenOut() implements HoldOutcome, RequestOutcome {}
 
     /** What became of a take for a removal. */
     public sealed interface TakeOutcome {}
@@ -234,6 +245,44 @@ public final class FeatureLocks {
             }
             write(record);
             return new Held(new FeatureHold(this, flock, record));
+        } catch (IOException | RuntimeException ex) {
+            try {
+                flock.close();
+            } catch (IOException closing) {
+                ex.addSuppressed(closing);
+            }
+            throw ex;
+        }
+    }
+
+    /**
+     * Holds a feature for one command or one request, writing no record: opens its lock file, takes
+     * a shared lock without waiting and checks that the file is still the feature's.
+     *
+     * @param feature The feature.
+     * @return The lock to close when the request ends, or why there is none.
+     * @throws IOException When the lock cannot be checked; nothing is held then.
+     */
+    public RequestOutcome forRequest(String feature) throws IOException {
+        final Path file = lockFile(feature);
+        final FeatureFlock flock;
+        try {
+            flock = FeatureFlock.open(file);
+        } catch (NoSuchFileException ex) {
+            return new NotInstalled();
+        }
+        try {
+            final int error = flock.tryLock(FeatureFlock.LOCK_SH);
+            if (error == FeatureFlock.EAGAIN) {
+                flock.close();
+                return new BeingTakenOut();
+            }
+            if (error != 0) throw new IOException("Cannot lock " + file + " (errno " + error + ")");
+            if (!sameFile(flock, file)) {
+                flock.close();
+                return new NotInstalled();
+            }
+            return new ForRequest(flock);
         } catch (IOException | RuntimeException ex) {
             try {
                 flock.close();

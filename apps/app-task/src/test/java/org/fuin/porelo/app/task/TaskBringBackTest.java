@@ -103,7 +103,10 @@ class TaskBringBackTest {
                 (task, project) -> {
                     throw new AssertionError("a plain name asks nothing");
                 },
-                (project, task) -> Optional.empty());
+                (project, task) -> Optional.empty(),
+                org.fuin.porelo.core.feature.FeatureLocks.at(
+                        java.nio.file.Path.of("/nonexistent-porelo-features")),
+                () -> false);
     }
 
     private BringBackOutcome bring(

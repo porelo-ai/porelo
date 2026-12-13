@@ -136,7 +136,7 @@ public class GateReviewCommand implements Callable<Integer>, PoreloFactory.Conte
         } catch (GateException ex) {
             err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
-            return 70;
+            return ex.exitCode();
         } catch (RuntimeException ex) {
             err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();

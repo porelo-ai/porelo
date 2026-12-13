@@ -79,7 +79,7 @@ public class GateBackupCommand implements Callable<Integer>, PoreloFactory.Conte
         } catch (GateException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
-            return 70;
+            return ex.exitCode();
         }
     }
 }

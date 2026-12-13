@@ -208,6 +208,18 @@ final class TaskBringBack {
             return refused(
                     reporter, container, project.name(), StartRefusal.STARTS_HELD, null, heldBack);
         }
+        // Its container starts again: not while a part of the installation it needs is being
+        // taken out.
+        final Optional<StartResult.Refused> takenOut = StartFeatures.refusal(parts);
+        if (takenOut.isPresent()) {
+            return refused(
+                    reporter,
+                    container,
+                    project.name(),
+                    takenOut.orElseThrow().reason(),
+                    null,
+                    takenOut.orElseThrow().detail().toArray(String[]::new));
+        }
         // Where a stopped unattended task resumes its certificate is read first: one that ended
         // does not come back to run on its word.
         final @Nullable String certificateEnded =
@@ -585,6 +597,9 @@ final class TaskBringBack {
             case NEEDS_VAULT -> StartRefusal.VAULT_LOCKED;
             case PREDATES_RESTART, TOKENS_NOT_KEPT -> StartRefusal.TASK_PREDATES_RESTART;
             case HELPERS_INCOMPLETE, NOT_TAKEN_BACK -> StartRefusal.HELPERS_NOT_UP;
+            case FILTER_BEING_TAKEN_OUT -> StartRefusal.FILTER_BEING_TAKEN_OUT;
+            case FORGE_BEING_TAKEN_OUT -> StartRefusal.FORGE_BEING_TAKEN_OUT;
+            case FEATURES_UNCHECKED -> StartRefusal.START_FAILED;
             case NOT_A_TASK -> StartRefusal.WRONG_USE;
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
             case BLOCK_OPEN -> StartRefusal.NETWORK_BLOCK_OPEN;

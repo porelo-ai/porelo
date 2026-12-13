@@ -234,6 +234,22 @@ class EnrollingTest {
     }
 
     @Test
+    void aConversationWhoseFeatureIsBeingTakenOutRefusesSayingSo() throws IOException {
+        world = new StepWorld(dir);
+        unreachable =
+                new Enrolling.Unreachable(
+                        false, "the installation's matrix is being taken out", true);
+        try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
+            final StartResult.Refused refused = AgentSideFixture.refusal(run(installed, request()));
+
+            assertThat(refused.reason()).isEqualTo(StartRefusal.CONVERSATION_BEING_TAKEN_OUT);
+            assertThat(refused.reason().exitCode()).isEqualTo(75);
+            assertThat(refused.detail())
+                    .containsExactly("the installation's matrix is being taken out");
+        }
+    }
+
+    @Test
     void aTaskThatReadsIsReadIntoItsDirectoryBeforeTheImage() throws IOException {
         world = new StepWorld(dir);
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {

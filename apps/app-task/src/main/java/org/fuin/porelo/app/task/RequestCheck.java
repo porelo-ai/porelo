@@ -2,7 +2,10 @@ package org.fuin.porelo.app.task;
 
 import java.util.Optional;
 
-/** Refuses a request whose options cannot go together, or a machine not set up for tasks. */
+/**
+ * Refuses a request whose options cannot go together, a machine not set up for tasks, or a start
+ * while a part of the installation its task needs is being taken out.
+ */
 final class RequestCheck implements LaunchStep<Requested, Requested> {
 
     private final LaunchParts parts;
@@ -41,7 +44,14 @@ final class RequestCheck implements LaunchStep<Requested, Requested> {
         if (givenRefused != null) {
             return wrongUse(givenRefused);
         }
-        if (request.screenGiven() && !request.given().isEmpty()) {
+        final boolean screens = request.screenGiven() && !request.given().isEmpty();
+        if (screens) {
+            // The filter is asked nothing while it is being taken out: checked before it screens.
+            // One not installed still leaves the given files unscreened, as the screen says.
+            final Optional<StartResult.Refused> takenOut = StartFeatures.refusal(parts);
+            if (takenOut.isPresent()) {
+                return new StepOutcome.Refused<>(takenOut.orElseThrow());
+            }
             final Optional<GivenScreen.Stopped> stopped =
                     GivenScreen.screen(parts.givenFilter().get(), request.given());
             if (stopped.isPresent()) {
@@ -67,6 +77,12 @@ final class RequestCheck implements LaunchStep<Requested, Requested> {
                                 StartRefusal.NOT_SET_UP,
                                 java.util.List.of(missingInit.get()),
                                 false));
+            }
+            // Before anything is made: a task never starts under a removal of what it needs.
+            final Optional<StartResult.Refused> takenOut =
+                    screens ? Optional.empty() : StartFeatures.refusal(parts);
+            if (takenOut.isPresent()) {
+                return new StepOutcome.Refused<>(takenOut.orElseThrow());
             }
         }
         return new StepOutcome.GoOn<>(input);

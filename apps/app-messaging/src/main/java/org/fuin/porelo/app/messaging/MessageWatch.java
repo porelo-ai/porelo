@@ -150,6 +150,28 @@ public final class MessageWatch implements AutoCloseable {
     }
 
     /**
+     * Constructor for the daemon, which also holds the installation's features for what each timed
+     * pass finds: the message filter for each running task whose messages it screens, the host's
+     * forge for each running task holding a token of it, and the feature each polled conversation's
+     * transport names in its settings answer.
+     *
+     * @param context Where the paths, the runner and the projects come from.
+     * @param interval How often to look. Zero or negative means never.
+     * @param replies Takes a task's reply to a review thread.
+     * @param comments Takes a run's submission into the task's current run.
+     * @param needs The daemon's one set of feature needs.
+     */
+    public MessageWatch(
+            final PoreloContext context,
+            final Duration interval,
+            final ReviewReplies replies,
+            final ReviewerComments comments,
+            final org.fuin.porelo.core.feature.FeatureNeeds needs) {
+        this(context, interval, replies, comments);
+        this.features = new FeatureUse(needs);
+    }
+
+    /**
      * Constructor, saying itself how long a loop on a transport rests.
      *
      * @param context The machine.
@@ -203,6 +225,13 @@ public final class MessageWatch implements AutoCloseable {
 
     // Set once by the constructor that is given it, before the watch is started.
     private volatile ReviewerComments comments = MessagePass.UNTOLD;
+
+    // Set once by the daemon's constructor, before the watch is started; none holds nothing.
+    private volatile @Nullable FeatureUse features;
+
+    /** The feature each conversation's settings named at the last pass that could ask. */
+    private final java.util.Map<String, String> conversationFeatures =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private final java.util.function.BooleanSupplier vaultOpen;
 
@@ -303,6 +332,7 @@ public final class MessageWatch implements AutoCloseable {
                 // Its tasks removed, a conversation's poll still asked every five seconds for
                 // nobody.
                 waiting(context.paths().messaging().transportDirectory(), List.of());
+                keepFeatures(mailboxes, List.of());
                 return 0;
             }
             final Moving prepared = prepared(mailboxes);
@@ -310,7 +340,14 @@ public final class MessageWatch implements AutoCloseable {
             // One read for both steps: what the conversations step found is what the move acts on.
             return readOnce(
                     () -> {
-                        say(conversations(prepared.pass(), mailboxes));
+                        // The tasks in each conversation, found once for the conversations and
+                        // for what the daemon holds for them.
+                        final java.util.Map<String, String> projects =
+                                new java.util.LinkedHashMap<>();
+                        final List<TransportConversations.Member> members =
+                                members(mailboxes, projects, null);
+                        say(conversations(prepared.pass(), members, projects));
+                        keepFeatures(mailboxes, members);
                         final long conversed = System.nanoTime();
                         synchronized (moving) {
                             final int moved = move(prepared, mailboxes);
@@ -606,6 +643,13 @@ public final class MessageWatch implements AutoCloseable {
                     // new.
                     final RoundFaults lookFaults = new RoundFaults();
                     final RoundFaults passFaults = new RoundFaults();
+                    try {
+                        // Held from the start: the first timed pass is an interval away, and a
+                        // removal before it would take out what running tasks use.
+                        keepFeaturesNow();
+                    } catch (final RuntimeException ex) {
+                        passFaults.failed(ex);
+                    }
                     while (running) {
                         // The pass's wait in short steps, each looking whether the vault opened for
                         // what waits for it.
@@ -904,10 +948,17 @@ public final class MessageWatch implements AutoCloseable {
      */
     List<String> conversations(
             final MessagePass pass, final List<Path> mailboxes, final @Nullable Project given) {
+        final java.util.Map<String, String> projects = new java.util.LinkedHashMap<>();
+        return conversations(pass, members(mailboxes, projects, given), projects);
+    }
+
+    /** Runs the conversations for the tasks found in them, each with its project. */
+    private List<String> conversations(
+            final MessagePass pass,
+            final List<TransportConversations.Member> members,
+            final java.util.Map<String, String> projects) {
         final TransportConversations conversations =
                 new TransportConversations(context, pass.transports());
-        final java.util.Map<String, String> projects = new java.util.LinkedHashMap<>();
-        final List<TransportConversations.Member> members = members(mailboxes, projects, given);
         waiting(pass.transports(), members);
         final List<String> failures = new ArrayList<>(conversations.pass(members).failures());
         // Said, once while it lasts: a locked vault stopped every conversation without a word.
@@ -1551,6 +1602,122 @@ public final class MessageWatch implements AutoCloseable {
         }
         return new Mail(
                 List.copyOf(peers), project.mail().transports(), project.mail().outgoingReported());
+    }
+
+    /** Holds the installation's features for what runs now, outside a timed pass. */
+    private void keepFeaturesNow() {
+        if (features == null) {
+            return;
+        }
+        synchronized (passing) {
+            final List<Path> mailboxes = mailboxes();
+            readOnce(
+                    () -> {
+                        keepFeatures(
+                                mailboxes,
+                                mailboxes.isEmpty()
+                                        ? List.of()
+                                        : members(
+                                                mailboxes, new java.util.LinkedHashMap<>(), null));
+                        return Boolean.TRUE;
+                    });
+        }
+    }
+
+    /**
+     * Holds the installation's features for what this pass found, through the daemon's needs; a
+     * watch without them holds nothing. What cannot be read now leaves what is held as it is.
+     *
+     * @param mailboxes The mailboxes the pass moves, whose messages the filter screens.
+     * @param members The tasks in each conversation the pass polls.
+     */
+    private void keepFeatures(
+            final List<Path> mailboxes, final List<TransportConversations.Member> members) {
+        final FeatureUse use = features;
+        if (use == null) {
+            return;
+        }
+        final java.util.Set<String> running = new java.util.HashSet<>();
+        try {
+            final List<org.fuin.porelo.runtime.ContainerSummary> listed = TASKS.get();
+            (listed != null ? listed : context.containers().poreloTasks())
+                    .stream()
+                            .filter(org.fuin.porelo.runtime.ContainerSummary::running)
+                            .forEach(task -> running.add(task.name()));
+        } catch (final RuntimeException ex) {
+            // Nothing said which tasks run: what is held stays held until a pass can say.
+            return;
+        }
+        final java.util.Set<String> screened = new java.util.HashSet<>();
+        mailboxes.forEach(mailbox -> screened.add(mailbox.getFileName().toString()));
+        final java.util.Map<String, String> conversations = new java.util.LinkedHashMap<>();
+        final TransportLifecycle lifecycle =
+                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+        // Each conversation's transport asked once a pass, however many of its tasks run and
+        // whether it names a feature or not.
+        final java.util.Set<String> asked = new java.util.HashSet<>();
+        for (final TransportConversations.Member member : members) {
+            final String key = TransportConversations.key(member.scheme(), member.project());
+            if (!asked.add(key)) {
+                continue;
+            }
+            final String feature = conversationFeature(lifecycle, member, key);
+            if (feature != null) {
+                conversations.put(key, feature);
+            }
+        }
+        conversationFeatures.keySet().retainAll(conversations.keySet());
+        try {
+            use.keep(
+                    running,
+                    screened,
+                    new org.fuin.porelo.app.model.TaskSecrets(context).withForgeToken(),
+                    conversations);
+        } catch (final RuntimeException ex) {
+            said("the installation's features could not be held: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * The feature a conversation's transport names in its settings answer, or {@code null} for
+     * none; when it cannot be asked now, the one it named at the last pass that could.
+     */
+    private @Nullable String conversationFeature(
+            final TransportLifecycle lifecycle,
+            final TransportConversations.Member member,
+            final String key) {
+        try {
+            final Project project = projectNamed(member.project());
+            if (project == null) {
+                return conversationFeatures.get(key);
+            }
+            final TransportLifecycle.SettingsCheck said =
+                    lifecycle.settings(
+                            member.scheme(),
+                            org.fuin.porelo.app.model.ProjectMembers.settings(
+                                    context, project, member.scheme()));
+            final String feature = said == null ? null : said.feature();
+            if (feature == null) {
+                conversationFeatures.remove(key);
+            } else {
+                conversationFeatures.put(key, feature);
+            }
+            return feature;
+        } catch (final TransportLifecycle.Refused
+                | org.fuin.porelo.app.model.ProjectMembers.Withheld
+                | RuntimeException ex) {
+            return conversationFeatures.get(key);
+        }
+    }
+
+    /** A project of this machine by its name, or {@code null} when its file cannot be read. */
+    private @Nullable Project projectNamed(final String name) {
+        for (final ProjectInventory.Summary summary : projects()) {
+            if (summary.file() != null && summary.name().equals(name)) {
+                return GateSupport.project(Path.of(summary.file()));
+            }
+        }
+        return null;
     }
 
     private List<Path> mailboxes() {

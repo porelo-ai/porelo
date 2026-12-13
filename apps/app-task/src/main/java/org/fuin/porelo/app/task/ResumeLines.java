@@ -134,6 +134,16 @@ final class ResumeLines {
                 err.flush();
                 return 70;
             }
+            case FILTER_BEING_TAKEN_OUT, FORGE_BEING_TAKEN_OUT, FEATURES_UNCHECKED -> {
+                for (final String problem : result.problems()) {
+                    err.println("porelo: " + problem);
+                }
+                err.println("porelo: " + container + " was not resumed; it is as it was");
+                err.flush();
+                return java.util.Objects.requireNonNull(
+                                TaskBringBack.resumeRefusal(result.outcome()))
+                        .exitCode();
+            }
             case NOT_TAKEN_BACK -> {
                 // Not "nothing left running": a rollback whose stop podman refused said so while
                 // the container ran.

@@ -25,8 +25,26 @@ import org.jspecify.annotations.Nullable;
  */
 final class Enrolling implements LaunchStep<EnrollingAsked, Enrolled> {
 
-    /** Why the conversations did not take the task in. */
-    record Unreachable(boolean vaultNeeded, String detail) {}
+    /**
+     * Why the conversations did not take the task in.
+     *
+     * @param vaultNeeded Whether the vault could not lend what a transport borrows.
+     * @param detail The line a person reads.
+     * @param beingTakenOut Whether a part of the installation the conversation needs is being taken
+     *     out.
+     */
+    record Unreachable(boolean vaultNeeded, String detail, boolean beingTakenOut) {
+
+        /**
+         * Why, where no part of the installation is being taken out.
+         *
+         * @param vaultNeeded Whether the vault could not lend what a transport borrows.
+         * @param detail The line a person reads.
+         */
+        Unreachable(final boolean vaultNeeded, final String detail) {
+            this(vaultNeeded, detail, false);
+        }
+    }
 
     /**
      * What reading the project's repositories came to.
@@ -154,7 +172,9 @@ final class Enrolling implements LaunchStep<EnrollingAsked, Enrolled> {
                     new StartResult.Refused(
                             unreachable.vaultNeeded()
                                     ? StartRefusal.VAULT_NEEDED
-                                    : StartRefusal.CONVERSATIONS_UNREACHABLE,
+                                    : unreachable.beingTakenOut()
+                                            ? StartRefusal.CONVERSATION_BEING_TAKEN_OUT
+                                            : StartRefusal.CONVERSATIONS_UNREACHABLE,
                             List.of(unreachable.detail()),
                             true));
         }

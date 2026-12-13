@@ -25,6 +25,15 @@ public class GateException extends RuntimeException {
     }
 
     /**
+     * Returns the exit code a command ends with for this failure.
+     *
+     * @return 70, unless the failure says otherwise.
+     */
+    public int exitCode() {
+        return 70;
+    }
+
+    /**
      * The forge did not answer a push the gate passed on, or an approval forwarded, within its
      * limit, so the push was ended: not a refusal, since the forge said nothing.
      */

@@ -44,6 +44,8 @@ public final class HostForgeLending implements GitCredentials {
     private final Path forgeConf;
     private final java.util.function.BooleanSupplier installed;
 
+    private final org.fuin.porelo.core.feature.FeatureLocks features;
+
     /**
      * Constructor.
      *
@@ -67,10 +69,106 @@ public final class HostForgeLending implements GitCredentials {
             final GitCredentials otherwise,
             final Path forgeConf,
             final java.util.function.BooleanSupplier installed) {
+        this(context, otherwise, forgeConf, installed, null);
+    }
+
+    HostForgeLending(
+            final PoreloContext context,
+            final GitCredentials otherwise,
+            final Path forgeConf,
+            final java.util.function.BooleanSupplier installed,
+            final org.fuin.porelo.core.feature.@Nullable FeatureLocks features) {
         this.context = context;
         this.otherwise = otherwise;
         this.forgeConf = forgeConf;
         this.installed = installed;
+        this.features =
+                features == null ? org.fuin.porelo.core.feature.FeatureLocks.system() : features;
+    }
+
+    /** The host's forge is being taken out, or whether it is cannot be checked: nothing is lent. */
+    public static final class ForgeRefused extends Exception {
+
+        private static final long serialVersionUID = 1L;
+
+        private final int code;
+
+        ForgeRefused(final String message, final int code) {
+            super(message);
+            this.code = code;
+        }
+
+        /**
+         * Returns the exit code: 75 while the forge is being taken out, 69 when that cannot be
+         * checked.
+         *
+         * @return It.
+         */
+        public int code() {
+            return code;
+        }
+    }
+
+    /**
+     * A git operation refused because the host's forge is being taken out (75) or that cannot be
+     * checked (69): a command that ends on it exits with that code, not a gate failure's 70.
+     */
+    public static final class Withheld extends org.fuin.porelo.gate.GateException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final int code;
+
+        Withheld(final ForgeRefused refused) {
+            super(String.valueOf(refused.getMessage()));
+            this.code = refused.code();
+        }
+
+        @Override
+        public int exitCode() {
+            return code;
+        }
+    }
+
+    /**
+     * Holds the host's forge for one command, writing no record, as {@code doc/feature-locks.md}
+     * allows a hold for one request: a removal of the forge is refused while the command has its
+     * token, and a command is refused while the forge is being taken out. A forge whose lock file
+     * is missing is held by nothing, and the command goes on as before.
+     *
+     * @param locks The machine's feature locks.
+     * @return What lets the forge go when the command ends.
+     * @throws ForgeRefused While the forge is being taken out, or when that cannot be checked.
+     */
+    public static AutoCloseable forgeHeld(final org.fuin.porelo.core.feature.FeatureLocks locks)
+            throws ForgeRefused {
+        final org.fuin.porelo.core.feature.FeatureLocks.RequestOutcome outcome;
+        try {
+            outcome = locks.forRequest(org.fuin.porelo.core.feature.Features.FORGE);
+        } catch (final java.io.IOException ex) {
+            throw new ForgeRefused(
+                    "whether this host's forge is being taken out cannot be checked: "
+                            + ex.getMessage(),
+                    69);
+        }
+        return switch (outcome) {
+            case org.fuin.porelo.core.feature.FeatureLocks.ForRequest held -> held.lock();
+            case org.fuin.porelo.core.feature.FeatureLocks.NotInstalled _ -> () -> {};
+            case org.fuin.porelo.core.feature.FeatureLocks.BeingTakenOut _ ->
+                    throw new ForgeRefused(
+                            "this host's forge is being taken out, so no token of it is lent;"
+                                    + " try again once that removal has ended",
+                            75);
+        };
+    }
+
+    /** Lets a held forge go; closing the descriptor lets the lock go whatever it says. */
+    static void letGo(final AutoCloseable held) {
+        try {
+            held.close();
+        } catch (final Exception ex) {
+            // The descriptor is closed: the kernel let the lock go.
+        }
     }
 
     @Override
@@ -80,18 +178,36 @@ public final class HostForgeLending implements GitCredentials {
 
     @Override
     public Lease forUrl(final String url) {
-        if (!onTheForge(url)) {
+        // Read once: the address checked is the one the header is named for.
+        final String port = HostForgeAddress.port(forgeConf);
+        if (port == null || !onTheForgeAt(url, port)) {
             return otherwise.forUrl(url);
         }
-        final String token = token();
-        if (token == null) {
-            return otherwise.forUrl(url);
+        final AutoCloseable held;
+        try {
+            held = forgeHeld(features);
+        } catch (final ForgeRefused ex) {
+            throw new Withheld(ex);
         }
+        try {
+            final String token = token();
+            if (token == null) {
+                letGo(held);
+                return otherwise.forUrl(url);
+            }
+            return lease(held, port, token);
+        } catch (final RuntimeException | Error ex) {
+            // Every way out but the lease lets the forge go: the lease does so when it closes.
+            letGo(held);
+            throw ex;
+        }
+    }
+
+    /** The lease of a token for this forge, which lets the forge go when it closes. */
+    private static Lease lease(final AutoCloseable held, final String port, final String token) {
         // Named for this forge alone: git's own settings can rewrite an address after it was
-        // checked
-        // here, and the header must not follow it.
-        final String headerKey =
-                "http.http://127.0.0.1:" + HostForgeAddress.port(forgeConf) + "/.extraHeader";
+        // checked here, and the header must not follow it.
+        final String headerKey = "http.http://127.0.0.1:" + port + "/.extraHeader";
         final String header =
                 "Authorization: Basic "
                         + Base64.getEncoder()
@@ -116,7 +232,9 @@ public final class HostForgeLending implements GitCredentials {
             }
 
             @Override
-            public void close() {}
+            public void close() {
+                letGo(held);
+            }
         };
     }
 
@@ -126,8 +244,11 @@ public final class HostForgeLending implements GitCredentials {
 
     static boolean onTheForge(final String url, final Path forgeConf) {
         final String port = HostForgeAddress.port(forgeConf);
-        return port != null
-                && Pattern.matches("http://127\\.0\\.0\\.1:" + port + "/[^\\s@?#]*", url.strip());
+        return port != null && onTheForgeAt(url, port);
+    }
+
+    private static boolean onTheForgeAt(final String url, final String port) {
+        return Pattern.matches("http://127\\.0\\.0\\.1:" + port + "/[^\\s@?#]*", url.strip());
     }
 
     /**

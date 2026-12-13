@@ -12,8 +12,14 @@ public final class Features {
     /** A feature's name. */
     public static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,31}");
 
+    /** The message filter, which screens what a task is given and what it sends. */
+    public static final String FILTER = "filter";
+
+    /** The host's own forge, whose tokens a host makes for its tasks. */
+    public static final String FORGE = "forge";
+
     /** The features the installation knows, in the order it installs them. */
-    public static final List<String> KNOWN = List.of("matrix", "forge", "kvm", "vm-pool", "filter");
+    public static final List<String> KNOWN = List.of("matrix", FORGE, "kvm", "vm-pool", FILTER);
 
     /** The exit of a removal or a hold refused while the feature is held or being taken out. */
     public static final int HELD = 75;

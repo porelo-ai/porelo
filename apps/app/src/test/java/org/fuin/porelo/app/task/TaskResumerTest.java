@@ -95,6 +95,45 @@ class TaskResumerTest {
     }
 
     @Test
+    void aStoppedTaskIsNotStartedWhileTheFilterOrTheHostsForgeIsBeingTakenOut(
+            @org.junit.jupiter.api.io.TempDir final Path features) throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        for (final String feature : List.of("filter", "forge")) {
+            Files.createFile(features.resolve(feature + ".lock"));
+            Files.createDirectory(features.resolve(feature + ".d"));
+        }
+        final org.fuin.porelo.core.feature.FeatureLocks locks =
+                org.fuin.porelo.core.feature.FeatureLocks.at(features);
+        final int asked = runner.lines().size();
+
+        for (final String feature : List.of("filter", "forge")) {
+            final var removal =
+                    (org.fuin.porelo.core.feature.FeatureLocks.Taken) locks.take(feature);
+            try (AutoCloseable taken = removal.lock()) {
+                final TaskControl.Resumed resumed =
+                        new TaskResumer(context, locks, () -> true).resume(CONTAINER);
+                assertThat(resumed.outcome())
+                        .isEqualTo(
+                                "filter".equals(feature)
+                                        ? TaskControl.Outcome.FILTER_BEING_TAKEN_OUT
+                                        : TaskControl.Outcome.FORGE_BEING_TAKEN_OUT);
+                assertThat(resumed.problems())
+                        .singleElement()
+                        .asString()
+                        .contains("is being taken out");
+                assertThat(
+                                java.util.Objects.requireNonNull(
+                                                TaskBringBack.resumeRefusal(resumed.outcome()))
+                                        .exitCode())
+                        .isEqualTo(75);
+            }
+        }
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .as("no container start")
+                .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
     void aRunningTaskIsNotStartedTwice() throws Exception {
         final PoreloContext context = task("Up 4 minutes");
         final int asked = runner.lines().size();

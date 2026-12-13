@@ -193,6 +193,89 @@ class MessageWatchLoopsTest {
                 .isOne();
     }
 
+    /** Replaces the watch with the daemon's, which holds features through these needs. */
+    private void daemonWatch(final org.fuin.porelo.core.feature.FeatureNeeds needs) {
+        watch.close();
+        watch =
+                new MessageWatch(
+                        context,
+                        Duration.ofHours(1),
+                        (task, thread, text) -> java.util.Optional.empty(),
+                        new org.fuin.porelo.app.messaging.ReviewerComments() {
+                            @Override
+                            public void take(
+                                    final String task,
+                                    final byte[] document,
+                                    final boolean unsigned) {}
+
+                            @Override
+                            public void reply(
+                                    final String task,
+                                    final String thread,
+                                    final String text,
+                                    final boolean unsigned) {}
+                        },
+                        needs);
+    }
+
+    @Test
+    void theDaemonsPassAsksEachConversationsSettingsOnceHoweverManyOfItsTasksRun()
+            throws IOException {
+        machine(
+                "porelo-p-a\tUp 4 minutes\t1700000000\t0\tp\tguarded\n"
+                        + "porelo-p-b\tUp 4 minutes\t1700000000\t0\tp\tguarded\n");
+        task("porelo-p-a", false);
+        task("porelo-p-b", false);
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,"
+                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"settings\"]}");
+        runner.answering(" settings", "{}");
+        final org.fuin.porelo.core.feature.FeatureNeeds needs =
+                new org.fuin.porelo.core.feature.FeatureNeeds(
+                        org.fuin.porelo.core.feature.FeatureLocks.at(dir.resolve("no-features")),
+                        "porelod");
+        daemonWatch(needs);
+        final long before =
+                runner.lines().stream().filter(line -> line.contains(" settings")).count();
+
+        watch.passOnce();
+
+        assertThat(
+                        runner.lines().stream().filter(line -> line.contains(" settings")).count()
+                                - before)
+                .as("one conversation, asked once, though it names no feature")
+                .isEqualTo(1);
+        needs.close();
+    }
+
+    @Test
+    void theDaemonsWatchHoldsTheFilterForARunningTaskAtItsStartNotAPassLater()
+            throws IOException, InterruptedException {
+        machine("porelo-p-up\tUp 4 minutes\t1700000000\t0\tp\tguarded\n");
+        task("porelo-p-up", false);
+        final Path features = Files.createDirectories(dir.resolve("features"));
+        Files.createFile(features.resolve("filter.lock"));
+        Files.createDirectory(features.resolve("filter.d"));
+        final org.fuin.porelo.core.feature.FeatureNeeds needs =
+                new org.fuin.porelo.core.feature.FeatureNeeds(
+                        org.fuin.porelo.core.feature.FeatureLocks.at(features), "porelod");
+        daemonWatch(needs);
+
+        watch.start();
+
+        final long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (!needs.held().containsKey("filter") && System.nanoTime() < until) {
+            Thread.sleep(50);
+        }
+        assertThat(needs.held())
+                .as("held at once, an hour before the first timed pass")
+                .containsEntry("filter", "screens the messages of 1 task");
+        needs.close();
+    }
+
     @Test
     void anExitedTaskWithAnAccountHasNoLoop() throws IOException {
         machine("porelo-p-down\tExited (0) 2 days ago\t1700000000\t1700000100\tp\tguarded\n");

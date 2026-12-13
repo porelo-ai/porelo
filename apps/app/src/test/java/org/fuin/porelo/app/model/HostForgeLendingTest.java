@@ -153,6 +153,57 @@ class HostForgeLendingTest {
     }
 
     @Test
+    void aLendWhileTheForgeIsBeingTakenOutIsRefusedSayingSoAndAsksTheHostNothing()
+            throws Exception {
+        final Path features = java.nio.file.Files.createDirectories(dir.resolve("features"));
+        Files.createFile(features.resolve("forge.lock"));
+        Files.createDirectory(features.resolve("forge.d"));
+        final org.fuin.porelo.core.feature.FeatureLocks locks =
+                org.fuin.porelo.core.feature.FeatureLocks.at(features);
+        lending =
+                new HostForgeLending(
+                        context,
+                        url -> {
+                            throw new AssertionError("no fallback");
+                        },
+                        conf,
+                        () -> true,
+                        locks);
+        final var removal = (org.fuin.porelo.core.feature.FeatureLocks.Taken) locks.take("forge");
+        try (AutoCloseable taken = removal.lock()) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> lending.forUrl("http://127.0.0.1:3001/demo/first.git"))
+                    .isInstanceOf(org.fuin.porelo.gate.GateException.class)
+                    .hasMessageContaining("forge is being taken out")
+                    .extracting(ex -> ((org.fuin.porelo.gate.GateException) ex).exitCode())
+                    .as("a command ends with 75, to be tried again, never 70")
+                    .isEqualTo(75);
+        }
+        assertThat(runner.invocations()).isEmpty();
+    }
+
+    @Test
+    void aLendHoldsTheForgeForItsCommandAndWritesNoRecord() throws Exception {
+        final Path features = java.nio.file.Files.createDirectories(dir.resolve("features"));
+        Files.createFile(features.resolve("forge.lock"));
+        Files.createDirectory(features.resolve("forge.d"));
+        final org.fuin.porelo.core.feature.FeatureLocks locks =
+                org.fuin.porelo.core.feature.FeatureLocks.at(features);
+        runner.answering("sudo", "a-token\n");
+        lending = new HostForgeLending(context, url -> FROM_THE_VAULT, conf, () -> true, locks);
+
+        try (GitCredentials.Lease lease = lending.forUrl("http://127.0.0.1:3001/demo/first.git")) {
+            assertThat(locks.take("forge"))
+                    .as("a removal is refused while the command holds its token")
+                    .isInstanceOf(org.fuin.porelo.core.feature.FeatureLocks.HeldBy.class);
+            assertThat(features.resolve("forge.d")).isEmptyDirectory();
+        }
+        final var taken = locks.take("forge");
+        assertThat(taken).isInstanceOf(org.fuin.porelo.core.feature.FeatureLocks.Taken.class);
+        ((org.fuin.porelo.core.feature.FeatureLocks.Taken) taken).lock().close();
+    }
+
+    @Test
     void aMissingHostToolRefusesBeforeBorrowingOtherCredentials() {
         lending =
                 new HostForgeLending(

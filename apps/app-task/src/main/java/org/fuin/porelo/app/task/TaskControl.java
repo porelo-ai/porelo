@@ -68,6 +68,24 @@ public final class TaskControl {
         /** Started again, with the workspace it had. */
         RESUMED,
 
+        /**
+         * Not started: the message filter is being taken out of this installation; the task is as
+         * it was, and comes back once that removal has ended.
+         */
+        FILTER_BEING_TAKEN_OUT,
+
+        /**
+         * Not started: this host's forge is being taken out; the task is as it was, and comes back
+         * once that removal has ended.
+         */
+        FORGE_BEING_TAKEN_OUT,
+
+        /**
+         * Not started: whether a part of the installation the task needs is being taken out could
+         * not be checked; the task is as it was.
+         */
+        FEATURES_UNCHECKED,
+
         /** Already up, so there was nothing to resume. */
         ALREADY_RUNNING,
 

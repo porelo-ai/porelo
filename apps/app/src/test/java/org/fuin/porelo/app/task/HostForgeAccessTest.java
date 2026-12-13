@@ -55,6 +55,48 @@ class HostForgeAccessTest {
                 () -> true);
     }
 
+    @Test
+    void a_lend_while_the_forge_is_being_taken_out_is_refused_saying_so() throws Exception {
+        final Path features = java.nio.file.Files.createDirectories(dir.resolve("features"));
+        java.nio.file.Files.createFile(features.resolve("forge.lock"));
+        java.nio.file.Files.createDirectory(features.resolve("forge.d"));
+        final org.fuin.porelo.core.feature.FeatureLocks locks =
+                org.fuin.porelo.core.feature.FeatureLocks.at(features);
+        final HostForgeAccess access =
+                new HostForgeAccess(
+                        new PoreloContext(
+                                command -> {
+                                    commands.add(command);
+                                    return answering(0, TOKEN + "\n").run(command);
+                                },
+                                new PoreloPaths(
+                                        XdgPaths.of(name -> dir.resolve(name).toString(), dir),
+                                        dir.resolve("bin")),
+                                args -> 0,
+                                name -> null),
+                        GATE,
+                        FetchAccess.NONE,
+                        () -> true,
+                        () -> true,
+                        locks);
+        final var removal = (org.fuin.porelo.core.feature.FeatureLocks.Taken) locks.take("forge");
+        try (AutoCloseable taken = removal.lock()) {
+            assertThatThrownBy(() -> access.lend(GATE))
+                    .isInstanceOf(HostForgeAccess.Denied.class)
+                    .hasMessageContaining("forge is being taken out")
+                    .extracting(ex -> ((HostForgeAccess.Denied) ex).code())
+                    .isEqualTo(75);
+        }
+        assertThat(commands).as("the host's helper was not asked").isEmpty();
+
+        try (FetchAccess.Lease lease = access.lend(GATE)) {
+            assertThat(locks.take("forge"))
+                    .as("the fetch holds the forge while it has its token")
+                    .isInstanceOf(org.fuin.porelo.core.feature.FeatureLocks.HeldBy.class);
+        }
+        assertThat(features.resolve("forge.d")).isEmptyDirectory();
+    }
+
     private static CommandRunner answering(final int code, final String out) {
         return command -> new CommandResult(command, code, out, out);
     }

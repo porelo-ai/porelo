@@ -619,6 +619,24 @@ class HostVaultSocketTest {
     }
 
     @Test
+    void closingTheWatchesClosesTheDaemonsFeatureNeeds(@TempDir Path dir) {
+        final var watches =
+                PoreloDaemon.watches(
+                        context(dir), java.time.Duration.ZERO, java.time.Duration.ZERO);
+
+        watches.close();
+
+        assertThat(
+                        watches.needs()
+                                .need(
+                                        "filter",
+                                        new org.fuin.porelo.core.feature.FeatureNeeds.Kind(
+                                                "screens the messages of", "task", "tasks")))
+                .as("closed with the daemon's watches, the needs hold nothing new")
+                .isInstanceOf(org.fuin.porelo.core.feature.FeatureNeeds.CannotCheck.class);
+    }
+
+    @Test
     void theDaemonAndItsWatchesShareTheInProcessOwner(@TempDir Path dir) {
         try (var watches =
                 PoreloDaemon.watches(

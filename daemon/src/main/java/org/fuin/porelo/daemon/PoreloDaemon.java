@@ -63,6 +63,9 @@ public final class PoreloDaemon {
     /** Name of the socket inside Porelo's runtime directory. */
     public static final String SOCKET = "porelod.sock";
 
+    /** The holder's name in each record of a feature the daemon holds. */
+    static final String HOLDER = "porelod";
+
     /** How often a watch looks for a change. */
     static final java.time.Duration WATCH_INTERVAL = java.time.Duration.ofMillis(500);
 
@@ -481,7 +484,8 @@ public final class PoreloDaemon {
             PoreloContext context,
             org.fuin.porelo.app.project.UpstreamWatch upstream,
             org.fuin.porelo.app.messaging.MessageWatch mail,
-            ReviewParts reviews)
+            ReviewParts reviews,
+            org.fuin.porelo.core.feature.FeatureNeeds needs)
             implements AutoCloseable {
         @Override
         public void close() {
@@ -489,7 +493,12 @@ public final class PoreloDaemon {
                 mail.close();
                 upstream.close();
             } finally {
-                ((org.fuin.porelo.app.base.HostVaultOwner) context.hostVault()).close();
+                try {
+                    // After the watch that keeps them: what it holds is let go, nothing new held.
+                    needs.close();
+                } finally {
+                    ((org.fuin.porelo.app.base.HostVaultOwner) context.hostVault()).close();
+                }
             }
         }
     }
@@ -501,6 +510,14 @@ public final class PoreloDaemon {
         // and every release read and change the same runs.
         final ReviewParts reviews =
                 ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns());
+        // The daemon's one set of feature needs: one hold and one record per feature for this
+        // process, whatever needs it, as doc/feature-locks.md says. The kernel lets each go with
+        // the process.
+        final org.fuin.porelo.core.feature.FeatureNeeds needs =
+                new org.fuin.porelo.core.feature.FeatureNeeds(
+                        org.fuin.porelo.core.feature.FeatureLocks.system(),
+                        HOLDER,
+                        PoreloDaemon::said);
         return new Watches(
                 context,
                 new org.fuin.porelo.app.project.UpstreamWatch(context, every),
@@ -508,8 +525,10 @@ public final class PoreloDaemon {
                         context,
                         messages,
                         org.fuin.porelo.app.gate.TaskReviewReplies.of(context),
-                        reviews.intake()),
-                reviews);
+                        reviews.intake(),
+                        needs),
+                reviews,
+                needs);
     }
 
     /**

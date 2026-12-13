@@ -59,6 +59,17 @@ public final class TaskConversations {
     }
 
     /**
+     * Uses other feature locks than the machine's, for a test.
+     *
+     * @param locks The feature locks.
+     * @return This.
+     */
+    TaskConversations featuresAt(final org.fuin.porelo.core.feature.FeatureLocks locks) {
+        lifecycle.featuresAt(locks);
+        return this;
+    }
+
+    /**
      * Takes a task into its project's conversations.
      *
      * @param project The task's project.
@@ -153,38 +164,43 @@ public final class TaskConversations {
                     waitsOn.isEmpty() ? "the " + scheme + " transport" : waitsOn);
             try {
                 final Map<String, Object> settings = settings(project, scheme);
-                final boolean offline = project.securityClass() == SecurityClass.OFFLINE;
-                final TransportLifecycle.Conversation conversation =
-                        lifecycle.setup(scheme, project.name(), settings, offline);
-                if (!conversation.admitted()) {
-                    final String refusal = notAdmitted(scheme, conversation);
-                    steps.failed(StartStep.Step.CONVERSATION, refusal);
-                    return refusal;
-                }
-                if (project.securityClass() == SecurityClass.OFFLINE) {
-                    final List<String> away =
-                            conversation.reaches().stream()
-                                    .filter(host -> !loopback(host))
-                                    .toList();
-                    if (!away.isEmpty()) {
-                        final String refusal =
-                                "an offline project's messages never leave this machine, and its "
-                                        + scheme
-                                        + " conversation reaches "
-                                        + String.join(", ", away)
-                                        + "; give it a conversation on this machine's loopback";
+                // Held from before the setup until the task is enrolled: a removal of what the
+                // conversation needs would otherwise end between them.
+                try (TransportLifecycle.FeatureHeld _ = lifecycle.featureHeld(scheme, settings)) {
+                    final boolean offline = project.securityClass() == SecurityClass.OFFLINE;
+                    final TransportLifecycle.Conversation conversation =
+                            lifecycle.setup(scheme, project.name(), settings, offline);
+                    if (!conversation.admitted()) {
+                        final String refusal = notAdmitted(scheme, conversation);
                         steps.failed(StartStep.Step.CONVERSATION, refusal);
                         return refusal;
                     }
+                    if (project.securityClass() == SecurityClass.OFFLINE) {
+                        final List<String> away =
+                                conversation.reaches().stream()
+                                        .filter(host -> !loopback(host))
+                                        .toList();
+                        if (!away.isEmpty()) {
+                            final String refusal =
+                                    "an offline project's messages never leave this machine, and its "
+                                            + scheme
+                                            + " conversation reaches "
+                                            + String.join(", ", away)
+                                            + "; give it a conversation on this machine's loopback";
+                            steps.failed(StartStep.Step.CONVERSATION, refusal);
+                            return refusal;
+                        }
+                    }
+                    lifecycle.enrollHeld(
+                            scheme, project.name(), container, agent, settings, offline);
+                    steps.done(StartStep.Step.CONVERSATION);
                 }
-                lifecycle.enroll(scheme, project.name(), container, agent, settings, offline);
-                steps.done(StartStep.Step.CONVERSATION);
             } catch (org.fuin.porelo.core.process.CommandException ex) {
                 steps.failed(StartStep.Step.CONVERSATION, ex.standardError());
                 throw ex;
             } catch (TransportLifecycle.Refused ex) {
                 steps.failed(StartStep.Step.CONVERSATION, ex.cause());
-                refusedWith = ex.vaultShut() ? ex.code() : NOT_ENROLLED;
+                refusedWith = ex.vaultShut() || ex.beingTakenOut() ? ex.code() : NOT_ENROLLED;
                 return "the task cannot take part in the project's "
                         + scheme
                         + " conversation: "
@@ -197,7 +213,8 @@ public final class TaskConversations {
     /**
      * Returns what a start exits with when {@link #enroll} refused it.
      *
-     * @return 77 when the vault could not lend what a transport borrows; 69 otherwise.
+     * @return 77 when the vault could not lend what a transport borrows; 75 when a part of the
+     *     installation a conversation needs is being taken out; 69 otherwise.
      */
     public int refusedWith() {
         return refusedWith;

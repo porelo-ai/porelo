@@ -4,11 +4,13 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.model.ProjectSource;
+import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectReader;
 
@@ -21,6 +23,8 @@ import org.fuin.porelo.core.project.ProjectReader;
  * @param organization Resolves a project name to the organization's judged file or none.
  * @param taskLookup Finds the task a container name belongs to, by container name and project.
  * @param newTaskRefusal Why a task name cannot name a container of a project, or empty.
+ * @param features The machine's feature locks, held for the start's check alone.
+ * @param hostForge Whether this machine is a host whose tasks hold a forge token of its forge.
  */
 record LaunchParts(
         Supplier<Optional<String>> missingInit,
@@ -28,10 +32,14 @@ record LaunchParts(
         Function<Path, Project> projectFiles,
         Function<String, ProjectSource.Found> organization,
         BiFunction<String, String, TaskIdentities.Result> taskLookup,
-        BiFunction<String, String, Optional<String>> newTaskRefusal) {
+        BiFunction<String, String, Optional<String>> newTaskRefusal,
+        FeatureLocks features,
+        BooleanSupplier hostForge) {
 
     /** Refuses a missing port. */
     LaunchParts {
+        Objects.requireNonNull(features, "features");
+        Objects.requireNonNull(hostForge, "hostForge");
         Objects.requireNonNull(missingInit, "missingInit");
         Objects.requireNonNull(givenFilter, "givenFilter");
         Objects.requireNonNull(projectFiles, "projectFiles");
@@ -66,6 +74,8 @@ record LaunchParts(
                 ProjectReader::read,
                 name -> ProjectSource.resolve(context, name),
                 identities::lookup,
-                identities::newTaskRefusal);
+                identities::newTaskRefusal,
+                FeatureLocks.system(),
+                () -> new org.fuin.porelo.app.messaging.HostPerson(context).present());
     }
 }

@@ -44,13 +44,36 @@ final class TaskResumer {
 
     private final PoreloContext context;
 
+    private final org.fuin.porelo.core.feature.FeatureLocks features;
+
+    private final java.util.function.BooleanSupplier hostForge;
+
     /**
      * Constructor.
      *
      * @param context Where podman and the paths come from.
      */
     TaskResumer(PoreloContext context) {
+        this(
+                context,
+                org.fuin.porelo.core.feature.FeatureLocks.system(),
+                () -> new org.fuin.porelo.app.messaging.HostPerson(context).present());
+    }
+
+    /**
+     * Constructor with the feature locks a start checks, for a test.
+     *
+     * @param context Where podman and the paths come from.
+     * @param features The machine's feature locks.
+     * @param hostForge Whether tasks run on a host, which holds a token of its forge.
+     */
+    TaskResumer(
+            PoreloContext context,
+            org.fuin.porelo.core.feature.FeatureLocks features,
+            java.util.function.BooleanSupplier hostForge) {
         this.context = context;
+        this.features = features;
+        this.hostForge = hostForge;
     }
 
     /**
@@ -152,6 +175,24 @@ final class TaskResumer {
             }
             return new Resumed(
                     Outcome.ALREADY_RUNNING, 0, recorded.helpers().size(), null, logs, List.of());
+        }
+
+        // Before anything is put back or started, as at a first start: a part of the installation
+        // the task needs that is being taken out refuses it.
+        final java.util.Optional<StartResult.Refused> takenOut =
+                StartFeatures.refusal(features, hostForge);
+        if (takenOut.isPresent()) {
+            return new Resumed(
+                    switch (takenOut.get().reason()) {
+                        case FILTER_BEING_TAKEN_OUT -> Outcome.FILTER_BEING_TAKEN_OUT;
+                        case FORGE_BEING_TAKEN_OUT -> Outcome.FORGE_BEING_TAKEN_OUT;
+                        default -> Outcome.FEATURES_UNCHECKED;
+                    },
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    takenOut.get().detail());
         }
 
         // Before anything is put back or started: such a task comes back only by a fresh start.

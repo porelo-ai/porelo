@@ -1201,6 +1201,10 @@ method Start(
   # "given_withheld" (65): the message filter withheld a given file; givenRefused names it.
   # "given_unscreened" (69): a given file could not be screened: the filter could not judge it or could not be
   # reached; givenRefused names it.
+  # "filter_being_taken_out" (75): the message filter is being taken out of this installation; nothing was made.
+  # "forge_being_taken_out" (75): this host's forge is being taken out; nothing was made.
+  # "conversation_being_taken_out" (75): a part of the installation the task's conversation needs is being taken
+  # out, so the task was not enrolled in it.
   # "organization_refused" (64, 65, 66, 69, 70 or 78): the organization's project refused the start;
   # the output names the organization's word.
   # The command line's start also ends with these four, which this method never answers:

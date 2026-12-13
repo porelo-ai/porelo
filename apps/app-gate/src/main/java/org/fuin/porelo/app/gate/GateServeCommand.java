@@ -641,7 +641,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
         } catch (GateException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
-            return 70;
+            return ex.exitCode();
         }
     }
 }

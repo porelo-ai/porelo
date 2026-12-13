@@ -75,6 +75,24 @@ To let go, remove the record, then close the descriptor.
   holder before it ends, never to a child holding an inherited descriptor.
 - **A task's container never holds**: its account's daemon holds for it.
 
+## What porelo holds
+
+porelo's daemon holds features for three kinds of need, with one record per feature under the holder `porelod`
+whose `why` counts each kind it holds the feature for. It holds `filter` for each running task whose messages it
+screens ("screens the messages of 2 tasks"), `forge` for each running task that holds a token of the host's forge
+("lends forge tokens to 1 task"), and the feature a conversation's transport names under `feature` in its
+`settings` answer, such as `matrix`, for each conversation it polls ("polls 3 conversations"). It finds them when
+it starts and at each timed message pass, whichever process started the task, and lets a feature go at the first
+pass after its last reason ended, or when it stops; while the vault is shut it keeps `forge` for the tasks it held
+it for that still run. A task's start, from the command line or through the daemon, and the start of a stopped
+task again hold `filter`, and on a host `forge`, for the start's check alone, with no record: a start while either
+is being taken out is refused with 75 (`filter_being_taken_out`, `forge_being_taken_out`) before anything is made,
+files given to the task included, and a feature that is not installed changes nothing the start does. A command
+that lends a token of the host's forge holds `forge` the same way while it has the token, and is refused while
+the forge is being taken out; a `porelo gate` command that ends on that refusal exits with 75. A start into a conversation whose `settings` name a feature holds that feature from
+the conversation's `setup` through the task's `enroll`, and is refused with 75 while it is being taken out and
+with 69 while it is not installed.
+
 ## The record
 
 One JSON object, UTF-8, at most 4 KiB, written to a temporary name in the same directory, beginning with `.`, and

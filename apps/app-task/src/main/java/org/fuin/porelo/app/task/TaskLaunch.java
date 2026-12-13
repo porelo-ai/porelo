@@ -3938,7 +3938,11 @@ public final class TaskLaunch {
                                                         conversations.refusedWith()
                                                                 == StartRefusal.VAULT_NEEDED
                                                                         .exitCode(),
-                                                        unreachable);
+                                                        unreachable,
+                                                        conversations.refusedWith()
+                                                                == StartRefusal
+                                                                        .CONVERSATION_BEING_TAKEN_OUT
+                                                                        .exitCode());
                                     }
 
                                     /** {@inheritDoc} */

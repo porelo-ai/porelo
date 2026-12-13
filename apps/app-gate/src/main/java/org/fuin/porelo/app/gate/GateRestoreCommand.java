@@ -95,7 +95,7 @@ public class GateRestoreCommand implements Callable<Integer>, PoreloFactory.Cont
         } catch (GateException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
-            return 70;
+            return ex.exitCode();
         }
     }
 

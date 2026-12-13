@@ -40,6 +40,8 @@ final class HostForgeAccess implements FetchAccess {
     private final java.util.function.BooleanSupplier installed;
     private final java.util.function.BooleanSupplier forge;
 
+    private final org.fuin.porelo.core.feature.FeatureLocks features;
+
     /**
      * Constructor.
      *
@@ -79,11 +81,33 @@ final class HostForgeAccess implements FetchAccess {
             final FetchAccess otherwise,
             final java.util.function.BooleanSupplier installed,
             final java.util.function.BooleanSupplier forge) {
+        this(context, fetchFrom, otherwise, installed, forge, null);
+    }
+
+    /**
+     * Constructor, for a test that names where the feature locks lie.
+     *
+     * @param context The machine.
+     * @param fetchFrom The host file's {@code fetch_from}, or {@code null} when it names none.
+     * @param otherwise What any other address is lent.
+     * @param installed Whether the host program is there.
+     * @param forge Whether root's {@code forge.conf} names a forge on this machine.
+     * @param features The feature locks, or {@code null} for the machine's own.
+     */
+    HostForgeAccess(
+            final PoreloContext context,
+            final @Nullable String fetchFrom,
+            final FetchAccess otherwise,
+            final java.util.function.BooleanSupplier installed,
+            final java.util.function.BooleanSupplier forge,
+            final org.fuin.porelo.core.feature.@Nullable FeatureLocks features) {
         this.context = context;
         this.fetchFrom = fetchFrom;
         this.otherwise = otherwise;
         this.installed = installed;
         this.forge = forge;
+        this.features =
+                features == null ? org.fuin.porelo.core.feature.FeatureLocks.system() : features;
     }
 
     /**
@@ -108,7 +132,24 @@ final class HostForgeAccess implements FetchAccess {
         if (!asksFor(address)) {
             return otherwise.lend(address);
         }
-        final String token = token();
+        // Held while the fetch has its token, with no record: a removal of the forge waits for no
+        // fetch, and none starts while the forge is being taken out.
+        final AutoCloseable held;
+        try {
+            held = HostForgeLending.forgeHeld(features);
+        } catch (final HostForgeLending.ForgeRefused ex) {
+            throw new Denied(
+                    ex.code(),
+                    OrganizationQuestions.Refused.CANNOT_SAY,
+                    String.valueOf(ex.getMessage()));
+        }
+        final String token;
+        try {
+            token = token();
+        } catch (final RuntimeException ex) {
+            letGo(held);
+            throw ex;
+        }
         final String header =
                 "Authorization: Basic "
                         + Base64.getEncoder()
@@ -133,7 +174,21 @@ final class HostForgeAccess implements FetchAccess {
             public java.util.Set<String> lent() {
                 return Lease.formsOf("x-access-token", token);
             }
+
+            @Override
+            public void close() {
+                letGo(held);
+            }
         };
+    }
+
+    /** Lets a held forge go; closing the descriptor lets the lock go whatever it says. */
+    private static void letGo(final AutoCloseable held) {
+        try {
+            held.close();
+        } catch (final Exception ex) {
+            // The descriptor is closed: the kernel let the lock go.
+        }
     }
 
     private String token() {
