@@ -26,6 +26,7 @@ Use a project name from `porelo project list` wherever it says PROJECT.
 | Check signatures at a host forge | [commit](#commit) |
 | Check recorded events | [events](#events) |
 | Clean up or save records | [prune](#prune), [clear](#clear), [tighten](#tighten), [keep](#keep) |
+| Hold a part of the installation, or see who holds it | [feature](#feature) |
 | Connect a client or set up TAB completion | [daemon](#daemon), [service](#service), [completion](#completion) |
 
 For all options of a command, use `porelo <command> --help`.
@@ -681,6 +682,17 @@ Run `porelo keep <dir>`. The copies appear in `<dir>/usage/` and `<dir>/work/`.
 Use `porelo keep --restore <dir>` to put them back before starting a task.
 
 [Options and behavior](commands-details.md#keep).
+
+## feature
+
+You want to keep a part of the installation, such as the Matrix homeserver or a forge, from being taken out while a
+program of yours needs it, or to see who holds one.
+Run `porelo feature hold forge --why 'builds one repository' -- <command>`: the forge stays while the command runs.
+Run `porelo feature holders` to see every holder and why; `--json` gives the same as one object.
+A removal that runs as root takes a feature with `porelo feature take <feature> --until-pid <pid>`, and gives it back
+with `porelo feature give-back <feature>` when it fails.
+
+[Options and behavior](commands-details.md#feature). The contract for programs: [feature locks](feature-locks.md).
 
 ## daemon
 

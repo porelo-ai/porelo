@@ -2791,6 +2791,40 @@ A work record is rewritten whole as its task goes on, so it is taken whole: a co
 A removed task's record drops the copy kept under the task's own name, and a record of another task of that name is
 named, both left as they are. A file that is no work record is named and not copied.
 
+
+## feature
+
+A feature is a part of the installation that can be taken out alone: `matrix`, `forge`, `kvm`, `vm-pool`, `filter`.
+It is installed while its lock file `/run/porelo-features/<feature>.lock` exists; [feature locks](feature-locks.md)
+defines the lock, the record and the removal for every program.
+
+`porelo feature holders [<feature>] [--json]` prints every installed feature, or the one named, with every process
+that holds its lock: its program, account, pid, since when and why, from its record, or its program name and "gave no
+reason" when it wrote none. A named feature that is not installed says so. `--json` writes one object,
+`{"version": 1, "features": [{"feature", "installed", "holders": [...]}]}`, each holder with `holder`, `user`, `pid`,
+`start`, `since` and `why`, or for a lock without a record `holder`, `since` and `why` null and `comm` set. Exit 0;
+64 for a name that is no feature's; 69 when the locks cannot be checked.
+
+`porelo feature hold <feature> --why '<text>' -- <command> [<argument>...]` takes the feature's lock, writes the
+record with the reason, runs the command without the lock's descriptor and lets go when it ends, as `systemd-inhibit`
+does. The reason is at most 200 characters on one line, and every account on the machine reads it, so it names no
+project, secret or path. Exits with the command's status; 64 for a wrong name, a reason the record refuses or no
+command; 69 when the feature is not installed or its lock cannot be checked; 75 when the feature is being taken out,
+and the command does not run.
+
+`porelo feature take <feature> --until-pid <pid> [--at-most <seconds>]`, as root, takes the feature's lock exclusively
+without waiting and hands it to a detached `porelo feature keep` in a session of its own, with no tie to the caller's
+terminal or pipes, which keeps it until the process `<pid>` ends (matched by its start time), the lock file is gone or
+replaced, `--at-most` seconds have passed (1 to 86400, 900 by default), or root gives it back. It is how a removal
+whose steps run in several processes (a package's scripts, a playbook's tasks) holds the feature to its end. Exit 0
+when taken; 64 for a wrong name, a pid that names no running process or an `--at-most` out of range; 69 when the
+caller is not root, the feature has no lock file or the lock cannot be checked; 75 when the feature is held, every
+holder printed.
+
+`porelo feature give-back <feature>`, as root, ends a lock `take` keeps for the feature at once, for a removal that
+failed after taking it. Exit 0 when no lock is kept any longer, whether one was or not; 64 for a wrong name; 69 when
+the caller is not root, or when the feature is still held exclusively after five seconds by a removal that is no kept
+lock.
 ## daemon
 
 `porelo daemon connect` bridges standard input and output to the daemon's socket, for use as an ssh

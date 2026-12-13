@@ -99,6 +99,7 @@ import picocli.CommandLine.Spec;
             KeepCommand.class,
             DaemonCommand.class,
             ServiceCommand.class,
+            FeatureCommand.class,
             ProjectsCommand.class,
             ClearCommand.class,
             CompletionCommand.class,

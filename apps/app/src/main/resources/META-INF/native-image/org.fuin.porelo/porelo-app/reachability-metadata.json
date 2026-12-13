@@ -106,6 +106,121 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.FeatureCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.FeatureGiveBackCommand",
+      "fields": [
+        {
+          "name": "feature"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.FeatureHoldCommand",
+      "fields": [
+        {
+          "name": "command"
+        },
+        {
+          "name": "feature"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "why"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.FeatureHoldersCommand",
+      "fields": [
+        {
+          "name": "feature"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.FeatureKeepCommand",
+      "fields": [
+        {
+          "name": "atMost"
+        },
+        {
+          "name": "feature"
+        },
+        {
+          "name": "pid"
+        },
+        {
+          "name": "start"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.FeatureTakeCommand",
+      "fields": [
+        {
+          "name": "atMost"
+        },
+        {
+          "name": "feature"
+        },
+        {
+          "name": "pid"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.HostWhoamiCommand",
       "fields": [
         {

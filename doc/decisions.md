@@ -59,6 +59,7 @@ would change the answer.
 | Porelo's binaries enter their AppArmor profile themselves | `porelo` and `porelod` outside `/usr` re-execute into `porelo` at start; the profile names no build path; any process of the account could enter it too | [entry](#porelos-binaries-enter-their-apparmor-profile-themselves) |
 | The daemon serves on platform threads, and a hang is read from its thread dump | connections and long-lived passes on platform threads; `SIGQUIT` dumps them to the journal; virtual threads kept for measuring | [entry](#the-daemon-serves-on-platform-threads-and-a-hang-is-read-from-its-thread-dump) |
 | A daemon at rest runs a loop only for what can be waited on | no loop for an exited task or one without an account; under 5 % of one core with exited tasks; about 1 % per project with a transport is left | [entry](#a-daemon-at-rest-runs-a-loop-only-for-what-can-be-waited-on) |
+| A feature is held by a `flock` on its lock file, with a record beside it | a shared `flock(2)` per process on `/run/porelo-features/<feature>.lock`; a removal takes it exclusively without waiting, refuses with 75 while held and 69 when it cannot check; the record only explains | [entry](#a-feature-is-held-by-a-flock-on-its-lock-file-with-a-record-beside-it) |
 | **Egress, the shield and the review** | | |
 | Port 53 to the upstream is the resolver's alone | matched by the resolver's uid 0 in the namespace; the agent's direct query is dropped and logged | [entry](#port-53-to-the-upstream-is-the-resolvers-alone) |
 | Porelo does not claim to detect a prompt injection | it bounds what a convinced agent is worth; each guard says control or accident-catcher | [entry](#porelo-does-not-claim-to-detect-a-prompt-injection) |
@@ -477,6 +478,21 @@ unchanged, with its declared name and the task's existing certificate trust.
 **What would change the answer:** a second service on loopback 443 that should not be reachable by those tasks,
 or SNI routing that could tell services apart and enforce a grant for each. Either calls for reviewing the
 shared-port exposure rather than assuming a DNS name isolates a service.
+
+## A feature is held by a `flock` on its lock file, with a record beside it
+
+A program that needs a part of the installation (the homeserver, a forge, KVM, the VM pool, the message filter) holds
+a shared `flock(2)` on that feature's lock file under `/run/porelo-features/`, opened with `O_CLOEXEC`, once per
+process, and writes a record beside it saying who holds it and every reason why. A removal takes the lock exclusively without
+waiting and keeps it to the end; while it cannot, it removes nothing and names every holder, from the live records and
+from `/proc/locks`. The kernel lets a lock go with its holder, so a crash leaves nothing to clean up, and a record
+counts only while its process holds the lock, so a false or stale record holds nothing. **Weighed:** `fcntl` locks
+belong to the process, and any close of the file anywhere in it drops them, a library's included; `fcntl` OFD locks
+would hold as well, but no command-line tool takes them, and a shell, Python or Go reaches `flock` without code of its
+own; a daemon keeping a list of holders would be a second truth that a crash leaves wrong. Since `flock` and `fcntl`
+locks do not see each other on Linux, the contract names `flock` alone, and porelo takes it through its foreign-function
+interface rather than `FileChannel.lock`. The contract is `doc/feature-locks.md`. **What would change it:** a feature
+on a network file system, where `flock` does not hold across machines, or a holder that cannot reach `flock(2)`.
 
 ## Port 53 to the upstream is the resolver's alone
 

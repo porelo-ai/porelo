@@ -1,0 +1,2 @@
+title: A program holds a feature of the installation against its removal with `porelo feature hold`, `porelo feature holders` shows who holds each and why, and a removal takes it with `porelo feature take`, for a limited time, and gives it back with `porelo feature give-back`
+type: added
