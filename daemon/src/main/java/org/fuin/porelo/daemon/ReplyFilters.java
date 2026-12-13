@@ -2,8 +2,7 @@ package org.fuin.porelo.daemon;
 
 import static org.fuin.porelo.daemon.IdlCutter.cut;
 import static org.fuin.porelo.daemon.McpTaskSockets.checked;
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.noSuchPush;
+import static org.fuin.porelo.daemon.TaskRefusals.noSuchPush;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.readsTheRun;
 
 import java.io.IOException;
@@ -14,7 +13,6 @@ import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.model.RunPlace;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 
@@ -460,10 +458,5 @@ final class ReplyFilters {
             }
             return false;
         };
-    }
-
-    static VarlinkException heldFromATask(final String project) {
-        return new VarlinkException(
-                INTERFACE + ".ProjectNotItsOwn", Map.of("project", "", "own", project));
     }
 }

@@ -4,6 +4,7 @@ import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 
 import java.util.Map;
 import org.fuin.porelo.app.task.ChildStartRefusal;
+import org.fuin.porelo.app.task.TaskCallRefusal;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
 
@@ -72,6 +73,43 @@ final class TaskRefusals {
                                     "running", full.running(),
                                     "limit", full.limit()));
         };
+    }
+
+    /**
+     * Answers a refusal of a call on a task's socket.
+     *
+     * @param refusal Why it is refused.
+     * @return Its error.
+     */
+    static VarlinkException of(final TaskCallRefusal refusal) {
+        return switch (refusal) {
+            case TaskCallRefusal.NotItsOwn own -> notItsOwn(own.task(), own.parent());
+            case TaskCallRefusal.ProjectNotItsOwn other ->
+                    error(
+                            "ProjectNotItsOwn",
+                            Map.of("project", other.project(), "own", other.own()));
+            case TaskCallRefusal.NoSuchPush _ -> noSuchPush();
+            case TaskCallRefusal.AgainstRefused _ -> againstRefused();
+        };
+    }
+
+    /**
+     * A push no caller may read under the name, naming no push that does wait.
+     *
+     * @return Its error.
+     */
+    static VarlinkException noSuchPush() {
+        return error("NoSuchPush", Map.of());
+    }
+
+    /**
+     * A base outside the caller's own push's history.
+     *
+     * @return Its error.
+     */
+    static VarlinkException againstRefused() {
+        return new VarlinkException(
+                "org.varlink.service.InvalidParameter", Map.of("parameter", "against"));
     }
 
     /**

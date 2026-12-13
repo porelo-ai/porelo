@@ -16,8 +16,11 @@ import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
 
-/** The machine's task records as a child's start reads them, each read at the call. */
-public final class ChildStartRecords implements ChildStartAdmission.Records {
+/**
+ * The machine's task records as a child's start and a task's calls read them, each read at the
+ * call.
+ */
+public final class ChildStartRecords implements ChildStartAdmission.Records, TaskCallRules.Tasks {
 
     private final PoreloContext context;
     private final TaskInventory inventory;
@@ -66,6 +69,12 @@ public final class ChildStartRecords implements ChildStartAdmission.Records {
         return profile == null
                 ? null
                 : new ChildStartAdmission.Made(profile.parent(), profile.agent(), profile.model());
+    }
+
+    @Override
+    public @Nullable String parentOf(final String container) {
+        final TaskProfile profile = profile(context, container);
+        return profile == null ? null : profile.parent();
     }
 
     @Override

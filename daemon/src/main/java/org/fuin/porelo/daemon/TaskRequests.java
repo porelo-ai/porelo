@@ -94,7 +94,9 @@ final class TaskRequests {
                     "LiftStartsHold", LiftStartsHoldRequest.class, LiftStartsHoldRequest::from);
     static final RequestType<SignForRequest> SIGN_FOR =
             new RequestType<>(
-                    TaskRightsPolicy.SIGN_FOR, SignForRequest.class, SignForRequest::from);
+                    org.fuin.porelo.app.task.TaskMethodRights.SIGN_FOR,
+                    SignForRequest.class,
+                    SignForRequest::from);
     static final RequestType<StartRequest> START =
             new RequestType<>("Start", StartRequest.class, StartRequest::from);
     static final RequestType<CertifyRequest> CERTIFY =

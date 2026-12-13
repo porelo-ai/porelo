@@ -1,8 +1,8 @@
 package org.fuin.porelo.daemon;
 
+import static org.fuin.porelo.app.task.TaskMethodRights.SIGN_FOR;
 import static org.fuin.porelo.daemon.IdlCutter.cut;
 import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-import static org.fuin.porelo.daemon.ReplyFilters.heldFromATask;
 import static org.fuin.porelo.daemon.ReplyFilters.ofCommit;
 import static org.fuin.porelo.daemon.ReplyFilters.ofItsTasks;
 import static org.fuin.porelo.daemon.ReplyFilters.onlyAt;
@@ -11,17 +11,13 @@ import static org.fuin.porelo.daemon.ReplyFilters.ownProjectRows;
 import static org.fuin.porelo.daemon.ReplyFilters.ownPrompts;
 import static org.fuin.porelo.daemon.ReplyFilters.ownRows;
 import static org.fuin.porelo.daemon.ReplyFilters.withoutTheRun;
+import static org.fuin.porelo.daemon.TaskRefusals.noSuchPush;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.AT_ITS_PLACE;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.HELD;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.PROJECT_LISTS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.PROJECT_ROWS;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.SIGN_FOR;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.TASK_LISTS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.TASK_ROWS;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.WRITING;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.againstRefused;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.namesPoreloRef;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.noSuchPush;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.readsTheRun;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.takingAProject;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.takingATask;
@@ -42,6 +38,7 @@ import org.fuin.porelo.app.base.McpDaemonSockets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.gate.ReviewRequest;
 import org.fuin.porelo.app.model.EndpointRights;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
@@ -49,7 +46,12 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.SignForRequest;
 import org.fuin.porelo.app.task.StartRequest;
+import org.fuin.porelo.app.task.TaskCallRefusal;
+import org.fuin.porelo.app.task.TaskCallRules;
+import org.fuin.porelo.app.task.TaskCallScope;
 import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.app.task.TaskMethodRights;
+import org.fuin.porelo.app.task.TaskPushPlace;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.ProjectReader;
@@ -57,7 +59,6 @@ import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.wire.TaskProfile;
 import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.Caller;
 import org.fuin.porelo.wire.varlink.CallerSource;
@@ -113,6 +114,9 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     /** Decides each start over the tasks' sockets and holds the starts running now. */
     private final org.fuin.porelo.app.task.ChildStartAdmission admission;
 
+    /** Decides which task and project a call on a task's socket may name. */
+    private final TaskCallRules rules;
+
     /** One socket, the thread serving it, and what releases its kept readings. */
     private record Served(TaskSocket server, Thread thread, ReadingSweep sweep) {}
 
@@ -132,7 +136,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
 
                     @Override
                     public boolean allows(final McpEndpoint endpoint, final String method) {
-                        return TaskRightsPolicy.fileAllows(endpoint, method);
+                        return TaskMethodRights.fileAllows(endpoint, method);
                     }
                 };
 
@@ -206,9 +210,10 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         this.signIns = signIns;
         this.context = context;
         this.inventory = TaskInventory.deriving(context);
-        this.admission =
-                new org.fuin.porelo.app.task.ChildStartAdmission(
-                        new org.fuin.porelo.app.task.ChildStartRecords(context, inventory));
+        final org.fuin.porelo.app.task.ChildStartRecords records =
+                new org.fuin.porelo.app.task.ChildStartRecords(context, inventory);
+        this.admission = new org.fuin.porelo.app.task.ChildStartAdmission(records);
+        this.rules = new TaskCallRules(records);
         this.control = new TaskControl(context);
     }
 
@@ -439,14 +444,51 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final VarlinkServer.Replies replies,
             final TypedMethods.Handler<StartRequest> start)
             throws IOException {
+        start(
+                task,
+                endpoint,
+                parameters.keySet(),
+                TypedMethods.read(TaskRequests.START, parameters),
+                replies,
+                start);
+    }
+
+    /**
+     * Runs a start over a task's socket on the call read once: the method is handed the request the
+     * admission settled, never one read again.
+     */
+    private void start(
+            final Caller.Task task,
+            final McpEndpoint endpoint,
+            final Run<?> call,
+            final VarlinkServer.Replies replies)
+            throws IOException {
+        start(
+                task,
+                endpoint,
+                call.sent(),
+                call.read(TaskRequests.START),
+                replies,
+                (caller, request, through) ->
+                        call.runSettled(TaskRequests.START, request, through));
+    }
+
+    private void start(
+            final Caller.Task task,
+            final McpEndpoint endpoint,
+            final java.util.Set<String> sent,
+            final StartRequest asked,
+            final VarlinkServer.Replies replies,
+            final TypedMethods.Handler<StartRequest> start)
+            throws IOException {
         final String project = task.project();
         final org.fuin.porelo.app.task.ChildStartAdmission.Answer answer;
         try {
             answer =
                     admission.admit(
                             task,
-                            parameters.keySet(),
-                            StartRequest.from(parameters),
+                            sent,
+                            asked,
                             endpoint,
                             new org.fuin.porelo.app.task.ChildStartAdmission.Launch() {
                                 @Override
@@ -591,7 +633,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      * @return Whether its rights allow it.
      */
     boolean carries(final Caller.Task caller, final String method) {
-        return !WRITING.contains(method) || EndpointRights.carries(partsOf(caller.task()), method);
+        return TaskMethodRights.carries(() -> partsOf(caller.task()), method);
     }
 
     /** A method the endpoint does not carry, answered as one it does not have. */
@@ -638,97 +680,198 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
 
     /**
      * Holds {@code Pending}, {@code Review} and {@code ReviewPage} to the gate push that is the
-     * caller's recorded place: {@code Pending} shows that push's row alone, the other two refuse
-     * any other name as {@code NoSuchPush} before the gate is asked. A caller at a pull request, or
-     * without a place, sees no waiting push; one pinned to a head sees that commit and no newer
-     * one; a page names the commit checked or is {@code NoSuchPush}. A base to compare with is the
-     * place's own history alone: nothing under {@code refs/porelo/}, and only an ancestor of the
-     * commit read.
+     * caller's recorded place, as {@link TaskPushPlace} decides: {@code Pending} shows that push's
+     * row alone, the other two answer only for that push, at the commit it waits with, and {@code
+     * Review} is handed the base the rule checked, by its commit, never the name again.
      *
      * @param caller The task its socket established for the call, handed on to the method.
-     * @param method The method called.
-     * @param parameters What the call carries.
+     * @param name The method called.
+     * @param scope What the call names.
+     * @param call The call, read once when it is run.
      * @param replies Where its answer goes.
-     * @param call The method itself.
      * @throws IOException When the answer cannot be sent.
      */
-    void atItsPlace(
+    private void atItsPlace(
             final Caller.Task caller,
-            final String method,
-            final Map<String, Object> parameters,
-            final VarlinkServer.Replies replies,
-            final VarlinkServer.Method call)
+            final String name,
+            final TaskCallScope scope,
+            final Run<?> call,
+            final VarlinkServer.Replies replies)
             throws IOException {
-        final String project = caller.project();
-        final RunPlace recorded = RunPlace.recordedPlace(context, caller.task());
         final RunPlace place =
-                recorded != null
-                                && recorded.pullRequest() == null
-                                && java.util.Objects.equals(
-                                        RunPlace.otherThanOwn(project, recorded.repository()),
-                                        RunPlace.otherThanOwn(
-                                                project,
-                                                VarlinkParameters.text(parameters, "repository")))
-                        ? recorded
-                        : null;
-        if ("Pending".equals(method)) {
-            call.call(caller, parameters, onlyAt(place, replies));
+                TaskPushPlace.place(
+                        caller, RunPlace.recordedPlace(context, caller.task()), scope.repository());
+        if ("Pending".equals(name)) {
+            call.run(onlyAt(place, replies));
             return;
         }
-        if (place == null || !place.name().equals(VarlinkParameters.text(parameters, "name"))) {
-            throw noSuchPush();
-        }
-        final String against = VarlinkParameters.text(parameters, "against");
-        if (namesPoreloRef(against)) {
-            throw againstRefused();
-        }
-        final GitGate gate = PoreloDaemon.gate(parameters, context);
-        final GitGate.Waiting waiting = gate.waiting(place.name());
-        final RunPlace.Pin pin = place.pinned();
-        if (waiting == null || (pin != null && !pin.head().equals(waiting.commit()))) {
-            // Never the gate's own answer, which names the pushes that do wait.
-            throw noSuchPush();
-        }
-        final String head = waiting.commit();
-        // Review is handed its request as read, its base the commit checked when it named one.
-        org.fuin.porelo.app.gate.ReviewRequest review = null;
-        if ("ReviewPage".equals(method)) {
-            // The commit checked, never one the push moved to before the gate reads it: the gate
-            // pages whatever head it then finds, so long as the call names that one.
-            if (!head.equals(VarlinkParameters.text(parameters, "commit").strip())) {
-                throw noSuchPush();
-            }
-            if (!against.isEmpty() && !gate.contains(head, against)) {
-                throw againstRefused();
-            }
-        } else if (!against.isBlank()) {
-            final String base;
-            try {
-                base = gate.namedBase(against);
-            } catch (GateException ex) {
-                throw againstRefused();
-            }
-            if (!gate.contains(head, base)) {
-                throw againstRefused();
-            }
-            // The commit checked, not the name again: a ref moved since would read past it.
-            review = TypedMethods.read(GateRequests.REVIEW, parameters).withAgainst(base);
-        }
-        if ("Review".equals(method) && review == null) {
-            review = TypedMethods.read(GateRequests.REVIEW, parameters);
-        }
+        final GateOpener opener =
+                new GateOpener(
+                        new org.fuin.porelo.app.gate.GateAddress(
+                                scope.project(), scope.upstream(), scope.repository()));
+        final TaskPushPlace.AtPush at =
+                switch (TaskPushPlace.admit(name, place, scope, opener)) {
+                    case TaskPushPlace.Refused refused -> throw TaskRefusals.of(refused.refusal());
+                    case TaskPushPlace.AtPush admitted -> admitted;
+                };
+        final GitGate gate = opener.opened();
         try {
-            if (review == null) {
-                call.call(caller, parameters, ofCommit(head, replies));
+            if ("Review".equals(name)) {
+                // Review is handed its request as read, its base the commit checked, never the
+                // name again: a ref moved since would read past it.
+                final ReviewRequest review = call.read(GateRequests.REVIEW);
+                call.runSettled(
+                        GateRequests.REVIEW,
+                        at.base() == null ? review : review.withAgainst(at.base()),
+                        ofCommit(at.head(), replies));
             } else {
-                TypedMethods.handler(call, GateRequests.REVIEW)
-                        .call(caller, review, ofCommit(head, replies));
+                call.run(ofCommit(at.head(), replies));
             }
         } catch (GateException ex) {
-            if (gate.waiting(place.name()) == null) {
+            if (gate.waiting(at.name()) == null) {
                 throw noSuchPush();
             }
             throw ex;
+        }
+    }
+
+    /**
+     * Opens the caller's gate when the place's rule first asks it, not before: a call naming
+     * another push is refused before the project's file or the upstream is read.
+     */
+    private final class GateOpener implements java.util.function.Supplier<TaskPushPlace.Gate> {
+
+        private final org.fuin.porelo.app.gate.GateAddress address;
+        private @Nullable GitGate gate;
+
+        GateOpener(final org.fuin.porelo.app.gate.GateAddress address) {
+            this.address = address;
+        }
+
+        @Override
+        public TaskPushPlace.Gate get() {
+            final GitGate opened = PoreloDaemon.gate(address, context);
+            gate = opened;
+            return pushesOf(opened);
+        }
+
+        /** The gate the rule asked, once it admitted the call. */
+        GitGate opened() {
+            return java.util.Objects.requireNonNull(gate, "the rule admits no push unasked");
+        }
+    }
+
+    /** The caller's gate, as the place's rule asks it. */
+    private static TaskPushPlace.Gate pushesOf(final GitGate gate) {
+        return new TaskPushPlace.Gate() {
+            @Override
+            public @Nullable String waiting(final String name) {
+                final GitGate.Waiting waiting = gate.waiting(name);
+                return waiting == null ? null : waiting.commit();
+            }
+
+            @Override
+            public String namedBase(final String against) {
+                return gate.namedBase(against);
+            }
+
+            @Override
+            public boolean contains(final String head, final String base) {
+                return gate.contains(head, base);
+            }
+        };
+    }
+
+    /**
+     * One call on a task's socket that its rule admitted: read once, when first needed, and run on
+     * what was read or on a request the rule settled from it. A method whose answers name other
+     * tasks of the project is answered through the reader's cut.
+     *
+     * @param <R> The method's request record.
+     */
+    private final class Run<R extends Record> {
+
+        private final Caller.Task caller;
+        private final String name;
+        private final TypedMethods.Registered<R> method;
+        private final Map<String, Object> parameters;
+        private TypedMethods.@Nullable Decoded<R> decoded;
+
+        Run(
+                final Caller.Task caller,
+                final String name,
+                final TypedMethods.Registered<R> method,
+                final Map<String, Object> parameters) {
+            this.caller = caller;
+            this.name = name;
+            this.method = method;
+            this.parameters = parameters;
+        }
+
+        /** The call as read, read at the first need of it. */
+        private TypedMethods.Decoded<R> decoded() {
+            TypedMethods.Decoded<R> read = decoded;
+            if (read == null) {
+                read = method.decode(parameters);
+                decoded = read;
+            }
+            return read;
+        }
+
+        /**
+         * Returns the names of the fields the call carried.
+         *
+         * @return They.
+         */
+        java.util.Set<String> sent() {
+            return decoded().sent();
+        }
+
+        /**
+         * Returns the call's request as the method's record reads it.
+         *
+         * @param <T> The record.
+         * @param type The method and its record, this run's.
+         * @return It.
+         * @throws VarlinkException {@code InvalidParameter} naming a field the record refused.
+         */
+        <T extends Record> T read(final TypedMethods.RequestType<T> type) {
+            return type.type().cast(decoded().read());
+        }
+
+        /**
+         * Runs the method on the call as read.
+         *
+         * @param replies Where its answer goes.
+         * @throws IOException When it cannot be sent.
+         */
+        void run(final VarlinkServer.Replies replies) throws IOException {
+            method.handle(caller, decoded(), cut(replies));
+        }
+
+        /**
+         * Runs the method on a request settled from the call, never read from it again.
+         *
+         * @param <T> The record.
+         * @param type The method and its record, this run's.
+         * @param settled The request.
+         * @param replies Where its answer goes.
+         * @throws IOException When it cannot be sent.
+         */
+        <T extends Record> void runSettled(
+                final TypedMethods.RequestType<T> type,
+                final T settled,
+                final VarlinkServer.Replies replies)
+                throws IOException {
+            TypedMethods.handler(method, type).call(caller, settled, cut(replies));
+        }
+
+        private VarlinkServer.Replies cut(final VarlinkServer.Replies replies) {
+            // A task that reads another's work is answered what concerns itself and its place;
+            // cut before the project's own cut, so a change of another task changes no answer.
+            return ReaderCuts.METHODS.contains(name)
+                    ? ReaderCuts.of(context, caller, name, replies)
+                    : replies;
         }
     }
 
@@ -768,41 +911,21 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     }
 
     /**
-     * Returns a task's record: where the running task keeps it, or else where it is kept across a
-     * reboot, before a resume puts it back.
-     */
-    private @Nullable TaskProfile recorded(final String container) {
-        return org.fuin.porelo.app.task.ChildStartRecords.profile(context, container);
-    }
-
-    /**
-     * Refuses a call naming a task that is not the caller's own: one whose recorded parent is
-     * another task or none, or, where the caller may name itself, not the caller either.
+     * Refuses a call naming a task that is not the caller's own, as {@link TaskCallRules#own}
+     * decides.
      *
      * @param from The caller, as its socket established it for the call.
      * @param parameters The call's parameters; a {@code task} left out names none.
      * @param itself Whether the caller may name itself.
      */
     void own(final Caller.Task from, final Map<String, Object> parameters, final boolean itself) {
-        final String caller = from.task();
-        final String task = VarlinkParameters.text(parameters, "task");
-        final TaskIdentities identities = new TaskIdentities(context);
-        final var source = identities.lookup(caller, null);
-        if (!(source instanceof TaskIdentities.Found own)) {
-            throw TaskRefusals.notItsOwn(task, null);
-        }
-        final var target = identities.lookup(task, own.identity().project());
-        if (!(target instanceof TaskIdentities.Found found)
-                || !task.equals(found.identity().container())) {
-            throw TaskRefusals.notItsOwn(task, null);
-        }
-        if (itself && task.equals(caller)) {
-            return;
-        }
-        final TaskProfile profile = recorded(task);
-        final String parent = profile == null ? null : profile.parent();
-        if (!caller.equals(parent)) {
-            throw TaskRefusals.notItsOwn(task, parent);
+        refuse(rules.own(from, TaskCallScope.from(parameters).task(), itself));
+    }
+
+    /** Answers a rule's refusal, when it refused. */
+    private static void refuse(final @Nullable TaskCallRefusal refusal) {
+        if (refusal != null) {
+            throw TaskRefusals.of(refusal);
         }
     }
 
@@ -1013,21 +1136,10 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             describedBy(cut(PoreloDaemon.description(), kept));
         }
 
-        /** Refuses a call that names a project other than the caller's own, or none. */
-        private static void refuseAnotherProject(
-                final Caller.Task caller, final Map<String, Object> parameters) {
-            final String asked = VarlinkParameters.text(parameters, "project");
-            if (!caller.project().equals(asked)) {
-                throw new VarlinkException(
-                        INTERFACE + ".ProjectNotItsOwn",
-                        Map.of("project", asked, "own", caller.project()));
-            }
-        }
-
         @Override
         public VarlinkServer method(
                 final String name, final Allowed allowed, final VarlinkServer.Method method) {
-            return super.method(name, allowed, guarded(name, method));
+            return super.method(name, allowed, guarded(name, allowed, method));
         }
 
         @Override
@@ -1036,13 +1148,13 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 final String name,
                 final Allowed allowed,
                 final VarlinkServer.Method method) {
-            return super.method(iface, name, allowed, guarded(name, method));
+            return super.method(iface, name, allowed, guarded(name, allowed, method));
         }
 
         @Override
         public VarlinkServer methodEndingWithItsCaller(
                 final String name, final Allowed allowed, final VarlinkServer.Method method) {
-            return super.methodEndingWithItsCaller(name, allowed, guarded(name, method));
+            return super.methodEndingWithItsCaller(name, allowed, guarded(name, allowed, method));
         }
 
         @Override
@@ -1051,149 +1163,152 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 final String name,
                 final Allowed allowed,
                 final VarlinkServer.Method method) {
-            return super.methodEndingWithItsCaller(iface, name, allowed, guarded(name, method));
+            return super.methodEndingWithItsCaller(
+                    iface, name, allowed, guarded(name, allowed, method));
         }
 
-        /** One call as a guard below runs it: told the task it comes from. */
+        /** One call as a guard below runs it: told the task it comes from and what it names. */
         @FunctionalInterface
         private interface TaskCall {
             void call(
                     Caller.Task caller,
-                    Map<String, Object> parameters,
+                    TaskCallScope scope,
+                    Run<?> call,
                     VarlinkServer.Replies replies)
                     throws IOException;
         }
 
         /**
-         * Wraps a method in the file's check first, then in what holds it to the caller; each guard
-         * reads the task the call was handed and hands the same one on.
+         * Wraps a method in the file's check first, then in the rule that holds it to the caller;
+         * the rule decides on the call's scope, and the method runs on the call read once, or on a
+         * request the rule settled from it. A method a task can call must be registered as its
+         * record, or it is not registered at all. That every record a task can call that names a
+         * task or a project is held to the caller's own is proven over the registrations by a test,
+         * not here: reading a record's components at run time needs reflection a native image does
+         * not carry.
+         *
+         * @throws IllegalStateException For a method a task can call that no rule could hold.
          */
         private VarlinkServer.Method guarded(
-                final String name, final VarlinkServer.Method registered) {
-            // A task that reads another's work is answered what concerns itself and its place;
-            // cut before the project's own cut, so a change of another task changes no answer.
-            final VarlinkServer.Method method =
-                    ReaderCuts.METHODS.contains(name)
-                            ? (caller, parameters, replies) ->
-                                    registered.call(
-                                            caller,
-                                            parameters,
-                                            ReaderCuts.of(
-                                                    context, asTask(caller, name), name, replies))
-                            : registered;
-            // Every method is registered and the file is asked at the call, so a later open can
-            // allow a method or take it away; one not allowed answers as an unregistered one does.
-            final TaskCall held;
-            if (TaskRequests.START.method().equals(name)) {
-                final TypedMethods.Handler<StartRequest> typed =
-                        TypedMethods.handler(registered, TaskRequests.START);
-                held =
-                        (caller, parameters, replies) ->
-                                start(caller, ALLOWED.get(), parameters, replies, typed);
-            } else if ("Stop".equals(name) || takingATask.contains(name)) {
-                // A stop takes its children alone; any other call naming a task, the caller too.
-                final boolean itself = !"Stop".equals(name);
-                // A method naming a task and a project, as Peers does, is held by both.
-                final boolean alsoProject = takingAProject.contains(name);
-                held =
-                        (caller, parameters, replies) -> {
-                            own(caller, parameters, itself);
-                            if (alsoProject) {
-                                refuseAnotherProject(caller, parameters);
-                            }
-                            method.call(caller, parameters, replies);
-                        };
-            } else if (AT_ITS_PLACE.contains(name)) {
-                held =
-                        (caller, parameters, replies) -> {
-                            refuseAnotherProject(caller, parameters);
-                            atItsPlace(caller, name, parameters, replies, method);
-                        };
-            } else if (takingAProject.contains(name)) {
-                held =
-                        (caller, parameters, replies) -> {
-                            refuseAnotherProject(caller, parameters);
-                            method.call(caller, parameters, replies);
-                        };
-            } else if ("Prompts".equals(name)) {
-                // Every task's questions come through the daemon's stream; a task's agent reads
-                // its own project's, as it lists only them.
-                held =
-                        (caller, parameters, replies) ->
-                                method.call(
-                                        caller,
-                                        parameters,
-                                        ownPrompts(context, caller.project(), replies));
-            } else if (HELD.contains(name)) {
-                held =
-                        (caller, parameters, replies) -> {
-                            throw heldFromATask(caller.project());
-                        };
-            } else if ("Ecosystems".equals(name)) {
-                held =
-                        (caller, parameters, replies) -> {
-                            if (!VarlinkParameters.text(parameters, "checkout").isEmpty()) {
-                                throw heldFromATask(caller.project());
-                            }
-                            method.call(caller, parameters, replies);
-                        };
-            } else if (PROJECT_ROWS.contains(name)) {
-                held =
-                        (caller, parameters, replies) ->
-                                method.call(
-                                        caller,
-                                        parameters,
-                                        ownRows(
-                                                row -> caller.project().equals(row.get("project")),
-                                                replies));
-            } else if (TASK_ROWS.contains(name)) {
-                held =
-                        (caller, parameters, replies) ->
-                                method.call(
-                                        caller,
-                                        parameters,
-                                        ownRows(ofItsTasks(context, caller.project()), replies));
-            } else if (PROJECT_LISTS.contains(name)) {
-                // A task's agent reads its own project's row, not the person's every project.
-                held =
-                        (caller, parameters, replies) ->
-                                method.call(
-                                        caller,
-                                        parameters,
-                                        ownProjectRows(caller.project(), replies));
-            } else if (TASK_LISTS.contains(name)) {
-                // The person's every task is theirs to read; a task's agent reads its own
-                // project's.
-                held =
-                        (caller, parameters, replies) ->
-                                method.call(
-                                        caller,
-                                        parameters,
-                                        ownProject(
-                                                context,
-                                                caller.project(),
-                                                readsTheRun(ALLOWED.get()),
-                                                replies));
-            } else {
-                held = method::call;
+                final String name, final Allowed allowed, final VarlinkServer.Method registered) {
+            // One that names no callers is refused by the server itself.
+            final boolean forATask = allowed != null && allowed.admits(caller());
+            if (!(registered instanceof TypedMethods.Registered<?> typed)) {
+                if (forATask) {
+                    throw new IllegalStateException(
+                            name + " answers a task but does not read its call as a record");
+                }
+                // Answered to a task as a method it does not have, before this runs.
+                return registered;
             }
+            final TaskCall held = holding(name);
             return (caller, parameters, replies) -> {
                 // The task this call comes from, as the socket established it for this call; a
                 // call already running keeps the one it was handed.
                 final Caller.Task task = asTask(caller, name);
-                final McpEndpoint allowed = endpoint;
+                final McpEndpoint allowedNow = endpoint;
                 // The file's section is the project's bound; the task's recorded rights, read at
                 // each call, decide within it.
-                if (!policy.allows(allowed, name) || !carries(task, name)) {
+                if (!policy.allows(allowedNow, name) || !carries(task, name)) {
                     throw notCarried(name);
                 }
-                ScopedValue.where(ALLOWED, allowed)
+                final TaskCallScope scope = TaskCallScope.from(parameters);
+                final Run<?> call = runOf(task, name, typed, parameters);
+                ScopedValue.where(ALLOWED, allowedNow)
                         .call(
                                 () -> {
-                                    held.call(task, parameters, replies);
+                                    held.call(task, scope, call, replies);
                                     return null;
                                 });
             };
+        }
+
+        private <R extends Record> Run<R> runOf(
+                final Caller.Task task,
+                final String name,
+                final TypedMethods.Registered<R> typed,
+                final Map<String, Object> parameters) {
+            return new Run<>(task, name, typed, parameters);
+        }
+
+        /** The rule a method is held to on this socket, by what the contract says it names. */
+        private TaskCall holding(final String name) {
+            if (TaskRequests.START.method().equals(name)) {
+                return (caller, scope, call, replies) ->
+                        start(caller, ALLOWED.get(), call, replies);
+            }
+            if ("Stop".equals(name) || takingATask.contains(name)) {
+                // A stop takes its children alone; any other call naming a task, the caller too.
+                final boolean itself = !"Stop".equals(name);
+                // A method naming a task and a project, as Peers does, is held by both.
+                final boolean alsoProject = takingAProject.contains(name);
+                return (caller, scope, call, replies) -> {
+                    refuse(rules.own(caller, scope.task(), itself));
+                    if (alsoProject) {
+                        refuse(TaskCallRules.ownProject(caller, scope.project()));
+                    }
+                    call.run(replies);
+                };
+            }
+            if (AT_ITS_PLACE.contains(name)) {
+                return (caller, scope, call, replies) -> {
+                    refuse(TaskCallRules.ownProject(caller, scope.project()));
+                    atItsPlace(caller, name, scope, call, replies);
+                };
+            }
+            if (takingAProject.contains(name)) {
+                return (caller, scope, call, replies) -> {
+                    refuse(TaskCallRules.ownProject(caller, scope.project()));
+                    call.run(replies);
+                };
+            }
+            if ("Prompts".equals(name)) {
+                // Every task's questions come through the daemon's stream; a task's agent reads
+                // its own project's, as it lists only them.
+                return (caller, scope, call, replies) ->
+                        call.run(ownPrompts(context, caller.project(), replies));
+            }
+            if (HELD.contains(name)) {
+                return (caller, scope, call, replies) -> {
+                    throw TaskRefusals.of(TaskCallRules.heldWhole(caller));
+                };
+            }
+            if ("Ecosystems".equals(name)) {
+                return (caller, scope, call, replies) -> {
+                    if (!scope.checkout().isEmpty()) {
+                        throw TaskRefusals.of(TaskCallRules.heldWhole(caller));
+                    }
+                    call.run(replies);
+                };
+            }
+            if (PROJECT_ROWS.contains(name)) {
+                return (caller, scope, call, replies) ->
+                        call.run(
+                                ownRows(
+                                        row -> caller.project().equals(row.get("project")),
+                                        replies));
+            }
+            if (TASK_ROWS.contains(name)) {
+                return (caller, scope, call, replies) ->
+                        call.run(ownRows(ofItsTasks(context, caller.project()), replies));
+            }
+            if (PROJECT_LISTS.contains(name)) {
+                // A task's agent reads its own project's row, not the person's every project.
+                return (caller, scope, call, replies) ->
+                        call.run(ownProjectRows(caller.project(), replies));
+            }
+            if (TASK_LISTS.contains(name)) {
+                // The person's every task is theirs to read; a task's agent reads its own
+                // project's.
+                return (caller, scope, call, replies) ->
+                        call.run(
+                                ownProject(
+                                        context,
+                                        caller.project(),
+                                        readsTheRun(ALLOWED.get()),
+                                        replies));
+            }
+            return (caller, scope, call, replies) -> call.run(replies);
         }
     }
 

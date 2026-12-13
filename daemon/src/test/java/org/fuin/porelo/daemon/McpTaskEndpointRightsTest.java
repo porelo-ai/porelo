@@ -697,4 +697,64 @@ class McpTaskEndpointRightsTest {
                         ownWorkWith(Right.PUSH), "lead", "https://forge.example/acme/uc/pull/7"));
         assertThat(pending(socket)).as("at a pull request").isEmpty();
     }
+
+    /** The names of the pushes Pending shows for a repository field as sent. */
+    private static List<Object> pendingAt(final Path socket, final Object repository)
+            throws IOException {
+        final Object rows =
+                call(socket, "Pending", Map.of("project", "uc", "repository", repository))
+                        .get("pending");
+        final List<Object> names = new java.util.ArrayList<>();
+        for (final Object row : (List<?>) rows) {
+            names.add(((Map<?, ?>) row).get("name"));
+        }
+        return names;
+    }
+
+    @Test
+    void pendingReadsARepositoryOfAnotherTypeOrTheProjectsOwnNameAsItsOwnRepository()
+            throws IOException {
+        // Harm: the guard and the gate reading the repository differently showed a task a push
+        // of a repository that is not its place.
+        final PoreloContext context = context(HEAD + section("Pending"));
+        at(context, new RunPlace(ownWorkWith(Right.PUSH), null, "lead"));
+        mirror(context);
+        runner.answering("for-each-ref", WAITING);
+        final Path socket = sockets.open(LEAD, "uc").orElseThrow();
+
+        assertThat(pendingAt(socket, "uc")).as("the project's own name").containsExactly("lead");
+        assertThat(pendingAt(socket, "")).as("empty").containsExactly("lead");
+        assertThat(pendingAt(socket, 7)).as("a number").containsExactly("lead");
+        // No place there, so no push is shown; the project's file answers first.
+        refused(
+                socket,
+                "Pending",
+                Map.of("project", "uc", "repository", "app"),
+                "Failed",
+                Map.of("message", "Project 'uc' has no repository 'app'. It works in: uc"));
+    }
+
+    @Test
+    void aPushNameOrCommitOfAnotherTypeIsNoSuchPushAtItsPlace() throws IOException {
+        // Harm: a field the guard read as empty reached the gate as something else.
+        final PoreloContext context = context(HEAD + section("Review", "ReviewPage"));
+        at(context, new RunPlace(ownWorkWith(Right.PUSH), null, "lead"));
+        mirror(context);
+        runner.answering("log -1 --format=%H%n%s", MINE + "\nmine\n");
+        final Path socket = sockets.open(LEAD, "uc").orElseThrow();
+        final Map<String, Object> page = pageOf(MINE);
+        page.put("commit", 7);
+        final Map<String, Object> unnamed = pageOf(MINE);
+        unnamed.put("name", 7);
+
+        refused(socket, "Review", Map.of("project", "uc", "name", 7), "NoSuchPush", Map.of());
+        refused(socket, "ReviewPage", page, "NoSuchPush", Map.of());
+        refused(socket, "ReviewPage", unnamed, "NoSuchPush", Map.of());
+        // Another push is no push of its own before a malformed field is judged.
+        final Map<String, Object> malformed = pageOf(MINE);
+        malformed.put("name", "other");
+        malformed.put("part", "nothing");
+        malformed.remove("from");
+        refused(socket, "ReviewPage", malformed, "NoSuchPush", Map.of());
+    }
 }

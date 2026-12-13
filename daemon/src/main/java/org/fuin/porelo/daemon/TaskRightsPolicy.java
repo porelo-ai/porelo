@@ -5,25 +5,17 @@ import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.app.model.EndpointRights;
 import org.fuin.porelo.core.project.McpEndpoint;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 
 /**
- * Decides which daemon methods and parameters a task may use, from its endpoint and from its own
- * parts.
+ * The daemon's lists of what a task's socket holds a method to: those taking a task or a project,
+ * derived from the contract, and those whose answer is cut or held; the rules themselves are the
+ * task area's.
  */
 final class TaskRightsPolicy {
 
     private TaskRightsPolicy() {}
-
-    /**
-     * The methods a task's endpoint may carry beside the reading ones, each only where the task's
-     * start recorded its right.
-     */
-    static final Set<String> WRITING = EndpointRights.writing();
 
     /**
      * The reading methods that answer a task only for the gate push that is its place: its own, or
@@ -68,25 +60,6 @@ final class TaskRightsPolicy {
             }
         }
         return List.copyOf(refused);
-    }
-
-    /** Whether a base names one of Porelo's own refs, in full or in git's short spelling. */
-    static boolean namesPoreloRef(final String against) {
-        // git reads porelo/... as refs/porelo/...; any other path through such a directory is
-        // refused too, never told apart.
-        final String ref = against.strip();
-        return ref.startsWith("refs/porelo")
-                || ref.startsWith("porelo/")
-                || ref.contains("/porelo/");
-    }
-
-    static VarlinkException noSuchPush() {
-        return new VarlinkException(INTERFACE + ".NoSuchPush", Map.of());
-    }
-
-    static VarlinkException againstRefused() {
-        return new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", "against"));
     }
 
     /**
@@ -199,21 +172,5 @@ final class TaskRightsPolicy {
             }
         }
         return taking;
-    }
-
-    /**
-     * The method that signs a task's requests to a service, carried by the file's signed list
-     * alone.
-     */
-    static final String SIGN_FOR = "SignFor";
-
-    /**
-     * Tells whether a project file's section allows a method: one a task's socket alone carries by
-     * its own key, every other by mcp.methods.
-     */
-    static boolean fileAllows(final McpEndpoint allowed, final String method) {
-        return SIGN_FOR.equals(method)
-                ? !allowed.signed().isEmpty()
-                : allowed.methods().contains(method);
     }
 }

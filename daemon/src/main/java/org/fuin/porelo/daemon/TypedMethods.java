@@ -98,7 +98,7 @@ final class TypedMethods {
      * @param handler What it does with the record.
      */
     record Typed<R extends Record>(RequestType<R> type, Handler<R> handler)
-            implements VarlinkServer.Method {
+            implements Registered<R> {
 
         @Override
         public void call(
@@ -107,6 +107,25 @@ final class TypedMethods {
                 final VarlinkServer.Replies replies)
                 throws IOException {
             handler.call(caller, read(type, parameters), replies);
+        }
+
+        @Override
+        public Decoded<R> decode(final Map<String, Object> parameters) {
+            try {
+                return new Decoded<>(type.reader().apply(parameters), null, parameters.keySet());
+            } catch (final BadRequest bad) {
+                return new Decoded<>(null, bad, parameters.keySet());
+            }
+        }
+
+        @Override
+        public void handle(
+                final Caller caller, final Decoded<R> call, final VarlinkServer.Replies replies)
+                throws IOException {
+            if (call.bad() != null) {
+                throw invalid(call.bad());
+            }
+            handler.call(caller, call.read(), replies);
         }
 
         /**
@@ -118,7 +137,8 @@ final class TypedMethods {
          * @throws IOException If a reply cannot be sent.
          * @throws ClassCastException For a request of another record.
          */
-        void handle(final Caller caller, final Record request, final VarlinkServer.Replies replies)
+        void handleRead(
+                final Caller caller, final Record request, final VarlinkServer.Replies replies)
                 throws IOException {
             handler.call(caller, type.type().cast(request), replies);
         }
@@ -138,7 +158,7 @@ final class TypedMethods {
         if (!(method instanceof Typed<?> typed) || !typed.type().equals(type)) {
             throw new IllegalStateException(type.method() + " is not registered as its record");
         }
-        return (caller, request, replies) -> typed.handle(caller, request, replies);
+        return (caller, request, replies) -> typed.handleRead(caller, request, replies);
     }
 
     /**
@@ -209,15 +229,118 @@ final class TypedMethods {
             final Function<Map<String, Object>, @Nullable BadRequest> malformed,
             final Allowed allowed,
             final DeferringHandler<R> handler) {
-        server.method(
-                type.method(),
-                allowed,
-                (caller, parameters, replies) ->
-                        handler.call(
-                                caller,
-                                read(type, parameters),
-                                new Malformed(malformed.apply(parameters)),
-                                replies));
+        server.method(type.method(), allowed, new Deferred<>(type, malformed, handler));
+    }
+
+    /**
+     * A method registered as its record whose malformed field the handler raises where it judges
+     * it: its reading never refuses, and its check is run beside it.
+     *
+     * @param <R> The request record.
+     * @param type The method and its record, whose reader never refuses.
+     * @param malformed The record's check, naming the first malformed field or {@code null}.
+     * @param handler What it does with the record.
+     */
+    record Deferred<R extends Record>(
+            RequestType<R> type,
+            Function<Map<String, Object>, @Nullable BadRequest> malformed,
+            DeferringHandler<R> handler)
+            implements Registered<R> {
+
+        @Override
+        public void call(
+                final Caller caller,
+                final Map<String, Object> parameters,
+                final VarlinkServer.Replies replies)
+                throws IOException {
+            handle(caller, decode(parameters), replies);
+        }
+
+        @Override
+        public Decoded<R> decode(final Map<String, Object> parameters) {
+            return new Decoded<>(
+                    read(type, parameters), malformed.apply(parameters), parameters.keySet());
+        }
+
+        @Override
+        public void handle(
+                final Caller caller, final Decoded<R> call, final VarlinkServer.Replies replies)
+                throws IOException {
+            handler.call(
+                    caller,
+                    java.util.Objects.requireNonNull(
+                            call.request(), "a deferring record reads every call"),
+                    new Malformed(call.bad()),
+                    replies);
+        }
+    }
+
+    /**
+     * A method registered as its record, in either form: a guard decodes the call once and hands
+     * the handler exactly what it decoded, or a request it settled from it.
+     *
+     * @param <R> The request record.
+     */
+    sealed interface Registered<R extends Record> extends VarlinkServer.Method
+            permits Typed, Deferred {
+
+        /**
+         * Returns the method and its record.
+         *
+         * @return It.
+         */
+        RequestType<R> type();
+
+        /**
+         * Reads a call once, holding a field it cannot read until the method judges it.
+         *
+         * @param parameters What the call carried.
+         * @return The call as read.
+         */
+        Decoded<R> decode(Map<String, Object> parameters);
+
+        /**
+         * Runs the method on a call already read: a malformed field is refused where the method
+         * refuses it, before its handler for a strict record, by its handler for a deferring one.
+         *
+         * @param caller Who makes the call.
+         * @param call The call as read, or a request settled from it.
+         * @param replies Where to send replies.
+         * @throws IOException If a reply cannot be sent.
+         */
+        void handle(Caller caller, Decoded<R> call, VarlinkServer.Replies replies)
+                throws IOException;
+    }
+
+    /**
+     * One call, read once.
+     *
+     * @param <R> The request record.
+     * @param request The record, or {@code null} when its strict reading refused a field.
+     * @param bad The field the reading refused or the record's check names, or {@code null}.
+     * @param sent The names of the fields the call carried, whatever their values, {@code null}
+     *     among them.
+     */
+    record Decoded<R extends Record>(
+            @Nullable R request, @Nullable BadRequest bad, java.util.Set<String> sent) {
+
+        /** Keeps the names apart from the call's own map. */
+        public Decoded {
+            sent = java.util.Set.copyOf(sent);
+        }
+
+        /**
+         * Returns the record of a call its reading did not refuse.
+         *
+         * @return It.
+         * @throws VarlinkException {@code InvalidParameter} naming the field it refused.
+         */
+        R read() {
+            if (request == null) {
+                throw invalid(java.util.Objects.requireNonNull(bad, "a call read or refused"));
+            }
+            return request;
+        }
     }
 
     /**
