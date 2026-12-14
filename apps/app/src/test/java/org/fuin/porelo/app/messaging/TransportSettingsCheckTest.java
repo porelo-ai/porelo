@@ -206,6 +206,6 @@ class TransportSettingsCheckTest {
     }
 
     private static TransportSettingsCheck checks(final PoreloContext context) {
-        return new TransportSettingsCheck(context, context::vault);
+        return new TransportSettingsCheck(TransportLifecycle.Parts.of(context));
     }
 }

@@ -34,8 +34,7 @@ class TransportRosterTest {
         final var transports = context.paths().messaging().transportDirectory();
         final TransportRun execution =
                 new TransportRun(
-                        context,
-                        context::vault,
+                        TransportLifecycle.Parts.of(context),
                         transports,
                         new TransportVerbs(
                                 context.runner(),
@@ -43,7 +42,11 @@ class TransportRosterTest {
                                 context.limits()),
                         (scheme, settings) -> null);
         return new TransportRoster(
-                context, context::vault, transports, dir.resolve("host"), execution);
+                TransportLifecycle.Parts.of(context)
+                        .withFilesAndPrograms(
+                                dir.resolve("host"), TransportVerbs.programs(context.runner())),
+                transports,
+                execution);
     }
 
     @Test

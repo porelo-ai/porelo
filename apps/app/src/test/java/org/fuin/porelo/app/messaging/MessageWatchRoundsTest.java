@@ -36,15 +36,16 @@ class MessageWatchRoundsTest {
                         .withLimits(LimitFactors.parse("polling=0.1"));
         final AtomicInteger looks = new AtomicInteger();
         final MessageWatch watch =
-                new MessageWatch(
-                        context,
-                        Duration.ofMillis(50),
-                        () -> {
-                            if (looks.incrementAndGet() == 1) {
-                                throw new IllegalStateException("one round fails");
-                            }
-                            return false;
-                        });
+                MessageWatch.of(
+                        MessageWatch.Parts.of(context)
+                                .withVaultOpen(
+                                        () -> {
+                                            if (looks.incrementAndGet() == 1) {
+                                                throw new IllegalStateException("one round fails");
+                                            }
+                                            return false;
+                                        }),
+                        Duration.ofMillis(50));
         try {
             watch.start();
             final long end = System.nanoTime() + Duration.ofMillis(BOUND_MILLIS).toNanos();
@@ -77,7 +78,10 @@ class MessageWatchRoundsTest {
         final PrintStream original = System.err;
         final ByteArrayOutputStream captured = new ByteArrayOutputStream();
         System.setErr(new PrintStream(captured, true));
-        try (MessageWatch watch = new MessageWatch(context(), Duration.ofMillis(50), supplier)) {
+        try (MessageWatch watch =
+                MessageWatch.of(
+                        MessageWatch.Parts.of(context()).withVaultOpen(supplier),
+                        Duration.ofMillis(50))) {
             watch.start();
             final long end = System.nanoTime() + Duration.ofMillis(BOUND_MILLIS).toNanos();
             while (asked.get() < looks && System.nanoTime() < end) {

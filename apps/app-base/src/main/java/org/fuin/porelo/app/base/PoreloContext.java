@@ -40,6 +40,8 @@ import org.jspecify.annotations.Nullable;
  *     test builds unless it hands one, so such a context refuses its first container act.
  * @param enforcements Builds the enforcement of the tasks' network blocks for this context: the
  *     nftables one for every context unless a test hands its own.
+ * @param vaultEntries What this process holds of the vault decrypted: made with the context, handed
+ *     on by every copy of it, shared with no context built apart.
  */
 public record PoreloContext(
         CommandRunner runner,
@@ -55,7 +57,52 @@ public record PoreloContext(
         VaultSession vaultSession,
         RuntimeFactory runtimes,
         java.util.function.Function<PoreloContext, org.fuin.porelo.shield.EgressEnforcement>
-                enforcements) {
+                enforcements,
+        VaultEntries vaultEntries) {
+
+    /** Creates a context with a cache of decrypted entries of its own. */
+    public PoreloContext(
+            CommandRunner runner,
+            PoreloPaths paths,
+            java.util.function.ToIntFunction<List<String>> exec,
+            java.util.function.UnaryOperator<String> environment,
+            boolean recognizesTasks,
+            VaultPrompt prompt,
+            StandardInput input,
+            java.util.function.Supplier<String> machineName,
+            HostVaultAccess hostVault,
+            java.util.function.Supplier<AccountConfig> accountSettings,
+            VaultSession vaultSession,
+            RuntimeFactory runtimes,
+            java.util.function.Function<PoreloContext, org.fuin.porelo.shield.EgressEnforcement>
+                    enforcements) {
+        this(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                vaultSession,
+                runtimes,
+                enforcements,
+                new VaultCache());
+    }
+
+    /**
+     * Hands out the process's shared cache of decrypted vault entries: one per root context, the
+     * same for every copy of it. It holds entries read from the vault, never a typed passphrase.
+     *
+     * @return The cache.
+     */
+    @Override
+    public VaultEntries vaultEntries() {
+        return vaultEntries;
+    }
 
     /** Creates a context whose tasks' network blocks are enforced by nftables. */
     public PoreloContext(
@@ -302,7 +349,8 @@ public record PoreloContext(
                 settings,
                 vaultSession,
                 runtimes,
-                enforcements);
+                enforcements,
+                vaultEntries);
     }
 
     /**
@@ -326,7 +374,8 @@ public record PoreloContext(
                 accountSettings,
                 vaultSession,
                 factory,
-                enforcements);
+                enforcements,
+                vaultEntries);
     }
 
     /**
@@ -353,7 +402,8 @@ public record PoreloContext(
                 accountSettings,
                 vaultSession,
                 runtimes,
-                building);
+                building,
+                vaultEntries);
     }
 
     /** The host vault access following the account's factors when needed. */

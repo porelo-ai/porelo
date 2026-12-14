@@ -9,18 +9,17 @@ import java.time.Duration;
 import java.util.List;
 import org.fuin.porelo.app.base.BackgroundPass;
 import org.fuin.porelo.app.base.Mailbox;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
 /** Starts message passes and watches mailbox directories through one shared service. */
 final class MailboxWatcher implements AutoCloseable {
-    private final PoreloContext context;
+    private final MessageWatch.Parts parts;
     private final Duration interval;
     private final MessageWatch passes;
 
-    MailboxWatcher(PoreloContext context, Duration interval, MessageWatch passes) {
-        this.context = context;
+    MailboxWatcher(MessageWatch.Parts parts, Duration interval, MessageWatch passes) {
+        this.parts = parts;
         this.interval = interval;
         this.passes = passes;
     }
@@ -62,7 +61,7 @@ final class MailboxWatcher implements AutoCloseable {
         }
         // Only the daemon's conversations hold what they read of the vault; a command reads it each
         // time.
-        VaultCache.hold();
+        parts.cache().hold();
         // The waiting polls at once, without a pass: started by the first pass, which waits an
         // interval on purpose, a person's first word after the daemon came up waited for it too
         // (2026-10-04).
@@ -83,7 +82,7 @@ final class MailboxWatcher implements AutoCloseable {
         BackgroundPass.start(
                 "porelo-messages",
                 () -> {
-                    final long look = context.limits().polling(VAULT_LOOK).toMillis();
+                    final long look = parts.limits().get().polling(VAULT_LOOK).toMillis();
                     // Apart, so the pass that goes through does not make a look's lasting fault
                     // new.
                     final RoundFaults lookFaults = new RoundFaults();
@@ -148,7 +147,7 @@ final class MailboxWatcher implements AutoCloseable {
      *     still has the timer, which is why this reports rather than throws.
      */
     public boolean startNotices() {
-        final Path root = context.paths().messaging().mailboxes();
+        final Path root = parts.paths().get().messaging().mailboxes();
         if (root == null) {
             return false;
         }
@@ -366,7 +365,7 @@ final class MailboxWatcher implements AutoCloseable {
      * @return {@link #CLOSING} times the services factor.
      */
     Duration closing() {
-        return context.limits().services(CLOSING);
+        return parts.limits().get().services(CLOSING);
     }
 
     Object moving() {

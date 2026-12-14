@@ -12,6 +12,7 @@ import org.fuin.porelo.app.base.HostVaultAccess;
 import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.VaultCache;
 import org.fuin.porelo.app.project.VaultClearing;
 import org.fuin.porelo.app.vault.Keyslots;
 import org.fuin.porelo.app.vault.VaultForgetting;
@@ -25,6 +26,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Guards lock and clear against leaving a second, usable way into a host vault. */
 class HostVaultOwnerTest {
+
+    private final VaultCache vaultCache = new VaultCache();
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"check", "keep"})
     void detectingASwappedVaultPermanentlyReleasesTheShare(String action, @TempDir Path dir)
@@ -72,13 +76,13 @@ class HostVaultOwnerTest {
     @org.junit.jupiter.params.provider.CsvSource({"direct,true", "cli,true", "cli,false"})
     void clearingAMalformedReplacementStillReleasesTheHeldShare(
             String entry, boolean force, @TempDir Path dir) throws Exception {
-        try (HostVaultOwner owner = new HostVaultOwner(MessageWatch::dropVaultCache)) {
+        try (HostVaultOwner owner = new HostVaultOwner(vaultCache::drop)) {
             final PoreloContext context = context(dir, owner);
             final var field = HostVaultOwner.class.getDeclaredField("secret");
             field.setAccessible(true);
             final var held = (org.fuin.porelo.vault.LockedSecret) field.get(owner);
-            VaultCache.hold();
-            VaultCache.read(context.vault(), context.requireOpener());
+            vaultCache.hold();
+            vaultCache.read(context.vault(), context.requireOpener());
             java.nio.file.Files.write(context.vault().path(), new byte[] {1, 2, 3});
             if (entry.equals("direct")) {
                 assertThat(new VaultClearing(context).clear(false, force).refused())
@@ -98,23 +102,23 @@ class HostVaultOwnerTest {
                     .isInstanceOf(VaultException.class);
             final var cache = VaultCache.class.getDeclaredField("kept");
             cache.setAccessible(true);
-            assertThat(cache.get(null))
+            assertThat(cache.get(vaultCache))
                     .as("malformed content cannot retain decrypted entries")
                     .isNull();
         } finally {
-            VaultCache.stop();
+            vaultCache.stop();
         }
     }
 
     @Test
     void aRefusedClearOfAReplacedVaultStillReleasesTheOldShare(@TempDir Path dir) throws Exception {
-        try (HostVaultOwner owner = new HostVaultOwner(MessageWatch::dropVaultCache)) {
+        try (HostVaultOwner owner = new HostVaultOwner(vaultCache::drop)) {
             final PoreloContext context = context(dir, owner);
             final var field = HostVaultOwner.class.getDeclaredField("secret");
             field.setAccessible(true);
             final var held = (org.fuin.porelo.vault.LockedSecret) field.get(owner);
-            VaultCache.hold();
-            VaultCache.read(context.vault(), context.requireOpener());
+            vaultCache.hold();
+            vaultCache.read(context.vault(), context.requireOpener());
             java.nio.file.Files.delete(context.vault().path());
             context.vault().write(Map.of(), new byte[32]);
             assertThat(new VaultClearing(context).clear(false, false).refused())
@@ -128,11 +132,11 @@ class HostVaultOwnerTest {
                     .isInstanceOf(VaultException.class);
             final var cache = VaultCache.class.getDeclaredField("kept");
             cache.setAccessible(true);
-            assertThat(cache.get(null))
+            assertThat(cache.get(vaultCache))
                     .as("refusing deletion drops the obsolete decrypted entries")
                     .isNull();
         } finally {
-            VaultCache.stop();
+            vaultCache.stop();
         }
     }
 
@@ -147,13 +151,13 @@ class HostVaultOwnerTest {
     })
     void lockingAndClearingEraseSecretsWhenTheFileChanges(
             String operation, String state, @TempDir Path dir) throws Exception {
-        try (HostVaultOwner owner = new HostVaultOwner(MessageWatch::dropVaultCache)) {
+        try (HostVaultOwner owner = new HostVaultOwner(vaultCache::drop)) {
             final PoreloContext context = context(dir, owner);
             final var field = HostVaultOwner.class.getDeclaredField("secret");
             field.setAccessible(true);
             final var held = (org.fuin.porelo.vault.LockedSecret) field.get(owner);
-            VaultCache.hold();
-            VaultCache.read(context.vault(), context.requireOpener());
+            vaultCache.hold();
+            vaultCache.read(context.vault(), context.requireOpener());
             final var cache = VaultCache.class.getDeclaredField("kept");
             cache.setAccessible(true);
             final Path saved = dir.resolve("saved.bin");
@@ -168,11 +172,11 @@ class HostVaultOwnerTest {
             assertThatThrownBy(held::copy)
                     .as("the original locked pages are released")
                     .isInstanceOf(VaultException.class);
-            assertThat(cache.get(null))
+            assertThat(cache.get(vaultCache))
                     .as("the decrypted cache is invalidated immediately")
                     .isNull();
         } finally {
-            VaultCache.stop();
+            vaultCache.stop();
         }
     }
 
@@ -199,22 +203,26 @@ class HostVaultOwnerTest {
     @org.junit.jupiter.params.provider.ValueSource(strings = {"forget", "lock", "clear"})
     void lockingImmediatelyDropsTheDecryptedCache(String operation, @TempDir Path dir)
             throws Exception {
-        try (HostVaultOwner owner = new HostVaultOwner(MessageWatch::dropVaultCache)) {
+        try (HostVaultOwner owner = new HostVaultOwner(vaultCache::drop)) {
             final PoreloContext context = context(dir, owner);
-            VaultCache.hold();
-            VaultCache.read(context.vault(), context.requireOpener());
+            vaultCache.hold();
+            vaultCache.read(context.vault(), context.requireOpener());
             final var kept = VaultCache.class.getDeclaredField("kept");
             kept.setAccessible(true);
-            assertThat(kept.get(null)).as("the daemon has decrypted entries in memory").isNotNull();
+            assertThat(kept.get(vaultCache))
+                    .as("the daemon has decrypted entries in memory")
+                    .isNotNull();
             switch (operation) {
                 case "forget" -> owner.forget();
                 case "lock" -> VaultLockCommand.lock(context, new PrintWriter(new StringWriter()));
                 case "clear" -> new VaultClearing(context).clear(false, true);
                 default -> throw new AssertionError(operation);
             }
-            assertThat(kept.get(null)).as("%s drops entries before returning", operation).isNull();
+            assertThat(kept.get(vaultCache))
+                    .as("%s drops entries before returning", operation)
+                    .isNull();
         } finally {
-            VaultCache.stop();
+            vaultCache.stop();
         }
     }
 

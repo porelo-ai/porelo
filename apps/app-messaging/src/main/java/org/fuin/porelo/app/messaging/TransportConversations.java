@@ -19,7 +19,6 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TransportDirectory;
-import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -80,7 +79,7 @@ public final class TransportConversations {
      * @param display The display to match, {@code null} to derive it, or empty when none may match.
      * @param task The verified logical task, or {@code null} before verification.
      */
-    record Member(
+    public record Member(
             String container,
             Mailbox mailbox,
             String project,
@@ -109,10 +108,12 @@ public final class TransportConversations {
      * @param marked Message file names marked read.
      * @param failures What could not be done.
      */
-    record Outcome(
+    public record Outcome(
             Map<String, String> handed, int dropped, List<String> marked, List<String> failures) {}
 
-    private final PoreloContext context;
+    private final Parts parts;
+
+    private final TransportLifecycle.Parts transport;
 
     private final TransportDirectory transports;
 
@@ -121,37 +122,57 @@ public final class TransportConversations {
     private final TransportVerbs verbs;
 
     /**
-     * Constructor.
-     *
-     * @param context Where the vault, the state and the commands are.
-     * @param transports Where the adapters are.
+     * Creates conversations with readers and transport execution supplied by the composition.
+     * Package-private, so main code of another module cannot hand it a stand-in vault or runner.
      */
-    TransportConversations(PoreloContext context, TransportDirectory transports) {
-        this(context, transports, OrganizationProjects.HOST_FILES);
-    }
-
-    /**
-     * Constructor with the host's files elsewhere, for a test.
-     *
-     * @param context Where the vault, the state and the commands are.
-     * @param transports Where the adapters are.
-     * @param hostFiles Where a host's files are.
-     */
-    TransportConversations(
-            PoreloContext context, TransportDirectory transports, java.nio.file.Path hostFiles) {
-        this(context, transports, hostFiles, TransportVerbs.programs(context.runner()));
-    }
-
-    /** Replaces tool resolution independently of command execution in unit tests. */
-    TransportConversations(
-            final PoreloContext context,
-            final TransportDirectory transports,
-            final Path hostFiles,
-            final java.util.function.Function<String, Path> programs) {
-        this.context = context;
+    TransportConversations(final Parts parts, final TransportDirectory transports) {
+        this.parts = java.util.Objects.requireNonNull(parts, "parts");
+        this.transport = parts.lifecycle();
         this.transports = transports;
-        this.lifecycle = new TransportLifecycle(context, transports, hostFiles, programs);
-        this.verbs = new TransportVerbs(context.runner(), programs, context.limits());
+        this.lifecycle = TransportLifecycle.of(transport, transports);
+        this.verbs =
+                new TransportVerbs(
+                        transport.runner(), transport.programs(), transport.limits().get());
+    }
+
+    /** Creates a command's conversations. */
+    TransportConversations(final PoreloContext context, final TransportDirectory transports) {
+        this(Parts.of(context), transports);
+    }
+
+    /** Creates conversations for the machine's installed transports. */
+    public static TransportConversations of(final PoreloContext context) {
+        final Parts parts = Parts.of(context);
+        return new TransportConversations(
+                parts, parts.lifecycle().paths().get().messaging().transportDirectory());
+    }
+
+    /** The lifecycle readers and current project policies used by conversation passes. */
+    public record Parts(
+            TransportLifecycle.Parts lifecycle,
+            java.util.function.Predicate<String> offline,
+            java.util.function.IntSupplier askedAboutDays) {
+        /** Requires every reader and action at the composition boundary. */
+        public Parts {
+            java.util.Objects.requireNonNull(lifecycle, "lifecycle");
+            java.util.Objects.requireNonNull(offline, "offline");
+            java.util.Objects.requireNonNull(askedAboutDays, "askedAboutDays");
+        }
+
+        /** Reads the machine's dependencies, sharing the context's cache of decrypted entries. */
+        public static Parts of(final PoreloContext context) {
+            return new Parts(
+                    TransportLifecycle.Parts.of(context),
+                    project -> TransportVerbs.offline(context, project),
+                    () -> context.account().askedAboutDays());
+        }
+
+        /** Supplies explicit file and program locations to the lifecycle's parts. */
+        Parts withFilesAndPrograms(
+                final Path files, final java.util.function.Function<String, Path> programs) {
+            return new Parts(
+                    lifecycle.withFilesAndPrograms(files, programs), offline, askedAboutDays);
+        }
     }
 
     /**
@@ -163,12 +184,12 @@ public final class TransportConversations {
      * @param container The task.
      * @return What it is given, or {@code null} when the task holds nothing for this transport.
      */
-    TransportSend.@Nullable Acting acting(String scheme, String project, String container)
+    public TransportSend.@Nullable Acting acting(String scheme, String project, String container)
             throws java.io.IOException {
         final TransportLifecycle.Conversation conversation =
                 lifecycle.conversation(scheme, project);
         if (conversation == null) return null;
-        if (TaskRecipients.identity(context, container, project) == null) {
+        if (transport.recipients().identity(container, project) == null) {
             throw new IOException(
                     "The sending task has no verified identity in project " + project);
         }
@@ -192,15 +213,15 @@ public final class TransportConversations {
                 .forEach(
                         (task, account) -> {
                             final TaskIdentity identity =
-                                    TaskRecipients.identity(context, task, project);
+                                    transport.recipients().identity(task, project);
                             if (identity != null) accounts.put(task, account);
                         });
         final Map<String, String> aliases = new LinkedHashMap<>(accounts);
         accounts.forEach(
                 (task, account) -> {
-                    final String logical = TaskRecipients.task(context, task, project);
+                    final String logical = transport.recipients().task(task, project);
                     if (logical != null
-                            && TaskRecipients.lookup(context, logical, project)
+                            && transport.recipients().lookup(logical, project)
                                     instanceof TaskIdentities.Found found
                             && task.equals(found.identity().container())) {
                         aliases.putIfAbsent(logical, account);
@@ -211,7 +232,7 @@ public final class TransportConversations {
                 conversation.conversation(),
                 aliases,
                 conversation.reaches(),
-                TransportVerbs.offline(context, project));
+                parts.offline().test(project));
     }
 
     /**
@@ -221,7 +242,7 @@ public final class TransportConversations {
      * @param members The tasks on this machine that take part in a conversation.
      * @return What happened.
      */
-    Outcome pass(List<Member> members) {
+    public Outcome pass(List<Member> members) {
         final Map<String, String> handed = new LinkedHashMap<>();
         final List<String> marked = new ArrayList<>();
         final List<String> failures = new ArrayList<>();
@@ -246,7 +267,9 @@ public final class TransportConversations {
             }
             try {
                 final Path inbound =
-                        context.paths()
+                        transport
+                                .paths()
+                                .get()
                                 .xdg()
                                 .state()
                                 .resolve("transport")
@@ -291,7 +314,7 @@ public final class TransportConversations {
                                         adapter,
                                         secrets,
                                         conversation,
-                                        verbs.project(context, scheme, project, false)));
+                                        transport.project(verbs, scheme, project, false)));
                 if (described.takes(DIRECT)) {
                     for (final Member member : group) {
                         if (!WAITING.contains(key(member.scheme(), member.container()))) {
@@ -389,7 +412,9 @@ public final class TransportConversations {
     int waitSeconds() {
         return Math.toIntExact(
                 Math.ceilDiv(
-                        context.limits()
+                        transport
+                                .limits()
+                                .get()
                                 .services(java.time.Duration.ofSeconds(WAIT_SECONDS))
                                 .toMillis(),
                         1000));
@@ -424,7 +449,8 @@ public final class TransportConversations {
             poll.addAll(List.of("--wait", String.valueOf(wait)));
         }
         final CommandResult polled =
-                verbs.project(context, scheme, project, false)
+                transport
+                        .project(verbs, scheme, project, false)
                         .run(TransportInput.handed(Command.of(poll), described, null, secrets));
         said(polled, "what arrived for " + project, scheme, failures);
     }
@@ -482,7 +508,9 @@ public final class TransportConversations {
             try {
                 final TransportDescription described = TransportDescription.of(verbs, adapter);
                 final Path inbound =
-                        context.paths()
+                        transport
+                                .paths()
+                                .get()
                                 .xdg()
                                 .state()
                                 .resolve("transport")
@@ -518,7 +546,7 @@ public final class TransportConversations {
                                         adapter,
                                         secrets,
                                         conversation,
-                                        verbs.project(context, scheme, project, false)));
+                                        transport.project(verbs, scheme, project, false)));
             } catch (IOException ex) {
                 failures.add(String.valueOf(ex.getMessage()));
             } catch (final CommandException ex) {
@@ -588,7 +616,9 @@ public final class TransportConversations {
             return 0;
         }
         final Path into =
-                context.paths()
+                transport
+                        .paths()
+                        .get()
                         .xdg()
                         .state()
                         .resolve("transport")
@@ -608,7 +638,8 @@ public final class TransportConversations {
             poll.addAll(List.of("--wait", String.valueOf(wait)));
         }
         final CommandResult polled =
-                verbs.project(context, member.scheme(), member.project(), false)
+                transport
+                        .project(verbs, member.scheme(), member.project(), false)
                         .run(
                                 TransportInput.handed(
                                         Command.of(poll),
@@ -641,7 +672,7 @@ public final class TransportConversations {
                         adapter,
                         lifecycle.secrets(member.scheme(), "project/" + member.project()),
                         conversation,
-                        verbs.project(context, member.scheme(), member.project(), false)));
+                        transport.project(verbs, member.scheme(), member.project(), false)));
     }
 
     /**
@@ -702,7 +733,7 @@ public final class TransportConversations {
         final List<Member> verified = new ArrayList<>();
         for (Member member : members) {
             final TaskIdentity identity =
-                    TaskRecipients.identity(context, member.container(), member.project());
+                    transport.recipients().identity(member.container(), member.project());
             if (identity == null) continue;
             verified.add(
                     new Member(
@@ -923,7 +954,8 @@ public final class TransportConversations {
         final TransportDescription described = TransportDescription.of(verbs, adapter);
         for (final String name : taken) {
             final CommandResult result =
-                    verbs.project(context, member.scheme(), member.project(), false)
+                    transport
+                            .project(verbs, member.scheme(), member.project(), false)
                             .run(
                                     TransportInput.handed(
                                             Command.of(adapter.toString(), "read", reference(name)),
@@ -988,7 +1020,7 @@ public final class TransportConversations {
         }
         final java.time.Instant since =
                 java.time.Instant.now()
-                        .minus(java.time.Duration.ofDays(context.account().askedAboutDays()));
+                        .minus(java.time.Duration.ofDays(parts.askedAboutDays().getAsInt()));
         final List<Path> receipts;
         try (Stream<Path> listed = Files.list(sent)) {
             receipts =
@@ -1008,12 +1040,16 @@ public final class TransportConversations {
             final String reference = text(receipt, null, "reference");
             final String to = recipient(message);
             final String address =
-                    to == null ? null : addressOf(context, to, member.project(), tasks, people);
+                    to == null
+                            ? null
+                            : addressOf(
+                                    transport.recipients(), to, member.project(), tasks, people);
             if (reference == null || address == null || to == null) {
                 continue;
             }
             final CommandResult result =
-                    verbs.project(context, member.scheme(), member.project(), false)
+                    transport
+                            .project(verbs, member.scheme(), member.project(), false)
                             .run(
                                     TransportInput.handed(
                                             Command.of(
@@ -1074,12 +1110,12 @@ public final class TransportConversations {
      * @return The address, or {@code null} when the transport named none for it.
      */
     static @Nullable String addressOf(
-            PoreloContext context,
+            TransportLifecycle.Recipients recipients,
             String to,
             String project,
             Map<String, String> tasks,
             Map<String, String> people) {
-        final var selected = TaskRecipients.lookup(context, to, project);
+        final var selected = recipients.lookup(to, project);
         if (selected instanceof TaskIdentities.Found found) {
             final String address = tasks.get(found.identity().container());
             if (address != null) return address;

@@ -27,7 +27,7 @@ class WatchPeersTest {
                                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                                 arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
-        return new WatchPeers(context);
+        return new WatchPeers(MessageWatch.Parts.of(context));
     }
 
     @Test

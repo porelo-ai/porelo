@@ -37,6 +37,9 @@ public final class TaskConversations {
 
     private final TransportLifecycle lifecycle;
 
+    private org.fuin.porelo.core.feature.FeatureLocks features =
+            org.fuin.porelo.core.feature.FeatureLocks.system();
+
     private final PoreloContext context;
 
     /** Said at the start of a task that reads another task's work, which takes part in none. */
@@ -56,7 +59,10 @@ public final class TaskConversations {
     public TaskConversations(PoreloContext context) {
         this.context = context;
         this.lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                TransportLifecycle.of(
+                        TransportLifecycle.Parts.of(context)
+                                .withFeatures(feature -> features.forRequest(feature)),
+                        context.paths().messaging().transportDirectory());
     }
 
     /**
@@ -66,7 +72,7 @@ public final class TaskConversations {
      * @return This.
      */
     TaskConversations featuresAt(final org.fuin.porelo.core.feature.FeatureLocks locks) {
-        lifecycle.featuresAt(locks);
+        this.features = locks;
         return this;
     }
 

@@ -284,11 +284,11 @@ class TransportVerbsTest {
                 .isTrue();
         final TransportDirectory transports = new TransportDirectory(List.of(adapters));
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(
-                        context,
-                        transports,
-                        dir.resolve("host"),
-                        name -> Path.of("/usr/bin", name));
+                TransportLifecycle.of(
+                        TransportLifecycle.Parts.of(context)
+                                .withFilesAndPrograms(
+                                        dir.resolve("host"), name -> Path.of("/usr/bin", name)),
+                        transports);
         runner.answering(
                 "describe",
                 "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");
@@ -449,11 +449,11 @@ class TransportVerbsTest {
         assertThat(adapter.toFile().setExecutable(true))
                 .as("the fixture adapter is executable")
                 .isTrue();
-        return new TransportLifecycle(
-                context,
-                new TransportDirectory(List.of(adapters)),
-                dir.resolve("host"),
-                name -> Path.of("/usr/bin", name));
+        return TransportLifecycle.of(
+                TransportLifecycle.Parts.of(context)
+                        .withFilesAndPrograms(
+                                dir.resolve("host"), name -> Path.of("/usr/bin", name)),
+                new TransportDirectory(List.of(adapters)));
     }
 
     @Test
@@ -468,11 +468,11 @@ class TransportVerbsTest {
                 .as("the fixture adapter is executable")
                 .isTrue();
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(
-                        context,
-                        new TransportDirectory(List.of(adapters)),
-                        dir.resolve("host"),
-                        name -> Path.of("/usr/bin", name));
+                TransportLifecycle.of(
+                        TransportLifecycle.Parts.of(context)
+                                .withFilesAndPrograms(
+                                        dir.resolve("host"), name -> Path.of("/usr/bin", name)),
+                        new TransportDirectory(List.of(adapters)));
         runner.answering(
                 "describe",
                 "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");

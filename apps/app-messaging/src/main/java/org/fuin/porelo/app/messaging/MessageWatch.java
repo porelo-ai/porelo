@@ -16,6 +16,7 @@ import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TrustMark;
 import org.fuin.porelo.core.project.Mail;
@@ -49,18 +50,13 @@ public final class MessageWatch implements AutoCloseable {
     private final MailboxWatcher mailboxWatcher;
     private final WatchPeers watchPeers;
 
-    /** Drops decrypted entries as soon as the daemon locks or clears its vault. */
-    public static void dropVaultCache() {
-        VaultCache.drop();
-    }
-
     /** How often to look, when nothing says otherwise. */
     public static final Duration DEFAULT_INTERVAL = Duration.ofSeconds(60);
 
     /** Seconds between passes. {@code 0} turns the passes off entirely. */
     public static final String INTERVAL_VARIABLE = "PORELO_MESSAGE_SECONDS";
 
-    private final PoreloContext context;
+    private final Parts parts;
 
     private final Duration interval;
 
@@ -79,116 +75,207 @@ public final class MessageWatch implements AutoCloseable {
             new java.util.concurrent.atomic.AtomicBoolean();
 
     /**
-     * Constructor.
+     * Returns a watch made of the given parts, with no review assembly. Package-private, so main
+     * code of another module cannot hand it a stand-in vault, cache or reader.
      *
-     * @param context Where the paths, the runner and the projects come from.
-     * @param interval How often to look. Zero or negative means never.
+     * @param parts The parts, fakes in a test.
+     * @param interval How often to look.
+     * @return The watch.
      */
-    public MessageWatch(final PoreloContext context, final Duration interval) {
-        this(context, interval, UNWIRED);
+    static MessageWatch of(final Parts parts, final Duration interval) {
+        return new MessageWatch(parts, interval, IDLE, UNWIRED, MessagePass.UNTOLD, null);
     }
 
-    /**
-     * Constructor with what takes a task's reply in a review thread: the assembly's, which knows
-     * the review's parts that this area does not.
-     *
-     * @param context Where the paths, the runner and the projects come from.
-     * @param interval How often to look. Zero or negative means never.
-     * @param replies Takes a task's reply to a review thread.
-     */
+    /** Creates a command's watch. */
+    public MessageWatch(final PoreloContext context, final Duration interval) {
+        this(Parts.of(context), interval, IDLE, UNWIRED, MessagePass.UNTOLD, null);
+    }
+
+    /** Creates a watch with the assembly's review reply handler. */
     public MessageWatch(
             final PoreloContext context, final Duration interval, final ReviewReplies replies) {
         this(context, interval, replies, MessagePass.UNTOLD);
     }
 
-    /**
-     * Constructor with what takes a task's reply in a review thread and what takes a run's
-     * submission: the assembly's, which knows the review's parts that this area does not.
-     *
-     * @param context Where the paths, the runner and the projects come from.
-     * @param interval How often to look. Zero or negative means never.
-     * @param replies Takes a task's reply to a review thread.
-     * @param comments Takes a run's submission into the task's current run.
-     */
+    /** Creates a watch with the assembly's review handlers. */
     public MessageWatch(
             final PoreloContext context,
             final Duration interval,
             final ReviewReplies replies,
             final ReviewerComments comments) {
-        this(
-                context,
-                interval,
-                () -> context.vault().exists() && context.opener().isPresent(),
-                IDLE,
-                replies);
-        this.comments = java.util.Objects.requireNonNull(comments, "comments");
+        this(Parts.of(context), interval, IDLE, replies, comments, null);
     }
 
-    /**
-     * Constructor for the daemon, which also holds the installation's features for what each timed
-     * pass finds: the message filter for each running task whose messages it screens, the host's
-     * forge for each running task holding a token of it, and the feature each polled conversation's
-     * transport names in its settings answer.
-     *
-     * @param context Where the paths, the runner and the projects come from.
-     * @param interval How often to look. Zero or negative means never.
-     * @param replies Takes a task's reply to a review thread.
-     * @param comments Takes a run's submission into the task's current run.
-     * @param needs The daemon's one set of feature needs.
-     */
+    /** Creates the daemon's watch with its one set of feature needs. */
     public MessageWatch(
             final PoreloContext context,
             final Duration interval,
             final ReviewReplies replies,
             final ReviewerComments comments,
             final org.fuin.porelo.core.feature.FeatureNeeds needs) {
-        this(context, interval, replies, comments);
-        this.features = new FeatureUse(needs);
+        this(Parts.of(context), interval, IDLE, replies, comments, new FeatureUse(needs));
     }
 
-    /**
-     * Constructor, saying itself how long a loop on a transport rests.
-     *
-     * @param context The machine.
-     * @param interval How often to look.
-     * @param rest How long a loop rests when its transport did not wait.
-     */
+    /** Creates a watch with an explicit rest between non-waiting polls. */
     public MessageWatch(final PoreloContext context, final Duration interval, final Duration rest) {
-        this(
-                context,
-                interval,
-                () -> context.vault().exists() && context.opener().isPresent(),
-                rest,
-                UNWIRED);
-    }
-
-    /**
-     * Constructor, saying itself whether the vault is open.
-     *
-     * @param context The machine.
-     * @param interval How often to look.
-     * @param vaultOpen Whether this account's vault can be read now without asking anybody.
-     */
-    MessageWatch(
-            final PoreloContext context,
-            final Duration interval,
-            final java.util.function.BooleanSupplier vaultOpen) {
-        this(context, interval, vaultOpen, IDLE, UNWIRED);
+        this(Parts.of(context), interval, rest, UNWIRED, MessagePass.UNTOLD, null);
     }
 
     private MessageWatch(
-            final PoreloContext context,
+            final Parts parts,
             final Duration interval,
-            final java.util.function.BooleanSupplier vaultOpen,
             final Duration rest,
-            final ReviewReplies replies) {
-        this.context = context;
+            final ReviewReplies replies,
+            final ReviewerComments comments,
+            final @Nullable FeatureUse features) {
+        this.parts = java.util.Objects.requireNonNull(parts, "parts");
         this.interval = interval;
-        this.vaultOpen = vaultOpen;
         this.rest = rest;
-        this.replies = replies;
-        this.watchPeers = new WatchPeers(context);
-        this.mailboxWatcher = new MailboxWatcher(context, interval, this);
+        this.replies = java.util.Objects.requireNonNull(replies, "replies");
+        this.comments = java.util.Objects.requireNonNull(comments, "comments");
+        this.features = features;
+        this.watchPeers = new WatchPeers(parts);
+        this.mailboxWatcher = new MailboxWatcher(parts, interval, this);
+    }
+
+    /** Announces both newly delivered messages and files through the task's existing wake path. */
+    @FunctionalInterface
+    public interface Wake {
+        /** Announces what arrived, using the verified project when it is known. */
+        void announce(Mailbox mailbox, String container, @Nullable String project);
+    }
+
+    /** Reads settings with the placed project's current admission checks. */
+    @FunctionalInterface
+    public interface Settings {
+        /** Returns the transport's settings, refusing an unreadable placed project. */
+        java.util.Map<String, Object> of(Project project, String scheme)
+                throws org.fuin.porelo.app.model.ProjectMembers.Withheld;
+    }
+
+    /** The readers and actions shared by the watch, its peers and its mailbox watcher. */
+    public record Parts(
+            java.util.function.Supplier<org.fuin.porelo.app.base.PoreloPaths> paths,
+            org.fuin.porelo.core.process.CommandRunner runner,
+            java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits,
+            java.util.function.Supplier<TransportLifecycle.Parts> lifecycle,
+            java.util.function.Supplier<TransportConversations.Parts> conversations,
+            java.util.function.BooleanSupplier vaultOpen,
+            org.fuin.porelo.app.base.VaultEntries cache,
+            java.util.function.Supplier<List<ProjectSummary>> projects,
+            java.util.function.Supplier<org.fuin.porelo.app.model.ProjectNames.Read> labels,
+            java.util.function.Supplier<List<org.fuin.porelo.runtime.ContainerSummary>> tasks,
+            java.util.function.Supplier<List<org.fuin.porelo.runtime.ContainerSummary>> candidates,
+            TransportLifecycle.Recipients recipients,
+            java.util.function.Supplier<TaskReservations> reservations,
+            java.util.function.Function<Project, Moderation> moderation,
+            java.util.function.BiFunction<String, @Nullable Project, MessageSigners> signers,
+            java.util.function.BiFunction<String, @Nullable String, MessageSigners> nobody,
+            java.util.function.Function<
+                            org.fuin.porelo.runtime.ContainerSummary,
+                            org.fuin.porelo.app.base.TaskIdentities.Result>
+                    identities,
+            java.util.function.Function<Project, java.util.Map<String, String>> members,
+            java.util.function.Predicate<String> reading,
+            java.util.function.Supplier<String> vaultWait,
+            Wake wake,
+            java.util.function.Supplier<java.util.Optional<java.util.Set<String>>> forgeTokens,
+            Settings settings) {
+
+        /** Requires every reader and action at the composition boundary. */
+        public Parts {
+            java.util.Objects.requireNonNull(paths, "paths");
+            java.util.Objects.requireNonNull(runner, "runner");
+            java.util.Objects.requireNonNull(limits, "limits");
+            java.util.Objects.requireNonNull(lifecycle, "lifecycle");
+            java.util.Objects.requireNonNull(conversations, "conversations");
+            java.util.Objects.requireNonNull(vaultOpen, "vaultOpen");
+            java.util.Objects.requireNonNull(cache, "cache");
+            java.util.Objects.requireNonNull(projects, "projects");
+            java.util.Objects.requireNonNull(labels, "labels");
+            java.util.Objects.requireNonNull(tasks, "tasks");
+            java.util.Objects.requireNonNull(candidates, "candidates");
+            java.util.Objects.requireNonNull(recipients, "recipients");
+            java.util.Objects.requireNonNull(reservations, "reservations");
+            java.util.Objects.requireNonNull(moderation, "moderation");
+            java.util.Objects.requireNonNull(signers, "signers");
+            java.util.Objects.requireNonNull(nobody, "nobody");
+            java.util.Objects.requireNonNull(identities, "identities");
+            java.util.Objects.requireNonNull(members, "members");
+            java.util.Objects.requireNonNull(reading, "reading");
+            java.util.Objects.requireNonNull(vaultWait, "vaultWait");
+            java.util.Objects.requireNonNull(wake, "wake");
+            java.util.Objects.requireNonNull(forgeTokens, "forgeTokens");
+            java.util.Objects.requireNonNull(settings, "settings");
+        }
+
+        /**
+         * Reads the machine's dependencies, every transport reader sharing the context's cache of
+         * decrypted entries.
+         */
+        public static Parts of(final PoreloContext context) {
+            return new Parts(
+                    context::paths,
+                    context.runner(),
+                    context::limits,
+                    () -> TransportLifecycle.Parts.of(context),
+                    () -> TransportConversations.Parts.of(context),
+                    () ->
+                            new org.fuin.porelo.vault.VaultFile(context.paths().vault().vaultFile())
+                                            .exists()
+                                    && context.opener().isPresent(),
+                    context.vaultEntries(),
+                    () -> new ProjectInventory(context).projects(),
+                    () -> org.fuin.porelo.app.model.ProjectNames.read(context),
+                    () -> context.containers().poreloTasks(),
+                    () -> context.containers().taskCandidates(),
+                    (container, project) -> TaskRecipients.lookup(context, container, project),
+                    () -> new TaskReservations(context),
+                    project -> Moderation.of(context, project),
+                    (container, project) -> MessageSigners.of(context, container, project),
+                    (container, owner) -> MessageSigners.believingNobody(context, container, owner),
+                    task -> new org.fuin.porelo.app.base.TaskIdentities(context).read(task),
+                    project -> Conversations.members(context, project),
+                    container -> ReadingTasks.readsAnothersWork(context, container),
+                    () -> Conversations.vaultWait(context),
+                    (mailbox, container, project) -> {
+                        final AgentWake wake = new AgentWake(context);
+                        wake.announce(mailbox, container, project);
+                        wake.announceFiles(container);
+                    },
+                    () -> new org.fuin.porelo.app.model.TaskSecrets(context).withForgeToken(),
+                    (project, scheme) ->
+                            org.fuin.porelo.app.model.ProjectMembers.settings(
+                                    context, project, scheme));
+        }
+
+        /** Supplies the current vault state while retaining the same readers and cache. */
+        Parts withVaultOpen(final java.util.function.BooleanSupplier open) {
+            return new Parts(
+                    paths,
+                    runner,
+                    limits,
+                    lifecycle,
+                    conversations,
+                    open,
+                    cache,
+                    projects,
+                    labels,
+                    tasks,
+                    candidates,
+                    recipients,
+                    reservations,
+                    moderation,
+                    signers,
+                    nobody,
+                    identities,
+                    members,
+                    reading,
+                    vaultWait,
+                    wake,
+                    forgeTokens,
+                    settings);
+        }
     }
 
     /**
@@ -200,17 +287,13 @@ public final class MessageWatch implements AutoCloseable {
 
     private final ReviewReplies replies;
 
-    // Set once by the constructor that is given it, before the watch is started.
-    private volatile ReviewerComments comments = MessagePass.UNTOLD;
+    private final ReviewerComments comments;
 
-    // Set once by the daemon's constructor, before the watch is started; none holds nothing.
-    private volatile @Nullable FeatureUse features;
+    private final @Nullable FeatureUse features;
 
     /** The feature each conversation's settings named at the last pass that could ask. */
     private final java.util.Map<String, String> conversationFeatures =
             new java.util.concurrent.ConcurrentHashMap<>();
-
-    private final java.util.function.BooleanSupplier vaultOpen;
 
     /** How long a loop on a transport rests when the transport did not wait. */
     private final Duration rest;
@@ -236,10 +319,10 @@ public final class MessageWatch implements AutoCloseable {
      * @return {@code true} once for each time it opened.
      */
     boolean opened() {
-        final boolean open = vaultOpen.getAsBoolean();
+        final boolean open = parts.vaultOpen().getAsBoolean();
         if (!open) {
             // Shut: what the conversations held of it goes now, not at their next read.
-            VaultCache.drop();
+            parts.cache().drop();
         }
         final boolean now = open && !wasOpen;
         wasOpen = open;
@@ -262,7 +345,7 @@ public final class MessageWatch implements AutoCloseable {
      * @return Whether it passed.
      */
     boolean afterTheVault(final Runnable pass) {
-        if (!waitedForTheVault || !vaultOpen.getAsBoolean()) {
+        if (!waitedForTheVault || !parts.vaultOpen().getAsBoolean()) {
             return false;
         }
         waitedForTheVault = false;
@@ -308,7 +391,7 @@ public final class MessageWatch implements AutoCloseable {
             if (mailboxes.isEmpty()) {
                 // Its tasks removed, a conversation's poll still asked every five seconds for
                 // nobody.
-                waiting(context.paths().messaging().transportDirectory(), List.of());
+                waiting(parts.paths().get().messaging().transportDirectory(), List.of());
                 keepFeatures(mailboxes, List.of());
                 return 0;
             }
@@ -420,7 +503,7 @@ public final class MessageWatch implements AutoCloseable {
                         + " ms ("
                         + why
                         + "; "
-                        + VaultCache.counted()
+                        + parts.cache().counted()
                         + ")");
     }
 
@@ -442,14 +525,14 @@ public final class MessageWatch implements AutoCloseable {
     public MessagePass pass() {
         final MessagePass pass =
                 new MessagePass(
-                        context.runner(),
-                        context.paths().messaging().messageFilter(),
-                        context.paths().messaging().transportDirectory(),
-                        context.limits());
+                        parts.runner(),
+                        parts.paths().get().messaging().messageFilter(),
+                        parts.paths().get().messaging().transportDirectory(),
+                        parts.limits().get());
         pass.marking(marks());
         pass.replying(replies, this::taskOf);
         pass.commenting(comments);
-        pass.reading(container -> ReadingTasks.readsAnothersWork(context, container));
+        pass.reading(container -> parts.reading().test(container));
         return pass;
     }
 
@@ -461,7 +544,7 @@ public final class MessageWatch implements AutoCloseable {
      *     owns it.
      */
     private @org.jspecify.annotations.Nullable TaskIdentity taskOf(final String container) {
-        return TaskRecipients.identity(context, container, watchPeers.projectOf(container));
+        return parts.recipients().identity(container, watchPeers.projectOf(container));
     }
 
     /**
@@ -500,7 +583,8 @@ public final class MessageWatch implements AutoCloseable {
     /** Lets the pass act in each mailbox's conversation, then moves; within one read. */
     private int actingThenMove(final Moving prepared, final List<Path> mailboxes) {
         final TransportConversations conversations =
-                new TransportConversations(context, prepared.pass().transports());
+                new TransportConversations(
+                        parts.conversations().get(), prepared.pass().transports());
         final java.util.Map<String, String> projects = new java.util.LinkedHashMap<>();
         for (final Path mailbox : mailboxes) {
             final String project = watchPeers.projectOf(mailbox.getFileName().toString());
@@ -561,7 +645,7 @@ public final class MessageWatch implements AutoCloseable {
      * a message left in a mailbox; the next saying needs the vault to open first.
      */
     private void sayWhileShut(final List<Path> mailboxes) {
-        if (vaultOpen.getAsBoolean()) {
+        if (parts.vaultOpen().getAsBoolean()) {
             saidShut = false;
             return;
         }
@@ -688,11 +772,11 @@ public final class MessageWatch implements AutoCloseable {
             final List<TransportConversations.Member> members,
             final java.util.Map<String, String> projects) {
         final TransportConversations conversations =
-                new TransportConversations(context, pass.transports());
+                new TransportConversations(parts.conversations().get(), pass.transports());
         waiting(pass.transports(), members);
         final List<String> failures = new ArrayList<>(conversations.pass(members).failures());
         // Said, once while it lasts: a locked vault stopped every conversation without a word.
-        final String waits = members.isEmpty() ? "" : Conversations.vaultWait(context);
+        final String waits = members.isEmpty() ? "" : parts.vaultWait().get();
         if (!waits.isEmpty()) {
             failures.add("messages wait: " + waits);
             waitedForTheVault();
@@ -737,7 +821,7 @@ public final class MessageWatch implements AutoCloseable {
         // handed out to that task alone, so a message for its peer named nobody here and was
         // deleted - lost after the transport had delivered it.
         final java.util.Set<Path> taking = new java.util.LinkedHashSet<>(mailboxes);
-        final Path all = context.paths().messaging().mailbox("porelo-x-x").getParent();
+        final Path all = parts.paths().get().messaging().mailbox("porelo-x-x").getParent();
         if (all != null && Files.isDirectory(all)) {
             try (java.util.stream.Stream<Path> found = Files.list(all)) {
                 found.filter(Files::isDirectory)
@@ -755,7 +839,7 @@ public final class MessageWatch implements AutoCloseable {
             final String container = mailbox.getFileName().toString();
             final Project own = given != null && named.contains(container) ? given : null;
             final String project = watchPeers.projectOf(container);
-            if (project == null || ReadingTasks.readsAnothersWork(context, container)) {
+            if (project == null || parts.reading().test(container)) {
                 // A task that reads another task's work is in no conversation, whatever its
                 // mailbox: never enrolled, it is no member a pass acts for.
                 continue;
@@ -802,7 +886,7 @@ public final class MessageWatch implements AutoCloseable {
         final java.util.Set<String> up = new java.util.HashSet<>();
         if (!members.isEmpty()) {
             try {
-                context.containers().poreloTasks().stream()
+                parts.tasks().get().stream()
                         .filter(org.fuin.porelo.runtime.ContainerSummary::running)
                         .forEach(task -> up.add(task.name()));
             } catch (final RuntimeException ex) {
@@ -822,7 +906,7 @@ public final class MessageWatch implements AutoCloseable {
     /** Whether the runtime says a task's container runs; when it cannot say, it is taken to. */
     private boolean runs(final String container) {
         try {
-            return context.containers().poreloTasks().stream()
+            return parts.tasks().get().stream()
                     .anyMatch(task -> task.name().equals(container) && task.running());
         } catch (final RuntimeException ex) {
             return true;
@@ -835,7 +919,7 @@ public final class MessageWatch implements AutoCloseable {
      */
     private boolean hasAccount(
             final TransportDirectory transports, final TransportConversations.Member member) {
-        return !new TransportLifecycle(context, transports)
+        return !TransportLifecycle.of(parts.lifecycle().get(), transports)
                 .secrets(member.scheme(), "task/" + member.container())
                 .isEmpty();
     }
@@ -904,7 +988,7 @@ public final class MessageWatch implements AutoCloseable {
                 continue;
             }
             final TransportDescription described =
-                    TransportDescription.of(context.runner(), adapter, context.limits());
+                    TransportDescription.of(parts.runner(), adapter, parts.limits().get());
             if (!described.takes(TransportConversations.WAITS)
                     || !described.takes(TransportConversations.DIRECT)
                     || !TransportConversations.WAITING.add(key)) {
@@ -919,7 +1003,8 @@ public final class MessageWatch implements AutoCloseable {
                                     && hasAccount(transports, member)) {
                                 final long asked = System.nanoTime();
                                 final TransportConversations conversations =
-                                        new TransportConversations(context, transports);
+                                        new TransportConversations(
+                                                parts.conversations().get(), transports);
                                 final TransportConversations.Outcome got =
                                         conversations.waitDirect(member);
                                 if (!got.failures().isEmpty() && !runs(member.container())) {
@@ -966,7 +1051,8 @@ public final class MessageWatch implements AutoCloseable {
                 (key, group) -> {
                     final Path adapter = transports.find(group.getFirst().scheme());
                     if (adapter == null
-                            || !TransportDescription.of(context.runner(), adapter, context.limits())
+                            || !TransportDescription.of(
+                                            parts.runner(), adapter, parts.limits().get())
                                     .takes(TransportConversations.WAITS)
                             || !TransportConversations.WAITING.add(key)) {
                         return;
@@ -983,7 +1069,8 @@ public final class MessageWatch implements AutoCloseable {
                                         }
                                         final long asked = System.nanoTime();
                                         final TransportConversations conversations =
-                                                new TransportConversations(context, transports);
+                                                new TransportConversations(
+                                                        parts.conversations().get(), transports);
                                         final TransportConversations.Outcome got =
                                                 conversations.waitOnce(now);
                                         say(got.failures());
@@ -1022,7 +1109,7 @@ public final class MessageWatch implements AutoCloseable {
      * @return The rest it was made with times the retries factor.
      */
     Duration rested() {
-        return context.limits().retryPause(rest);
+        return parts.limits().get().retryPause(rest);
     }
 
     /** Shorter than this, a wait that brought nothing did not wait. */
@@ -1067,11 +1154,7 @@ public final class MessageWatch implements AutoCloseable {
      */
     private void woken(
             final String container, final Mailbox mailbox, final MessagePass.Report report) {
-        final AgentWake wake = new AgentWake(context);
-        wake.announce(mailbox, container, watchPeers.projectOf(container));
-        // And of a file that arrived while it worked: a hand-in tells it at once only when it waits
-        // at its prompt.
-        wake.announceFiles(container);
+        parts.wake().announce(mailbox, container, watchPeers.projectOf(container));
     }
 
     /**
@@ -1175,7 +1258,7 @@ public final class MessageWatch implements AutoCloseable {
         final java.util.Set<String> running = new java.util.HashSet<>();
         try {
             final List<org.fuin.porelo.runtime.ContainerSummary> listed = watchPeers.tasks();
-            (listed != null ? listed : context.containers().poreloTasks())
+            (listed != null ? listed : parts.tasks().get())
                     .stream()
                             .filter(org.fuin.porelo.runtime.ContainerSummary::running)
                             .forEach(task -> running.add(task.name()));
@@ -1187,7 +1270,9 @@ public final class MessageWatch implements AutoCloseable {
         mailboxes.forEach(mailbox -> screened.add(mailbox.getFileName().toString()));
         final java.util.Map<String, String> conversations = new java.util.LinkedHashMap<>();
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                TransportLifecycle.of(
+                        parts.lifecycle().get(),
+                        parts.paths().get().messaging().transportDirectory());
         // Each conversation's transport asked once a pass, however many of its tasks run and
         // whether it names a feature or not.
         final java.util.Set<String> asked = new java.util.HashSet<>();
@@ -1203,11 +1288,7 @@ public final class MessageWatch implements AutoCloseable {
         }
         conversationFeatures.keySet().retainAll(conversations.keySet());
         try {
-            use.keep(
-                    running,
-                    screened,
-                    new org.fuin.porelo.app.model.TaskSecrets(context).withForgeToken(),
-                    conversations);
+            use.keep(running, screened, parts.forgeTokens().get(), conversations);
         } catch (final RuntimeException ex) {
             said("the installation's features could not be held: " + ex.getMessage());
         }
@@ -1228,9 +1309,7 @@ public final class MessageWatch implements AutoCloseable {
             }
             final TransportSettingsCheck.SettingsCheck said =
                     lifecycle.settings(
-                            member.scheme(),
-                            org.fuin.porelo.app.model.ProjectMembers.settings(
-                                    context, project, member.scheme()));
+                            member.scheme(), parts.settings().of(project, member.scheme()));
             final String feature = said == null ? null : said.feature();
             if (feature == null) {
                 conversationFeatures.remove(key);
@@ -1256,11 +1335,11 @@ public final class MessageWatch implements AutoCloseable {
     }
 
     List<Path> mailboxes() {
-        final Path root = context.paths().messaging().mailboxes();
+        final Path root = parts.paths().get().messaging().mailboxes();
         if (!Files.isDirectory(root)) {
             return List.of();
         }
-        final TaskReservations claims = new TaskReservations(context);
+        final TaskReservations claims = parts.reservations().get();
         try (Stream<Path> entries = Files.list(root)) {
             final List<Path> found =
                     new ArrayList<>(
@@ -1289,7 +1368,7 @@ public final class MessageWatch implements AutoCloseable {
 
     void startConversations() {
         waiting(
-                context.paths().messaging().transportDirectory(),
+                parts.paths().get().messaging().transportDirectory(),
                 members(mailboxes(), new java.util.LinkedHashMap<>(), null));
     }
 }

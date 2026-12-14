@@ -5,12 +5,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectNames;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.core.project.Mail;
@@ -19,10 +17,10 @@ import org.jspecify.annotations.Nullable;
 
 /** Resolves what a mailbox may hear and say, with one read per pass. */
 final class WatchPeers {
-    private final PoreloContext context;
+    private final MessageWatch.Parts parts;
 
-    WatchPeers(PoreloContext context) {
-        this.context = context;
+    WatchPeers(MessageWatch.Parts parts) {
+        this.parts = parts;
     }
 
     /**
@@ -53,12 +51,10 @@ final class WatchPeers {
         }
         // All read before any is kept: one that fails leaves nothing on a thread that lives as
         // long as the daemon, which would take it for a read in progress for good.
-        final List<ProjectSummary> projects = new ProjectInventory(context).projects();
-        final ProjectNames.Read labels = ProjectNames.read(context);
-        final List<org.fuin.porelo.runtime.ContainerSummary> tasks =
-                context.containers().poreloTasks();
-        final List<org.fuin.porelo.runtime.ContainerSummary> listed =
-                context.containers().taskCandidates();
+        final List<ProjectSummary> projects = parts.projects().get();
+        final ProjectNames.Read labels = parts.labels().get();
+        final List<org.fuin.porelo.runtime.ContainerSummary> tasks = parts.tasks().get();
+        final List<org.fuin.porelo.runtime.ContainerSummary> listed = parts.candidates().get();
         READ.set(projects);
         LABELS.set(labels);
         TASKS.set(tasks);
@@ -77,7 +73,7 @@ final class WatchPeers {
      */
     List<ProjectSummary> projects() {
         final List<ProjectSummary> read = READ.get();
-        return read != null ? read : new ProjectInventory(context).projects();
+        return read != null ? read : parts.projects().get();
     }
 
     @Nullable String projectOf(final String container) {
@@ -107,8 +103,8 @@ final class WatchPeers {
         }
         final long now = System.currentTimeMillis();
         if (now - labelsAt
-                > context.limits().polling(Duration.ofMillis(LABELS_KEPT_MILLIS)).toMillis()) {
-            labels = ProjectNames.read(context);
+                > parts.limits().get().polling(Duration.ofMillis(LABELS_KEPT_MILLIS)).toMillis()) {
+            labels = parts.labels().get();
             labelsAt = now;
         }
         return labels;
@@ -128,12 +124,12 @@ final class WatchPeers {
                 continue;
             }
             try {
-                return Moderation.of(context, GateSupport.project(Path.of(summary.file())));
+                return parts.moderation().apply(GateSupport.project(Path.of(summary.file())));
             } catch (final RuntimeException ex) {
                 break;
             }
         }
-        return Moderation.of(context.paths(), owner == null ? container : owner);
+        return Moderation.of(parts.paths().get(), owner == null ? container : owner);
     }
 
     /**
@@ -147,20 +143,20 @@ final class WatchPeers {
     public MessageSigners keysOf(final String container) {
         final String owner = projectOf(container);
         if (MessageSigners.NO_PROJECT.equals(owner)) {
-            return MessageSigners.of(context, container, null);
+            return parts.signers().apply(container, null);
         }
         for (final ProjectSummary summary : projects()) {
             if (summary.file() == null || !summary.name().equals(owner)) {
                 continue;
             }
             try {
-                return MessageSigners.of(
-                        context, container, GateSupport.project(Path.of(summary.file())));
+                return parts.signers()
+                        .apply(container, GateSupport.project(Path.of(summary.file())));
             } catch (final RuntimeException ex) {
                 break;
             }
         }
-        return MessageSigners.believingNobody(context, container, owner);
+        return parts.nobody().apply(container, owner);
     }
 
     /**
@@ -174,15 +170,16 @@ final class WatchPeers {
      */
     public MailboxGuide.Self self(final String container, final @Nullable String project)
             throws IOException {
-        final TaskIdentity identity = TaskRecipients.identity(context, container, project);
+        final TaskIdentity identity = parts.recipients().identity(container, project);
         // At its launch a task is reserved, not yet recorded: its first card names it all the same.
         final @Nullable String task =
                 identity != null ? identity.task() : reserved(container, project);
         java.util.List<String> room;
         try {
             room =
-                    new TransportLifecycle(
-                                    context, context.paths().messaging().transportDirectory())
+                    TransportLifecycle.of(
+                                    parts.lifecycle().get(),
+                                    parts.paths().get().messaging().transportDirectory())
                             .displayNames(project == null ? "" : project, container);
         } catch (IOException | RuntimeException ex) {
             // Read again on the next pass; the card must not keep the task's messages from moving.
@@ -197,7 +194,7 @@ final class WatchPeers {
                 || !container.matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN)) {
             return null;
         }
-        final TaskReservations.Owner pending = new TaskReservations(context).unmade(container);
+        final TaskReservations.Owner pending = parts.reservations().get().unmade(container);
         return pending != null && project.equals(pending.project()) ? pending.task() : null;
     }
 
@@ -253,7 +250,8 @@ final class WatchPeers {
         if (!rooms.isEmpty()) {
             final List<String> named =
                     peers.stream().map(org.fuin.porelo.core.project.Mail.Peer::name).toList();
-            Conversations.members(context, project)
+            parts.members()
+                    .apply(project)
                     .forEach(
                             (person, account) -> {
                                 if (!named.contains(person)
@@ -279,9 +277,9 @@ final class WatchPeers {
                 peers.stream().map(org.fuin.porelo.core.project.Mail.Peer::name).toList();
         final List<org.fuin.porelo.runtime.ContainerSummary> listed = TASKS.get();
         for (final org.fuin.porelo.runtime.ContainerSummary task :
-                listed != null ? listed : context.containers().poreloTasks()) {
+                listed != null ? listed : parts.tasks().get()) {
             final String name = task.name();
-            final TaskIdentities.Result selected = new TaskIdentities(context).read(task);
+            final TaskIdentities.Result selected = parts.identities().apply(task);
             if (name.equals(container)
                     || !(selected instanceof TaskIdentities.Found found)
                     || !project.name().equals(found.identity().project())) {

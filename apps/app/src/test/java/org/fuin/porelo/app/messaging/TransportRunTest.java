@@ -37,8 +37,7 @@ class TransportRunTest {
         final Path adapter = TransportFixture.standInFile(root, "chat");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + body);
         return new TransportRun(
-                context,
-                context::vault,
+                TransportLifecycle.Parts.of(context),
                 transports,
                 new TransportVerbs(
                         context.runner(),

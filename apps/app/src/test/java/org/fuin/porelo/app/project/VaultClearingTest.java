@@ -47,6 +47,32 @@ import picocli.CommandLine;
  */
 class VaultClearingTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void clearingDropsTheContextsDecryptedEntriesUnlessItIsADryRun(boolean dryRun)
+            throws Exception {
+        final PoreloContext context = context();
+        final var vault = context.vault();
+        final byte[] share = new byte[32];
+        Files.createDirectories(vault.path().getParent());
+        vault.write(Map.of("entry", VaultEntry.of("fixture")), share);
+        final var cache = (org.fuin.porelo.app.base.VaultCache) context.vaultEntries();
+        final var kept = org.fuin.porelo.app.base.VaultCache.class.getDeclaredField("kept");
+        kept.setAccessible(true);
+        cache.hold();
+        try {
+            cache.read(vault, org.fuin.porelo.vault.VaultFile.Opener.share(share));
+
+            new VaultClearing(context).clear(dryRun, true);
+
+            assertThat(kept.get(cache))
+                    .as("a dry run keeps what was decrypted; a clear drops it")
+                    .matches(held -> (held == null) != dryRun);
+        } finally {
+            cache.stop();
+        }
+    }
+
     @Test
     void anUnfinishedAttemptKeepsTheVaultEvenWithForce() throws Exception {
         final PoreloContext context = context().asking(shown -> "test-passphrase".toCharArray());

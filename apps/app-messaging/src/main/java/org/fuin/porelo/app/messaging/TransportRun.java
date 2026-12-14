@@ -12,10 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Supplier;
 import org.fuin.porelo.app.base.CredentialAdapters;
 import org.fuin.porelo.app.base.Offer;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.messaging.TransportLifecycle.Refused;
 import org.fuin.porelo.app.messaging.TransportSettingsCheck.SettingsCheck;
@@ -35,8 +33,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Runs lifecycle verbs and keeps their secrets out of what is said. */
 final class TransportRun {
-    private final PoreloContext context;
-    private final Supplier<VaultFile> vault;
+    private final TransportLifecycle.Parts parts;
     private final TransportDirectory transports;
     private final TransportVerbs verbs;
     private final Settings settingsReader;
@@ -47,13 +44,11 @@ final class TransportRun {
     }
 
     TransportRun(
-            PoreloContext context,
-            Supplier<VaultFile> vault,
+            TransportLifecycle.Parts parts,
             TransportDirectory transports,
             TransportVerbs verbs,
             Settings settings) {
-        this.context = context;
-        this.vault = vault;
+        this.parts = parts;
         this.transports = transports;
         this.verbs = verbs;
         this.settingsReader = settings;
@@ -77,7 +72,7 @@ final class TransportRun {
 
     void retainAccountReaches() {
         for (final String scheme : transports.byName().keySet()) {
-            retainedAccounts.put(scheme, verbs.account(context, scheme));
+            retainedAccounts.put(scheme, parts.account(verbs, scheme));
         }
     }
 
@@ -132,10 +127,10 @@ final class TransportRun {
             Map<String, Object> settings)
             throws Refused {
         final List<String> names = borrows(scheme, described, verb);
-        if (names.isEmpty() || !vault.get().exists()) {
+        if (names.isEmpty() || !parts.vault().get().exists()) {
             return Map.of();
         }
-        final VaultFile.Opener opener = context.opener().orElseThrow(() -> shut(scheme, verb));
+        final VaultFile.Opener opener = parts.opener().get().orElseThrow(() -> shut(scheme, verb));
         // Asked first, for what only the transport can say: which instance each name is lent at.
         // A transport that lends and offers no settings is lent nothing for it.
         final SettingsCheck said = settingsReader.read(scheme, settings);
@@ -174,7 +169,7 @@ final class TransportRun {
         }
         final Credential answering;
         try {
-            answering = new NeedCredentials(context).answerKinds(need, Set.of("token"));
+            answering = parts.credentials().get().answerKinds(need, Set.of("token"));
         } catch (NoCredential none) {
             return null;
         } catch (CredentialRefusal ex) {
@@ -193,7 +188,7 @@ final class TransportRun {
             return null;
         }
         try {
-            return new NeedCredentials(context).value(answering, opener);
+            return parts.credentials().get().value(answering, opener);
         } catch (org.fuin.porelo.vault.VaultException ex) {
             throw shut(scheme, verb);
         }
@@ -310,8 +305,7 @@ final class TransportRun {
                             ? scoped
                             : retained != null
                                     ? retained
-                                    : verbs.forCommand(
-                                            context, scheme, List.of(verb), loopbackOnly);
+                                    : parts.forCommand(verbs, scheme, List.of(verb), loopbackOnly);
             result =
                     execution.run(
                             TransportInput.handed(
@@ -550,7 +544,7 @@ final class TransportRun {
 
     void update(String scheme, java.util.function.Consumer<Map<String, VaultEntry>> change)
             throws Refused {
-        final Optional<VaultFile.Opener> opener = context.opener();
+        final Optional<VaultFile.Opener> opener = parts.opener().get();
         if (opener.isEmpty()) {
             throw new Refused(
                     "the vault is locked, and what the "
@@ -560,7 +554,8 @@ final class TransportRun {
                     0);
         }
         try {
-            vault.get()
+            parts.vault()
+                    .get()
                     .update(
                             opener.get(),
                             all -> {

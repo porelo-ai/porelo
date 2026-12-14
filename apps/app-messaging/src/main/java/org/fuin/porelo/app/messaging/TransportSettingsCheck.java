@@ -6,22 +6,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
 import org.fuin.porelo.app.base.GitCredentialNames;
 import org.fuin.porelo.app.base.LentEntry;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.messaging.TransportLifecycle.Refused;
-import org.fuin.porelo.vault.VaultFile;
 import org.jspecify.annotations.Nullable;
 
 /** Validates transport settings and capabilities without running a transport. */
 public final class TransportSettingsCheck {
-    private final PoreloContext context;
-    private final Supplier<VaultFile> vault;
+    private final TransportLifecycle.Parts parts;
 
-    TransportSettingsCheck(PoreloContext context, Supplier<VaultFile> vault) {
-        this.context = context;
-        this.vault = vault;
+    TransportSettingsCheck(TransportLifecycle.Parts parts) {
+        this.parts = parts;
     }
 
     /**
@@ -188,7 +183,7 @@ public final class TransportSettingsCheck {
      * @throws Refused If the vault is locked or does not exist.
      */
     void writable(String scheme) throws Refused {
-        if (!vault.get().exists()) {
+        if (!parts.vault().get().exists()) {
             throw new Refused(
                     "there is no vault, and what the "
                             + scheme
@@ -196,7 +191,7 @@ public final class TransportSettingsCheck {
                             + " one; 'porelo vault init' at the machine",
                     0);
         }
-        if (context.opener().isEmpty()) {
+        if (parts.opener().get().isEmpty()) {
             throw new Refused(
                     "the vault is locked, and what the "
                             + scheme
@@ -208,7 +203,7 @@ public final class TransportSettingsCheck {
 
     /** Refuses a verb that needs the secrets the vault keeps while there is none or it is shut. */
     void readable(String scheme) throws Refused {
-        if (!vault.get().exists()) {
+        if (!parts.vault().get().exists()) {
             throw new Refused(
                     "there is no vault, and the "
                             + scheme
@@ -216,7 +211,7 @@ public final class TransportSettingsCheck {
                             + " machine",
                     0);
         }
-        if (context.opener().isEmpty()) {
+        if (parts.opener().get().isEmpty()) {
             throw new Refused(
                     "the vault is locked, and the "
                             + scheme

@@ -8,13 +8,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Supplier;
 import org.fuin.porelo.app.base.FileLocks;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.messaging.TransportLifecycle.Conversation;
 import org.fuin.porelo.app.messaging.TransportLifecycle.Refused;
-import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.TaskSecrets;
@@ -26,22 +23,14 @@ import org.jspecify.annotations.Nullable;
 
 /** The per-project transport records and the people and tasks they name. */
 final class TransportRoster {
-    private final PoreloContext context;
-    private final Supplier<VaultFile> vault;
+    private final TransportLifecycle.Parts parts;
     private final TransportDirectory transports;
-    private final Path hostFiles;
     private final TransportRun execution;
 
     TransportRoster(
-            PoreloContext context,
-            Supplier<VaultFile> vault,
-            TransportDirectory transports,
-            Path hostFiles,
-            TransportRun execution) {
-        this.context = context;
-        this.vault = vault;
+            TransportLifecycle.Parts parts, TransportDirectory transports, TransportRun execution) {
+        this.parts = parts;
         this.transports = transports;
-        this.hostFiles = hostFiles;
         this.execution = execution;
     }
 
@@ -52,7 +41,7 @@ final class TransportRoster {
     Map<String, String> heldWithEarlier(String project, Map<String, String> held, Path addresses) {
         final Map<String, String> all = new LinkedHashMap<>(held);
         for (final String enrolled : names(addresses).keySet()) {
-            final String then = agentName(TaskRecipients.task(context, enrolled, project));
+            final String then = agentName(parts.recipients().task(enrolled, project));
             if (then != null) {
                 all.putIfAbsent(enrolled, then);
             }
@@ -205,10 +194,10 @@ final class TransportRoster {
      * Returns the recorded room displays a wake can use without asking a transport or the vault.
      */
     List<String> displayNames(final String project, final String container) throws IOException {
-        final Path directory = context.paths().xdg().state().resolve("transport");
+        final Path directory = parts.paths().get().xdg().state().resolve("transport");
         if (!Files.isDirectory(directory)) {
             return TaskRecipients.displays(
-                    TaskRecipients.task(context, container, project), container, Map.of());
+                    parts.recipients().task(container, project), container, Map.of());
         }
         try (var schemes = Files.list(directory)) {
             final List<Map<String, String>> rooms =
@@ -225,13 +214,12 @@ final class TransportRoster {
                             .toList();
             return rooms.isEmpty()
                     ? TaskRecipients.displays(
-                            TaskRecipients.task(context, container, project), container, Map.of())
+                            parts.recipients().task(container, project), container, Map.of())
                     : rooms.stream()
                             .flatMap(
                                     room ->
                                             TaskRecipients.displays(
-                                                    TaskRecipients.task(
-                                                            context, container, project),
+                                                    parts.recipients().task(container, project),
                                                     container,
                                                     room)
                                                     .stream())
@@ -284,7 +272,7 @@ final class TransportRoster {
         }
         try {
             if (described.offers("members")) {
-                return ProjectMembers.admitted(context, project);
+                return parts.admitted().apply(project);
             }
             // Kept in the room by the host on its own server, where the transport offers no
             // members verb: asking for one there heard nobody.
@@ -292,8 +280,9 @@ final class TransportRoster {
             // and which a lock-out leaves behind.
             return ProjectMembers.admittedOnTheHost(
                     new OrganizationProjects(
-                            context.paths().projects().organizationProjects(), hostFiles),
-                    GateSupport.byName(context, project),
+                            parts.paths().get().projects().organizationProjects(),
+                            parts.hostFiles().get()),
+                    parts.project().apply(project),
                     scheme);
         } catch (ProjectMembers.Withheld | RuntimeException ex) {
             // An unreadable admission decision grants nobody access by their host account.
@@ -334,8 +323,8 @@ final class TransportRoster {
             return people;
         }
         try {
-            if (ProjectMembers.listed(context, project)) {
-                people.keySet().retainAll(ProjectMembers.admitted(context, project));
+            if (parts.listed().test(project)) {
+                people.keySet().retainAll(parts.admitted().apply(project));
             }
             return people;
         } catch (ProjectMembers.Withheld | RuntimeException ex) {
@@ -392,7 +381,8 @@ final class TransportRoster {
     }
 
     Path takenFile(String scheme, String project) {
-        return context.paths()
+        return parts.paths()
+                .get()
                 .xdg()
                 .state()
                 .resolve("transport")
@@ -402,7 +392,8 @@ final class TransportRoster {
     }
 
     Path peopleFile(String scheme, String project) {
-        return context.paths()
+        return parts.paths()
+                .get()
                 .xdg()
                 .state()
                 .resolve("transport")
@@ -412,7 +403,8 @@ final class TransportRoster {
     }
 
     Path displaysFile(String scheme, String project) {
-        return context.paths()
+        return parts.paths()
+                .get()
                 .xdg()
                 .state()
                 .resolve("transport")
@@ -423,7 +415,8 @@ final class TransportRoster {
 
     /** Each task whose enroll said it leaves its room when it stops. */
     Path leavesFile(String scheme, String project) {
-        return context.paths()
+        return parts.paths()
+                .get()
                 .xdg()
                 .state()
                 .resolve("transport")
@@ -434,7 +427,8 @@ final class TransportRoster {
 
     /** Each task's container and the name it was enrolled under, where the two differ. */
     Path enrolledFile(String scheme, String project) {
-        return context.paths()
+        return parts.paths()
+                .get()
                 .xdg()
                 .state()
                 .resolve("transport")
@@ -444,7 +438,8 @@ final class TransportRoster {
     }
 
     Path addressesFile(String scheme, String project) {
-        return context.paths()
+        return parts.paths()
+                .get()
                 .xdg()
                 .state()
                 .resolve("transport")
@@ -484,11 +479,12 @@ final class TransportRoster {
                 new java.util.TreeSet<>(names(addressesFile(scheme, project)).keySet());
         tasks.addAll(names(displaysFile(scheme, project)).keySet());
         tasks.addAll(names(enrolledFile(scheme, project)).keySet());
-        final Optional<VaultFile.Opener> opener = context.opener();
-        if (opener.isPresent() && vault.get().exists()) {
+        final Optional<VaultFile.Opener> opener = parts.opener().get();
+        if (opener.isPresent() && parts.vault().get().exists()) {
             final String prefix = entry(scheme, "task/");
             try {
-                for (final String name : VaultCache.read(vault.get(), opener.get()).keySet()) {
+                for (final String name :
+                        parts.cache().read(parts.vault().get(), opener.get()).keySet()) {
                     if (name.startsWith(prefix) && owns.test(name.substring(prefix.length()))) {
                         tasks.add(name.substring(prefix.length()));
                     }
@@ -578,7 +574,8 @@ final class TransportRoster {
     }
 
     Path state(String scheme, String project) {
-        return context.paths()
+        return parts.paths()
+                .get()
                 .xdg()
                 .state()
                 .resolve("transport")

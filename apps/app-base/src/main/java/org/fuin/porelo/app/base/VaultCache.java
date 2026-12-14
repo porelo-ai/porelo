@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.messaging;
+package org.fuin.porelo.app.base;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -21,20 +21,20 @@ import org.jspecify.annotations.Nullable;
  * once when the vault is found locked or when the daemon's look sees it shut. A command reads the
  * vault as it always did: nothing is held unless the daemon turned this on.
  */
-public final class VaultCache {
+public final class VaultCache implements VaultEntries {
 
-    private static final Object LOCK = new Object();
+    private final Object lock = new Object();
 
-    private static volatile boolean holding;
+    private volatile boolean holding;
 
-    private static @Nullable Kept kept;
+    private @Nullable Kept kept;
 
     /** Decryptions since the last {@link #counted()}: what the key derivation cost. */
-    private static final java.util.concurrent.atomic.AtomicInteger READS =
+    private final java.util.concurrent.atomic.AtomicInteger reads =
             new java.util.concurrent.atomic.AtomicInteger();
 
     /** Lookups answered from what was held, since the last {@link #counted()}. */
-    private static final java.util.concurrent.atomic.AtomicInteger HELD =
+    private final java.util.concurrent.atomic.AtomicInteger hits =
             new java.util.concurrent.atomic.AtomicInteger();
 
     /** What was read, and the file as it was when it was read. */
@@ -47,28 +47,30 @@ public final class VaultCache {
      * @return {@code "vault: <n> decrypted, <m> from memory"} - lookups, not messages: "held" read
      *     as held messages.
      */
-    static String counted() {
-        return "vault: " + READS.getAndSet(0) + " decrypted, " + HELD.getAndSet(0) + " from memory";
+    @Override
+    public String counted() {
+        return "vault: " + reads.getAndSet(0) + " decrypted, " + hits.getAndSet(0) + " from memory";
     }
 
-    private VaultCache() {
-        throw new UnsupportedOperationException("Utility class");
-    }
+    /** Creates an empty cache that retains nothing until its watch starts. */
+    public VaultCache() {}
 
     /** Turns holding on, for the daemon's conversations. */
-    static void hold() {
+    @Override
+    public void hold() {
         holding = true;
     }
 
     /** Forgets what was held: the vault was locked, or this is a test. */
-    public static void drop() {
-        synchronized (LOCK) {
+    @Override
+    public void drop() {
+        synchronized (lock) {
             kept = null;
         }
     }
 
     /** Turns holding off and forgets what was held. */
-    static void stop() {
+    public void stop() {
         holding = false;
         drop();
     }
@@ -82,9 +84,10 @@ public final class VaultCache {
      *     far.
      * @return The entries.
      */
-    static Map<String, VaultEntry> read(final VaultFile vault, final VaultFile.Opener opener) {
+    @Override
+    public Map<String, VaultEntry> read(final VaultFile vault, final VaultFile.Opener opener) {
         if (!holding) {
-            READS.incrementAndGet();
+            reads.incrementAndGet();
             return vault.read(opener);
         }
         final BasicFileAttributes now;
@@ -92,19 +95,19 @@ public final class VaultCache {
             now = Files.readAttributes(vault.path(), BasicFileAttributes.class);
         } catch (IOException ex) {
             drop();
-            READS.incrementAndGet();
+            reads.incrementAndGet();
             return vault.read(opener);
         }
-        synchronized (LOCK) {
+        synchronized (lock) {
             final Kept held = kept;
             if (held != null
                     && held.file().equals(vault.path())
                     && held.modified().equals(now.lastModifiedTime())
                     && held.size() == now.size()) {
-                HELD.incrementAndGet();
+                hits.incrementAndGet();
                 return held.entries();
             }
-            READS.incrementAndGet();
+            reads.incrementAndGet();
             // The attributes from before the read: a file changed during it is read again next
             // time.
             final Map<String, VaultEntry> entries = Map.copyOf(vault.read(opener));

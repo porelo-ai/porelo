@@ -476,8 +476,7 @@ public final class PoreloDaemon {
 
     static PoreloContext ownedContext(PoreloContext context) {
         return context.withHostVault(
-                new org.fuin.porelo.app.base.HostVaultOwner(
-                        org.fuin.porelo.app.messaging.MessageWatch::dropVaultCache));
+                new org.fuin.porelo.app.base.HostVaultOwner(context.vaultEntries()::drop));
     }
 
     record Watches(

@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.VaultCache;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
@@ -17,13 +18,36 @@ import org.junit.jupiter.api.io.TempDir;
 
 class VaultCacheTest {
 
+    private final VaultCache vaultCache = new VaultCache();
+
+    @Test
+    void droppingOneCompositionDoesNotDiscardAnotherCompositionsEntries() {
+        final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
+        vault.write(Map.of("a", secret("one")), PASSPHRASE);
+        final VaultFile.Opener opener = VaultFile.Opener.passphrase(PASSPHRASE);
+        final VaultCache other = new VaultCache();
+        vaultCache.hold();
+        other.hold();
+        final Map<String, VaultEntry> first = vaultCache.read(vault, opener);
+        final Map<String, VaultEntry> second = other.read(vault, opener);
+
+        vaultCache.drop();
+
+        assertThat(vaultCache.read(vault, opener))
+                .as("a lock drops only the composition it belongs to")
+                .isNotSameAs(first);
+        assertThat(other.read(vault, opener))
+                .as("another composition still holds its own unchanged entries")
+                .isSameAs(second);
+    }
+
     private static final char[] PASSPHRASE = "correct horse battery staple".toCharArray();
 
     @TempDir Path dir;
 
     @AfterEach
     void off() {
-        VaultCache.stop();
+        vaultCache.stop();
     }
 
     private static VaultEntry secret(final String value) {
@@ -37,13 +61,13 @@ class VaultCacheTest {
         final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
         vault.write(Map.of("a", secret("one")), PASSPHRASE);
         final VaultFile.Opener opener = VaultFile.Opener.passphrase(PASSPHRASE);
-        VaultCache.hold();
+        vaultCache.hold();
 
-        final Map<String, VaultEntry> first = VaultCache.read(vault, opener);
-        assertThat(VaultCache.read(vault, opener)).as("unchanged: what was held").isSameAs(first);
+        final Map<String, VaultEntry> first = vaultCache.read(vault, opener);
+        assertThat(vaultCache.read(vault, opener)).as("unchanged: what was held").isSameAs(first);
 
         vault.write(Map.of("a", secret("one"), "b", secret("two")), PASSPHRASE);
-        assertThat(VaultCache.read(vault, opener)).as("changed: read again").containsKey("b");
+        assertThat(vaultCache.read(vault, opener)).as("changed: read again").containsKey("b");
     }
 
     @Test
@@ -51,26 +75,30 @@ class VaultCacheTest {
         final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
         vault.write(Map.of("a", secret("one")), PASSPHRASE);
         final VaultFile.Opener opener = VaultFile.Opener.passphrase(PASSPHRASE);
-        VaultCache.hold();
-        final Map<String, VaultEntry> held = VaultCache.read(vault, opener);
-
-        // The daemon's look finds the vault shut.
         final XdgPaths xdg = XdgPaths.of(name -> null, dir);
         final PoreloContext context =
                 new PoreloContext(
                         new FakeCommandRunner(),
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         arguments -> 0);
-        new MessageWatch(context, Duration.ofMinutes(1), () -> false).opened();
-        final Map<String, VaultEntry> afterTheLock = VaultCache.read(vault, opener);
+        final VaultCache cache = (VaultCache) context.vaultEntries();
+        cache.hold();
+        final Map<String, VaultEntry> held = cache.read(vault, opener);
+
+        // The daemon's look finds the vault shut.
+        MessageWatch.of(
+                        MessageWatch.Parts.of(context).withVaultOpen(() -> false),
+                        Duration.ofMinutes(1))
+                .opened();
+        final Map<String, VaultEntry> afterTheLock = cache.read(vault, opener);
         assertThat(afterTheLock).as("read again after the lock").isNotSameAs(held).isEqualTo(held);
 
-        VaultCache.drop();
-        assertThat(VaultCache.read(vault, opener)).as("dropped").isNotSameAs(afterTheLock);
+        cache.drop();
+        assertThat(cache.read(vault, opener)).as("dropped").isNotSameAs(afterTheLock);
 
-        VaultCache.stop();
-        final Map<String, VaultEntry> once = VaultCache.read(vault, opener);
-        assertThat(VaultCache.read(vault, opener)).as("a command holds nothing").isNotSameAs(once);
+        cache.stop();
+        final Map<String, VaultEntry> once = cache.read(vault, opener);
+        assertThat(cache.read(vault, opener)).as("a command holds nothing").isNotSameAs(once);
     }
 
     @Test
@@ -80,13 +108,13 @@ class VaultCacheTest {
         final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
         vault.write(Map.of("a", secret("one")), PASSPHRASE);
         final VaultFile.Opener opener = VaultFile.Opener.passphrase(PASSPHRASE);
-        VaultCache.hold();
-        VaultCache.counted();
+        vaultCache.hold();
+        vaultCache.counted();
 
-        VaultCache.read(vault, opener);
-        VaultCache.read(vault, opener);
-        VaultCache.read(vault, opener);
+        vaultCache.read(vault, opener);
+        vaultCache.read(vault, opener);
+        vaultCache.read(vault, opener);
 
-        assertThat(VaultCache.counted()).isEqualTo("vault: 1 decrypted, 2 from memory");
+        assertThat(vaultCache.counted()).isEqualTo("vault: 1 decrypted, 2 from memory");
     }
 }

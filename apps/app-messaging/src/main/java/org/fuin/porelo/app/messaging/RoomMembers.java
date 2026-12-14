@@ -118,8 +118,11 @@ public record RoomMembers(String room, List<Member> members) {
                         0);
             }
             final RoomMembers result =
-                    new TransportLifecycle(
-                                    context, transports, OrganizationProjects.HOST_FILES, programs)
+                    TransportLifecycle.of(
+                                    TransportLifecycle.Parts.of(context)
+                                            .withFilesAndPrograms(
+                                                    OrganizationProjects.HOST_FILES, programs),
+                                    transports)
                             .members(
                                     scheme,
                                     project.name(),

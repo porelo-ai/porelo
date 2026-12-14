@@ -189,7 +189,7 @@ public final class TransportLifecycle {
         }
     }
 
-    private final PoreloContext context;
+    private final Parts parts;
 
     private final TransportDirectory transports;
 
@@ -200,42 +200,244 @@ public final class TransportLifecycle {
     }
 
     /**
-     * Constructor.
+     * Returns a lifecycle made of the given parts. Package-private, so main code of another module
+     * cannot hand it a stand-in vault, opener, runner or feature hold.
      *
-     * @param context Where the vault and the state are, and how commands run.
+     * @param parts The parts, fakes in a test.
      * @param transports Where the adapters are.
+     * @return The lifecycle.
      */
-    public TransportLifecycle(PoreloContext context, TransportDirectory transports) {
-        this(context, transports, OrganizationProjects.HOST_FILES);
+    static TransportLifecycle of(final Parts parts, final TransportDirectory transports) {
+        return new TransportLifecycle(parts, transports);
     }
 
-    /**
-     * Constructor with the host's files elsewhere, for a test.
-     *
-     * @param context Where the vault and the state are, and how commands run.
-     * @param transports Where the adapters are.
-     * @param hostFiles Where a host's files are.
-     */
-    TransportLifecycle(PoreloContext context, TransportDirectory transports, Path hostFiles) {
-        this(context, transports, hostFiles, TransportVerbs.programs(context.runner()));
-    }
-
-    /**
-     * Resolves namespace tools separately from launching them, so tests need no installed tools.
-     */
-    TransportLifecycle(
-            final PoreloContext context,
-            final TransportDirectory transports,
-            final Path hostFiles,
-            final java.util.function.Function<String, Path> programs) {
-        this.context = context;
+    private TransportLifecycle(final Parts parts, final TransportDirectory transports) {
+        this.parts = java.util.Objects.requireNonNull(parts, "parts");
         this.transports = transports;
-        this.verbs = new TransportVerbs(context.runner(), programs, context.limits());
-        // The vault file is built at each use, as the context builds it, so the parts see it fresh.
-        final Supplier<VaultFile> vault = context::vault;
-        this.checks = new TransportSettingsCheck(context, vault);
-        this.execution = new TransportRun(context, vault, transports, verbs, this::settings);
-        this.roster = new TransportRoster(context, vault, transports, hostFiles, execution);
+        this.verbs = new TransportVerbs(parts.runner(), parts.programs(), parts.limits().get());
+        this.checks = new TransportSettingsCheck(parts);
+        this.execution = new TransportRun(parts, transports, verbs, this::settings);
+        this.roster = new TransportRoster(parts, transports, execution);
+    }
+
+    /** Creates a lifecycle for a command's transport directory. */
+    public TransportLifecycle(final PoreloContext context, final TransportDirectory transports) {
+        this(Parts.of(context), transports);
+    }
+
+    /** Creates a lifecycle for the machine's transport directory. */
+    public static TransportLifecycle of(final PoreloContext context) {
+        final Parts parts = Parts.of(context);
+        return TransportLifecycle.of(parts, parts.paths().get().messaging().transportDirectory());
+    }
+
+    /** Looks up verified task identities, including a pass's existing container snapshot. */
+    @FunctionalInterface
+    public interface Recipients {
+        /** Resolves a name within the named project, or all projects when none is given. */
+        TaskIdentities.Result lookup(String container, @Nullable String project);
+
+        /** Returns the verified identity, or none. */
+        default org.fuin.porelo.app.base.@Nullable TaskIdentity identity(
+                String container, @Nullable String project) {
+            return lookup(container, project) instanceof TaskIdentities.Found found
+                    ? found.identity()
+                    : null;
+        }
+
+        /** Returns the verified logical task name, or none. */
+        default @Nullable String task(String container, String project) {
+            final var identity = identity(container, project);
+            return identity == null ? null : identity.task();
+        }
+    }
+
+    /** Chooses the transport's existing account or project network policy. */
+    @FunctionalInterface
+    public interface Scope {
+        /** Applies the saved reaches and the current project policy to a runner. */
+        org.fuin.porelo.core.process.CommandRunner in(
+                org.fuin.porelo.core.process.CommandRunner runner,
+                String scheme,
+                @Nullable String project,
+                boolean offline,
+                boolean known);
+    }
+
+    /** Holds a feature for the duration of one transport request. */
+    @FunctionalInterface
+    public interface Features {
+        /** Checks and holds the requested feature. */
+        org.fuin.porelo.core.feature.FeatureLocks.RequestOutcome forRequest(String feature)
+                throws IOException;
+    }
+
+    /** Reads who is admitted, failing closed when the placed project cannot be read. */
+    @FunctionalInterface
+    public interface Admitted {
+        /** Returns the current admitted host accounts. */
+        java.util.Set<String> apply(String project)
+                throws org.fuin.porelo.app.model.ProjectMembers.Withheld;
+    }
+
+    /** Checks whether the project has an organization's placed record. */
+    @FunctionalInterface
+    public interface Listed {
+        /** Returns whether the project is placed. */
+        boolean test(String project) throws org.fuin.porelo.app.model.ProjectMembers.Withheld;
+    }
+
+    /** The files, readers and execution policies used by a lifecycle and its helpers. */
+    public record Parts(
+            Supplier<org.fuin.porelo.app.base.PoreloPaths> paths,
+            org.fuin.porelo.core.process.CommandRunner runner,
+            Supplier<org.fuin.porelo.wire.LimitFactors> limits,
+            Supplier<VaultFile> vault,
+            Supplier<Optional<VaultFile.Opener>> opener,
+            Recipients recipients,
+            Supplier<TaskReservations> reservations,
+            Supplier<List<TaskInventory.Task>> tasks,
+            Scope scope,
+            java.util.function.Function<String, Path> programs,
+            Supplier<Path> hostFiles,
+            org.fuin.porelo.app.base.VaultEntries cache,
+            Features features,
+            Supplier<org.fuin.porelo.app.model.NeedCredentials> credentials,
+            Admitted admitted,
+            Listed listed,
+            java.util.function.Function<String, org.fuin.porelo.core.project.Project> project) {
+
+        /** Requires every reader and action at the composition boundary. */
+        public Parts {
+            java.util.Objects.requireNonNull(paths, "paths");
+            java.util.Objects.requireNonNull(runner, "runner");
+            java.util.Objects.requireNonNull(limits, "limits");
+            java.util.Objects.requireNonNull(vault, "vault");
+            java.util.Objects.requireNonNull(opener, "opener");
+            java.util.Objects.requireNonNull(recipients, "recipients");
+            java.util.Objects.requireNonNull(reservations, "reservations");
+            java.util.Objects.requireNonNull(tasks, "tasks");
+            java.util.Objects.requireNonNull(scope, "scope");
+            java.util.Objects.requireNonNull(programs, "programs");
+            java.util.Objects.requireNonNull(hostFiles, "hostFiles");
+            java.util.Objects.requireNonNull(cache, "cache");
+            java.util.Objects.requireNonNull(features, "features");
+            java.util.Objects.requireNonNull(credentials, "credentials");
+            java.util.Objects.requireNonNull(admitted, "admitted");
+            java.util.Objects.requireNonNull(listed, "listed");
+            java.util.Objects.requireNonNull(project, "project");
+        }
+
+        /**
+         * Reads the machine's dependencies, keeping vault and opener reads fresh and sharing the
+         * context's cache of decrypted entries.
+         */
+        public static Parts of(final PoreloContext context) {
+            return new Parts(
+                    context::paths,
+                    context.runner(),
+                    context::limits,
+                    () -> new VaultFile(context.paths().vault().vaultFile()),
+                    context::opener,
+                    (container, project) -> TaskRecipients.lookup(context, container, project),
+                    () -> new TaskReservations(context),
+                    () -> new TaskInventory(context).tasks(),
+                    (runner, scheme, project, offline, known) -> {
+                        final TransportVerbs verbs = TransportVerbs.of(runner, context.limits());
+                        return project == null
+                                ? verbs.account(context, scheme)
+                                : known
+                                        ? verbs.knownProject(context, scheme, project, offline)
+                                        : verbs.project(context, scheme, project, offline);
+                    },
+                    TransportVerbs.programs(context.runner()),
+                    () -> OrganizationProjects.HOST_FILES,
+                    context.vaultEntries(),
+                    org.fuin.porelo.core.feature.FeatureLocks.system()::forRequest,
+                    () -> new org.fuin.porelo.app.model.NeedCredentials(context),
+                    project -> org.fuin.porelo.app.model.ProjectMembers.admitted(context, project),
+                    project -> org.fuin.porelo.app.model.ProjectMembers.listed(context, project),
+                    project -> org.fuin.porelo.app.model.GateSupport.byName(context, project));
+        }
+
+        /** Uses explicit file and program locations without changing the other readers. */
+        Parts withFilesAndPrograms(
+                final Path files, final java.util.function.Function<String, Path> programs) {
+            return new Parts(
+                    paths,
+                    runner,
+                    limits,
+                    vault,
+                    opener,
+                    recipients,
+                    reservations,
+                    tasks,
+                    scope,
+                    programs,
+                    () -> files,
+                    cache,
+                    features,
+                    credentials,
+                    admitted,
+                    listed,
+                    project);
+        }
+
+        /** Uses the feature holds supplied by the composition. */
+        Parts withFeatures(final Features features) {
+            return new Parts(
+                    paths,
+                    runner,
+                    limits,
+                    vault,
+                    opener,
+                    recipients,
+                    reservations,
+                    tasks,
+                    scope,
+                    programs,
+                    hostFiles,
+                    cache,
+                    features,
+                    credentials,
+                    admitted,
+                    listed,
+                    project);
+        }
+
+        TransportVerbs project(
+                final TransportVerbs verbs,
+                final String scheme,
+                final String project,
+                final boolean offline) {
+            return TransportVerbs.of(
+                    scope.in(verbs, scheme, project, offline, false), limits.get());
+        }
+
+        TransportVerbs knownProject(
+                final TransportVerbs verbs,
+                final String scheme,
+                final String project,
+                final boolean offline) {
+            return TransportVerbs.of(scope.in(verbs, scheme, project, offline, true), limits.get());
+        }
+
+        TransportVerbs account(final TransportVerbs verbs, final String scheme) {
+            return TransportVerbs.of(scope.in(verbs, scheme, null, false, false), limits.get());
+        }
+
+        TransportVerbs forCommand(
+                final TransportVerbs verbs,
+                final String scheme,
+                final List<String> arguments,
+                final boolean offline) {
+            if ("setup".equals(arguments.getFirst()) || "settings".equals(arguments.getFirst()))
+                return verbs;
+            final int project = arguments.indexOf("--project");
+            return project < 0
+                    ? account(verbs, scheme)
+                    : project(verbs, scheme, arguments.get(project + 1), offline);
+        }
     }
 
     java.util.function.Consumer<String> saying(final java.util.function.Consumer<String> lines) {
@@ -284,7 +486,7 @@ public final class TransportLifecycle {
         final Refused[] refused = new Refused[1];
         try {
             FileLocks.holding(
-                    roster.lockOf(accountFile(scheme)),
+                    TransportRoster.lockOf(accountFile(scheme)),
                     () -> {
                         try {
                             found[0] = setupHeld(scheme, project, settings, loopbackOnly);
@@ -309,7 +511,8 @@ public final class TransportLifecycle {
 
     /** Where the account's lock lies, beside the transport's state. */
     private Path accountFile(String scheme) {
-        return context.paths()
+        return parts.paths()
+                .get()
                 .xdg()
                 .state()
                 .resolve("transport")
@@ -447,7 +650,7 @@ public final class TransportLifecycle {
         final Refused[] refused = new Refused[1];
         try {
             FileLocks.holding(
-                    roster.lockOf(file),
+                    TransportRoster.lockOf(file),
                     () -> {
                         try {
                             enrolled(
@@ -495,7 +698,7 @@ public final class TransportLifecycle {
             Path file,
             Path shownFile)
             throws Refused, IOException {
-        final Map<String, String> held = new LinkedHashMap<>(roster.names(shownFile));
+        final Map<String, String> held = new LinkedHashMap<>(TransportRoster.names(shownFile));
         final String shown =
                 shows
                         ? display(
@@ -518,15 +721,16 @@ public final class TransportLifecycle {
         }
         Directories.create(file.getParent());
         final Path enrolledFile = roster.enrolledFile(scheme, project);
-        final Map<String, String> enrolledAs = new LinkedHashMap<>(roster.names(enrolledFile));
+        final Map<String, String> enrolledAs =
+                new LinkedHashMap<>(TransportRoster.names(enrolledFile));
         if (!named.equals(task) && !named.equals(enrolledAs.get(task))) {
             // Retire must give the transport the name the account was made under.
             Directories.create(enrolledFile.getParent());
             enrolledAs.put(task, named);
-            roster.whole(enrolledFile, Json.write(enrolledAs));
+            TransportRoster.whole(enrolledFile, Json.write(enrolledAs));
         }
         final Path leavesFile = roster.leavesFile(scheme, project);
-        final Map<String, String> leaving = new LinkedHashMap<>(roster.names(leavesFile));
+        final Map<String, String> leaving = new LinkedHashMap<>(TransportRoster.names(leavesFile));
         final boolean leavesNow = Boolean.TRUE.equals(said.get("leaves"));
         if (leavesNow != "true".equals(leaving.get(task))) {
             Directories.create(leavesFile.getParent());
@@ -535,21 +739,22 @@ public final class TransportLifecycle {
             } else {
                 leaving.remove(task);
             }
-            roster.whole(leavesFile, Json.write(leaving));
+            TransportRoster.whole(leavesFile, Json.write(leaving));
         }
         if (shown != null && !shown.equals(held.get(task))) {
             Directories.create(shownFile.getParent());
             held.put(task, shown);
-            roster.whole(shownFile, Json.write(held));
+            TransportRoster.whole(shownFile, Json.write(held));
         }
         if (said.get("address") instanceof String address && !address.isBlank()) {
             // How the task is named in the conversation - not a secret - so what is sent to it can
             // be asked about: 'receipt --by' takes it. Under the lock: two tasks of a project
             // started at once each wrote the file as it read it, and one task's address was lost.
             try {
-                final Map<String, String> addresses = new LinkedHashMap<>(roster.names(file));
+                final Map<String, String> addresses =
+                        new LinkedHashMap<>(TransportRoster.names(file));
                 addresses.put(task, address);
-                roster.whole(file, Json.write(addresses));
+                TransportRoster.whole(file, Json.write(addresses));
             } catch (IOException ex) {
                 // The task takes part all the same; only whether it read something cannot be asked.
             }
@@ -569,10 +774,10 @@ public final class TransportLifecycle {
     }
 
     private @Nullable String enrollmentTask(String project, String container) throws IOException {
-        final String logical = TaskRecipients.task(context, container, project);
+        final String logical = parts.recipients().task(container, project);
         if (logical != null) return logical;
         if (!container.matches(ContainerName.NAME_PATTERN)) return null;
-        final var pending = new TaskReservations(context).unmade(container);
+        final var pending = parts.reservations().get().unmade(container);
         return pending != null && project.equals(pending.project()) ? pending.task() : null;
     }
 
@@ -718,7 +923,7 @@ public final class TransportLifecycle {
     private boolean leaves(String scheme, String project, String task) {
         // And holds secrets to retire it with: a locked vault shows none, and a task is never
         // released while its account could not be taken out.
-        return "true".equals(roster.names(roster.leavesFile(scheme, project)).get(task))
+        return "true".equals(TransportRoster.names(roster.leavesFile(scheme, project)).get(task))
                 && !secrets(scheme, "task/" + task).isEmpty();
     }
 
@@ -791,7 +996,8 @@ public final class TransportLifecycle {
                 // Looked at and left under the name's lock a start takes too: a start that began
                 // after the look would have its fresh account forgotten by this retire.
                 final boolean gone =
-                        new TaskReservations(context)
+                        parts.reservations()
+                                .get()
                                 .mutate(
                                         task,
                                         () -> {
@@ -831,7 +1037,8 @@ public final class TransportLifecycle {
             final Map<String, String> given = given(scheme, project, settings);
             given.putAll(own);
             final String named =
-                    roster.names(roster.enrolledFile(scheme, project)).getOrDefault(task, task);
+                    TransportRoster.names(roster.enrolledFile(scheme, project))
+                            .getOrDefault(task, task);
             execution.run(
                     scheme,
                     settings,
@@ -848,7 +1055,8 @@ public final class TransportLifecycle {
         roster.release(scheme, project, task);
         // What its direct chats were polled into ends with its account, held secrets or not.
         final Path direct =
-                context.paths()
+                parts.paths()
+                        .get()
                         .xdg()
                         .state()
                         .resolve("transport")
@@ -940,7 +1148,7 @@ public final class TransportLifecycle {
                 clearOnce(scheme, settings, given, project, removed);
             }
         }
-        if (!context.vault().exists() || context.opener().isEmpty()) {
+        if (!parts.vault().get().exists() || parts.opener().get().isEmpty()) {
             return removed;
         }
         if (project == null) {
@@ -948,14 +1156,16 @@ public final class TransportLifecycle {
             return removed;
         }
         try {
-            new TaskReservations(context)
+            parts.reservations()
+                    .get()
                     .locked(
                             () -> {
                                 final String tasks =
                                         TaskSecrets.TRANSPORT_PREFIX + scheme + "/task/";
-                                context.vault()
+                                parts.vault()
+                                        .get()
                                         .update(
-                                                context.opener().orElseThrow(),
+                                                parts.opener().get().orElseThrow(),
                                                 all -> {
                                                     all.remove(entry(scheme, "project/" + project));
                                                     all.keySet()
@@ -981,7 +1191,8 @@ public final class TransportLifecycle {
             Files.deleteIfExists(roster.displaysFile(scheme, project));
             Files.deleteIfExists(roster.takenFile(scheme, project));
             Files.deleteIfExists(
-                    context.paths()
+                    parts.paths()
+                            .get()
                             .xdg()
                             .state()
                             .resolve("transport")
@@ -1204,7 +1415,7 @@ public final class TransportLifecycle {
                             settings,
                             given(scheme, project, settings),
                             loopbackOnly,
-                            verbs.knownProject(context, scheme, project, loopbackOnly),
+                            parts.knownProject(verbs, scheme, project, loopbackOnly),
                             "members",
                             "--project",
                             project);
@@ -1223,7 +1434,7 @@ public final class TransportLifecycle {
     /** Each name a task was enrolled under, to the container it is. */
     private Map<String, String> containersOf(String scheme, String project) {
         final Map<String, String> containers = new LinkedHashMap<>();
-        roster.names(roster.enrolledFile(scheme, project))
+        TransportRoster.names(roster.enrolledFile(scheme, project))
                 .forEach((container, named) -> containers.put(named, container));
         return containers;
     }
@@ -1282,11 +1493,10 @@ public final class TransportLifecycle {
             if (containers == null) {
                 // One host snapshot, only when a task of this account needs verification.
                 containers =
-                        new TaskInventory(context)
-                                .tasks().stream()
-                                        .filter(eachTask -> project.equals(eachTask.project()))
-                                        .map(TaskInventory.Task::name)
-                                        .collect(java.util.stream.Collectors.toSet());
+                        parts.tasks().get().stream()
+                                .filter(eachTask -> project.equals(eachTask.project()))
+                                .map(TaskInventory.Task::name)
+                                .collect(java.util.stream.Collectors.toSet());
             }
             if (!containers.contains(task)) {
                 throw badMembers("task is not a recorded container of project " + project);
@@ -1356,13 +1566,13 @@ public final class TransportLifecycle {
 
     private boolean owns(String project, String container) {
         if (!container.matches(ContainerName.NAME_PATTERN)) return false;
-        final var identity = TaskRecipients.lookup(context, container, null);
+        final var identity = parts.recipients().lookup(container, null);
         if (identity instanceof TaskIdentities.Found found) {
             return project.equals(found.identity().project());
         }
         if (identity instanceof TaskIdentities.Refused refused
                 && refused.reason() == TaskIdentities.Reason.MISSING) {
-            final var owner = new TaskReservations(context).owner(container);
+            final var owner = parts.reservations().get().owner(container);
             return owner != null && project.equals(owner.project());
         }
         return false;
@@ -1376,15 +1586,15 @@ public final class TransportLifecycle {
      * @return The variables, empty when nothing is kept or the vault is locked.
      */
     public Map<String, String> secrets(String scheme, String scope) {
-        final Optional<VaultFile.Opener> opener = context.opener();
-        if (opener.isEmpty() || !context.vault().exists()) {
+        final Optional<VaultFile.Opener> opener = parts.opener().get();
+        if (opener.isEmpty() || !parts.vault().get().exists()) {
             // Locked: nothing read before may be used any longer.
-            VaultCache.drop();
+            parts.cache().drop();
             return Map.of();
         }
         final VaultEntry entry;
         try {
-            entry = VaultCache.read(context.vault(), opener.get()).get(entry(scheme, scope));
+            entry = parts.cache().read(parts.vault().get(), opener.get()).get(entry(scheme, scope));
         } catch (org.fuin.porelo.vault.VaultException ex) {
             return Map.of();
         }
@@ -1407,21 +1617,6 @@ public final class TransportLifecycle {
             // A damaged entry holds nothing usable.
         }
         return Map.of();
-    }
-
-    /** The machine's feature locks; another only in a test. */
-    private org.fuin.porelo.core.feature.FeatureLocks features =
-            org.fuin.porelo.core.feature.FeatureLocks.system();
-
-    /**
-     * Uses other feature locks than the machine's, for a test.
-     *
-     * @param locks The feature locks.
-     * @return This.
-     */
-    TransportLifecycle featuresAt(final org.fuin.porelo.core.feature.FeatureLocks locks) {
-        this.features = locks;
-        return this;
     }
 
     /**
@@ -1483,7 +1678,7 @@ public final class TransportLifecycle {
         }
         final org.fuin.porelo.core.feature.FeatureLocks.RequestOutcome outcome;
         try {
-            outcome = features.forRequest(feature);
+            outcome = parts.features().forRequest(feature);
         } catch (IOException ex) {
             throw new Refused(
                     "whether this installation's "
@@ -1621,7 +1816,7 @@ public final class TransportLifecycle {
      * only when the vault is shut, so a transport that borrows nothing runs as it always did.
      */
     private void lendable(String scheme, String verb) throws Refused {
-        if (!context.vault().exists() || context.opener().isPresent()) {
+        if (!parts.vault().get().exists() || parts.opener().get().isPresent()) {
             return;
         }
         final Path adapter = transports.find(scheme);
@@ -1704,14 +1899,15 @@ public final class TransportLifecycle {
      * locked.
      */
     private Map<String, Map<String, String>> accountRecords(String scheme) {
-        final Optional<VaultFile.Opener> opener = context.opener();
-        if (opener.isEmpty() || !context.vault().exists()) {
+        final Optional<VaultFile.Opener> opener = parts.opener().get();
+        if (opener.isEmpty() || !parts.vault().get().exists()) {
             return Map.of();
         }
         final String own = entry(scheme, "account");
         final Map<String, Map<String, String>> found = new java.util.TreeMap<>();
         try {
-            VaultCache.read(context.vault(), opener.get())
+            parts.cache()
+                    .read(parts.vault().get(), opener.get())
                     .forEach(
                             (name, held) -> {
                                 if (name.equals(own) || name.startsWith(own + "/")) {

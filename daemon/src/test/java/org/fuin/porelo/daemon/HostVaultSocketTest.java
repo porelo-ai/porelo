@@ -642,12 +642,13 @@ class HostVaultSocketTest {
                 PoreloDaemon.watches(
                         context(dir), java.time.Duration.ZERO, java.time.Duration.ZERO)) {
             final PoreloContext context = watches.context();
+            final var cache = (org.fuin.porelo.app.base.VaultCache) context.vaultEntries();
             assertThat(context.hostVault())
                     .as("startup creates one in-process owner")
                     .isInstanceOf(HostVaultOwner.class);
             context.vault().write(Map.of(), new byte[32]);
             context.hostVault().keep(new byte[32]);
-            for (Object watch : new Object[] {watches.upstream(), watches.mail()}) {
+            for (Object watch : new Object[] {watches.upstream()}) {
                 final var field = watch.getClass().getDeclaredField("context");
                 field.setAccessible(true);
                 final PoreloContext actual = (PoreloContext) field.get(watch);
@@ -658,31 +659,37 @@ class HostVaultSocketTest {
                         .as("each watch opens through the shared owner with no socket")
                         .isEmpty();
             }
-            final Class<?> cache = Class.forName("org.fuin.porelo.app.messaging.VaultCache");
-            final var hold = cache.getDeclaredMethod("hold");
-            final var stop = cache.getDeclaredMethod("stop");
-            final var read =
-                    cache.getDeclaredMethod(
-                            "read",
-                            org.fuin.porelo.vault.VaultFile.class,
-                            org.fuin.porelo.vault.VaultFile.Opener.class);
-            final var kept = cache.getDeclaredField("kept");
-            hold.setAccessible(true);
-            stop.setAccessible(true);
-            read.setAccessible(true);
+            final var partsField = watches.mail().getClass().getDeclaredField("parts");
+            partsField.setAccessible(true);
+            final var parts =
+                    (org.fuin.porelo.app.messaging.MessageWatch.Parts)
+                            partsField.get(watches.mail());
+            assertThat(parts.vaultOpen().getAsBoolean())
+                    .as("the message watch opens through the startup owner without a socket")
+                    .isTrue();
+            assertThat(parts.cache())
+                    .as("the watch receives the startup context's cache")
+                    .isSameAs(cache);
+            assertThat(parts.lifecycle().get().cache())
+                    .as("its lifecycle readers share the cache")
+                    .isSameAs(cache);
+            assertThat(parts.conversations().get().lifecycle().cache())
+                    .as("its conversation readers share the cache")
+                    .isSameAs(cache);
+            final var kept = org.fuin.porelo.app.base.VaultCache.class.getDeclaredField("kept");
             kept.setAccessible(true);
-            hold.invoke(null);
+            cache.hold();
             try {
-                read.invoke(null, context.vault(), context.requireOpener());
-                assertThat(kept.get(null))
+                cache.read(context.vault(), context.requireOpener());
+                assertThat(kept.get(cache))
                         .as("the actual daemon owner has cached entries to drop")
                         .isNotNull();
                 context.hostVault().forget();
-                assertThat(kept.get(null))
+                assertThat(kept.get(cache))
                         .as("startup wires the owner's cache invalidation callback")
                         .isNull();
             } finally {
-                stop.invoke(null);
+                cache.stop();
             }
         } catch (ReflectiveOperationException ex) {
             throw new AssertionError(ex);

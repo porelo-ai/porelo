@@ -35,7 +35,10 @@ class MessageWatchVaultTest {
                                 arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final boolean[] open = {false};
-        final MessageWatch watch = new MessageWatch(context, Duration.ofMinutes(1), () -> open[0]);
+        final MessageWatch watch =
+                MessageWatch.of(
+                        MessageWatch.Parts.of(context).withVaultOpen(() -> open[0]),
+                        Duration.ofMinutes(1));
         final AtomicInteger passes = new AtomicInteger();
 
         assertThat(watch.afterTheVault(passes::incrementAndGet)).as("nothing waited").isFalse();
@@ -62,7 +65,10 @@ class MessageWatchVaultTest {
                                 arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final boolean[] open = {true};
-        final MessageWatch watch = new MessageWatch(context, Duration.ofMinutes(1), () -> open[0]);
+        final MessageWatch watch =
+                MessageWatch.of(
+                        MessageWatch.Parts.of(context).withVaultOpen(() -> open[0]),
+                        Duration.ofMinutes(1));
 
         assertThat(watch.opened()).as("open at the first look").isTrue();
         assertThat(watch.opened()).as("still open").isFalse();
@@ -99,7 +105,10 @@ class MessageWatchVaultTest {
         java.nio.file.Files.createDirectories(outbox);
         java.nio.file.Files.writeString(outbox.resolve("m1.json"), "{}");
         final boolean[] open = {false};
-        final MessageWatch watch = new MessageWatch(context, Duration.ofMinutes(1), () -> open[0]);
+        final MessageWatch watch =
+                MessageWatch.of(
+                        MessageWatch.Parts.of(context).withVaultOpen(() -> open[0]),
+                        Duration.ofMinutes(1));
         final java.io.PrintStream before = System.err;
         final java.io.ByteArrayOutputStream log = new java.io.ByteArrayOutputStream();
         System.setErr(new java.io.PrintStream(log, true));
@@ -149,7 +158,10 @@ class MessageWatchVaultTest {
         java.nio.file.Files.createDirectories(inbound);
         java.nio.file.Files.writeString(inbound.resolve("m1.json"), "{}");
         java.nio.file.Files.writeString(inbound.resolve("m1.json.sig"), "sig");
-        final MessageWatch watch = new MessageWatch(context, Duration.ofMinutes(1), () -> false);
+        final MessageWatch watch =
+                MessageWatch.of(
+                        MessageWatch.Parts.of(context).withVaultOpen(() -> false),
+                        Duration.ofMinutes(1));
         final java.io.PrintStream before = System.err;
         final java.io.ByteArrayOutputStream log = new java.io.ByteArrayOutputStream();
         System.setErr(new java.io.PrintStream(log, true));

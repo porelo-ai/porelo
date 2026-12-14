@@ -925,9 +925,11 @@ class MachineTransportsTest {
     /** The conversations as a pass sees them, with the host's files of these tests. */
     private TransportConversations conversations(final PoreloContext context) {
         return new TransportConversations(
-                context,
-                context.paths().messaging().transportDirectory(),
-                dir.resolve("host-files"));
+                TransportConversations.Parts.of(context)
+                        .withFilesAndPrograms(
+                                dir.resolve("host-files"),
+                                TransportVerbs.programs(context.runner())),
+                context.paths().messaging().transportDirectory());
     }
 
     /** A person's words as the transport left them, with the host account it names, if any. */

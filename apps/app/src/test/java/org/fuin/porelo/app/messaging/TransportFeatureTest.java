@@ -108,8 +108,10 @@ class TransportFeatureTest {
     }
 
     private TransportLifecycle lifecycle() {
-        return new TransportLifecycle(context, context.paths().messaging().transportDirectory())
-                .featuresAt(FeatureLocks.at(features));
+        return TransportLifecycle.of(
+                TransportLifecycle.Parts.of(context)
+                        .withFeatures(FeatureLocks.at(features)::forRequest),
+                context.paths().messaging().transportDirectory());
     }
 
     private void installed(final String feature) throws IOException {

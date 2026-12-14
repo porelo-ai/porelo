@@ -14,7 +14,6 @@ import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.VaultNames;
 import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
-import org.fuin.porelo.app.messaging.VaultCache;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.model.ProjectInventory;
@@ -530,7 +529,7 @@ public final class VaultClearing {
                             Clearing.Status.NOT_REMOVED,
                             String.valueOf(ex.getMessage())));
         } finally {
-            if (!dryRun) VaultCache.drop();
+            if (!dryRun) context.vaultEntries().drop();
         }
         return forgotten;
     }
