@@ -36,7 +36,7 @@ class ScannedBodyTest {
         final ByteArrayOutputStream handed = new ByteArrayOutputStream();
 
         assertThatThrownBy(() -> copy(read, handed)).isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.MINTS);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.MINTS);
         assertThat(handed.size()).isLessThan(body.length);
     }
 
@@ -76,7 +76,7 @@ class ScannedBodyTest {
 
         assertThatThrownBy(() -> copy(read, OutputStreamSink.INSTANCE))
                 .isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.BROKEN);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.BROKEN);
     }
 
     @Test
@@ -86,7 +86,7 @@ class ScannedBodyTest {
 
         assertThatThrownBy(() -> copy(read, OutputStreamSink.INSTANCE))
                 .isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.BROKEN);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.BROKEN);
     }
 
     @Test
@@ -100,7 +100,7 @@ class ScannedBodyTest {
 
         assertThatThrownBy(() -> copy(read, OutputStreamSink.INSTANCE))
                 .isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.TOO_LARGE);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.TOO_LARGE);
     }
 
     @ParameterizedTest
@@ -115,7 +115,7 @@ class ScannedBodyTest {
 
         assertThatThrownBy(() -> copy(read, OutputStreamSink.INSTANCE))
                 .isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.UNREADABLE);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.UNREADABLE);
     }
 
     @Test
@@ -148,7 +148,7 @@ class ScannedBodyTest {
 
         assertThatThrownBy(() -> copy(read, OutputStreamSink.INSTANCE))
                 .isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.UNREADABLE);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.UNREADABLE);
     }
 
     @Test
@@ -167,7 +167,7 @@ class ScannedBodyTest {
         final ScannedBody read = body(body.toByteArray(), body.size(), "gzip");
         assertThatThrownBy(() -> copy(read, OutputStreamSink.INSTANCE))
                 .isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.MINTS);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.MINTS);
     }
 
     @ParameterizedTest
@@ -186,7 +186,7 @@ class ScannedBodyTest {
         final ByteArrayOutputStream handed = new ByteArrayOutputStream();
 
         assertThatThrownBy(() -> copy(read, handed)).isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.MINTS);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.MINTS);
         assertThat(handed.size()).isLessThan(body.length);
     }
 
@@ -209,7 +209,7 @@ class ScannedBodyTest {
         assertThatThrownBy(() -> copy(read, OutputStreamSink.INSTANCE))
                 .isInstanceOf(ScannedBody.Refused.class)
                 .hasMessageContaining("times");
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.TOO_LARGE);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.TOO_LARGE);
     }
 
     @Test
@@ -247,7 +247,7 @@ class ScannedBodyTest {
 
         assertThatThrownBy(() -> copy(read, OutputStreamSink.INSTANCE))
                 .isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.UNSUPPORTED);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.UNSUPPORTED);
     }
 
     @Test
@@ -266,7 +266,7 @@ class ScannedBodyTest {
         final ScannedBody read = body(minting.toByteArray(), minting.size(), "zstd");
         assertThatThrownBy(() -> copy(read, OutputStreamSink.INSTANCE))
                 .isInstanceOf(ScannedBody.Refused.class);
-        assertThat(read.verdict()).isEqualTo(VaultProxy.Reading.MINTS);
+        assertThat(read.verdict()).isEqualTo(ProxyResponse.Reading.MINTS);
     }
 
     @Test

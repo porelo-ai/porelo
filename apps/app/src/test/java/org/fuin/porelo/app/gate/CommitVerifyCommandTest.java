@@ -711,10 +711,10 @@ class CommitVerifyCommandTest {
             final AllowedSigner line = certifierValidAfter(each.getKey());
             final Instant from = Instant.parse(each.getValue());
 
-            assertThat(HostArrivals.inForce(line, from))
+            assertThat(SignerValidity.inForce(line, from))
                     .as("ssh-keygen holds a line valid after %s from %s", each.getKey(), from)
                     .isTrue();
-            assertThat(HostArrivals.inForce(line, from.minusSeconds(1)))
+            assertThat(SignerValidity.inForce(line, from.minusSeconds(1)))
                     .as("and not a second before %s", from)
                     .isFalse();
         }
@@ -729,7 +729,7 @@ class CommitVerifyCommandTest {
                         "20200101235962Z",
                         "19700101000000Z")) {
             assertThat(
-                            HostArrivals.inForce(
+                            SignerValidity.inForce(
                                     certifierValidAfter(refused),
                                     Instant.parse("2030-01-01T00:00:00Z")))
                     .as("ssh-keygen refuses a line valid after %s", refused)

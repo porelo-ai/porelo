@@ -1,5 +1,18 @@
 package org.fuin.porelo.app.gate;
 
+import static org.fuin.porelo.app.gate.ArrivalProcesses.keygenEnvironment;
+import static org.fuin.porelo.app.gate.ArrivalProcesses.remove;
+import static org.fuin.porelo.app.gate.ArrivalProcesses.scratchDirectory;
+import static org.fuin.porelo.app.gate.ArrivalProcesses.scratchFile;
+import static org.fuin.porelo.app.gate.ArrivalProcesses.scratchRoot;
+import static org.fuin.porelo.app.gate.ArrivalProcesses.signerLines;
+import static org.fuin.porelo.app.gate.SignerValidity.ended;
+import static org.fuin.porelo.app.gate.SignerValidity.inForce;
+import static org.fuin.porelo.app.gate.SignerValidity.line;
+import static org.fuin.porelo.app.gate.SignerValidity.option;
+import static org.fuin.porelo.app.gate.SignerValidity.recordOf;
+import static org.fuin.porelo.app.gate.SignerValidity.sameKey;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
@@ -10,7 +23,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -18,10 +30,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.UnaryOperator;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.AllowedSigner;
 import org.fuin.porelo.app.base.Revocations;
@@ -94,10 +104,6 @@ final class HostArrivals {
 
     private static final DateTimeFormatter VERIFY_TIME =
             DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZoneOffset.UTC);
-
-    /** A time in an allowed-signers option, as ssh-keygen reads one. */
-    private static final Pattern OPTION_TIME =
-            Pattern.compile("(\\d{8}|\\d{12}|\\d{14})(?i:Z|UTC)?");
 
     /** The signature header of a commit, by the object format of its repository. */
     private static final Map<String, String> SIGNATURE_HEADER =
@@ -186,6 +192,8 @@ final class HostArrivals {
 
     private final CommandRunner runner;
 
+    private final ArrivalProcesses processes;
+
     private final Path repository;
 
     private final List<AllowedSigner> persons;
@@ -226,6 +234,7 @@ final class HostArrivals {
             Clock clock,
             Path scratchRoot) {
         this.runner = runner;
+        this.processes = new ArrivalProcesses(runner, repository, environment);
         this.repository = repository;
         this.persons = List.copyOf(persons);
         this.certifiers = List.copyOf(certifiers);
@@ -307,10 +316,10 @@ final class HostArrivals {
                         clock,
                         scratchRoot);
         if (!Files.isDirectory(repository)
-                || !arrivals.git("rev-parse", "--git-dir").successful()) {
+                || !arrivals.processes.git("rev-parse", "--git-dir").successful()) {
             throw new IOException(repository + " is not a git repository");
         }
-        final CommandResult format = arrivals.git("rev-parse", "--show-object-format");
+        final CommandResult format = arrivals.processes.git("rev-parse", "--show-object-format");
         final String header = SIGNATURE_HEADER.get(format.standardOutput().strip());
         if (!format.successful() || header == null) {
             throw new IOException(
@@ -388,7 +397,7 @@ final class HostArrivals {
         // The refs are read once, and every window walks against what they held then: a ref
         // that landed between two windows - the task's own earlier push, accepted meanwhile -
         // would shift the later windows over commits of this push that are then never judged.
-        final CommandResult listed = git("for-each-ref", "--format=%(objectname)");
+        final CommandResult listed = processes.git("for-each-ref", "--format=%(objectname)");
         if (!listed.successful()) {
             return new Summary(
                     now,
@@ -434,7 +443,7 @@ final class HostArrivals {
                         revisions.append('^').append(each).append('\n');
                     revisions.append(commit).append('\n');
                     final CommandResult walked =
-                            gitWithInput(
+                            processes.gitWithInput(
                                     revisions.toString(),
                                     "rev-list",
                                     "--max-count=" + WALK_WINDOW,
@@ -494,7 +503,7 @@ final class HostArrivals {
         if (!ID.matcher(commit).matches()) {
             return refused(commit, ref, null, "git named it, but it is no commit id");
         }
-        final CommandResult read = git("cat-file", "commit", commit);
+        final CommandResult read = processes.git("cat-file", "commit", commit);
         if (!read.successful()) {
             return refused(
                     commit, ref, null, "git cannot read it: " + read.standardError().strip());
@@ -688,141 +697,9 @@ final class HostArrivals {
             return false;
         }
         final Path file = scratchFile(round.scratch(), "certifier-", String.join("", lines));
-        return keygen("-Y", "match-principals", "-I", principal, "-f", file.toString())
+        return processes
+                .keygen("-Y", "match-principals", "-I", principal, "-f", file.toString())
                 .successful();
-    }
-
-    /**
-     * Whether a certifier's line is in force at the arrival, as ssh-keygen would hold it then: a
-     * {@code cert-authority} line, not ended, valid from no later than the arrival, and for the
-     * {@code git} namespace.
-     */
-    static boolean inForce(AllowedSigner line, Instant now) {
-        if (!option(line, "cert-authority") || ended(line, now)) {
-            return false;
-        }
-        for (final String each : line.options()) {
-            final String after = valueOf(each, "valid-after");
-            if (after != null) {
-                final Instant from = optionTime(after);
-                if (from == null || from.isAfter(now)) {
-                    return false;
-                }
-            }
-            final String namespaces = valueOf(each, "namespaces");
-            if (namespaces != null && !permits(namespaces, "git")) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Whether a line's end has passed at the arrival: a card's end date stands on its line from its
-     * first day, and a time that cannot be read counts as passed.
-     */
-    private static boolean ended(AllowedSigner line, Instant now) {
-        for (final String each : line.options()) {
-            final String before = valueOf(each, "valid-before");
-            if (before != null) {
-                final Instant until = optionTime(before);
-                if (until == null || !until.isAfter(now)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * An option's value without its quotes, each {@code \"} in them a quote, or {@code null} when
-     * it is another option.
-     */
-    private static @Nullable String valueOf(String option, String name) {
-        final String text = option.strip();
-        if (!text.toLowerCase(Locale.ROOT).startsWith(name + "=")) {
-            return null;
-        }
-        final String value = text.substring(name.length() + 1);
-        return value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")
-                ? value.substring(1, value.length() - 1).replace("\\\"", "\"")
-                : value;
-    }
-
-    /**
-     * A time as an allowed-signers option gives it, {@code YYYYMMDD[HHMM[SS]][Z|UTC]} with the
-     * suffix in any case, read as UTC as ssh-keygen reads it in the environment it is run in;
-     * {@code null} when it is none. Like ssh-keygen, it takes any day up to 31 and a second up to
-     * 61, rolling what a month or minute does not hold over into the next, and refuses a time not
-     * after 1970 began.
-     */
-    private static @Nullable Instant optionTime(String value) {
-        final Matcher matcher = OPTION_TIME.matcher(value);
-        if (!matcher.matches()) {
-            return null;
-        }
-        final String digits = (matcher.group(1) + "000000").substring(0, 14);
-        final int month = field(digits, 4);
-        final int day = field(digits, 6);
-        final int hour = field(digits, 8);
-        final int minute = field(digits, 10);
-        final int second = field(digits, 12);
-        if (month < 1
-                || month > 12
-                || day < 1
-                || day > 31
-                || hour > 23
-                || minute > 59
-                || second > 61) {
-            return null;
-        }
-        final Instant time =
-                LocalDate.of(Integer.parseInt(digits.substring(0, 4)), month, 1)
-                        .atStartOfDay(ZoneOffset.UTC)
-                        .toInstant()
-                        .plusSeconds(((day - 1) * 24L + hour) * 3600 + minute * 60L + second);
-        return time.isAfter(Instant.EPOCH) ? time : null;
-    }
-
-    private static int field(String digits, int at) {
-        return Integer.parseInt(digits.substring(at, at + 2));
-    }
-
-    /**
-     * Whether a pattern list admits a name, as ssh-keygen matches a {@code namespaces} option: some
-     * pattern matches and no negated one does.
-     */
-    static boolean permits(String patterns, String name) {
-        boolean matched = false;
-        for (final String each : patterns.split(",", -1)) {
-            final boolean negated = each.startsWith("!");
-            if (glob(name, negated ? each.substring(1) : each)) {
-                if (negated) {
-                    return false;
-                }
-                matched = true;
-            }
-        }
-        return matched;
-    }
-
-    private static boolean glob(String text, String pattern) {
-        final StringBuilder regex = new StringBuilder();
-        for (final char each : pattern.toCharArray()) {
-            regex.append(
-                    each == '*' ? ".*" : each == '?' ? "." : Pattern.quote(String.valueOf(each)));
-        }
-        return Pattern.compile(regex.toString(), Pattern.DOTALL).matcher(text).matches();
-    }
-
-    /** An allowed-signers line as ssh-keygen reads it: principals in quotes, options, key. */
-    private static String line(AllowedSigner signer) {
-        return "\""
-                + signer.principal()
-                + "\""
-                + (signer.options().isEmpty() ? "" : " " + String.join(",", signer.options()))
-                + " "
-                + signer.key();
     }
 
     /** Whether the KRL revokes a key or certificate; never, without one. */
@@ -832,7 +709,7 @@ final class HostArrivals {
         }
         final Path file = scratchFile(round.scratch(), "key-", key + "\n");
         final CommandResult asked =
-                keygen("-Q", "-f", krl.toAbsolutePath().toString(), file.toString());
+                processes.keygen("-Q", "-f", krl.toAbsolutePath().toString(), file.toString());
         if (asked.exitCode() == 0) {
             return false;
         }
@@ -845,7 +722,7 @@ final class HostArrivals {
     /** The principals git verifies a signature by: those ssh-keygen finds for its key. */
     private List<String> principalsFor(Path signature, Path allowed, Round round) {
         final CommandResult found =
-                keygen(
+                processes.keygen(
                         "-Y",
                         "find-principals",
                         "-f",
@@ -890,103 +767,6 @@ final class HostArrivals {
                 .successful();
     }
 
-    private CommandResult keygen(String... arguments) {
-        final List<String> all = new ArrayList<>(List.of("ssh-keygen"));
-        all.addAll(List.of(arguments));
-        return runner.run(Command.of(all).withChosenEnvironment(keygenEnvironment(environment)));
-    }
-
-    /**
-     * Runs git on the repository: the quarantine passed on, none of the account's or the system's
-     * configuration, no replacements, no prompt.
-     */
-    private CommandResult git(String... arguments) {
-        return gitWithInput(null, arguments);
-    }
-
-    /** Runs git as {@link #git(String...)} does, writing the given text to its standard input. */
-    private CommandResult gitWithInput(@Nullable String input, String... arguments) {
-        final List<String> all =
-                new ArrayList<>(
-                        List.of(
-                                "git",
-                                "--no-replace-objects",
-                                "-c",
-                                "core.hooksPath=/dev/null",
-                                "--git-dir",
-                                repository.toAbsolutePath().toString()));
-        all.addAll(List.of(arguments));
-        final Map<String, String> chosen = new LinkedHashMap<>(base(environment));
-        chosen.put("GIT_CONFIG_NOSYSTEM", "1");
-        chosen.put("GIT_CONFIG_GLOBAL", "/dev/null");
-        chosen.put("GIT_ATTR_NOSYSTEM", "1");
-        chosen.put("GIT_NO_REPLACE_OBJECTS", "1");
-        chosen.put("GIT_TERMINAL_PROMPT", "0");
-        for (final String each : QUARANTINE) {
-            final String value = environment.apply(each);
-            if (value != null && !value.isEmpty()) {
-                chosen.put(each, value);
-            }
-        }
-        final Command command = Command.of(all).withChosenEnvironment(chosen);
-        return runner.run(input == null ? command : command.withInput(input));
-    }
-
-    private static Map<String, String> base(UnaryOperator<String> environment) {
-        final String path = environment.apply("PATH");
-        return Map.of(
-                "PATH", path == null || path.isEmpty() ? "/usr/bin:/bin" : path, "LC_ALL", "C");
-    }
-
-    /**
-     * ssh-keygen's: a time without {@code Z} is read as UTC here, on every OpenSSH; one ending in
-     * {@code Z} is refused before 9.1.
-     */
-    private static Map<String, String> keygenEnvironment(UnaryOperator<String> environment) {
-        final Map<String, String> chosen = new LinkedHashMap<>(base(environment));
-        chosen.put("TZ", "UTC");
-        return chosen;
-    }
-
-    /** {@code TMPDIR} as the hook has it, else the system's temporary directory. */
-    private static Path scratchRoot(UnaryOperator<String> environment) {
-        final String named = environment.apply("TMPDIR");
-        return named != null && named.startsWith("/")
-                ? Path.of(named)
-                : Path.of(System.getProperty("java.io.tmpdir"));
-    }
-
-    private static Path scratchDirectory(Path root) {
-        try {
-            return Files.createTempDirectory(root, "porelo-arrival-");
-        } catch (IOException ex) {
-            throw new UncheckedIOException(
-                    "no scratch directory for ssh-keygen can be made in " + root, ex);
-        }
-    }
-
-    private static Path scratchFile(Path directory, String prefix, String content) {
-        try {
-            final Path file = Files.createTempFile(directory, prefix, "");
-            Files.writeString(file, content, StandardCharsets.UTF_8);
-            return file;
-        } catch (IOException ex) {
-            throw new UncheckedIOException(
-                    "a scratch file for ssh-keygen cannot be written in " + directory, ex);
-        }
-    }
-
-    private static void remove(Path scratch) {
-        try (var files = Files.newDirectoryStream(scratch)) {
-            for (final Path file : files) {
-                Files.deleteIfExists(file);
-            }
-            Files.deleteIfExists(scratch);
-        } catch (IOException ex) {
-            throw new UncheckedIOException("the scratch directory " + scratch + " stays", ex);
-        }
-    }
-
     /** One printable line, as every text of the answer is, cut short only between characters. */
     static String text(String value) {
         final String line = RegistryText.printable(value.replaceAll("\\R", " "));
@@ -1012,57 +792,6 @@ final class HostArrivals {
     private static Verdict refused(
             String commit, String ref, @Nullable Signer signer, String reason) {
         return new Verdict(commit, ref, false, signer, text(reason));
-    }
-
-    /** The two keys are one, compared by their blobs. */
-    private static boolean sameKey(String one, String other) {
-        final String[] a = one.strip().split("\\s+");
-        final String[] b = other.strip().split("\\s+");
-        return a.length >= 2 && b.length >= 2 && a[0].equals(b[0]) && a[1].equals(b[1]);
-    }
-
-    private static boolean option(AllowedSigner signer, String name) {
-        return signer.options().stream()
-                .anyMatch(each -> each.strip().toLowerCase(Locale.ROOT).equals(name));
-    }
-
-    private static List<AllowedSigner> signerLines(
-            CommandRunner runner, Path file, UnaryOperator<String> environment, Path scratch)
-            throws IOException {
-        try {
-            return AllowedSigner.read(runner, file, keygenEnvironment(environment), scratch);
-        } catch (IOException ex) {
-            throw new IOException(file + ": " + ex.getMessage(), ex);
-        }
-    }
-
-    /**
-     * Reads one recorded certificate: the line {@code porelo-host task show} answers, a JSON record
-     * whose {@code certificate} is the certificate line, or that line alone.
-     */
-    private static SshCertificate recordOf(String line, Path file, int number) throws IOException {
-        final String certificate;
-        final String text = line.strip();
-        if (text.startsWith("{")) {
-            final Object parsed;
-            try {
-                parsed = Json.parse(text);
-            } catch (IllegalArgumentException | org.fuin.porelo.wire.JsonException ex) {
-                throw new IOException(file + ":" + number + " is not a JSON record", ex);
-            }
-            if (!(parsed instanceof Map<?, ?> record)
-                    || !(record.get("certificate") instanceof String named)) {
-                throw new IOException(file + ":" + number + " names no certificate");
-            }
-            certificate = named;
-        } else {
-            certificate = text;
-        }
-        try {
-            return SshCertificate.read(certificate);
-        } catch (CardException ex) {
-            throw new IOException(file + ":" + number + ": " + ex.getMessage(), ex);
-        }
     }
 
     /** The key type a public key blob names, or {@code null} when it names none. */

@@ -198,6 +198,7 @@ class ProcessStartScanTest {
                     Map.entry(app("gate", "GateProtectCommand"), HOOK_READ),
                     Map.entry(app("gate", "ScannerTargets"), SCANNER_READ),
                     Map.entry(app("gate", "HostArrivals"), ARRIVAL_READ),
+                    Map.entry(app("gate", "ArrivalProcesses"), ARRIVAL_READ),
                     Map.entry(app("gate", "HostPush"), HOST_PUSH),
                     Map.entry(app("vault", "CardVerifyCommand"), SIGNATURES),
                     Map.entry(app("vault", "HostIdentity"), KEY_COPY),

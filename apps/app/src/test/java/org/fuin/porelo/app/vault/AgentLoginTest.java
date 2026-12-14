@@ -173,8 +173,9 @@ class AgentLoginTest {
                     new PoreloContext(this, context(dir).paths(), this::exec)
                             .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
             context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
-            return AgentLogin.run(
+            return LoginRun.run(
                     context,
+                    context::runtime,
                     new AgentLogin.Signing(
                             "example",
                             definition(dir, "paste-code"),
@@ -446,8 +447,9 @@ class AgentLoginTest {
 
     private AgentLogin.Result signedIn(
             final PoreloContext context, final Path dir, final AgentLogin.Signing signing) {
-        return AgentLogin.run(
+        return LoginRun.run(
                 context,
+                context::runtime,
                 signing,
                 List.of("example-cli", "auth", "login"),
                 dir.toString(),
@@ -527,8 +529,9 @@ class AgentLoginTest {
         context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
 
         final AgentLogin.Result result =
-                AgentLogin.run(
+                LoginRun.run(
                         context,
+                        context::runtime,
                         signing(
                                 definition(dir, "paste-code"),
                                 org.fuin.porelo.agent.api.Credential.of("oauth", "at-made-here")),
@@ -631,8 +634,9 @@ class AgentLoginTest {
                         .id());
 
         final AgentLogin.Result result =
-                AgentLogin.run(
+                LoginRun.run(
                         context,
+                        context::runtime,
                         signing(
                                 definition(dir, "paste-code"),
                                 org.fuin.porelo.agent.api.Credential.of("oauth", "at-made-here")),
@@ -777,8 +781,9 @@ class AgentLoginTest {
                     org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
                             java.time.Duration.ofSeconds(60),
                             () ->
-                                    AgentLogin.run(
+                                    LoginRun.run(
                                             context,
+                                            context::runtime,
                                             new AgentLogin.Signing(
                                                     "example",
                                                     definition(dir, "paste-code"),
@@ -849,7 +854,7 @@ class AgentLoginTest {
                 .noneMatch(
                         line ->
                                 line.startsWith("podman cp")
-                                        && !line.contains(":" + AgentLogin.EXIT_MARKER + " "));
+                                        && !line.contains(":" + LoginRun.EXIT_MARKER + " "));
         // One key, not the same key twice: podman 5.7 misses 'ctrl-],ctrl-]' when both presses
         // arrive in one read, and the login then never ends (the ubuntu leg, 2026-11-13).
         assertThat(ran.get().get(ran.get().indexOf("--detach-keys") + 1))
@@ -966,7 +971,7 @@ class AgentLoginTest {
         java.nio.file.Files.createDirectories(copies.resolve("watch"));
         java.nio.file.Files.writeString(copies.resolve("watch/.credentials.json"), "{}");
 
-        AgentLogin.teardown(
+        LoginStore.teardown(
                         new org.fuin.porelo.runtime.Podman(runner),
                         "porelo-login-1000000000007",
                         copies)
@@ -994,7 +999,7 @@ class AgentLoginTest {
                         java.time.Instant.now().minus(java.time.Duration.ofHours(2)));
         final Path left = java.nio.file.Files.createDirectories(dir.resolve("porelo-login-11"));
         java.nio.file.Files.writeString(left.resolve("watch.json"), "{}");
-        java.nio.file.Files.createFile(left.resolve(AgentLogin.HELD));
+        java.nio.file.Files.createFile(left.resolve(LoginSweeps.HELD));
         java.nio.file.Files.setLastModifiedTime(left, old);
         final Path unrelated = java.nio.file.Files.createDirectories(dir.resolve("unrelated-1"));
         java.nio.file.Files.setLastModifiedTime(unrelated, old);
@@ -1008,13 +1013,13 @@ class AgentLoginTest {
         }
         final Path marked =
                 java.nio.file.Files.createDirectories(dir.resolve("porelo-login-watch66"));
-        java.nio.file.Files.createFile(marked.resolve(AgentLogin.HELD));
+        java.nio.file.Files.createFile(marked.resolve(LoginSweeps.HELD));
         java.nio.file.Files.setLastModifiedTime(marked, old);
         final Path live = java.nio.file.Files.createDirectories(dir.resolve("porelo-login-22"));
-        try (Held held = new Held(live.resolve(AgentLogin.HELD))) {
+        try (Held held = new Held(live.resolve(LoginSweeps.HELD))) {
             java.nio.file.Files.setLastModifiedTime(live, old);
 
-            AgentLogin.sweepLeftoverCopies(dir, new PrintWriter(out, true));
+            LoginSweeps.sweepLeftoverCopies(dir, new PrintWriter(out, true));
 
             assertThat(left).as("what a killed login left").doesNotExist();
             assertThat(live).as("what a running login uses").exists();
@@ -1169,16 +1174,16 @@ class AgentLoginTest {
 
     @Test
     void theHintFollowsTheDeclaredFlow() {
-        assertThat(String.join("\n", AgentLogin.hint(null, "box")))
+        assertThat(String.join("\n", LoginRun.hint(null, "box")))
                 .as("an undeclared flow keeps the forward it always had")
                 .contains("ssh -L <port>:localhost:<port> box");
-        assertThat(String.join("\n", AgentLogin.hint(LoginFlow.PASTE_CODE, "box")))
+        assertThat(String.join("\n", LoginRun.hint(LoginFlow.PASTE_CODE, "box")))
                 .contains("paste the returned code")
                 .doesNotContain("ssh -L");
-        assertThat(String.join("\n", AgentLogin.hint(LoginFlow.DEVICE_CODE, "box")))
+        assertThat(String.join("\n", LoginRun.hint(LoginFlow.DEVICE_CODE, "box")))
                 .contains("device code")
                 .doesNotContain("ssh -L");
-        assertThat(AgentLogin.hint(LoginFlow.LOOPBACK, "box")).isEmpty();
+        assertThat(LoginRun.hint(LoginFlow.LOOPBACK, "box")).isEmpty();
     }
 
     @Test
@@ -1203,7 +1208,7 @@ class AgentLoginTest {
                 org.fuin.porelo.runtime.Containerfile.render(
                         AgentLogin.loginProject(),
                         org.fuin.porelo.runtime.ImageLayers.none()
-                                .and(AgentLogin.browserShim(), java.util.List.of()));
+                                .and(LoginRun.browserShim(), java.util.List.of()));
 
         // All three standard names, because which one an agent reaches for is its own business.
         assertThat(rendered)
@@ -1411,10 +1416,10 @@ class AgentLoginTest {
         // runs as 'agent' in the image, so '~/.agent-a' is /home/agent/.agent-a there while the
         // node's expansion gives whoever is running Porelo. Pinned to the container's path, never
         // compared with this machine's: run as 'agent' in a task, the two are the same.
-        assertThat(AgentLogin.inContainer("~/.agent-a"))
+        assertThat(LoginRun.inContainer("~/.agent-a"))
                 .as("the container's home, whoever runs Porelo")
                 .isEqualTo("/home/agent/.agent-a");
-        assertThat(AgentLogin.inContainer("/etc/somewhere"))
+        assertThat(LoginRun.inContainer("/etc/somewhere"))
                 .as("an absolute path as it is")
                 .isEqualTo("/etc/somewhere");
     }
@@ -1440,19 +1445,19 @@ class AgentLoginTest {
         //
         // Measured against podman rather than read: with the trailing "/." the contents land in the
         // target, without it the directory does.
-        assertThat(AgentLogin.contentsOf("~/.agent-a")).isEqualTo("/home/agent/.agent-a/.");
-        assertThat(AgentLogin.contentsOf("/etc/agent")).isEqualTo("/etc/agent/.");
+        assertThat(LoginRun.contentsOf("~/.agent-a")).isEqualTo("/home/agent/.agent-a/.");
+        assertThat(LoginRun.contentsOf("/etc/agent")).isEqualTo("/etc/agent/.");
         // And the plain form is still what names the directory itself, for anything that wants it.
-        assertThat(AgentLogin.inContainer("~/.agent-a")).isEqualTo("/home/agent/.agent-a");
+        assertThat(LoginRun.inContainer("~/.agent-a")).isEqualTo("/home/agent/.agent-a");
     }
 
     @Test
     void aFinishedLoginsContainerHoldsFiveMinutesTimesTheMachinesFactor() {
-        assertThat(AgentLogin.holding(List.of("login"), org.fuin.porelo.wire.LimitFactors.DEFAULT))
+        assertThat(LoginRun.holding(List.of("login"), org.fuin.porelo.wire.LimitFactors.DEFAULT))
                 .as("at the factor 1.0")
                 .anySatisfy(argument -> assertThat(argument).contains("sleep 300 & wait"));
         assertThat(
-                        AgentLogin.holding(
+                        LoginRun.holding(
                                 List.of("login"),
                                 org.fuin.porelo.wire.LimitFactors.parse("machines=2")))
                 .as("at 2.0")

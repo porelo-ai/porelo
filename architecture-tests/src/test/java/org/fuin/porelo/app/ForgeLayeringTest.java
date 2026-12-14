@@ -47,7 +47,7 @@ class ForgeLayeringTest {
     private static final String HTTP = "java.net.http..";
 
     /** Today's size of {@link #NOT_A_FORGE}, which it may only fall below. */
-    private static final int NOT_A_FORGE_BOUND = 22;
+    private static final int NOT_A_FORGE_BOUND = 25;
 
     /**
      * The classes that use {@code java.net.http} for something other than a named forge call: a
@@ -69,6 +69,7 @@ class ForgeLayeringTest {
                                     "org.fuin.porelo.app.vault.ClientPick",
                                     "org.fuin.porelo.app.vault.CredentialSignIn",
                                     "org.fuin.porelo.app.vault.LoginRenewal",
+                                    "org.fuin.porelo.app.vault.LoginStore",
                                     "org.fuin.porelo.app.vault.RecordRenewal",
                                     "org.fuin.porelo.app.vault.ServiceRegistration",
                                     "org.fuin.porelo.app.vault.VaultAuthorizing",
@@ -80,6 +81,8 @@ class ForgeLayeringTest {
                                     "CodeGrant",
                                     "DeviceGrant",
                                     "Grants",
+                                    "ProxyRequest",
+                                    "ProxyResponse",
                                     "RepositoryProxy",
                                     "ServiceMetadata",
                                     "TokenPurchase",

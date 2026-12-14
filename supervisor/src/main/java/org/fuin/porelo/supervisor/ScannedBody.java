@@ -65,9 +65,9 @@ final class ScannedBody extends InputStream {
         private static final long serialVersionUID = 1L;
 
         /** What the body was read as. */
-        private final VaultProxy.Reading reading;
+        private final ProxyResponse.Reading reading;
 
-        Refused(final VaultProxy.Reading reading, final String message) {
+        Refused(final ProxyResponse.Reading reading, final String message) {
             super(message);
             this.reading = reading;
         }
@@ -77,7 +77,7 @@ final class ScannedBody extends InputStream {
          *
          * @return The reading.
          */
-        VaultProxy.Reading reading() {
+        ProxyResponse.Reading reading() {
             return reading;
         }
     }
@@ -128,7 +128,7 @@ final class ScannedBody extends InputStream {
      * Written on the thread that sends the body upstream, read on the one that answers the agent
      * once the sending failed: volatile, so the answer names why.
      */
-    private volatile VaultProxy.@Nullable Reading verdict;
+    private volatile ProxyResponse.@Nullable Reading verdict;
 
     /**
      * Creates the body of a request.
@@ -190,7 +190,7 @@ final class ScannedBody extends InputStream {
      *
      * @return The reading that refused it.
      */
-    VaultProxy.@Nullable Reading verdict() {
+    ProxyResponse.@Nullable Reading verdict() {
         return verdict;
     }
 
@@ -235,7 +235,8 @@ final class ScannedBody extends InputStream {
                 decode();
             } else if (coded.read() >= 0) {
                 throw refuse(
-                        VaultProxy.Reading.UNREADABLE, "the request body goes on past its coding");
+                        ProxyResponse.Reading.UNREADABLE,
+                        "the request body goes on past its coding");
             } else {
                 finish();
             }
@@ -244,7 +245,7 @@ final class ScannedBody extends InputStream {
             throw refused;
         } catch (final IOException | RuntimeException ex) {
             stopIfRefused();
-            throw refuse(VaultProxy.Reading.UNREADABLE, "the request body does not decode");
+            throw refuse(ProxyResponse.Reading.UNREADABLE, "the request body does not decode");
         }
     }
 
@@ -269,23 +270,24 @@ final class ScannedBody extends InputStream {
             final java.util.zip.Inflater used = inflater;
             if (used != null && used.getRemaining() > 0) {
                 throw refuse(
-                        VaultProxy.Reading.UNREADABLE, "the request body goes on past its coding");
+                        ProxyResponse.Reading.UNREADABLE,
+                        "the request body goes on past its coding");
             }
             return;
         }
         unpacked += got;
         if (unpacked > limit) {
             throw refuse(
-                    VaultProxy.Reading.TOO_LARGE,
+                    ProxyResponse.Reading.TOO_LARGE,
                     "the request body unpacks beyond what one request may carry");
         }
         if (unpacked >= RATIO_FROM && unpacked > RATIO * decodedFrom()) {
             throw refuse(
-                    VaultProxy.Reading.TOO_LARGE,
+                    ProxyResponse.Reading.TOO_LARGE,
                     "the request body unpacks to more than " + RATIO + " times what it carries");
         }
         if (decoded.accept(scratch, 0, got)) {
-            throw refuse(VaultProxy.Reading.MINTS, "the request body asks for a token");
+            throw refuse(ProxyResponse.Reading.MINTS, "the request body asks for a token");
         }
     }
 
@@ -304,7 +306,7 @@ final class ScannedBody extends InputStream {
             case "zstd" -> new io.airlift.compress.v3.zstd.ZstdInputStream(coded);
             default ->
                     throw refuse(
-                            VaultProxy.Reading.UNSUPPORTED,
+                            ProxyResponse.Reading.UNSUPPORTED,
                             "the request body is coded in a way the broker does not read");
         };
     }
@@ -327,7 +329,7 @@ final class ScannedBody extends InputStream {
         final boolean asWritten = written.end();
         final boolean asDecoded = coding != null && decoded.end();
         if (asWritten || asDecoded) {
-            throw refuse(VaultProxy.Reading.MINTS, "the request body asks for a token");
+            throw refuse(ProxyResponse.Reading.MINTS, "the request body asks for a token");
         }
         done = true;
     }
@@ -339,7 +341,7 @@ final class ScannedBody extends InputStream {
     private void hold(final byte[] bytes, final int offset, final int length) throws Refused {
         if (queued() + length > heldLimit) {
             throw refuse(
-                    VaultProxy.Reading.UNREADABLE,
+                    ProxyResponse.Reading.UNREADABLE,
                     "the request body's coding yields nothing for too long");
         }
         if (last + length > held.length) {
@@ -355,13 +357,13 @@ final class ScannedBody extends InputStream {
     }
 
     private void stopIfRefused() throws Refused {
-        final VaultProxy.Reading reading = verdict;
+        final ProxyResponse.Reading reading = verdict;
         if (reading != null) {
             throw new Refused(reading, "the request body was refused");
         }
     }
 
-    private Refused refuse(final VaultProxy.Reading reading, final String message) {
+    private Refused refuse(final ProxyResponse.Reading reading, final String message) {
         if (verdict == null) {
             verdict = reading;
         }
@@ -400,11 +402,11 @@ final class ScannedBody extends InputStream {
             read += got;
             if (read > limit) {
                 throw refuse(
-                        VaultProxy.Reading.TOO_LARGE,
+                        ProxyResponse.Reading.TOO_LARGE,
                         "the request body is larger than one request may carry");
             }
             if (written.accept(buffer, offset, got)) {
-                throw refuse(VaultProxy.Reading.MINTS, "the request body asks for a token");
+                throw refuse(ProxyResponse.Reading.MINTS, "the request body asks for a token");
             }
             final ZstdFrames walked = frames;
             if (walked != null) {
@@ -528,7 +530,7 @@ final class ScannedBody extends InputStream {
             if (total > limit) {
                 // Refused on the size alone: nothing of a chunk that passes the bound is read.
                 throw refuse(
-                        VaultProxy.Reading.TOO_LARGE,
+                        ProxyResponse.Reading.TOO_LARGE,
                         "the request body is larger than one request may carry");
             }
             left = length;
@@ -536,7 +538,7 @@ final class ScannedBody extends InputStream {
         }
 
         private Refused broken(final String message) {
-            return refuse(VaultProxy.Reading.BROKEN, message);
+            return refuse(ProxyResponse.Reading.BROKEN, message);
         }
     }
 }

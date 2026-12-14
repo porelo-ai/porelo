@@ -133,7 +133,7 @@ final class ZstdFrames {
                 }
                 if (window < 0 || window > windowLimit) {
                     throw new ScannedBody.Refused(
-                            VaultProxy.Reading.UNSUPPORTED,
+                            ProxyResponse.Reading.UNSUPPORTED,
                             "a zstd frame names a window past " + windowLimit + " bytes");
                 }
                 expect(State.BLOCK_HEADER, 3);
@@ -217,6 +217,6 @@ final class ZstdFrames {
     }
 
     private static ScannedBody.Refused unreadable(final String message) {
-        return new ScannedBody.Refused(VaultProxy.Reading.UNREADABLE, message);
+        return new ScannedBody.Refused(ProxyResponse.Reading.UNREADABLE, message);
     }
 }
