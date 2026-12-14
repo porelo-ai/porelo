@@ -27,6 +27,7 @@ import org.fuin.porelo.app.messaging.TalkCommand;
 import org.fuin.porelo.app.messaging.TransportDescription;
 import org.fuin.porelo.app.messaging.TransportInput;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
+import org.fuin.porelo.app.messaging.TransportSettingsCheck;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.app.organization.ProjectShowCommand;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -963,7 +964,7 @@ class TransportLentTest {
         transport(context, described(",\"lent\":[\"setup\"]"));
         refuses = true;
 
-        final TransportLifecycle.SettingsCheck said =
+        final TransportSettingsCheck.SettingsCheck said =
                 lifecycle(context).settings("chat", Map.of("homeserver", "https://chat.example/"));
 
         assertThat(said).isNotNull();

@@ -12,17 +12,14 @@ import java.util.stream.Stream;
 import org.fuin.porelo.app.base.BackgroundPass;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
-import org.fuin.porelo.app.model.ProjectNames;
 import org.fuin.porelo.app.model.TrustMark;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -49,6 +46,8 @@ import org.jspecify.annotations.Nullable;
  * pass and no other, and the next tick tries again.
  */
 public final class MessageWatch implements AutoCloseable {
+    private final MailboxWatcher mailboxWatcher;
+    private final WatchPeers watchPeers;
 
     /** Drops decrypted entries as soon as the daemon locks or clears its vault. */
     public static void dropVaultCache() {
@@ -65,43 +64,19 @@ public final class MessageWatch implements AutoCloseable {
 
     private final Duration interval;
 
-    /** How long to wait after a change, so a burst of files becomes one pass rather than ten. */
-    private static final Duration SETTLE = Duration.ofMillis(250);
-
-    /**
-     * How long closing waits for a notice pass that is moving: one pass, with room. Under the
-     * services factor, as the long-poll's hold a pass may be in is, so the two keep their ratio.
-     */
-    private static final Duration CLOSING = Duration.ofSeconds(10);
-
     private volatile boolean running = true;
-
-    private volatile @Nullable Thread noticing;
 
     // One pass at a time. The timer and the watch would otherwise walk the same mailbox at once,
     // and two passes moving the same file is a race that ends with a message in neither place.
     private final Object passing = new Object();
 
     /**
-     * Held while messages are moved, and only then: a written message, or a file a long-poll handed
-     * in, waits for no conversation step, which asks every conversation's transport and took
-     * seconds.
-     */
-    private final Object moving = new Object();
-
-    /**
-     * Whether a move waits for its turn at {@link #moving}. A move asked meanwhile is merged into
-     * it: that one starts after it was asked, so it moves what the second would have, and a second
-     * move behind it found nothing left.
+     * Whether a move waits for its turn at {@link MailboxWatcher#moving()}. A move asked meanwhile
+     * is merged into it: that one starts after it was asked, so it moves what the second would
+     * have, and a second move behind it found nothing left.
      */
     private final java.util.concurrent.atomic.AtomicBoolean waitingToMove =
             new java.util.concurrent.atomic.AtomicBoolean();
-
-    private java.nio.file.@org.jspecify.annotations.Nullable WatchService watcher;
-
-    /** The directories the kernel would not watch, and why: the timed pass alone reaches them. */
-    private final java.util.Map<Path, String> unwatched =
-            new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Constructor.
@@ -212,6 +187,8 @@ public final class MessageWatch implements AutoCloseable {
         this.vaultOpen = vaultOpen;
         this.rest = rest;
         this.replies = replies;
+        this.watchPeers = new WatchPeers(context);
+        this.mailboxWatcher = new MailboxWatcher(context, interval, this);
     }
 
     /**
@@ -338,7 +315,7 @@ public final class MessageWatch implements AutoCloseable {
             final Moving prepared = prepared(mailboxes);
             final long started = System.nanoTime();
             // One read for both steps: what the conversations step found is what the move acts on.
-            return readOnce(
+            return watchPeers.readOnce(
                     () -> {
                         // The tasks in each conversation, found once for the conversations and
                         // for what the daemon holds for them.
@@ -349,7 +326,7 @@ public final class MessageWatch implements AutoCloseable {
                         say(conversations(prepared.pass(), members, projects));
                         keepFeatures(mailboxes, members);
                         final long conversed = System.nanoTime();
-                        synchronized (moving) {
+                        synchronized (mailboxWatcher.moving()) {
                             final int moved = move(prepared, mailboxes);
                             timed(
                                     "the timed pass, its conversation step "
@@ -387,7 +364,7 @@ public final class MessageWatch implements AutoCloseable {
             said("messages  merged " + why + " into the move that waits its turn");
             return 0;
         }
-        synchronized (moving) {
+        synchronized (mailboxWatcher.moving()) {
             // Cleared before the mailboxes are looked at: what arrives after this needs a move of
             // its own.
             waitingToMove.set(false);
@@ -397,7 +374,7 @@ public final class MessageWatch implements AutoCloseable {
                 return 0;
             }
             final Moving prepared = prepared(mailboxes);
-            final int moved = readOnce(() -> actingThenMove(prepared, mailboxes));
+            final int moved = watchPeers.readOnce(() -> actingThenMove(prepared, mailboxes));
             timed(
                     why
                             + (started - asked > 50_000_000L
@@ -448,7 +425,7 @@ public final class MessageWatch implements AutoCloseable {
     }
 
     /** One line in the daemon's journal; a watch a command or a test made says nothing. */
-    private void said(final String line) {
+    void said(final String line) {
         if (interval.isZero() || interval.isNegative()) {
             return;
         }
@@ -484,7 +461,7 @@ public final class MessageWatch implements AutoCloseable {
      *     owns it.
      */
     private @org.jspecify.annotations.Nullable TaskIdentity taskOf(final String container) {
-        return TaskRecipients.identity(context, container, projectOf(container));
+        return TaskRecipients.identity(context, container, watchPeers.projectOf(container));
     }
 
     /**
@@ -498,8 +475,10 @@ public final class MessageWatch implements AutoCloseable {
         // By what the task's start recorded, as its own row says it, never by the project's source
         // now: a placement made later must not take the mark away, nor a removed one add it.
         return container -> {
-            final String project = projectOf(container);
-            return project == null || TrustMark.verified(project, read().commits().get(container))
+            final String project = watchPeers.projectOf(container);
+            return project == null
+                            || TrustMark.verified(
+                                    project, watchPeers.read().commits().get(container))
                     ? ""
                     : TrustMark.UNVERIFIED;
         };
@@ -514,9 +493,7 @@ public final class MessageWatch implements AutoCloseable {
         // before its outbox existed, so the watch on it failed then and was never tried again - and
         // its agent's answers waited for this timer, a minute. Registering a directory twice is the
         // same watch.
-        if (watcher != null) {
-            mailboxes.forEach(this::watch);
-        }
+        mailboxWatcher.watch(mailboxes);
         return new Moving(pass);
     }
 
@@ -526,7 +503,7 @@ public final class MessageWatch implements AutoCloseable {
                 new TransportConversations(context, prepared.pass().transports());
         final java.util.Map<String, String> projects = new java.util.LinkedHashMap<>();
         for (final Path mailbox : mailboxes) {
-            final String project = projectOf(mailbox.getFileName().toString());
+            final String project = watchPeers.projectOf(mailbox.getFileName().toString());
             if (project != null) {
                 projects.put(mailbox.getFileName().toString(), project);
             }
@@ -542,7 +519,7 @@ public final class MessageWatch implements AutoCloseable {
     }
 
     private int move(final Moving prepared, final List<Path> mailboxes) {
-        return readOnce(() -> moveEach(prepared, mailboxes));
+        return watchPeers.readOnce(() -> moveEach(prepared, mailboxes));
     }
 
     private int moveEach(final Moving prepared, final List<Path> mailboxes) {
@@ -552,12 +529,14 @@ public final class MessageWatch implements AutoCloseable {
                 final String container = mailbox.getFileName().toString();
                 // A mailbox whose project is gone has no peers to send to, so nothing it decides is
                 // read; its own name keeps it from reading another project's holds.
-                final Mail reachable = peersOf(container);
+                final Mail reachable = watchPeers.peersOf(container);
                 // Whom it can reach changes as its project's tasks come and go; the guide beside it
                 // does not.
                 MailboxGuide.write(
-                        new Mailbox(mailbox), reachable, self(container, projectOf(container)));
-                final MessageSigners keys = keysOf(container);
+                        new Mailbox(mailbox),
+                        reachable,
+                        watchPeers.self(container, watchPeers.projectOf(container)));
+                final MessageSigners keys = watchPeers.keysOf(container);
                 final MessagePass.Report report =
                         prepared.pass()
                                 .run(
@@ -565,7 +544,7 @@ public final class MessageWatch implements AutoCloseable {
                                         reachable,
                                         keys::own,
                                         keys,
-                                        moderationOf(container));
+                                        watchPeers.moderationOf(container));
                 woken(container, new Mailbox(mailbox), report);
                 InboxPlants.note(new Mailbox(mailbox));
                 moved++;
@@ -610,85 +589,7 @@ public final class MessageWatch implements AutoCloseable {
      * early.
      */
     public void start() {
-        if (interval.isZero() || interval.isNegative()) {
-            return;
-        }
-        // Only the daemon's conversations hold what they read of the vault; a command reads it each
-        // time.
-        VaultCache.hold();
-        // The waiting polls at once, without a pass: started by the first pass, which waits an
-        // interval on purpose, a person's first word after the daemon came up waited for it too
-        // (2026-10-04).
-        BackgroundPass.start(
-                "porelo-conversations",
-                () -> {
-                    try {
-                        Thread.sleep(SETTLE);
-                        if (running) {
-                            waiting(
-                                    context.paths().messaging().transportDirectory(),
-                                    members(mailboxes(), new java.util.LinkedHashMap<>(), null));
-                        }
-                    } catch (final InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                    } catch (final RuntimeException ex) {
-                        // The first pass starts them.
-                    }
-                });
-        BackgroundPass.start(
-                "porelo-messages",
-                () -> {
-                    final long look = context.limits().polling(VAULT_LOOK).toMillis();
-                    // Apart, so the pass that goes through does not make a look's lasting fault
-                    // new.
-                    final RoundFaults lookFaults = new RoundFaults();
-                    final RoundFaults passFaults = new RoundFaults();
-                    try {
-                        // Held from the start: the first timed pass is an interval away, and a
-                        // removal before it would take out what running tasks use.
-                        keepFeaturesNow();
-                    } catch (final RuntimeException ex) {
-                        passFaults.failed(ex);
-                    }
-                    while (running) {
-                        // The pass's wait in short steps, each looking whether the vault opened for
-                        // what waits for it.
-                        final long round = System.nanoTime() + interval.toNanos();
-                        boolean passed = false;
-                        while (running && !passed && System.nanoTime() < round) {
-                            try {
-                                Thread.sleep(
-                                        Math.min(
-                                                look,
-                                                Math.max(
-                                                        1,
-                                                        (round - System.nanoTime()) / 1_000_000)));
-                            } catch (final InterruptedException ex) {
-                                Thread.currentThread().interrupt();
-                                return;
-                            }
-                            try {
-                                if (running && opened()) {
-                                    // What waited for the vault leaves once it opens, not at the
-                                    // first pass a minute on.
-                                    moveOnce("the vault open");
-                                }
-                                passed = running && afterTheVault(this::passOnce);
-                                lookFaults.cleared();
-                            } catch (final RuntimeException ex) {
-                                lookFaults.failed(ex);
-                            }
-                        }
-                        if (running && !passed) {
-                            try {
-                                passOnce();
-                                passFaults.cleared();
-                            } catch (final RuntimeException ex) {
-                                passFaults.failed(ex);
-                            }
-                        }
-                    }
-                });
+        mailboxWatcher.start();
     }
 
     /**
@@ -703,27 +604,7 @@ public final class MessageWatch implements AutoCloseable {
      *     still has the timer, which is why this reports rather than throws.
      */
     public boolean startNotices() {
-        final Path root = context.paths().messaging().mailboxes();
-        if (root == null) {
-            return false;
-        }
-        try {
-            // Made here when it is not there yet: on a fresh account it came with the first task,
-            // after the daemon's start, and nothing was ever noticed - every message waited for the
-            // timed pass.
-            Directories.create(root);
-            watcher = root.getFileSystem().newWatchService();
-            register(root);
-            for (final Path mailbox : mailboxes()) {
-                watch(mailbox);
-            }
-        } catch (final IOException | RuntimeException ex) {
-            watcher = null;
-            notWatched(root, ex);
-            return false;
-        }
-        noticing = BackgroundPass.start("porelo-message-notices", this::notices);
-        return true;
+        return mailboxWatcher.startNotices();
     }
 
     /**
@@ -732,100 +613,8 @@ public final class MessageWatch implements AutoCloseable {
      * @return {@code true} while it does.
      */
     boolean noticing() {
-        final Thread thread = noticing;
-        return thread != null && thread.isAlive();
+        return mailboxWatcher.noticing();
     }
-
-    private void notices() {
-        final java.nio.file.WatchService service = watcher;
-        if (service == null) {
-            return;
-        }
-        final RoundFaults faults = new RoundFaults();
-        while (running) {
-            final java.nio.file.WatchKey key;
-            try {
-                key = service.take();
-            } catch (final InterruptedException | java.nio.file.ClosedWatchServiceException ex) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-            // A new mailbox brings two more directories to watch, and nothing else here would ever
-            // look at it again.
-            boolean failed = false;
-            for (final java.nio.file.WatchEvent<?> event : key.pollEvents()) {
-                try {
-                    if (key.watchable() instanceof Path directory
-                            && event.context() instanceof Path name
-                            && Files.isDirectory(directory.resolve(name))) {
-                        newMailbox.accept(directory.resolve(name));
-                    }
-                } catch (final RuntimeException ex) {
-                    failed = true;
-                    faults.failed(ex);
-                }
-            }
-            key.reset();
-            try {
-                // Let the rest of a burst arrive: an agent writing five messages should cause one
-                // pass, not five, and a file being renamed into place arrives as two events.
-                Thread.sleep(SETTLE);
-            } catch (final InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-            if (running) {
-                // Only the moving: a written message leaves now, not after every conversation was
-                // asked.
-                try {
-                    moveOnce("a notice");
-                    if (!failed) {
-                        faults.cleared();
-                    }
-                } catch (final RuntimeException ex) {
-                    faults.failed(ex);
-                }
-            }
-        }
-    }
-
-    /**
-     * What one loop says about its failing rounds: the first at once, the same fault again only
-     * after a round succeeded in between, so a fault that stays does not fill the journal.
-     */
-    private static final class RoundFaults {
-
-        private @Nullable String lastSaid;
-
-        /** Says the failure unless the previous round said the same one. */
-        void failed(final RuntimeException ex) {
-            // Class and first frame, no message: a round runs transports whose messages can hold a
-            // destination or part of a message.
-            final StackTraceElement[] frames = ex.getStackTrace();
-            final String where = frames.length == 0 ? "no frame" : frames[0].toString();
-            final String what = ex.getClass().getName() + " at " + where;
-            if (what.equals(lastSaid)) {
-                return;
-            }
-            lastSaid = what;
-            System.err.println(
-                    "porelod: "
-                            + Thread.currentThread().getName()
-                            + ": a round failed and the next one goes on: "
-                            + what);
-        }
-
-        /** A round went through: the next failure is said again. */
-        void cleared() {
-            lastSaid = null;
-        }
-    }
-
-    /**
-     * What the notice loop does for a mailbox that appeared; a test replaces it with one that
-     * fails.
-     */
-    private volatile java.util.function.Consumer<Path> newMailbox = this::watch;
 
     /**
      * Replaces what the notice loop does for a mailbox that appeared.
@@ -833,40 +622,7 @@ public final class MessageWatch implements AutoCloseable {
      * @param action Called with the new mailbox's directory.
      */
     void onNewMailbox(final java.util.function.Consumer<Path> action) {
-        newMailbox = action;
-    }
-
-    private void watch(final Path mailbox) {
-        final Mailbox box = new Mailbox(mailbox);
-        // And accepted/, where a person's release puts a held message back: it went out only at the
-        // next minute's pass (walk 10, 2026-10-04). And person/, where 'porelo talk say' writes a
-        // person's message: unwatched, it went only with whatever pass came next, up to the timed
-        // one.
-        for (final Path directory :
-                List.of(box.outboxNew(), box.inbound(), box.accepted(), box.person())) {
-            try {
-                register(directory);
-            } catch (final IOException | RuntimeException ex) {
-                // A mailbox that cannot be watched is one the timer still reaches. Refusing to
-                // watch anything because one directory is missing would be worse; saying nothing
-                // left a person wondering why its messages took a minute, as when the machine's
-                // inotify watches run out.
-                notWatched(directory, ex);
-            }
-        }
-    }
-
-    private void notWatched(final Path directory, final Exception why) {
-        final String reason = why.getMessage() == null ? why.toString() : why.getMessage();
-        unwatched.put(directory, reason);
-        said(
-                "message watch: not watching "
-                        + directory
-                        + " ("
-                        + reason
-                        + "); what lands there moves with the pass every "
-                        + interval.toSeconds()
-                        + " seconds");
+        mailboxWatcher.onNewMailbox(action);
     }
 
     /**
@@ -875,48 +631,22 @@ public final class MessageWatch implements AutoCloseable {
      * @return By directory, the reason.
      */
     java.util.Map<Path, String> unwatched() {
-        return java.util.Map.copyOf(unwatched);
-    }
-
-    private void register(final Path directory) throws IOException {
-        final java.nio.file.WatchService service = watcher;
-        if (service != null && Files.isDirectory(directory)) {
-            directory.register(service, java.nio.file.StandardWatchEventKinds.ENTRY_CREATE);
-        }
+        return mailboxWatcher.unwatched();
     }
 
     @Override
     public void close() {
         running = false;
-        final java.nio.file.WatchService service = watcher;
-        if (service != null) {
-            try {
-                service.close();
-            } catch (final IOException ex) {
-                // Closing a watch service that is already gone is not a failure worth reporting:
-                // the daemon is stopping either way.
-                watcher = null;
-            }
-        }
-        // Waited for, never interrupted: a pass that is moving a message finishes the move, and
-        // only then may the caller take the mail directories away.
-        final Thread thread = noticing;
-        if (thread != null && thread != Thread.currentThread()) {
-            try {
-                thread.join(closing().toMillis());
-            } catch (final InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        mailboxWatcher.close();
     }
 
     /**
      * Returns how long closing waits for a running pass.
      *
-     * @return {@link #CLOSING} times the services factor.
+     * @return The file watch's closing wait, including the services factor.
      */
     Duration closing() {
-        return context.limits().services(CLOSING);
+        return mailboxWatcher.closing();
     }
 
     /**
@@ -991,7 +721,7 @@ public final class MessageWatch implements AutoCloseable {
         final java.util.Set<String> named = new java.util.HashSet<>();
         for (final Path mailbox : mailboxes) {
             final String container = mailbox.getFileName().toString();
-            final String project = projectOf(container);
+            final String project = watchPeers.projectOf(container);
             if (given != null && !given.name().equals(project)) {
                 continue;
             }
@@ -1014,7 +744,8 @@ public final class MessageWatch implements AutoCloseable {
                         .filter(
                                 each ->
                                         projects.containsValue(
-                                                projectOf(each.getFileName().toString())))
+                                                watchPeers.projectOf(
+                                                        each.getFileName().toString())))
                         .forEach(taking::add);
             } catch (final java.io.IOException ex) {
                 // The ones asked for still take part.
@@ -1023,13 +754,16 @@ public final class MessageWatch implements AutoCloseable {
         for (final Path mailbox : taking) {
             final String container = mailbox.getFileName().toString();
             final Project own = given != null && named.contains(container) ? given : null;
-            final String project = projectOf(container);
+            final String project = watchPeers.projectOf(container);
             if (project == null || ReadingTasks.readsAnothersWork(context, container)) {
                 // A task that reads another task's work is in no conversation, whatever its
                 // mailbox: never enrolled, it is no member a pass acts for.
                 continue;
             }
-            final Mail peers = own != null ? withSiblings(own, container) : peersOf(container);
+            final Mail peers =
+                    own != null
+                            ? watchPeers.withSiblings(own, container)
+                            : watchPeers.peersOf(container);
             for (final String scheme : peers.conversations()) {
                 members.add(
                         new TransportConversations.Member(
@@ -1119,6 +853,15 @@ public final class MessageWatch implements AutoCloseable {
             return;
         }
         final java.util.Set<String> reachable = reachable(transports, members);
+        final java.util.Map<String, List<TransportConversations.Member>> groups =
+                waitingGroups(members, reachable);
+        waitingDirect(transports, members, reachable);
+        waitingConversations(transports, groups);
+    }
+
+    private java.util.Map<String, List<TransportConversations.Member>> waitingGroups(
+            final List<TransportConversations.Member> members,
+            final java.util.Set<String> reachable) {
         waitable.retainAll(reachable);
         waitable.addAll(reachable);
         // Every task of a conversation is handed what its poll brings, a stopped one too; the poll
@@ -1144,6 +887,14 @@ public final class MessageWatch implements AutoCloseable {
                                                                         member.container()))));
         conversing.keySet().retainAll(groups.keySet());
         conversing.putAll(groups);
+
+        return groups;
+    }
+
+    private void waitingDirect(
+            final TransportDirectory transports,
+            final List<TransportConversations.Member> members,
+            final java.util.Set<String> reachable) {
         // And each task's direct chats, in a loop of its own, so no other poll of its account runs
         // beside it.
         for (final TransportConversations.Member member : members) {
@@ -1206,6 +957,11 @@ public final class MessageWatch implements AutoCloseable {
                         }
                     });
         }
+    }
+
+    private void waitingConversations(
+            final TransportDirectory transports,
+            final java.util.Map<String, List<TransportConversations.Member>> groups) {
         groups.forEach(
                 (key, group) -> {
                     final Path adapter = transports.find(group.getFirst().scheme());
@@ -1312,101 +1068,10 @@ public final class MessageWatch implements AutoCloseable {
     private void woken(
             final String container, final Mailbox mailbox, final MessagePass.Report report) {
         final AgentWake wake = new AgentWake(context);
-        wake.announce(mailbox, container, projectOf(container));
+        wake.announce(mailbox, container, watchPeers.projectOf(container));
         // And of a file that arrived while it worked: a hand-in tells it at once only when it waits
         // at its prompt.
         wake.announceFiles(container);
-    }
-
-    /**
-     * The projects as the pass or move on this thread read them once, so each of its mailboxes does
-     * not read them again: each read asks podman for every image and every task.
-     */
-    private static final ThreadLocal<List<ProjectInventory.Summary>> READ = new ThreadLocal<>();
-
-    /** The runtime's labels as the pass or move on this thread read them once. */
-    private static final ThreadLocal<ProjectNames.Read> LABELS = new ThreadLocal<>();
-
-    /** The runtime's Porelo tasks as the pass or move on this thread read them once. */
-    private static final ThreadLocal<List<org.fuin.porelo.runtime.ContainerSummary>> TASKS =
-            new ThreadLocal<>();
-
-    /**
-     * Runs a pass or a move with the projects, the runtime's labels and its task containers read
-     * once for all of it. Read again for every mailbox and every mailbox directory, an idle pass
-     * over eight mailboxes started about 230 podman calls and took half a core. Within work that
-     * read them already, it reads nothing again.
-     *
-     * @param work The work.
-     * @return What it returns.
-     */
-    private <T> T readOnce(final java.util.function.Supplier<T> work) {
-        if (READ.get() != null) {
-            return work.get();
-        }
-        // All read before any is kept: one that fails leaves nothing on a thread that lives as
-        // long as the daemon, which would take it for a read in progress for good.
-        final List<ProjectInventory.Summary> projects = new ProjectInventory(context).projects();
-        final ProjectNames.Read labels = ProjectNames.read(context);
-        final List<org.fuin.porelo.runtime.ContainerSummary> tasks =
-                context.containers().poreloTasks();
-        final List<org.fuin.porelo.runtime.ContainerSummary> listed =
-                context.containers().taskCandidates();
-        READ.set(projects);
-        LABELS.set(labels);
-        TASKS.set(tasks);
-        try {
-            return TaskRecipients.within(listed, work);
-        } finally {
-            READ.remove();
-            LABELS.remove();
-            TASKS.remove();
-        }
-    }
-
-    /**
-     * Returns this machine's projects: as the running move read them, else read now. A move asked
-     * for them three times a mailbox, each time reading every project's file.
-     */
-    private List<ProjectInventory.Summary> projects() {
-        final List<ProjectInventory.Summary> read = READ.get();
-        return read != null ? read : new ProjectInventory(context).projects();
-    }
-
-    private @Nullable String projectOf(final String container) {
-        return ProjectNames.of(
-                container,
-                labels(),
-                projects().stream().map(ProjectInventory.Summary::name).toList());
-    }
-
-    /**
-     * How long the runtime's labels are taken as they were: a pass asks for every mailbox, and
-     * podman is slow.
-     */
-    private static final long LABELS_KEPT_MILLIS = 5000;
-
-    private volatile ProjectNames.Read labels =
-            new ProjectNames.Read(java.util.Map.of(), java.util.Map.of());
-
-    private volatile long labelsAt;
-
-    private java.util.Map<String, String> labels() {
-        return read().projects();
-    }
-
-    private ProjectNames.Read read() {
-        final ProjectNames.Read once = LABELS.get();
-        if (once != null) {
-            return once;
-        }
-        final long now = System.currentTimeMillis();
-        if (now - labelsAt
-                > context.limits().polling(Duration.ofMillis(LABELS_KEPT_MILLIS)).toMillis()) {
-            labels = ProjectNames.read(context);
-            labelsAt = now;
-        }
-        return labels;
     }
 
     /**
@@ -1417,18 +1082,7 @@ public final class MessageWatch implements AutoCloseable {
      *     every peer waits for a person, under the project's name or else the task's own.
      */
     Moderation moderationOf(final String container) {
-        final String owner = projectOf(container);
-        for (final ProjectInventory.Summary summary : projects()) {
-            if (summary.file() == null || !summary.name().equals(owner)) {
-                continue;
-            }
-            try {
-                return Moderation.of(context, GateSupport.project(Path.of(summary.file())));
-            } catch (final RuntimeException ex) {
-                break;
-            }
-        }
-        return Moderation.of(context.paths(), owner == null ? container : owner);
+        return watchPeers.moderationOf(container);
     }
 
     /**
@@ -1440,22 +1094,7 @@ public final class MessageWatch implements AutoCloseable {
      *     nobody: the certifier of a task without a project is no certifier of a named one.
      */
     public MessageSigners keysOf(final String container) {
-        final String owner = projectOf(container);
-        if (MessageSigners.NO_PROJECT.equals(owner)) {
-            return MessageSigners.of(context, container, null);
-        }
-        for (final ProjectInventory.Summary summary : projects()) {
-            if (summary.file() == null || !summary.name().equals(owner)) {
-                continue;
-            }
-            try {
-                return MessageSigners.of(
-                        context, container, GateSupport.project(Path.of(summary.file())));
-            } catch (final RuntimeException ex) {
-                break;
-            }
-        }
-        return MessageSigners.believingNobody(context, container, owner);
+        return watchPeers.keysOf(container);
     }
 
     /**
@@ -1469,49 +1108,11 @@ public final class MessageWatch implements AutoCloseable {
      */
     public MailboxGuide.Self self(final String container, final @Nullable String project)
             throws IOException {
-        final TaskIdentity identity = TaskRecipients.identity(context, container, project);
-        // At its launch a task is reserved, not yet recorded: its first card names it all the same.
-        final @Nullable String task =
-                identity != null ? identity.task() : reserved(container, project);
-        java.util.List<String> room;
-        try {
-            room =
-                    new TransportLifecycle(
-                                    context, context.paths().messaging().transportDirectory())
-                            .displayNames(project == null ? "" : project, container);
-        } catch (IOException | RuntimeException ex) {
-            // Read again on the next pass; the card must not keep the task's messages from moving.
-            room = java.util.List.of();
-        }
-        return new MailboxGuide.Self(task, room, container);
-    }
-
-    private @Nullable String reserved(final String container, final @Nullable String project)
-            throws IOException {
-        if (project == null
-                || !container.matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN)) {
-            return null;
-        }
-        final TaskReservations.Owner pending = new TaskReservations(context).unmade(container);
-        return pending != null && project.equals(pending.project()) ? pending.task() : null;
+        return watchPeers.self(container, project);
     }
 
     Mail peersOf(final String container) {
-        final String owner = projectOf(container);
-        for (final ProjectInventory.Summary summary : projects()) {
-            if (summary.file() == null || !summary.name().equals(owner)) {
-                continue;
-            }
-            try {
-                final Project project = GateSupport.project(Path.of(summary.file()));
-                return withSiblings(project, container);
-            } catch (final RuntimeException ex) {
-                return Mail.none();
-            }
-        }
-        // A mailbox whose project file is gone still receives: what a peer already sent is
-        // delivered, and only sending needs to know where anything goes.
-        return Mail.none();
+        return watchPeers.peersOf(container);
     }
 
     /**
@@ -1535,83 +1136,17 @@ public final class MessageWatch implements AutoCloseable {
      * @return The peers this task may address.
      */
     public Mail withSiblings(final Project project, final String container) {
-        final List<org.fuin.porelo.core.project.Mail.Peer> peers =
-                new ArrayList<>(project.mail().peers());
-        // The people in the project's conversation, whom nobody has to write down.
-        final org.fuin.porelo.core.project.Mail.Peer people = project.mail().people();
-        if (people != null) {
-            peers.add(people);
-        }
-        // And each of them by the name they joined with, reached in a direct chat with them
-        // (2026-10-04).
-        final java.util.Set<String> rooms = project.mail().conversations();
-        if (!rooms.isEmpty()) {
-            final List<String> named =
-                    peers.stream().map(org.fuin.porelo.core.project.Mail.Peer::name).toList();
-            Conversations.members(context, project)
-                    .forEach(
-                            (person, account) -> {
-                                if (!named.contains(person)
-                                        && !org.fuin.porelo.core.project.Mail.PEOPLE.equals(
-                                                person)) {
-                                    try {
-                                        peers.add(
-                                                new org.fuin.porelo.core.project.Mail.Peer(
-                                                        person,
-                                                        rooms.iterator().next() + ":" + account,
-                                                        org.fuin.porelo.core.project.Mail.Peer
-                                                                .EXTERNAL));
-                                    } catch (
-                                            final org.fuin.porelo.core.project.ProjectException
-                                                    ex) {
-                                        // A name no peer can carry: that person is reached in the
-                                        // room, as all of them are.
-                                    }
-                                }
-                            });
-        }
-        final List<String> written =
-                peers.stream().map(org.fuin.porelo.core.project.Mail.Peer::name).toList();
-        final List<org.fuin.porelo.runtime.ContainerSummary> listed = TASKS.get();
-        for (final org.fuin.porelo.runtime.ContainerSummary task :
-                listed != null ? listed : context.containers().poreloTasks()) {
-            final String name = task.name();
-            final TaskIdentities.Result selected = new TaskIdentities(context).read(task);
-            if (name.equals(container)
-                    || !(selected instanceof TaskIdentities.Found found)
-                    || !project.name().equals(found.identity().project())) {
-                continue;
-            }
-            final String sibling = found.identity().task();
-            if (written.contains(sibling)) {
-                continue;
-            }
-            // Through the project's conversation, on whichever transport keeps it: a person in it
-            // sees what the tasks say to each other. A project without one is standalone - its
-            // tasks do not message each other at all (decided on 2026-09-30, when the local
-            // transport was retired).
-            final java.util.Set<String> conversations = project.mail().conversations();
-            if (conversations.isEmpty()) {
-                break;
-            }
-            peers.add(
-                    new org.fuin.porelo.core.project.Mail.Peer(
-                            sibling,
-                            conversations.iterator().next() + ":",
-                            org.fuin.porelo.core.project.Mail.Peer.VOUCHED));
-        }
-        return new Mail(
-                List.copyOf(peers), project.mail().transports(), project.mail().outgoingReported());
+        return watchPeers.withSiblings(project, container);
     }
 
     /** Holds the installation's features for what runs now, outside a timed pass. */
-    private void keepFeaturesNow() {
+    void keepFeaturesNow() {
         if (features == null) {
             return;
         }
         synchronized (passing) {
             final List<Path> mailboxes = mailboxes();
-            readOnce(
+            watchPeers.readOnce(
                     () -> {
                         keepFeatures(
                                 mailboxes,
@@ -1639,7 +1174,7 @@ public final class MessageWatch implements AutoCloseable {
         }
         final java.util.Set<String> running = new java.util.HashSet<>();
         try {
-            final List<org.fuin.porelo.runtime.ContainerSummary> listed = TASKS.get();
+            final List<org.fuin.porelo.runtime.ContainerSummary> listed = watchPeers.tasks();
             (listed != null ? listed : context.containers().poreloTasks())
                     .stream()
                             .filter(org.fuin.porelo.runtime.ContainerSummary::running)
@@ -1691,7 +1226,7 @@ public final class MessageWatch implements AutoCloseable {
             if (project == null) {
                 return conversationFeatures.get(key);
             }
-            final TransportLifecycle.SettingsCheck said =
+            final TransportSettingsCheck.SettingsCheck said =
                     lifecycle.settings(
                             member.scheme(),
                             org.fuin.porelo.app.model.ProjectMembers.settings(
@@ -1712,7 +1247,7 @@ public final class MessageWatch implements AutoCloseable {
 
     /** A project of this machine by its name, or {@code null} when its file cannot be read. */
     private @Nullable Project projectNamed(final String name) {
-        for (final ProjectInventory.Summary summary : projects()) {
+        for (final ProjectInventory.Summary summary : watchPeers.projects()) {
             if (summary.file() != null && summary.name().equals(name)) {
                 return GateSupport.project(Path.of(summary.file()));
             }
@@ -1720,7 +1255,7 @@ public final class MessageWatch implements AutoCloseable {
         return null;
     }
 
-    private List<Path> mailboxes() {
+    List<Path> mailboxes() {
         final Path root = context.paths().messaging().mailboxes();
         if (!Files.isDirectory(root)) {
             return List.of();
@@ -1742,5 +1277,19 @@ public final class MessageWatch implements AutoCloseable {
         } catch (final IOException ex) {
             return List.of();
         }
+    }
+
+    MailboxWatcher mailboxWatcher() {
+        return mailboxWatcher;
+    }
+
+    boolean running() {
+        return running;
+    }
+
+    void startConversations() {
+        waiting(
+                context.paths().messaging().transportDirectory(),
+                members(mailboxes(), new java.util.LinkedHashMap<>(), null));
     }
 }

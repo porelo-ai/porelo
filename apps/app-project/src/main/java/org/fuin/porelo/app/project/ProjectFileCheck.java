@@ -7,6 +7,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
+import org.fuin.porelo.app.messaging.TransportSettingsCheck;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.ModelChoice;
 import org.fuin.porelo.core.project.Project;
@@ -139,7 +140,7 @@ public final class ProjectFileCheck {
                         (scheme, section) -> {
                             final String where = "mail.transports." + scheme + ": ";
                             try {
-                                final TransportLifecycle.SettingsCheck said =
+                                final TransportSettingsCheck.SettingsCheck said =
                                         transports.settings(scheme, settings(section));
                                 if (said != null) {
                                     said.refused().forEach(each -> refused.add(where + each));

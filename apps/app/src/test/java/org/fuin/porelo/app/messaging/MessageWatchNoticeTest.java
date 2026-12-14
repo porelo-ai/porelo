@@ -169,9 +169,9 @@ class MessageWatchNoticeTest {
         final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox("porelo-p-t"));
         mailbox.create();
         final MessageWatch watch = new MessageWatch(context, Duration.ZERO);
-        final java.lang.reflect.Field moving = MessageWatch.class.getDeclaredField("moving");
+        final java.lang.reflect.Field moving = MailboxWatcher.class.getDeclaredField("moving");
         moving.setAccessible(true);
-        final Object lock = moving.get(watch);
+        final Object lock = moving.get(watch.mailboxWatcher());
         final java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
         final java.util.concurrent.CountDownLatch release =
                 new java.util.concurrent.CountDownLatch(1);

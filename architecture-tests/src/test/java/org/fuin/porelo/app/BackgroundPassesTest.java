@@ -26,7 +26,8 @@ class BackgroundPassesTest {
     private static final List<String> PASSES =
             List.of(
                     "org.fuin.porelo.app.project.UpstreamWatch",
-                    "org.fuin.porelo.app.messaging.MessageWatch");
+                    "org.fuin.porelo.app.messaging.MessageWatch",
+                    "org.fuin.porelo.app.messaging.MailboxWatcher");
 
     /** A pass's class or a class nested in it, from the names above. */
     private static final String A_PASS =

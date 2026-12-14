@@ -905,7 +905,7 @@ public final class TaskConversations {
     Credential.@Nullable Instance personInstance(Project project)
             throws TransportLifecycle.Refused {
         final String scheme = scheme(project);
-        final TransportLifecycle.SettingsCheck said =
+        final TransportSettingsCheck.SettingsCheck said =
                 lifecycle.settings(scheme, settings(project, scheme));
         final String address = said == null ? null : said.person();
         try {
