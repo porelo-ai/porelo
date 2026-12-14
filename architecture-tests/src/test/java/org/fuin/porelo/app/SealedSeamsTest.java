@@ -48,6 +48,7 @@ class SealedSeamsTest {
                     "org.fuin.porelo.app.messaging.TransportLifecycle#enrollHeld(6)",
                     "org.fuin.porelo.app.messaging.TaskConversations#featuresAt(1)",
                     "org.fuin.porelo.app.task.TaskResumer#<init>(3)",
+                    "org.fuin.porelo.app.vault.AgentLogin#<init>(2)",
                     "org.fuin.porelo.app.model.HostForgeLending#<init>(5)",
                     "org.fuin.porelo.app.task.HostForgeAccess#<init>(5)",
                     "org.fuin.porelo.app.task.HostForgeAccess#<init>(6)");

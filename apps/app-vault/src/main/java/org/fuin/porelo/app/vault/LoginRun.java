@@ -8,7 +8,6 @@ import static org.fuin.porelo.app.vault.AgentLogin.loginProject;
 import static org.fuin.porelo.app.vault.LoginStore.exitOf;
 import static org.fuin.porelo.app.vault.LoginStore.settle;
 import static org.fuin.porelo.app.vault.LoginStore.teardown;
-import static org.fuin.porelo.app.vault.LoginStore.watchFor;
 import static org.fuin.porelo.app.vault.LoginSweeps.COPIES;
 import static org.fuin.porelo.app.vault.LoginSweeps.HELD;
 import static org.fuin.porelo.app.vault.LoginSweeps.copiesBase;
@@ -38,7 +37,20 @@ import org.jspecify.annotations.Nullable;
 /** Builds and runs a throwaway login container, watching it before its memory is removed. */
 final class LoginRun {
 
-    private LoginRun() {}
+    private final PoreloContext context;
+
+    private final AgentLogin.Parts parts;
+
+    /**
+     * Constructor with what a sign-in is made of.
+     *
+     * @param context The machine.
+     * @param parts The sign-in's parts: its runtime, acquired at the start of the container run.
+     */
+    LoginRun(final PoreloContext context, final AgentLogin.Parts parts) {
+        this.context = java.util.Objects.requireNonNull(context, "context");
+        this.parts = java.util.Objects.requireNonNull(parts, "parts");
+    }
 
     /**
      * Returns the lines that say how the sign-in reaches the person, by the flow the agent
@@ -82,8 +94,6 @@ final class LoginRun {
      * Builds the login image, runs the agent's login in a container of it, and stores what the
      * login made with the opener taken before it started.
      *
-     * @param context The machine.
-     * @param runtime The runtime, acquired at the start of the container run.
      * @param agent The agent.
      * @param command The agent's login command.
      * @param configDirectory Where the agent keeps its sign-in, as it declares it.
@@ -92,9 +102,7 @@ final class LoginRun {
      * @param out Where progress goes.
      * @return What happened.
      */
-    static Result run(
-            PoreloContext context,
-            java.util.function.Supplier<org.fuin.porelo.runtime.container.ContainerRuntime> runtime,
+    Result run(
             Signing agent,
             List<String> command,
             String configDirectory,
@@ -166,8 +174,6 @@ final class LoginRun {
                     copies.resolve(HELD),
                     () ->
                             runIn(
-                                    context,
-                                    runtime,
                                     agent,
                                     command,
                                     configDirectory,
@@ -191,10 +197,7 @@ final class LoginRun {
     static final String DETACH_KEYS = "ctrl-]";
 
     /** Runs the login container from the image, holding the login's temporary directory. */
-    private static Result runIn(
-            final PoreloContext context,
-            final java.util.function.Supplier<org.fuin.porelo.runtime.container.ContainerRuntime>
-                    runtime,
+    private Result runIn(
             final Signing agent,
             final List<String> command,
             final String configDirectory,
@@ -203,7 +206,8 @@ final class LoginRun {
             final PrintWriter out,
             final String image,
             final Path copies) {
-        final org.fuin.porelo.runtime.container.ContainerRuntime podman = runtime.get();
+        final org.fuin.porelo.runtime.container.ContainerRuntime podman = parts.runtime().get();
+        final LoginStore store = new LoginStore(context, parts);
         final String container = org.fuin.porelo.runtime.ContainerName.login();
         final Path named = containerFile(context, agent.name());
         final Path collected = copies.resolve("collected");
@@ -271,8 +275,7 @@ final class LoginRun {
                     Thread.ofVirtual()
                             .start(
                                     () ->
-                                            watchFor(
-                                                    context,
+                                            store.watchFor(
                                                     podman,
                                                     agent,
                                                     container,
@@ -345,8 +348,7 @@ final class LoginRun {
                                 + " nothing was stored");
             }
 
-            return LoginStore.collected(
-                    context,
+            return store.collected(
                     podman,
                     agent,
                     container,

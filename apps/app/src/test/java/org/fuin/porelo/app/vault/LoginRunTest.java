@@ -50,32 +50,40 @@ class LoginRunTest {
 
         final var acquired = new AtomicInteger();
         final var result =
-                LoginRun.run(
-                        context,
-                        () -> {
-                            acquired.incrementAndGet();
-                            assertThat(executed)
-                                    .as("the image build precedes runtime acquisition")
-                                    .hasSize(1);
-                            assertThat(executed.getFirst()).contains("build");
-                            try (var copies =
-                                    java.nio.file.Files.list(LoginSweeps.copiesBase(context))) {
-                                final Path held =
-                                        copies.findFirst().orElseThrow().resolve(LoginSweeps.HELD);
-                                assertThat(FileLocks.free(held))
-                                        .as("the copies lock is already held")
-                                        .isFalse();
-                            } catch (java.io.IOException ex) {
-                                throw new java.io.UncheckedIOException(ex);
-                            }
-                            return context.runtime();
-                        },
-                        new AgentLogin.Signing("example", definition, path -> Optional.empty()),
-                        List.of("echo", "marker"),
-                        "~/.example",
-                        VaultFile.Opener.passphrase("fake-passphrase".toCharArray()),
-                        null,
-                        new PrintWriter(new StringWriter()));
+                new LoginRun(
+                                context,
+                                withRuntime(
+                                        context,
+                                        () -> {
+                                            acquired.incrementAndGet();
+                                            assertThat(executed)
+                                                    .as(
+                                                            "the image build precedes runtime acquisition")
+                                                    .hasSize(1);
+                                            assertThat(executed.getFirst()).contains("build");
+                                            try (var copies =
+                                                    java.nio.file.Files.list(
+                                                            LoginSweeps.copiesBase(context))) {
+                                                final Path held =
+                                                        copies.findFirst()
+                                                                .orElseThrow()
+                                                                .resolve(LoginSweeps.HELD);
+                                                assertThat(FileLocks.free(held))
+                                                        .as("the copies lock is already held")
+                                                        .isFalse();
+                                            } catch (java.io.IOException ex) {
+                                                throw new java.io.UncheckedIOException(ex);
+                                            }
+                                            return context.runtime();
+                                        }))
+                        .run(
+                                new AgentLogin.Signing(
+                                        "example", definition, path -> Optional.empty()),
+                                List.of("echo", "marker"),
+                                "~/.example",
+                                VaultFile.Opener.passphrase("fake-passphrase".toCharArray()),
+                                null,
+                                new PrintWriter(new StringWriter()));
 
         assertThat(result.outcome())
                 .as(result.detail())
@@ -113,21 +121,36 @@ class LoginRunTest {
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
 
         final var result =
-                LoginRun.run(
-                        context,
-                        () -> {
-                            throw new AssertionError(
-                                    "the container runtime must wait for the image build");
-                        },
-                        new AgentLogin.Signing("example", definition(), path -> Optional.empty()),
-                        List.of("echo", "marker"),
-                        "~/.example",
-                        VaultFile.Opener.passphrase("fake-passphrase".toCharArray()),
-                        null,
-                        new PrintWriter(new StringWriter()));
+                new LoginRun(
+                                context,
+                                withRuntime(
+                                        context,
+                                        () -> {
+                                            throw new AssertionError(
+                                                    "the container runtime must wait for the image"
+                                                            + " build");
+                                        }))
+                        .run(
+                                new AgentLogin.Signing(
+                                        "example", definition(), path -> Optional.empty()),
+                                List.of("echo", "marker"),
+                                "~/.example",
+                                VaultFile.Opener.passphrase("fake-passphrase".toCharArray()),
+                                null,
+                                new PrintWriter(new StringWriter()));
 
         assertThat(result.outcome()).isEqualTo(AgentLogin.Outcome.FAILED);
         assertThat(result.detail()).contains("podman exited with 17");
+    }
+
+    /** The machine's own parts, but for the container runtime. */
+    private static AgentLogin.Parts withRuntime(
+            final PoreloContext context,
+            final java.util.function.Supplier<org.fuin.porelo.runtime.container.ContainerRuntime>
+                    runtime) {
+        final AgentLogin.Parts own = AgentLogin.Parts.of(context);
+        return new AgentLogin.Parts(
+                own.agents(), own.vault(), own.opening(), runtime, own.tokens());
     }
 
     private static AgentDefinition definition() {

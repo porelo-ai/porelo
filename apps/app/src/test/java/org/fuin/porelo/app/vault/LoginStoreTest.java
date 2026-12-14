@@ -72,38 +72,38 @@ class LoginStoreTest {
         final var ending = new LoginStore.Ending();
         final Path copies = Files.createDirectory(dir.resolve("copies"));
 
-        LoginStore.watchFor(
-                context,
-                context.runtime(),
-                signing(),
-                "porelo-login-1000000000001",
-                "~/.example",
-                copies,
-                found,
-                stored,
-                new AtomicBoolean(),
-                ending,
-                opener,
-                copies.resolve("exit"),
-                new AtomicReference<>());
-        assertThat(stored.get().outcome()).isEqualTo(AgentLogin.Outcome.STORED);
-        // A second store would now fail: the opener that the watch used no longer opens the vault.
-        context.vault().revoke(passphrase, slot);
-        final var result =
-                LoginStore.collected(
-                        context,
+        new LoginStore(context, AgentLogin.Parts.of(context))
+                .watchFor(
                         context.runtime(),
                         signing(),
                         "porelo-login-1000000000001",
                         "~/.example",
-                        opener,
-                        null,
-                        new PrintWriter(new StringWriter()),
                         copies,
                         found,
                         stored,
-                        0,
-                        false);
+                        new AtomicBoolean(),
+                        ending,
+                        opener,
+                        copies.resolve("exit"),
+                        new AtomicReference<>());
+        assertThat(stored.get().outcome()).isEqualTo(AgentLogin.Outcome.STORED);
+        // A second store would now fail: the opener that the watch used no longer opens the vault.
+        context.vault().revoke(passphrase, slot);
+        final var result =
+                new LoginStore(context, AgentLogin.Parts.of(context))
+                        .collected(
+                                context.runtime(),
+                                signing(),
+                                "porelo-login-1000000000001",
+                                "~/.example",
+                                opener,
+                                null,
+                                new PrintWriter(new StringWriter()),
+                                copies,
+                                found,
+                                stored,
+                                0,
+                                false);
 
         assertThat(result).isSameAs(stored.get());
         assertThat(context.vault().read(PASSPHRASE.clone()).keySet()).containsExactly("example");
@@ -124,11 +124,11 @@ class LoginStoreTest {
         context.vault().write(new LinkedHashMap<>(), PASSPHRASE.clone());
 
         final var result =
-                LoginStore.store(
-                        context,
-                        signing(),
-                        TOKEN,
-                        VaultFile.Opener.passphrase("no-longer-opens".toCharArray()));
+                new LoginStore(context, AgentLogin.Parts.of(context))
+                        .store(
+                                signing(),
+                                TOKEN,
+                                VaultFile.Opener.passphrase("no-longer-opens".toCharArray()));
 
         assertThat(result.outcome()).isEqualTo(AgentLogin.Outcome.VAULT_LOCKED);
         assertThat(result.detail())

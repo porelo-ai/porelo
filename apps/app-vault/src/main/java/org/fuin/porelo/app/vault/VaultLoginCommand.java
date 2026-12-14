@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.VaultEntryUse;
 import org.jspecify.annotations.Nullable;
+import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
@@ -78,7 +79,15 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
     /** Copies what an agent signed in with on this machine, as {@code porelo vault import} does. */
     @FunctionalInterface
     interface Importer {
-        int run(@Nullable String agent);
+
+        /**
+         * Runs the import.
+         *
+         * @param root The command line this command belongs to, which runs {@code vault import}.
+         * @param agent The agent, or {@code null} for the only one installed.
+         * @return The import's exit code.
+         */
+        int run(CommandLine root, @Nullable String agent);
     }
 
     /** Asks a person, or answers {@code null} when nobody is at a terminal to answer. */
@@ -87,22 +96,75 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
         @Nullable String ask(String question);
     }
 
-    Login login = AgentLogin::login;
+    /**
+     * What the command is made of.
+     *
+     * @param login Runs the agent's own login.
+     * @param importer Copies what the agent signed in with on this machine.
+     * @param asker Asks the person at the terminal.
+     * @param vault Whether there is a vault, and whether a passphrase opens it.
+     * @param opening What opens the vault, asking at a terminal.
+     */
+    record Parts(
+            Login login,
+            Importer importer,
+            Asker asker,
+            AgentLogin.Vault vault,
+            AgentLogin.Opening opening) {
 
-    Importer importer =
-            agent ->
-                    agent == null
-                            ? spec.root().commandLine().execute("vault", "import")
-                            : spec.root().commandLine().execute("vault", "import", agent);
+        /** Refuses a missing part. */
+        Parts {
+            java.util.Objects.requireNonNull(login, "login");
+            java.util.Objects.requireNonNull(importer, "importer");
+            java.util.Objects.requireNonNull(asker, "asker");
+            java.util.Objects.requireNonNull(vault, "vault");
+            java.util.Objects.requireNonNull(opening, "opening");
+        }
 
-    Asker asker =
-            question -> {
-                final java.io.Console console = System.console();
-                // A console object alone is no terminal: since Java 22 one exists for a pipe too.
-                return console == null || !console.isTerminal()
-                        ? null
-                        : console.readLine("%s ", question);
-            };
+        /**
+         * Returns a machine's parts: the agent's own login, {@code vault import}, the console, and
+         * the vault and its opening as a sign-in has them.
+         *
+         * @param context The machine.
+         * @return The parts.
+         */
+        static Parts of(final PoreloContext context) {
+            final AgentLogin.Parts signIn = AgentLogin.Parts.of(context);
+            return new Parts(
+                    AgentLogin::login,
+                    (root, agent) ->
+                            agent == null
+                                    ? root.execute("vault", "import")
+                                    : root.execute("vault", "import", agent),
+                    question -> {
+                        final java.io.Console console = System.console();
+                        // A console object alone is no terminal: since Java 22 one exists for a
+                        // pipe too.
+                        return console == null || !console.isTerminal()
+                                ? null
+                                : console.readLine("%s ", question);
+                    },
+                    signIn.vault(),
+                    signIn.opening());
+        }
+    }
+
+    /** The parts handed in, or {@code null} for the machine's own. */
+    private final @Nullable Parts given;
+
+    /** Constructor for picocli: the command is made of its machine's own parts. */
+    public VaultLoginCommand() {
+        this.given = null;
+    }
+
+    /**
+     * Constructor with the parts the command is made of.
+     *
+     * @param parts The login, the import, the asker, the vault and its opening.
+     */
+    VaultLoginCommand(final Parts parts) {
+        this.given = java.util.Objects.requireNonNull(parts, "parts");
+    }
 
     @Override
     public void setContext(PoreloContext context) {
@@ -114,12 +176,13 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
 
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
+        final Parts parts = given == null ? Parts.of(context) : given;
 
         try {
             if (!dryRun
-                    && context.vault().exists()
-                    && !context.vault().hasPassphrase()
-                    && context.openerAsking(true, err).isEmpty()) {
+                    && parts.vault().exists()
+                    && !parts.vault().hasPassphrase()
+                    && parts.opening().unlocking(err).isEmpty()) {
                 return 69;
             }
         } catch (final org.fuin.porelo.vault.VaultException ex) {
@@ -132,26 +195,27 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
             return fromDirectory(out, err);
         }
 
-        AgentLogin.Result result = login.run(context, agentName, dryRun, force, out);
+        AgentLogin.Result result = parts.login().run(context, agentName, dryRun, force, out);
         out.flush();
 
         if (result.outcome() == AgentLogin.Outcome.ALREADY_SIGNED_IN && !dryRun) {
             // What the refusal would tell a person to type, offered instead where somebody can
             // answer.
             final String answer =
-                    asker.ask(
-                            "'"
-                                    + (agentName == null ? "the agent" : agentName)
-                                    + "' is already signed"
-                                    + " in on this machine. (i) import what it has, which logs in nowhere; (a) log in again, which"
-                                    + " may invalidate the credential here; or (c) cancel? [I/a/c]");
+                    parts.asker()
+                            .ask(
+                                    "'"
+                                            + (agentName == null ? "the agent" : agentName)
+                                            + "' is already signed"
+                                            + " in on this machine. (i) import what it has, which logs in nowhere; (a) log in again, which"
+                                            + " may invalidate the credential here; or (c) cancel? [I/a/c]");
             if (answer != null) {
                 switch (answer.strip().toLowerCase(java.util.Locale.ROOT)) {
                     case "", "i", "import" -> {
-                        return importer.run(agentName);
+                        return parts.importer().run(spec.root().commandLine(), agentName);
                     }
                     case "a", "again" -> {
-                        result = login.run(context, agentName, false, true, out);
+                        result = parts.login().run(context, agentName, false, true, out);
                         out.flush();
                     }
                     default -> {

@@ -36,10 +36,7 @@ class VaultLoginCommandTest {
                 "project:\n  name: shop\n  security_class: guarded\n"
                         + "image:\n  from: ubuntu:24.04\ncredentials:\n  alpha: search\n");
         new ProjectRegistry(context.paths().projects().projectRegistry()).remember("shop", file);
-        final VaultLoginCommand command = new VaultLoginCommand();
-        command.setContext(context);
-        command.asker = question -> "again";
-        command.login =
+        final VaultLoginCommand.Login login =
                 (machine, agent, dryRun, force, printer) -> {
                     if (alreadySignedIn && !force) {
                         return new AgentLogin.Result(
@@ -58,6 +55,16 @@ class VaultLoginCommandTest {
                     return new AgentLogin.Result(
                             AgentLogin.Outcome.STORED, "alpha", "token", value.length(), "");
                 };
+        final VaultLoginCommand.Parts own = VaultLoginCommand.Parts.of(context);
+        final VaultLoginCommand command =
+                new VaultLoginCommand(
+                        new VaultLoginCommand.Parts(
+                                login,
+                                own.importer(),
+                                question -> "again",
+                                own.vault(),
+                                own.opening()));
+        command.setContext(context);
         final StringWriter out = new StringWriter();
         final StringWriter err = new StringWriter();
         final CommandLine line = new CommandLine(command);
@@ -79,30 +86,34 @@ class VaultLoginCommandTest {
 
     @Test
     void rendersTheSshRefusalWithoutOfferingToStoreAKey(@TempDir Path dir) {
-        final VaultLoginCommand command = new VaultLoginCommand();
-        command.setContext(
+        final PoreloContext machine =
                 new PoreloContext(
                         new FakeCommandRunner(),
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                         arguments -> {
                             throw new AssertionError("no credential command may run");
-                        }));
-        command.login =
-                (context, agent, dryRun, force, printer) ->
-                        new AgentLogin.Result(
-                                AgentLogin.Outcome.LOOPBACK_OVER_SSH,
-                                "",
-                                "",
-                                0,
-                                "'example' needs a local browser redirect");
-        command.asker =
-                question -> {
-                    throw new AssertionError("no alternative sign-in may be offered");
-                };
-        command.importer =
-                agent -> {
-                    throw new AssertionError("no credential may be imported");
-                };
+                        });
+        final VaultLoginCommand.Parts own = VaultLoginCommand.Parts.of(machine);
+        final VaultLoginCommand command =
+                new VaultLoginCommand(
+                        new VaultLoginCommand.Parts(
+                                (context, agent, dryRun, force, printer) ->
+                                        new AgentLogin.Result(
+                                                AgentLogin.Outcome.LOOPBACK_OVER_SSH,
+                                                "",
+                                                "",
+                                                0,
+                                                "'example' needs a local browser redirect"),
+                                (root, agent) -> {
+                                    throw new AssertionError("no credential may be imported");
+                                },
+                                question -> {
+                                    throw new AssertionError(
+                                            "no alternative sign-in may be offered");
+                                },
+                                own.vault(),
+                                own.opening()));
+        command.setContext(machine);
         final StringWriter out = new StringWriter();
         final StringWriter err = new StringWriter();
         final CommandLine cli = new CommandLine(command);
@@ -122,21 +133,27 @@ class VaultLoginCommandTest {
 
     @Test
     void aLoginEndedFromItsTerminalSaysSoAndEndsAsAnInterruptedCommand(@TempDir Path dir) {
-        final VaultLoginCommand command = new VaultLoginCommand();
-        command.setContext(
+        final PoreloContext machine =
                 new PoreloContext(
                         new FakeCommandRunner(),
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                         arguments -> {
                             throw new AssertionError("no credential command may run");
-                        }));
-        command.login =
-                (context, agent, dryRun, force, printer) ->
-                        new AgentLogin.Result(AgentLogin.Outcome.CANCELLED, "", "", 0, "");
-        command.asker =
-                question -> {
-                    throw new AssertionError("nothing may be offered");
-                };
+                        });
+        final VaultLoginCommand.Parts own = VaultLoginCommand.Parts.of(machine);
+        final VaultLoginCommand command =
+                new VaultLoginCommand(
+                        new VaultLoginCommand.Parts(
+                                (context, agent, dryRun, force, printer) ->
+                                        new AgentLogin.Result(
+                                                AgentLogin.Outcome.CANCELLED, "", "", 0, ""),
+                                own.importer(),
+                                question -> {
+                                    throw new AssertionError("nothing may be offered");
+                                },
+                                own.vault(),
+                                own.opening()));
+        command.setContext(machine);
         final StringWriter out = new StringWriter();
         final StringWriter err = new StringWriter();
         final CommandLine cli = new CommandLine(command);

@@ -12,7 +12,6 @@ import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.agent.api.Credential;
-import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.SelectedProvider;
 import org.fuin.porelo.app.model.CredentialLifetime;
@@ -27,18 +26,19 @@ import org.jspecify.annotations.Nullable;
 /** Collects a login's credential in memory and stores it with the opener taken before the login. */
 final class LoginStore {
 
-    private LoginStore() {}
+    private final PoreloContext context;
+
+    private final AgentLogin.Parts parts;
 
     /**
-     * The client a sign-in's token endpoint is asked with, trusting what the account trusts, as the
-     * broker's renewals do.
+     * Constructor with what a sign-in is made of.
+     *
+     * @param context The machine.
+     * @param parts The sign-in's parts.
      */
-    private static java.net.http.HttpClient tokenHttp(final PoreloContext context) {
-        return org.fuin.porelo.core.net.TrustedCertificates.builder(
-                        org.fuin.porelo.core.net.TrustedCertificates.file(context.paths().xdg()))
-                .connectTimeout(context.limits().services(java.time.Duration.ofSeconds(30)))
-                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                .build();
+    LoginStore(final PoreloContext context, final AgentLogin.Parts parts) {
+        this.context = java.util.Objects.requireNonNull(context, "context");
+        this.parts = java.util.Objects.requireNonNull(parts, "parts");
     }
 
     /**
@@ -90,7 +90,7 @@ final class LoginStore {
      * @param tokenUrl A stand-in's token endpoint replacing the agent's, or {@code null}.
      * @param kept The attributes the provider sends beside the token.
      * @param directory Where it was read, for the refusal.
-     * @param http How the token endpoint is asked, where a client secret is to be picked.
+     * @param tokens How the token endpoint is asked, where a client secret is to be picked.
      * @return What happened.
      */
     static Result keepFrom(
@@ -101,7 +101,7 @@ final class LoginStore {
             final @Nullable String tokenUrl,
             final java.util.Set<String> kept,
             final Path directory,
-            final java.net.http.HttpClient http) {
+            final AgentLogin.TokenAsking tokens) {
         return keepFrom(
                 context,
                 way,
@@ -110,13 +110,13 @@ final class LoginStore {
                 tokenUrl,
                 kept,
                 directory,
-                http,
+                tokens,
                 org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     /**
      * Keeps a sign-in as {@link #keepFrom(PoreloContext, org.fuin.porelo.vault.VaultFile.Opener,
-     * String, java.util.Optional, String, java.util.Set, Path, java.net.http.HttpClient)} does,
+     * String, java.util.Optional, String, java.util.Set, Path, AgentLogin.TokenAsking)} does,
      * picking its client within the time limits the account's factors make.
      *
      * @param context The machine.
@@ -126,7 +126,7 @@ final class LoginStore {
      * @param tokenUrl A stand-in's token endpoint replacing the agent's, or {@code null}.
      * @param kept The attributes the provider sends beside the token.
      * @param directory Where it was read, for the refusal.
-     * @param http How the token endpoint is asked.
+     * @param tokens How the token endpoint is asked.
      * @param limits The factors.
      * @return What happened.
      */
@@ -138,7 +138,7 @@ final class LoginStore {
             final @Nullable String tokenUrl,
             final java.util.Set<String> kept,
             final Path directory,
-            final java.net.http.HttpClient http,
+            final AgentLogin.TokenAsking tokens,
             final org.fuin.porelo.wire.LimitFactors limits) {
         if (found.isEmpty()) {
             return failed(
@@ -163,13 +163,13 @@ final class LoginStore {
         }
         final Credential value;
         try {
-            value = ClientPick.pick(pointed, http, java.time.Clock.systemUTC(), limits);
+            value = tokens.pick(pointed, java.time.Clock.systemUTC(), limits);
         } catch (final ClientPick.NoPair ex) {
             return failed(Outcome.FAILED, ex.getMessage() + " - nothing was kept");
         }
         final Credential renewed;
         try {
-            renewed = renewedIfEnded(context, key, value, http, limits);
+            renewed = renewedIfEnded(context, key, value, tokens, limits);
         } catch (final TokenPurchase.Ended ex) {
             return failed(
                     Outcome.FAILED,
@@ -214,7 +214,7 @@ final class LoginStore {
             final PoreloContext context,
             final String key,
             final Credential value,
-            final java.net.http.HttpClient http,
+            final AgentLogin.TokenAsking tokens,
             final org.fuin.porelo.wire.LimitFactors limits)
             throws TokenPurchase.Refused {
         final java.time.Clock clock = java.time.Clock.systemUTC();
@@ -235,14 +235,13 @@ final class LoginStore {
         }
         final String[] rotated = {refresh};
         final TokenPurchase purchase =
-                new TokenPurchase(
+                tokens.purchase(
                                 new TokenPurchase.Refresh(
                                         url,
                                         client,
                                         value.attributes().get(Credential.CLIENT_SECRET),
                                         refresh,
                                         next -> rotated[0] = next),
-                                http,
                                 clock)
                         .limitedBy(limits);
         final String token = purchase.current();
@@ -259,19 +258,17 @@ final class LoginStore {
      * Reads an agent's sign-in from a directory through its own extractor and keeps it, without a
      * sign-in and without a person.
      *
-     * @param context The machine.
      * @param agentName Which agent, or {@code null} for the only one installed.
      * @param directory Where the sign-in's files are.
      * @param tokenUrl A stand-in's token endpoint replacing the agent's, or {@code null}.
      * @return What happened.
      */
-    static Result fromDirectory(
-            final PoreloContext context,
+    Result fromDirectory(
             final @Nullable String agentName,
             final Path directory,
             final @Nullable String tokenUrl) {
-        try (var agents = context.agents()) {
-            final java.util.Optional<InstalledAgent> found =
+        try (AgentLogin.Agents agents = parts.agents().get()) {
+            final java.util.Optional<Signing> found =
                     agentName != null
                             ? agents.find(agentName)
                             : agents.names().size() == 1
@@ -282,11 +279,12 @@ final class LoginStore {
                         Outcome.NO_SUCH_AGENT,
                         "no such agent; installed: " + String.join(", ", agents.names()));
             }
-            final InstalledAgent agent = found.get();
+            final Signing agent = found.get();
             final SelectedProvider selection =
                     SelectedProvider.choose(context.providers(), agent.definition(), null);
             final String key = selection == null ? agent.name() : selection.name();
-            final java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> way = context.opener();
+            final java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> way =
+                    parts.opening().opener();
             if (way.isEmpty()) {
                 return failed(
                         Outcome.VAULT_LOCKED,
@@ -297,11 +295,11 @@ final class LoginStore {
                     context,
                     way.get(),
                     key,
-                    agent.extractCredential(directory),
+                    agent.extractor().apply(directory),
                     tokenUrl,
                     LoginCredentials.kept(selection),
                     directory,
-                    tokenHttp(context),
+                    parts.tokens().get(),
                     context.limits());
         } catch (RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
@@ -377,18 +375,13 @@ final class LoginStore {
      * token, and the ordinary path after the run - and two of these would be two chances to store
      * it under different names.
      *
-     * @param context The machine.
      * @param agent Whose credential it is.
      * @param value What was found.
      * @param way How the vault opens.
      * @return {@link Outcome#STORED}, or {@link Outcome#NO_PROVIDER} or {@link
      *     Outcome#VAULT_LOCKED} with nothing stored.
      */
-    static Result store(
-            PoreloContext context,
-            Signing agent,
-            Credential value,
-            org.fuin.porelo.vault.VaultFile.Opener way) {
+    Result store(Signing agent, Credential value, org.fuin.porelo.vault.VaultFile.Opener way) {
         // Under the provider the sign-in is for: an agent that signs in to several stored a
         // sign-in for one under its default, where a task reaching the other never found it.
         final SelectedProvider.Choice chosen =
@@ -414,7 +407,7 @@ final class LoginStore {
         } catch (final org.fuin.porelo.vault.VaultException ex) {
             // It opened the vault before the login ran; a kept share asked again after 'vault
             // lock' no longer does. Said as what it is, not as a login that failed.
-            if (!lockedMeanwhile(context, way)) {
+            if (!lockedMeanwhile(parts.vault(), way)) {
                 throw ex;
             }
             return failed(
@@ -445,7 +438,6 @@ final class LoginStore {
      * <p>It stores with the opener taken before the login started: the terminal belongs to the
      * agent, so nothing could be asked here, and a vault locked meanwhile still takes it.
      *
-     * @param context The machine.
      * @param podman Runs the copy.
      * @param agent Whose credential this is.
      * @param container The login container.
@@ -457,8 +449,7 @@ final class LoginStore {
      * @param ending Refuses what is found once the person detached.
      * @param opener What opens the vault.
      */
-    static void watchFor(
-            PoreloContext context,
+    void watchFor(
             org.fuin.porelo.runtime.container.ContainerRuntime podman,
             Signing agent,
             String container,
@@ -512,7 +503,7 @@ final class LoginStore {
                             }
                             // Stored here, so that nothing after this moment can lose it; a
                             // refusal is said by the ordinary path after the run.
-                            stored.set(store(context, agent, credential.get(), opener));
+                            stored.set(store(agent, credential.get(), opener));
                             // And then the login is over, said once, by Porelo. Left running, the
                             // agent carried on into its own "Press Enter to continue" while Porelo
                             // said the person could leave it however they liked: two voices for
@@ -589,8 +580,7 @@ final class LoginStore {
     }
 
     /** Collects after the watch has settled and cancellation has been judged, then stores once. */
-    static Result collected(
-            final PoreloContext context,
+    Result collected(
             final org.fuin.porelo.runtime.container.ContainerRuntime podman,
             final Signing agent,
             final String container,
@@ -681,14 +671,12 @@ final class LoginStore {
         final Credential value;
         try {
             value =
-                    ClientPick.pick(
-                            credential.get(),
-                            tokenHttp(context),
-                            java.time.Clock.systemUTC(),
-                            context.limits());
+                    parts.tokens()
+                            .get()
+                            .pick(credential.get(), java.time.Clock.systemUTC(), context.limits());
         } catch (final ClientPick.NoPair ex) {
             return failed(Outcome.FAILED, "logged in, but " + ex.getMessage());
         }
-        return store(context, agent, value, opener);
+        return store(agent, value, opener);
     }
 }

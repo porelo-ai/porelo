@@ -173,29 +173,29 @@ class AgentLoginTest {
                     new PoreloContext(this, context(dir).paths(), this::exec)
                             .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
             context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
-            return LoginRun.run(
-                    context,
-                    context::runtime,
-                    new AgentLogin.Signing(
-                            "example",
-                            definition(dir, "paste-code"),
-                            directory -> {
-                                try {
-                                    final Path token = directory.resolve("token");
-                                    return Files.exists(token)
-                                            ? java.util.Optional.of(
-                                                    org.fuin.porelo.agent.api.Credential.of(
-                                                            "oauth", Files.readString(token)))
-                                            : java.util.Optional.empty();
-                                } catch (java.io.IOException ex) {
-                                    throw new java.io.UncheckedIOException(ex);
-                                }
-                            }),
-                    List.of("example-cli", "auth", "login"),
-                    dir.toString(),
-                    org.fuin.porelo.vault.VaultFile.Opener.passphrase(PASSPHRASE.clone()),
-                    null,
-                    new PrintWriter(out, true));
+            return new LoginRun(context, AgentLogin.Parts.of(context))
+                    .run(
+                            new AgentLogin.Signing(
+                                    "example",
+                                    definition(dir, "paste-code"),
+                                    directory -> {
+                                        try {
+                                            final Path token = directory.resolve("token");
+                                            return Files.exists(token)
+                                                    ? java.util.Optional.of(
+                                                            org.fuin.porelo.agent.api.Credential.of(
+                                                                    "oauth",
+                                                                    Files.readString(token)))
+                                                    : java.util.Optional.empty();
+                                        } catch (java.io.IOException ex) {
+                                            throw new java.io.UncheckedIOException(ex);
+                                        }
+                                    }),
+                            List.of("example-cli", "auth", "login"),
+                            dir.toString(),
+                            org.fuin.porelo.vault.VaultFile.Opener.passphrase(PASSPHRASE.clone()),
+                            null,
+                            new PrintWriter(out, true));
         }
     }
 
@@ -284,18 +284,18 @@ class AgentLoginTest {
         runner.answering("ps", "porelo-login-1788886971400\nporelo-uc-shell-1\n");
 
         // Swept by a login that passed its refusals, before anything is built.
-        AgentLogin.login(
-                context(dir),
-                definition(dir, "paste-code"),
-                false,
-                false,
-                false,
-                new PrintWriter(out, true),
-                directory -> false,
-                AgentLoginTest::anOpener,
-                (command, directory, opener) ->
-                        new AgentLogin.Result(
-                                AgentLogin.Outcome.NOTHING_TO_COLLECT, "", "", 0, ""));
+        AgentLogin.of(context(dir))
+                .login(
+                        definition(dir, "paste-code"),
+                        false,
+                        false,
+                        false,
+                        new PrintWriter(out, true),
+                        directory -> false,
+                        AgentLoginTest::anOpener,
+                        (command, directory, opener) ->
+                                new AgentLogin.Result(
+                                        AgentLogin.Outcome.NOTHING_TO_COLLECT, "", "", 0, ""));
 
         assertThat(runner.lines())
                 .anyMatch(
@@ -365,18 +365,18 @@ class AgentLoginTest {
                         + "porelo-login-1000000000004\tgone\n");
 
         try (Held worker = new Held(AgentLogin.lockFile(context, "worker"))) {
-            AgentLogin.login(
-                    context,
-                    definition(dir, "paste-code"),
-                    false,
-                    false,
-                    false,
-                    new PrintWriter(out, true),
-                    directory -> false,
-                    AgentLoginTest::anOpener,
-                    (command, directory, opener) ->
-                            new AgentLogin.Result(
-                                    AgentLogin.Outcome.NOTHING_TO_COLLECT, "", "", 0, ""));
+            AgentLogin.of(context)
+                    .login(
+                            definition(dir, "paste-code"),
+                            false,
+                            false,
+                            false,
+                            new PrintWriter(out, true),
+                            directory -> false,
+                            AgentLoginTest::anOpener,
+                            (command, directory, opener) ->
+                                    new AgentLogin.Result(
+                                            AgentLogin.Outcome.NOTHING_TO_COLLECT, "", "", 0, ""));
         }
 
         assertThat(runner.lines())
@@ -411,18 +411,19 @@ class AgentLoginTest {
         final AgentLogin.Result result;
         try (Held first = new Held(AgentLogin.lockFile(context, "example"))) {
             result =
-                    AgentLogin.login(
-                            context,
-                            definition(dir, "paste-code"),
-                            false,
-                            false,
-                            false,
-                            new PrintWriter(out, true),
-                            directory -> false,
-                            AgentLoginTest::anOpener,
-                            (command, directory, opener) -> {
-                                throw new AssertionError("a second sign-in must not launch");
-                            });
+                    AgentLogin.of(context)
+                            .login(
+                                    definition(dir, "paste-code"),
+                                    false,
+                                    false,
+                                    false,
+                                    new PrintWriter(out, true),
+                                    directory -> false,
+                                    AgentLoginTest::anOpener,
+                                    (command, directory, opener) -> {
+                                        throw new AssertionError(
+                                                "a second sign-in must not launch");
+                                    });
             assertThat(AgentLogin.running(context, "example"))
                     .as("the running sign-in is found by its lock")
                     .isPresent();
@@ -447,15 +448,14 @@ class AgentLoginTest {
 
     private AgentLogin.Result signedIn(
             final PoreloContext context, final Path dir, final AgentLogin.Signing signing) {
-        return LoginRun.run(
-                context,
-                context::runtime,
-                signing,
-                List.of("example-cli", "auth", "login"),
-                dir.toString(),
-                org.fuin.porelo.vault.VaultFile.Opener.passphrase(PASSPHRASE.clone()),
-                null,
-                new PrintWriter(out, true));
+        return new LoginRun(context, AgentLogin.Parts.of(context))
+                .run(
+                        signing,
+                        List.of("example-cli", "auth", "login"),
+                        dir.toString(),
+                        org.fuin.porelo.vault.VaultFile.Opener.passphrase(PASSPHRASE.clone()),
+                        null,
+                        new PrintWriter(out, true));
     }
 
     @Test
@@ -529,18 +529,18 @@ class AgentLoginTest {
         context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
 
         final AgentLogin.Result result =
-                LoginRun.run(
-                        context,
-                        context::runtime,
-                        signing(
-                                definition(dir, "paste-code"),
-                                org.fuin.porelo.agent.api.Credential.of("oauth", "at-made-here")),
-                        List.of("example-cli", "auth", "login"),
-                        dir.toString(),
-                        org.fuin.porelo.vault.VaultFile.Opener.passphrase(
-                                "no longer opens".toCharArray()),
-                        null,
-                        new PrintWriter(out, true));
+                new LoginRun(context, AgentLogin.Parts.of(context))
+                        .run(
+                                signing(
+                                        definition(dir, "paste-code"),
+                                        org.fuin.porelo.agent.api.Credential.of(
+                                                "oauth", "at-made-here")),
+                                List.of("example-cli", "auth", "login"),
+                                dir.toString(),
+                                org.fuin.porelo.vault.VaultFile.Opener.passphrase(
+                                        "no longer opens".toCharArray()),
+                                null,
+                                new PrintWriter(out, true));
 
         assertThat(result.outcome())
                 .as("said as the vault locked: " + result.detail())
@@ -634,17 +634,17 @@ class AgentLoginTest {
                         .id());
 
         final AgentLogin.Result result =
-                LoginRun.run(
-                        context,
-                        context::runtime,
-                        signing(
-                                definition(dir, "paste-code"),
-                                org.fuin.porelo.agent.api.Credential.of("oauth", "at-made-here")),
-                        List.of("example-cli", "auth", "login"),
-                        dir.toString(),
-                        org.fuin.porelo.vault.VaultFile.Opener.share(share.clone()),
-                        null,
-                        new PrintWriter(out, true));
+                new LoginRun(context, AgentLogin.Parts.of(context))
+                        .run(
+                                signing(
+                                        definition(dir, "paste-code"),
+                                        org.fuin.porelo.agent.api.Credential.of(
+                                                "oauth", "at-made-here")),
+                                List.of("example-cli", "auth", "login"),
+                                dir.toString(),
+                                org.fuin.porelo.vault.VaultFile.Opener.share(share.clone()),
+                                null,
+                                new PrintWriter(out, true));
 
         assertThat(result.outcome())
                 .as("stored once is stored: " + result.detail())
@@ -781,20 +781,21 @@ class AgentLoginTest {
                     org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
                             java.time.Duration.ofSeconds(60),
                             () ->
-                                    LoginRun.run(
-                                            context,
-                                            context::runtime,
-                                            new AgentLogin.Signing(
-                                                    "example",
-                                                    definition(dir, "paste-code"),
-                                                    directory -> java.util.Optional.empty()),
-                                            List.of("example-cli", "auth", "login"),
-                                            dir.toString(),
-                                            org.fuin.porelo.vault.VaultFile.Opener.passphrase(
-                                                    PASSPHRASE.clone()),
-                                            new AgentLogin.Detached(
-                                                    started::set, java.time.Duration.ofMillis(300)),
-                                            new PrintWriter(out, true)));
+                                    new LoginRun(context, AgentLogin.Parts.of(context))
+                                            .run(
+                                                    new AgentLogin.Signing(
+                                                            "example",
+                                                            definition(dir, "paste-code"),
+                                                            directory ->
+                                                                    java.util.Optional.empty()),
+                                                    List.of("example-cli", "auth", "login"),
+                                                    dir.toString(),
+                                                    org.fuin.porelo.vault.VaultFile.Opener
+                                                            .passphrase(PASSPHRASE.clone()),
+                                                    new AgentLogin.Detached(
+                                                            started::set,
+                                                            java.time.Duration.ofMillis(300)),
+                                                    new PrintWriter(out, true)));
 
             assertThat(result.outcome())
                     .as("it ends, storing nothing")
@@ -1045,20 +1046,20 @@ class AgentLoginTest {
         final java.util.concurrent.atomic.AtomicReference<java.util.Optional<String>> seen =
                 new java.util.concurrent.atomic.AtomicReference<>();
 
-        AgentLogin.login(
-                context,
-                definition(dir, "paste-code"),
-                false,
-                false,
-                false,
-                new PrintWriter(out, true),
-                directory -> false,
-                AgentLoginTest::anOpener,
-                (command, directory, opener) -> {
-                    seen.set(AgentLogin.running(context, "example"));
-                    return new AgentLogin.Result(
-                            AgentLogin.Outcome.NOTHING_TO_COLLECT, "", "", 0, "");
-                });
+        AgentLogin.of(context)
+                .login(
+                        definition(dir, "paste-code"),
+                        false,
+                        false,
+                        false,
+                        new PrintWriter(out, true),
+                        directory -> false,
+                        AgentLoginTest::anOpener,
+                        (command, directory, opener) -> {
+                            seen.set(AgentLogin.running(context, "example"));
+                            return new AgentLogin.Result(
+                                    AgentLogin.Outcome.NOTHING_TO_COLLECT, "", "", 0, "");
+                        });
 
         assertThat(seen.get()).as("this sign-in runs, with no container yet").contains("");
     }
@@ -1068,18 +1069,19 @@ class AgentLoginTest {
 
         // The person signed in at the browser, and only then was there nowhere to store it.
         final AgentLogin.Result result =
-                AgentLogin.login(
-                        context(dir),
-                        definition(dir, "paste-code"),
-                        false,
-                        false,
-                        false,
-                        new PrintWriter(out, true),
-                        directory -> false,
-                        AgentLoginTest::anOpener,
-                        (command, directory, opener) -> {
-                            throw new AssertionError("nothing may run without a vault to store in");
-                        });
+                AgentLogin.of(context(dir))
+                        .login(
+                                definition(dir, "paste-code"),
+                                false,
+                                false,
+                                false,
+                                new PrintWriter(out, true),
+                                directory -> false,
+                                AgentLoginTest::anOpener,
+                                (command, directory, opener) -> {
+                                    throw new AssertionError(
+                                            "nothing may run without a vault to store in");
+                                });
 
         assertThat(result.outcome())
                 .as("refused before")
@@ -1092,21 +1094,22 @@ class AgentLoginTest {
         context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
 
         final AgentLogin.Result result =
-                AgentLogin.login(
-                        context,
-                        definition(dir, "paste-code"),
-                        false,
-                        false,
-                        false,
-                        new PrintWriter(out, true),
-                        directory -> false,
-                        () ->
-                                java.util.Optional.of(
-                                        org.fuin.porelo.vault.VaultFile.Opener.passphrase(
-                                                "a stale one".toCharArray())),
-                        (command, directory, opener) -> {
-                            throw new AssertionError("nothing may run that could not be stored");
-                        });
+                AgentLogin.of(context)
+                        .login(
+                                definition(dir, "paste-code"),
+                                false,
+                                false,
+                                false,
+                                new PrintWriter(out, true),
+                                directory -> false,
+                                () ->
+                                        java.util.Optional.of(
+                                                org.fuin.porelo.vault.VaultFile.Opener.passphrase(
+                                                        "a stale one".toCharArray())),
+                                (command, directory, opener) -> {
+                                    throw new AssertionError(
+                                            "nothing may run that could not be stored");
+                                });
 
         assertThat(result.outcome())
                 .as("refused before")
@@ -1151,8 +1154,8 @@ class AgentLoginTest {
         assertThat(definition.loginArguments()).isNull();
         assertThat(AgentLogin.signsInHere(context(dir), definition)).isFalse();
         assertThat(
-                        AgentLogin.login(
-                                        context(dir),
+                        AgentLogin.of(context(dir))
+                                .login(
                                         definition,
                                         false,
                                         false,
@@ -1266,22 +1269,22 @@ class AgentLoginTest {
         remote.vault().write(Map.of(), "test-passphrase".toCharArray());
 
         final AgentLogin.Result result =
-                AgentLogin.login(
-                        remote,
-                        definition(dir, "loopback"),
-                        false,
-                        false,
-                        false,
-                        new PrintWriter(out, true),
-                        directory -> {
-                            throw new AssertionError("no existing credential may be read");
-                        },
-                        () -> {
-                            throw new AssertionError("the vault must not be asked");
-                        },
-                        (command, directory, opener) -> {
-                            throw new AssertionError("no login may launch");
-                        });
+                AgentLogin.of(remote)
+                        .login(
+                                definition(dir, "loopback"),
+                                false,
+                                false,
+                                false,
+                                new PrintWriter(out, true),
+                                directory -> {
+                                    throw new AssertionError("no existing credential may be read");
+                                },
+                                () -> {
+                                    throw new AssertionError("the vault must not be asked");
+                                },
+                                (command, directory, opener) -> {
+                                    throw new AssertionError("no login may launch");
+                                });
 
         assertThat(result.outcome())
                 .as("a loopback redirect cannot reach the SSH account")
@@ -1303,18 +1306,18 @@ class AgentLoginTest {
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
 
         final AgentLogin.Result result =
-                AgentLogin.login(
-                        remote,
-                        definition(dir, "loopback"),
-                        dryRun,
-                        force,
-                        false,
-                        new PrintWriter(out, true),
-                        directory -> false,
-                        AgentLoginTest::anOpener,
-                        (command, directory, opener) -> {
-                            throw new AssertionError("a refused login must not launch");
-                        });
+                AgentLogin.of(remote)
+                        .login(
+                                definition(dir, "loopback"),
+                                dryRun,
+                                force,
+                                false,
+                                new PrintWriter(out, true),
+                                directory -> false,
+                                AgentLoginTest::anOpener,
+                                (command, directory, opener) -> {
+                                    throw new AssertionError("a refused login must not launch");
+                                });
 
         assertThat(result.outcome())
                 .as("flags do not make the remote redirect reachable")
@@ -1344,22 +1347,22 @@ class AgentLoginTest {
                 new AgentLogin.Result(AgentLogin.Outcome.NOTHING_TO_COLLECT, "", "", 0, "");
 
         final AgentLogin.Result result =
-                AgentLogin.login(
-                        allowed,
-                        definition(dir, flow),
-                        false,
-                        false,
-                        false,
-                        new PrintWriter(out, true),
-                        directory -> false,
-                        AgentLoginTest::anOpener,
-                        (command, directory, opener) -> {
-                            launched.add(List.copyOf(command));
-                            assertThat(directory)
-                                    .as("the declared directory is collected")
-                                    .isEqualTo(dir.toString());
-                            return ran;
-                        });
+                AgentLogin.of(allowed)
+                        .login(
+                                definition(dir, flow),
+                                false,
+                                false,
+                                false,
+                                new PrintWriter(out, true),
+                                directory -> false,
+                                AgentLoginTest::anOpener,
+                                (command, directory, opener) -> {
+                                    launched.add(List.copyOf(command));
+                                    assertThat(directory)
+                                            .as("the declared directory is collected")
+                                            .isEqualTo(dir.toString());
+                                    return ran;
+                                });
 
         assertThat(launched)
                 .as("the permitted flow reaches the launch with the declared command")

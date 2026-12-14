@@ -1,7 +1,6 @@
 package org.fuin.porelo.app.vault;
 
 import static org.fuin.porelo.app.vault.LoginRun.loopbackOverSsh;
-import static org.fuin.porelo.app.vault.LoginRun.run;
 import static org.fuin.porelo.app.vault.LoginSweeps.copiesBase;
 import static org.fuin.porelo.app.vault.LoginSweeps.sweepLeftoverCopies;
 import static org.fuin.porelo.app.vault.LoginSweeps.sweepLeftoverLogins;
@@ -11,15 +10,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.Credential;
-import org.fuin.porelo.agent.api.InstalledAgent;
+import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.agent.api.LoginFlow;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.HostVaultConnection;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.supervisor.TokenPurchase;
+import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -118,10 +121,312 @@ public final class AgentLogin {
      * @param definition What it declares.
      * @param extractor Reads its sign-in from a directory, as {@code vault import} does.
      */
-    record Signing(
+    public record Signing(
             String name,
             AgentDefinition definition,
-            java.util.function.Function<Path, java.util.Optional<Credential>> extractor) {}
+            java.util.function.Function<Path, java.util.Optional<Credential>> extractor) {
+
+        /** Refuses a missing piece. */
+        public Signing {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(definition, "definition");
+            Objects.requireNonNull(extractor, "extractor");
+        }
+    }
+
+    /**
+     * The agents installed on this machine, open for as long as a sign-in runs with one of them: an
+     * agent is a process, and its extractor reads the sign-in at the end.
+     */
+    public interface Agents extends AutoCloseable {
+
+        /**
+         * Finds an installed agent.
+         *
+         * @param name The agent's name.
+         * @return The agent as a sign-in needs it, or empty when none of that name is installed.
+         */
+        java.util.Optional<Signing> find(String name);
+
+        /**
+         * Returns the installed agents' names.
+         *
+         * @return The names.
+         */
+        List<String> names();
+
+        /** Ends the agents' processes. */
+        @Override
+        void close();
+    }
+
+    /**
+     * What a sign-in asks of the vault's file: whether there is one, and whether an opener still
+     * opens it. Nothing read from it is handed out.
+     */
+    public interface Vault {
+
+        /**
+         * Says whether this machine has a vault.
+         *
+         * @return {@code true} when it has one.
+         */
+        boolean exists();
+
+        /**
+         * Says whether a passphrase opens the vault, rather than only shares.
+         *
+         * @return {@code true} when it has a passphrase slot.
+         */
+        boolean hasPassphrase();
+
+        /**
+         * Reads the vault's slots, which needs no opener.
+         *
+         * @throws org.fuin.porelo.vault.VaultException When the file cannot be read.
+         */
+        void slots();
+
+        /**
+         * Opens the vault with an opener and forgets what it read.
+         *
+         * @param opener What opens it.
+         * @throws org.fuin.porelo.vault.VaultException When it does not open it.
+         */
+        void read(VaultFile.Opener opener);
+    }
+
+    /** What opens the vault, reached only through the context's opener methods. */
+    public interface Opening {
+
+        /**
+         * Returns whatever opens the vault without asking anybody.
+         *
+         * @return An opener, or empty when the vault is shut.
+         */
+        java.util.Optional<VaultFile.Opener> opener();
+
+        /**
+         * What opens the vault at a terminal: a kept passphrase or a share, then a prompt.
+         *
+         * <p>A passphrase typed here opens the vault as 'porelo vault unlock' does, until the
+         * machine restarts: opened for this command only, the daemon and a window waiting on the
+         * sign-in read the agent's credential as locked away right after it was stored (the
+         * operator's decision, 2026-11-09).
+         *
+         * @param out Where a wrong passphrase is said.
+         * @return An opener, or empty when the vault is shut and stays shut.
+         */
+        java.util.Optional<VaultFile.Opener> atTerminal(PrintWriter out);
+
+        /**
+         * Returns whatever opens the vault, asking a person for the passphrase when it is shut, and
+         * unlocking it as 'porelo vault unlock' does.
+         *
+         * @param err Where a wrong passphrase is said.
+         * @return An opener, or empty when the vault is shut and stays shut.
+         */
+        java.util.Optional<VaultFile.Opener> unlocking(PrintWriter err);
+    }
+
+    /**
+     * Asks a sign-in's token endpoint, over one client: picks the client a sign-in names candidates
+     * for, and buys a token with a refresh token.
+     */
+    public interface TokenAsking {
+
+        /**
+         * Returns the credential to keep, its client picked where it names candidates.
+         *
+         * @param value What the agent's sign-in left.
+         * @param clock What time it is.
+         * @param limits The factors each purchase's time limits follow.
+         * @return The credential to keep.
+         * @throws RuntimeException {@code ClientPick.NoPair} when no pair is answered with a token.
+         */
+        Credential pick(Credential value, java.time.Clock clock, LimitFactors limits);
+
+        /**
+         * Returns a purchase of a token with a refresh token.
+         *
+         * @param refresh What the token is bought with.
+         * @param clock What time it is.
+         * @return The purchase, which asks nothing until its token is asked for.
+         */
+        TokenPurchase purchase(TokenPurchase.Refresh refresh, java.time.Clock clock);
+    }
+
+    /**
+     * What a sign-in is made of.
+     *
+     * @param agents Opens the installed agents, for as long as a sign-in runs.
+     * @param vault Whether there is a vault, and whether an opener opens it.
+     * @param opening What opens the vault.
+     * @param runtime The container runtime, acquired where a sign-in starts its containers.
+     * @param tokens The token endpoint's client, made where a sign-in first asks it.
+     */
+    public record Parts(
+            java.util.function.Supplier<Agents> agents,
+            Vault vault,
+            Opening opening,
+            java.util.function.Supplier<org.fuin.porelo.runtime.container.ContainerRuntime> runtime,
+            java.util.function.Supplier<TokenAsking> tokens) {
+
+        /** Refuses a missing part. */
+        public Parts {
+            Objects.requireNonNull(agents, "agents");
+            Objects.requireNonNull(vault, "vault");
+            Objects.requireNonNull(opening, "opening");
+            Objects.requireNonNull(runtime, "runtime");
+            Objects.requireNonNull(tokens, "tokens");
+        }
+
+        /**
+         * Returns a machine's parts: its installed agents, its vault file and the context's opener
+         * methods, its container runtime, and a client that trusts what the account trusts.
+         *
+         * @param context The machine.
+         * @return The parts.
+         */
+        public static Parts of(final PoreloContext context) {
+            return new Parts(
+                    () -> installed(context.agents()),
+                    vaultOf(context),
+                    openingOf(context),
+                    context::runtime,
+                    () -> over(tokenHttp(context)));
+        }
+    }
+
+    private final PoreloContext context;
+
+    private final Parts parts;
+
+    /**
+     * Constructor with what a sign-in is made of. Package-private: its parts decide where a token
+     * goes and which vault and opener a sign-in trusts, so main code of another module builds it
+     * only through {@link #of(PoreloContext)}, and a test reaches it through its package.
+     *
+     * @param context The machine: its paths, limits, providers, images and terminal.
+     * @param parts The agents, the vault, its opening, the runtime and the token endpoint.
+     */
+    AgentLogin(final PoreloContext context, final Parts parts) {
+        this.context = Objects.requireNonNull(context, "context");
+        this.parts = Objects.requireNonNull(parts, "parts");
+    }
+
+    /**
+     * Returns the sign-in of a machine, made of its own parts.
+     *
+     * @param context The machine.
+     * @return The sign-in.
+     */
+    public static AgentLogin of(final PoreloContext context) {
+        return new AgentLogin(context, Parts.of(context));
+    }
+
+    /** The installed agents, each as a sign-in needs it. */
+    private static Agents installed(final InstalledAgents agents) {
+        return new Agents() {
+            @Override
+            public java.util.Optional<Signing> find(final String name) {
+                return agents.find(name)
+                        .map(
+                                agent ->
+                                        new Signing(
+                                                agent.name(),
+                                                agent.definition(),
+                                                agent::extractCredential));
+            }
+
+            @Override
+            public List<String> names() {
+                return agents.names();
+            }
+
+            @Override
+            public void close() {
+                agents.close();
+            }
+        };
+    }
+
+    /** The machine's vault file, looked up anew at each question as the context hands it out. */
+    private static Vault vaultOf(final PoreloContext context) {
+        return new Vault() {
+            @Override
+            public boolean exists() {
+                return context.vault().exists();
+            }
+
+            @Override
+            public boolean hasPassphrase() {
+                return context.vault().hasPassphrase();
+            }
+
+            @Override
+            public void slots() {
+                context.vault().slots();
+            }
+
+            @Override
+            public void read(final VaultFile.Opener opener) {
+                context.vault().read(opener);
+            }
+        };
+    }
+
+    /** The context's opener methods. */
+    private static Opening openingOf(final PoreloContext context) {
+        return new Opening() {
+            @Override
+            public java.util.Optional<VaultFile.Opener> opener() {
+                return context.opener();
+            }
+
+            @Override
+            public java.util.Optional<VaultFile.Opener> atTerminal(final PrintWriter out) {
+                context.openIfShut(true, true, out);
+                return context.opener();
+            }
+
+            @Override
+            public java.util.Optional<VaultFile.Opener> unlocking(final PrintWriter err) {
+                return context.openerAsking(true, err);
+            }
+        };
+    }
+
+    /**
+     * The client a sign-in's token endpoint is asked with, trusting what the account trusts, as the
+     * broker's renewals do.
+     */
+    private static java.net.http.HttpClient tokenHttp(final PoreloContext context) {
+        return org.fuin.porelo.core.net.TrustedCertificates.builder(
+                        org.fuin.porelo.core.net.TrustedCertificates.file(context.paths().xdg()))
+                .connectTimeout(context.limits().services(java.time.Duration.ofSeconds(30)))
+                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    /** Asks a token endpoint over one client. */
+    private static TokenAsking over(final java.net.http.HttpClient http) {
+        return new TokenAsking() {
+            @Override
+            public Credential pick(
+                    final Credential value,
+                    final java.time.Clock clock,
+                    final LimitFactors limits) {
+                return ClientPick.pick(value, http, clock, limits);
+            }
+
+            @Override
+            public TokenPurchase purchase(
+                    final TokenPurchase.Refresh refresh, final java.time.Clock clock) {
+                return new TokenPurchase(refresh, http, clock);
+            }
+        };
+    }
 
     /**
      * How a login runs detached, for a window to attach to.
@@ -168,10 +473,6 @@ public final class AgentLogin {
         }
     }
 
-    private AgentLogin() {
-        throw new UnsupportedOperationException("Utility class");
-    }
-
     static Result failed(Outcome outcome, String detail) {
         return new Result(outcome, "", "", 0, detail);
     }
@@ -216,7 +517,7 @@ public final class AgentLogin {
             final java.util.Set<String> kept,
             final Path directory,
             final java.net.http.HttpClient http) {
-        return LoginStore.keepFrom(context, way, key, found, tokenUrl, kept, directory, http);
+        return LoginStore.keepFrom(context, way, key, found, tokenUrl, kept, directory, over(http));
     }
 
     /**
@@ -246,7 +547,7 @@ public final class AgentLogin {
             final java.net.http.HttpClient http,
             final org.fuin.porelo.wire.LimitFactors limits) {
         return LoginStore.keepFrom(
-                context, way, key, found, tokenUrl, kept, directory, http, limits);
+                context, way, key, found, tokenUrl, kept, directory, over(http), limits);
     }
 
     /**
@@ -264,7 +565,23 @@ public final class AgentLogin {
             final @Nullable String agentName,
             final Path directory,
             final @Nullable String tokenUrl) {
-        return LoginStore.fromDirectory(context, agentName, directory, tokenUrl);
+        return of(context).fromDirectory(agentName, directory, tokenUrl);
+    }
+
+    /**
+     * Reads an agent's sign-in from a directory through its own extractor and keeps it, as {@link
+     * #fromDirectory(PoreloContext, String, Path, String)} does, with this sign-in's parts.
+     *
+     * @param agentName Which agent, or {@code null} for the only one installed.
+     * @param directory Where the sign-in's files are.
+     * @param tokenUrl A stand-in's token endpoint replacing the agent's, or {@code null}.
+     * @return What happened.
+     */
+    public Result fromDirectory(
+            final @Nullable String agentName,
+            final Path directory,
+            final @Nullable String tokenUrl) {
+        return new LoginStore(context, parts).fromDirectory(agentName, directory, tokenUrl);
     }
 
     /**
@@ -301,10 +618,28 @@ public final class AgentLogin {
             boolean dryRun,
             boolean force,
             PrintWriter out) {
+        return of(context).login(agentName, dryRun, force, out);
+    }
 
-        try (var agents = context.agents()) {
+    /**
+     * Logs in with an agent and stores what it produced, as {@link #login(PoreloContext, String,
+     * boolean, boolean, PrintWriter)} does, with this sign-in's parts.
+     *
+     * @param agentName Which agent, or {@code null} for the only one installed.
+     * @param dryRun Says what it would run and runs nothing.
+     * @param force Signs in again although the machine's own agent directory holds a sign-in.
+     * @param out Where progress goes.
+     * @return What happened.
+     */
+    public Result login(
+            final @Nullable String agentName,
+            final boolean dryRun,
+            final boolean force,
+            final PrintWriter out) {
 
-            final java.util.Optional<InstalledAgent> found =
+        try (Agents agents = parts.agents().get()) {
+
+            final java.util.Optional<Signing> found =
                     agentName != null
                             ? agents.find(agentName)
                             : agents.names().size() == 1
@@ -315,29 +650,19 @@ public final class AgentLogin {
                         Outcome.NO_SUCH_AGENT,
                         "no such agent; installed: " + String.join(", ", agents.names()));
             }
-            final InstalledAgent agent = found.get();
-            final Signing signing =
-                    new Signing(agent.name(), agent.definition(), agent::extractCredential);
+            final Signing signing = found.get();
 
             return login(
-                    context,
-                    agent.definition(),
+                    signing.definition(),
                     dryRun,
                     force,
                     false,
                     out,
-                    directory -> agent.extractCredential(directory).isPresent(),
-                    () -> opening(context, out),
+                    directory -> signing.extractor().apply(directory).isPresent(),
+                    () -> parts.opening().atTerminal(out),
                     (command, directory, opener) ->
-                            run(
-                                    context,
-                                    context::runtime,
-                                    signing,
-                                    command,
-                                    directory,
-                                    opener,
-                                    null,
-                                    out));
+                            new LoginRun(context, parts)
+                                    .run(signing, command, directory, opener, null, out));
         } catch (RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
         }
@@ -369,37 +694,54 @@ public final class AgentLogin {
             final boolean remote,
             final java.util.function.Consumer<String> started,
             final PrintWriter out) {
-        try (var agents = context.agents()) {
-            final java.util.Optional<InstalledAgent> found = agents.find(agentName);
+        return of(context).signIn(agentName, force, remote, started, out);
+    }
+
+    /**
+     * Signs an agent in with its login running detached, as {@link #signIn(PoreloContext, String,
+     * boolean, boolean, java.util.function.Consumer, PrintWriter)} does, with this sign-in's parts.
+     *
+     * @param agentName Which agent.
+     * @param force Signs in again although the machine's own agent directory holds a sign-in.
+     * @param remote Whether the person asking reaches this machine from another one.
+     * @param started Told the container's name once the login runs, so a window can attach.
+     * @param out Where progress goes.
+     * @return What happened.
+     */
+    public Result signIn(
+            final String agentName,
+            final boolean force,
+            final boolean remote,
+            final java.util.function.Consumer<String> started,
+            final PrintWriter out) {
+        try (Agents agents = parts.agents().get()) {
+            final java.util.Optional<Signing> found = agents.find(agentName);
             if (found.isEmpty()) {
                 return failed(
                         Outcome.NO_SUCH_AGENT,
                         "no such agent; installed: " + String.join(", ", agents.names()));
             }
-            final InstalledAgent agent = found.get();
-            final Signing signing =
-                    new Signing(agent.name(), agent.definition(), agent::extractCredential);
+            final Signing signing = found.get();
             return login(
-                    context,
-                    agent.definition(),
+                    signing.definition(),
                     false,
                     force,
                     remote,
                     out,
-                    directory -> agent.extractCredential(directory).isPresent(),
-                    context::opener,
+                    directory -> signing.extractor().apply(directory).isPresent(),
+                    parts.opening()::opener,
                     (command, directory, opener) ->
-                            run(
-                                    context,
-                                    context::runtime,
-                                    signing,
-                                    command,
-                                    directory,
-                                    opener,
-                                    new Detached(
-                                            started,
-                                            context.limits().services(AgentSignInRuns.LIMIT)),
-                                    out));
+                            new LoginRun(context, parts)
+                                    .run(
+                                            signing,
+                                            command,
+                                            directory,
+                                            opener,
+                                            new Detached(
+                                                    started,
+                                                    context.limits()
+                                                            .services(AgentSignInRuns.LIMIT)),
+                                            out));
         } catch (RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
         }
@@ -461,10 +803,9 @@ public final class AgentLogin {
     /**
      * Says whether an opener opens the vault now: a stale passphrase or a revoked share does not.
      */
-    private static boolean opens(
-            final PoreloContext context, final org.fuin.porelo.vault.VaultFile.Opener opener) {
+    private boolean opens(final org.fuin.porelo.vault.VaultFile.Opener opener) {
         try {
-            context.vault().read(opener);
+            parts.vault().read(opener);
             return true;
         } catch (org.fuin.porelo.vault.VaultException ex) {
             return false;
@@ -476,19 +817,23 @@ public final class AgentLogin {
      * tells shut from broken: the file still reads, porelod answered, and what opened it before no
      * longer does. A vault gone or damaged, a daemon not answering, or an interrupted wait is not a
      * lock, and is said as itself.
+     *
+     * @param vault The vault's file.
+     * @param way What opened it before the store.
+     * @return {@code true} when it was locked meanwhile.
      */
     static boolean lockedMeanwhile(
-            final PoreloContext context, final org.fuin.porelo.vault.VaultFile.Opener way) {
-        if (Thread.currentThread().isInterrupted() || !context.vault().exists()) {
+            final Vault vault, final org.fuin.porelo.vault.VaultFile.Opener way) {
+        if (Thread.currentThread().isInterrupted() || !vault.exists()) {
             return false;
         }
         try {
-            context.vault().slots();
+            vault.slots();
         } catch (final org.fuin.porelo.vault.VaultException ex) {
             return false;
         }
         try {
-            context.vault().read(way);
+            vault.read(way);
             return false;
         } catch (final HostVaultConnection.Unreachable ex) {
             return false;
@@ -497,23 +842,8 @@ public final class AgentLogin {
         }
     }
 
-    /**
-     * What opens the vault at a terminal: a kept passphrase or a share, then a prompt.
-     *
-     * <p>A passphrase typed here opens the vault as 'porelo vault unlock' does, until the machine
-     * restarts: opened for this command only, the daemon and a window waiting on the sign-in read
-     * the agent's credential as locked away right after it was stored (the operator's decision,
-     * 2026-11-09).
-     */
-    private static java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opening(
-            final PoreloContext context, final PrintWriter out) {
-        context.openIfShut(true, true, out);
-        return context.opener();
-    }
-
     /** Runs the sign-in preflight before asking the vault or launching anything. */
-    static Result login(
-            PoreloContext context,
+    Result login(
             AgentDefinition definition,
             boolean dryRun,
             boolean force,
@@ -605,15 +935,7 @@ public final class AgentLogin {
                     FileLocks.holdingIfFree(
                             lockFile(context, agent),
                             context.limits(),
-                            () ->
-                                    locked(
-                                            context,
-                                            agent,
-                                            command,
-                                            configDirectory,
-                                            out,
-                                            opening,
-                                            launch));
+                            () -> locked(agent, command, configDirectory, out, opening, launch));
         } catch (java.io.IOException ex) {
             return failed(
                     Outcome.FAILED, "the sign-in's lock could not be taken: " + ex.getMessage());
@@ -632,8 +954,7 @@ public final class AgentLogin {
     }
 
     /** The part of a login that runs holding its agent's lock. */
-    private static Result locked(
-            final PoreloContext context,
+    private Result locked(
             final String agent,
             final List<String> command,
             final String configDirectory,
@@ -655,7 +976,7 @@ public final class AgentLogin {
                     Outcome.FAILED,
                     "an earlier sign-in's container name could not be removed: " + ex.getMessage());
         }
-        sweepLeftoverLogins(context, context::runtime, agent, out);
+        sweepLeftoverLogins(context, parts.runtime(), agent, out);
         final Path inMemory = copiesBase(context);
         if (Files.isDirectory(inMemory)) {
             sweepLeftoverCopies(inMemory, out);
@@ -667,8 +988,8 @@ public final class AgentLogin {
         // signed in and was then told the vault is locked had to sign in again, and a 'vault
         // lock' while the login ran dropped what they had just made.
         final java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener =
-                context.vault().exists() ? opening.get() : java.util.Optional.empty();
-        if (opener.isPresent() && !opens(context, opener.get())) {
+                parts.vault().exists() ? opening.get() : java.util.Optional.empty();
+        if (opener.isPresent() && !opens(opener.get())) {
             return failed(
                     Outcome.VAULT_LOCKED,
                     "what this account keeps does not open the vault, so nothing was run: what the"
@@ -678,7 +999,7 @@ public final class AgentLogin {
         if (opener.isEmpty()) {
             return failed(
                     Outcome.VAULT_LOCKED,
-                    context.vault().exists()
+                    parts.vault().exists()
                             ? "the vault is locked, so nothing was run: what the login produced"
                                     + " could not be stored - 'porelo vault unlock' and run this"
                                     + " again"
@@ -710,7 +1031,18 @@ public final class AgentLogin {
      * @return {@code true} when it is installed and its login can run here.
      */
     public static boolean signsInHere(PoreloContext context, String agentName) {
-        try (var agents = context.agents()) {
+        return of(context).signsInHere(agentName);
+    }
+
+    /**
+     * Returns whether {@code porelo vault login} can sign this agent in from here, by its name, as
+     * {@link #signsInHere(PoreloContext, String)} does, with this sign-in's agents.
+     *
+     * @param agentName The agent.
+     * @return {@code true} when it is installed and its login can run here.
+     */
+    public boolean signsInHere(final String agentName) {
+        try (Agents agents = parts.agents().get()) {
             return agents.find(agentName)
                     .map(agent -> signsInHere(context, agent.definition()))
                     .orElse(false);

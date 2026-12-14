@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 class SeamFieldsTest {
 
     /** The list's size, lowered with each entry taken off. */
-    private static final int BOUND = 125;
+    private static final int BOUND = 122;
 
     /** Each such field today, as {@code <class>#<field>}. */
     static final List<String> SEAMS =
@@ -154,9 +154,6 @@ class SeamFieldsTest {
                     "org.fuin.porelo.app.vault.IdentityRotateCommand#store",
                     "org.fuin.porelo.app.vault.IdentityShowCommand#opener",
                     "org.fuin.porelo.app.vault.VaultCredentialCommand#standardOutputIsATerminal",
-                    "org.fuin.porelo.app.vault.VaultLoginCommand#asker",
-                    "org.fuin.porelo.app.vault.VaultLoginCommand#importer",
-                    "org.fuin.porelo.app.vault.VaultLoginCommand#login",
                     "org.fuin.porelo.app.vault.VaultRelayCommand#bind",
                     "org.fuin.porelo.app.vault.VaultServeCommand#tokenHttp",
                     "org.fuin.porelo.app.vault.VaultUnlockCommand#asker");

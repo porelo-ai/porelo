@@ -39,26 +39,34 @@ class VaultLoginOfferTest {
     private final StringWriter err = new StringWriter();
 
     private int login(final Path dir, final VaultLoginCommand.Asker asker) {
-        final VaultLoginCommand command = new VaultLoginCommand();
-        command.setContext(
+        final PoreloContext machine =
                 new PoreloContext(
                         new FakeCommandRunner(),
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
-                        arguments -> 0));
-        command.login =
-                (context, agent, dryRun, force, printer) -> {
-                    done.add("login force=" + force);
-                    return force
-                            ? new AgentLogin.Result(
-                                    AgentLogin.Outcome.STORED, "agent-a", "oauth", 42, "")
-                            : SIGNED_IN;
-                };
-        command.importer =
-                agent -> {
-                    done.add("import " + agent);
-                    return 0;
-                };
-        command.asker = asker;
+                        arguments -> 0);
+        final VaultLoginCommand.Parts own = VaultLoginCommand.Parts.of(machine);
+        final VaultLoginCommand command =
+                new VaultLoginCommand(
+                        new VaultLoginCommand.Parts(
+                                (context, agent, dryRun, force, printer) -> {
+                                    done.add("login force=" + force);
+                                    return force
+                                            ? new AgentLogin.Result(
+                                                    AgentLogin.Outcome.STORED,
+                                                    "agent-a",
+                                                    "oauth",
+                                                    42,
+                                                    "")
+                                            : SIGNED_IN;
+                                },
+                                (root, agent) -> {
+                                    done.add("import " + agent);
+                                    return 0;
+                                },
+                                asker,
+                                own.vault(),
+                                own.opening()));
+        command.setContext(machine);
         final CommandLine cmd = new CommandLine(command);
         cmd.setOut(new PrintWriter(out));
         cmd.setErr(new PrintWriter(err));
