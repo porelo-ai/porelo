@@ -14,12 +14,10 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Starts only harmless local scripts to pin the moved execution and diagnostic boundary. */
-@Tag("slow")
 class TransportRunTest {
     @TempDir Path dir;
 

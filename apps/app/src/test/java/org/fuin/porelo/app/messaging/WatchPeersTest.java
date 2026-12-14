@@ -10,12 +10,10 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.model.ProjectNames;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Guards the lifetime and nesting of the shared project, label and task reads. */
-@Tag("slow")
 class WatchPeersTest {
     @TempDir Path dir;
     private final TransportTestRunner runner = new TransportTestRunner();
