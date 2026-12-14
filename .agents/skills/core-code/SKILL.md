@@ -10,6 +10,12 @@ description: porelo (core) code rules: Java style, nullness. Use when changing J
 - **Java 25: records for data, sealed interfaces where the set of cases is closed.**
 - **US spelling in prose and identifiers**; *afterwards* and *towards* stay as they are.
 - **A comment in `pom.xml` is one line too.**
+- **A new or substantially changed class takes a `Parts` record of the interfaces it needs, with a static
+  `of(PoreloContext)` beside it**, as `ReviewOpen.Parts` does in `apps/app-gate`; its methods never call `vault()`,
+  `tasks()` or `runtime()` on the context, and a test hands it fakes instead of a package-private field.
+  `ContextAccessorCallersTest` and `SeamFieldsTest` freeze today's callers of those accessors and today's
+  package-private mutable fields as lists that only shrink: a caller or field that is gone is taken off its
+  list, and the list's bound lowered with it.
 - **A secret reaches a container as `--env NAME`**, the value copied from Porelo's own environment; podman drops a name
   it cannot resolve instead of failing, so the names and the values come from one object
   (`PodmanArguments.create` and `ContainerDescription.environment()`), tested at both places.
