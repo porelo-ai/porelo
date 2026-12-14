@@ -36,6 +36,12 @@ public final class HostVaultOwner implements HostVaultAccess, AutoCloseable {
     }
 
     @Override
+    public HostVaultOwner boundTo(VaultFile value) {
+        bind(value);
+        return this;
+    }
+
+    @Override
     public void keep(byte[] share) {
         final long before;
         final VaultFile file;

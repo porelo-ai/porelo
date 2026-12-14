@@ -60,7 +60,8 @@ public final class HostVaultConnection implements HostVaultAccess {
      *     calls the daemon never reads them.
      * @return The connection.
      */
-    HostVaultConnection following(
+    @Override
+    public HostVaultConnection following(
             final java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits) {
         return new HostVaultConnection(socket, vault, () -> limits.get().services(TIMEOUT), ownUid);
     }

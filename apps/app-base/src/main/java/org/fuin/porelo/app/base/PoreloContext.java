@@ -356,21 +356,22 @@ public record PoreloContext(
                 building);
     }
 
-    /** The daemon's connection waiting as the account's factors say; any other owner as it is. */
+    /** The host vault access following the account's factors when needed. */
     private static HostVaultAccess following(
             final HostVaultAccess owner,
             final java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits) {
-        return owner instanceof HostVaultConnection connection
-                ? connection.following(limits)
-                : owner;
+        return owner.following(limits);
     }
 
     /** Returns this context using the given host vault owner. */
     public PoreloContext withHostVault(HostVaultAccess owner) {
-        if (owner instanceof HostVaultOwner local) {
-            local.bind(vault());
-        }
-        return copy(recognizesTasks, prompt, input, machineName, owner, accountSettings);
+        return copy(
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                owner.boundTo(vault()),
+                accountSettings);
     }
 
     /** Forgets the host share; an unreachable socket is empty only if this uid has no daemon. */
