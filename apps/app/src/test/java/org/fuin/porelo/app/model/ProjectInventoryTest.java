@@ -146,7 +146,7 @@ class ProjectInventoryTest {
         mirror("uc");
         recordedTask(context, "porelo-first", "uc", "2026-10-01T10:00:00Z");
 
-        assertThat(projectsOf(context).stream().map(ProjectInventory.Summary::asMap))
+        assertThat(projectsOf(context).stream().map(ProjectSummary::asMap))
                 .filteredOn(project -> "uc".equals(project.get("name")))
                 .singleElement()
                 .satisfies(
@@ -501,7 +501,7 @@ class ProjectInventoryTest {
         // Egress and limits are the project's alone, so every repository shows the project's
         // grants and limits, each saying where it came from.
         assertThat(web.egress())
-                .extracting(ProjectInventory.Grant::value, ProjectInventory.Grant::from)
+                .extracting(ProjectGrant::value, ProjectGrant::from)
                 .containsExactly(
                         org.assertj.core.api.Assertions.tuple("maven", "project"),
                         org.assertj.core.api.Assertions.tuple("pub.dev", "project"));
@@ -513,10 +513,10 @@ class ProjectInventoryTest {
 
         final var own =
                 repositories.stream()
-                        .filter(ProjectInventory.RepositorySummary::own)
+                        .filter(ProjectRepositorySummary::own)
                         .findFirst()
                         .orElseThrow();
-        assertThat(own.egress()).extracting(ProjectInventory.Grant::from).containsOnly("project");
+        assertThat(own.egress()).extracting(ProjectGrant::from).containsOnly("project");
         assertThat(own.limits().memory()).isEqualTo("16g");
     }
 
@@ -546,8 +546,7 @@ class ProjectInventoryTest {
         registry(dir, "uc", file);
 
         final Map<String, Map<String, Object>> byName = new java.util.HashMap<>();
-        for (final ProjectInventory.RepositorySummary each :
-                projectsOf(context).get(0).repositories()) {
+        for (final ProjectRepositorySummary each : projectsOf(context).get(0).repositories()) {
             byName.put(each.name(), each.asMap());
         }
 
@@ -600,9 +599,7 @@ class ProjectInventoryTest {
 
         final var projects = projectsOf(context);
 
-        assertThat(projects)
-                .extracting(ProjectInventory.Summary::name)
-                .containsExactly("e2e-follow");
+        assertThat(projects).extracting(ProjectSummary::name).containsExactly("e2e-follow");
         // With the file its clone holds, which is what every gate call over the socket takes.
         assertThat(projects.get(0).file())
                 .isEqualTo(
@@ -614,7 +611,7 @@ class ProjectInventoryTest {
         // And with the repositories that file names, so the interface can offer the choice a task
         // start demands.
         assertThat(projects.get(0).repositories())
-                .extracting(ProjectInventory.RepositorySummary::name)
+                .extracting(ProjectRepositorySummary::name)
                 .containsExactly("e2e-follow", "backend");
     }
 
@@ -686,7 +683,7 @@ class ProjectInventoryTest {
      * Returns the projects the test made: 'default', which every machine has, is listed first
      * everywhere and has a test of its own.
      */
-    private static java.util.List<ProjectInventory.Summary> projectsOf(PoreloContext context) {
+    private static java.util.List<ProjectSummary> projectsOf(PoreloContext context) {
         return new ProjectInventory(context)
                 .projects().stream().filter(summary -> !DefaultProject.is(summary.name())).toList();
     }
@@ -740,7 +737,7 @@ class ProjectInventoryTest {
         final ProjectInventory inventory = inventory(context(dir));
         inventory.hostFiles = hostFiles(dir, "carried");
 
-        final ProjectInventory.Summary row =
+        final ProjectSummary row =
                 inventory.projects().stream()
                         .filter(each -> each.name().equals("carried"))
                         .findFirst()
@@ -754,7 +751,7 @@ class ProjectInventoryTest {
                 .noneMatch(line -> line.contains("git ") || line.contains("sudo"));
     }
 
-    private ProjectInventory.Summary row(final ProjectInventory inventory, final String name) {
+    private ProjectSummary row(final ProjectInventory inventory, final String name) {
         return inventory.projects().stream()
                 .filter(each -> each.name().equals(name))
                 .findFirst()
@@ -771,7 +768,7 @@ class ProjectInventoryTest {
         Files.createDirectories(clone);
         Files.writeString(clone.resolve("project.yml"), "project:\n");
 
-        final ProjectInventory.Summary row = row(inventory, "taken");
+        final ProjectSummary row = row(inventory, "taken");
 
         assertThat(row.carried()).isFalse();
         assertThat(row.file()).isEqualTo(clone.resolve("project.yml").toString());
@@ -784,7 +781,7 @@ class ProjectInventoryTest {
         inventory.hostFiles = hostFiles(dir, "shadowed");
         registry(dir, "shadowed", Files.writeString(dir.resolve("project.yml"), "project:\n"));
 
-        final ProjectInventory.Summary row = row(inventory, "shadowed");
+        final ProjectSummary row = row(inventory, "shadowed");
 
         assertThat(row.carried()).isTrue();
         assertThat(row.file()).isNull();
@@ -792,8 +789,8 @@ class ProjectInventoryTest {
 
     @Test
     void measuringItsDistanceKeepsWhatARowHolds() {
-        final ProjectInventory.Summary carried =
-                ProjectInventory.Summary.builder()
+        final ProjectSummary carried =
+                ProjectSummary.builder()
                         .name("foo")
                         .securityClass(null)
                         .file(null)
@@ -805,7 +802,7 @@ class ProjectInventoryTest {
                         .asCarried()
                         .lastUsed("2026-11-04T00:00:00Z");
 
-        final ProjectInventory.Summary measured =
+        final ProjectSummary measured =
                 carried.behind(org.fuin.porelo.gate.UpstreamDistance.Distance.neverChecked());
 
         assertThat(measured.carried()).isTrue();
@@ -814,8 +811,8 @@ class ProjectInventoryTest {
 
     @Test
     void aCarriedProjectIsNotSaidToHaveAnUnreadableFile() {
-        final ProjectInventory.Summary project =
-                ProjectInventory.Summary.builder()
+        final ProjectSummary project =
+                ProjectSummary.builder()
                         .name("foo")
                         .securityClass(null)
                         .file(null)
@@ -833,8 +830,8 @@ class ProjectInventoryTest {
 
     @Test
     void aCarriedProjectIsNoLeftover() {
-        final ProjectInventory.Summary carried =
-                ProjectInventory.Summary.builder()
+        final ProjectSummary carried =
+                ProjectSummary.builder()
                         .name("foo")
                         .securityClass(null)
                         .file(null)
@@ -865,9 +862,9 @@ class ProjectInventoryTest {
         inventory.hostFiles = dir.resolve("no-such-host/projects");
 
         assertThat(inventory.projects())
-                .extracting(ProjectInventory.Summary::name)
+                .extracting(ProjectSummary::name)
                 .containsExactly(DefaultProject.NAME);
-        assertThat(inventory.projects()).noneMatch(ProjectInventory.Summary::carried);
+        assertThat(inventory.projects()).noneMatch(ProjectSummary::carried);
     }
 
     /** A project of four repositories, each but one with a copy the host's forge can keep. */
@@ -909,9 +906,9 @@ class ProjectInventoryTest {
         return files;
     }
 
-    private static Map<String, Map<String, Object>> byName(ProjectInventory.Summary row) {
+    private static Map<String, Map<String, Object>> byName(ProjectSummary row) {
         final Map<String, Map<String, Object>> found = new java.util.HashMap<>();
-        for (final ProjectInventory.RepositorySummary each : row.repositories()) {
+        for (final ProjectRepositorySummary each : row.repositories()) {
             found.put(each.name(), each.asMap());
         }
         return found;
@@ -1240,7 +1237,7 @@ class ProjectInventoryTest {
 
         assertThat(projects)
                 .as("all known projects remain listed")
-                .extracting(ProjectInventory.Summary::name)
+                .extracting(ProjectSummary::name)
                 .containsExactly("default", "demo", "other");
         final var bad = projects.get(1);
         assertThat(bad.asMap().get("hostFileError"))
@@ -1273,7 +1270,7 @@ class ProjectInventoryTest {
 
         assertThat(inventory.projects())
                 .as("this machine's projects are listed; no host row is claimed")
-                .extracting(ProjectInventory.Summary::name)
+                .extracting(ProjectSummary::name)
                 .containsExactly("default");
     }
 
@@ -1303,7 +1300,7 @@ class ProjectInventoryTest {
         final ProjectInventory inventory = inventory(context);
         inventory.hostFiles = dir.resolve("no-such-host/projects");
 
-        final ProjectInventory.Summary project = row(inventory, "quad");
+        final ProjectSummary project = row(inventory, "quad");
         final Map<String, Map<String, Object>> rows = byName(project);
 
         assertThat(rows.get("backend"))
@@ -1331,11 +1328,11 @@ class ProjectInventoryTest {
         final ProjectInventory inventory = inventory(context(dir));
         inventory.hostFiles = hostFiles(dir, "carried", "backend", "web");
 
-        final ProjectInventory.Summary row = row(inventory, "carried");
+        final ProjectSummary row = row(inventory, "carried");
 
         assertThat(row.carried()).as("not taken here yet").isTrue();
         assertThat(row.repositories())
-                .extracting(ProjectInventory.RepositorySummary::name)
+                .extracting(ProjectRepositorySummary::name)
                 .as("what the host's file names")
                 .containsExactlyInAnyOrder("backend", "web");
         assertThat(row.repositories())
@@ -1361,7 +1358,7 @@ class ProjectInventoryTest {
         placed(context, "quad", FOUR);
         Files.delete(context.paths().projects().organizationClone("quad").resolve("project.yml"));
 
-        final ProjectInventory.Summary row = row(inventory, "quad");
+        final ProjectSummary row = row(inventory, "quad");
 
         assertThat(row.carried()).as("taken here").isFalse();
         assertThat(row.repositories()).as("its file does not read").isEmpty();

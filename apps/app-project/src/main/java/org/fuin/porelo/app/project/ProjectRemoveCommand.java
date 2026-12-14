@@ -12,6 +12,7 @@ import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSource;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.task.TaskControl;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -40,8 +41,7 @@ public class ProjectRemoveCommand
     public java.util.List<String> candidates() {
         // Every project the machine LISTS - the same list the refusal prints, which is the rule
         // completion follows everywhere here.
-        return new ProjectInventory(context)
-                .projects().stream().map(ProjectInventory.Summary::name).toList();
+        return new ProjectInventory(context).projects().stream().map(ProjectSummary::name).toList();
     }
 
     @Override

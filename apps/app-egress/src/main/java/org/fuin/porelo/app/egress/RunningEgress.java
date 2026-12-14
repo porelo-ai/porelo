@@ -15,6 +15,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.TaskTarget;
@@ -702,7 +703,7 @@ public final class RunningEgress {
                         : new ProjectInventory(context)
                                 .projects().stream()
                                         .filter(candidate -> candidate.name().equals(project))
-                                        .map(ProjectInventory.Summary::file)
+                                        .map(ProjectSummary::file)
                                         .filter(java.util.Objects::nonNull)
                                         .findFirst()
                                         .orElse(null);
@@ -761,7 +762,7 @@ public final class RunningEgress {
                         : new ProjectInventory(context)
                                 .projects().stream()
                                         .filter(candidate -> candidate.name().equals(project))
-                                        .map(ProjectInventory.Summary::file)
+                                        .map(ProjectSummary::file)
                                         .filter(java.util.Objects::nonNull)
                                         .findFirst()
                                         .orElse(null);

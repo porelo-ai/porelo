@@ -16,7 +16,7 @@ import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TrustMark;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
@@ -1247,7 +1247,7 @@ public final class MessageWatch implements AutoCloseable {
 
     /** A project of this machine by its name, or {@code null} when its file cannot be read. */
     private @Nullable Project projectNamed(final String name) {
-        for (final ProjectInventory.Summary summary : watchPeers.projects()) {
+        for (final ProjectSummary summary : watchPeers.projects()) {
             if (summary.file() != null && summary.name().equals(name)) {
                 return GateSupport.project(Path.of(summary.file()));
             }

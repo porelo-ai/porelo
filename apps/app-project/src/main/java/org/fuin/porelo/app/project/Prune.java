@@ -25,6 +25,7 @@ import org.fuin.porelo.app.messaging.MessageLookup;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskSession;
@@ -190,7 +191,7 @@ public final class Prune {
         final List<Item> keeps = new ArrayList<>();
         final List<String> unchecked = new ArrayList<>();
 
-        final List<ProjectInventory.Summary> projects = new ProjectInventory(context).projects();
+        final List<ProjectSummary> projects = new ProjectInventory(context).projects();
         final Set<String> claimedProjects = new TaskReservations(context).projects();
         final Set<String> running = new LinkedHashSet<>(claimedProjects);
         for (final TaskInventory.Task task : new TaskInventory(context).tasks()) {
@@ -208,7 +209,7 @@ public final class Prune {
         }
         final Set<String> remaining = new TreeSet<>(claimedProjects);
         final Set<String> placed = placed();
-        for (final ProjectInventory.Summary project : projects) {
+        for (final ProjectSummary project : projects) {
             if (!orphaned(project, running) || placed.contains(project.name())) {
                 remaining.add(project.name());
                 continue;
@@ -250,8 +251,7 @@ public final class Prune {
      * @param running The projects that have a running task.
      * @return {@code true} when nothing owns it any more.
      */
-    public static boolean orphaned(
-            final ProjectInventory.Summary project, final Set<String> running) {
+    public static boolean orphaned(final ProjectSummary project, final Set<String> running) {
         return !DefaultProject.is(project.name())
                 && !project.carried()
                 && project.hostState() == null

@@ -5,6 +5,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Suggests;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
@@ -27,8 +28,7 @@ public class ProjectClearCommand
 
     @Override
     public java.util.List<String> candidates() {
-        return new ProjectInventory(context)
-                .projects().stream().map(ProjectInventory.Summary::name).toList();
+        return new ProjectInventory(context).projects().stream().map(ProjectSummary::name).toList();
     }
 
     @Override

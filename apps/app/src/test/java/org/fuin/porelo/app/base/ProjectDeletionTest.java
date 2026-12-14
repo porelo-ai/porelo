@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.PlacedFixture;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.project.ProjectDeletion;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -247,7 +248,7 @@ class ProjectDeletionTest {
 
         assertThat(new ProjectInventory(context).projects())
                 .as("the machine still lists it")
-                .extracting(ProjectInventory.Summary::name)
+                .extracting(ProjectSummary::name)
                 .contains("left");
 
         final ProjectDeletion.Result result =

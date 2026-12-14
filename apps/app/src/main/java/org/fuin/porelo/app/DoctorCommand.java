@@ -7,7 +7,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.PoreloVersion;
 import org.fuin.porelo.app.base.Probe;
-import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.hardening.ProcessHardening;
 import picocli.CommandLine.Command;
@@ -116,7 +116,7 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
     }
 
     /** Public for the tests that use it, which live in another package. */
-    public static String repositories(final ProjectInventory.Summary project) {
+    public static String repositories(final ProjectSummary project) {
         return MachineReadiness.repositories(project);
     }
 

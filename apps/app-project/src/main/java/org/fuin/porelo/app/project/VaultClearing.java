@@ -18,6 +18,7 @@ import org.fuin.porelo.app.messaging.VaultCache;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.task.TaskPanic;
 import org.fuin.porelo.app.vault.HostIdentity;
 import org.fuin.porelo.app.vault.IdentityChange;
@@ -323,7 +324,7 @@ public final class VaultClearing {
     /** Every project this machine can read. */
     private List<Project> projects() {
         final List<Project> projects = new ArrayList<>();
-        for (final ProjectInventory.Summary summary : new ProjectInventory(context).projects()) {
+        for (final ProjectSummary summary : new ProjectInventory(context).projects()) {
             try {
                 projects.add(GateSupport.byName(context, summary.name()));
             } catch (final RuntimeException ex) {

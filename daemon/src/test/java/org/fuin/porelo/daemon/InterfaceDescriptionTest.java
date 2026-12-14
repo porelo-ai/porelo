@@ -196,7 +196,7 @@ class InterfaceDescriptionTest {
                         "hostTakingSince: ?string");
         assertThat(
                         java.util.Arrays.stream(
-                                        org.fuin.porelo.app.model.ProjectInventory.Summary.class
+                                        org.fuin.porelo.app.model.ProjectSummary.class
                                                 .getRecordComponents())
                                 .map(java.lang.reflect.RecordComponent::getName)
                                 .toList())
@@ -946,8 +946,8 @@ class InterfaceDescriptionTest {
                 Pattern.compile("(?ms)^type Repository \\(\\n(.*?)^\\)")
                         .matcher(PoreloDaemon.description());
         assertThat(repositoryType.find()).as("the contract declares Repository").isTrue();
-        final org.fuin.porelo.app.model.ProjectInventory.RepositorySummary every =
-                new org.fuin.porelo.app.model.ProjectInventory.RepositorySummary(
+        final org.fuin.porelo.app.model.ProjectRepositorySummary every =
+                new org.fuin.porelo.app.model.ProjectRepositorySummary(
                         "backend",
                         false,
                         "",
@@ -965,8 +965,7 @@ class InterfaceDescriptionTest {
                                         java.time.Instant.parse("2026-11-09T10:00:00Z"),
                                         "unreachable")),
                         List.of(),
-                        new org.fuin.porelo.app.model.ProjectInventory.ResolvedLimits(
-                                "", "", 0, "", "", ""),
+                        new org.fuin.porelo.app.model.ResolvedLimits("", "", 0, "", "", ""),
                         "",
                         "",
                         "Agent Backend",

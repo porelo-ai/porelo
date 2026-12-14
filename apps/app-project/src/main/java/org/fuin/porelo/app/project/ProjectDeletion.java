@@ -25,6 +25,7 @@ import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskInventory;
@@ -265,7 +266,7 @@ public final class ProjectDeletion {
                     Map.of());
         }
 
-        final ProjectInventory.Summary summary =
+        final ProjectSummary summary =
                 new ProjectInventory(context)
                         .projects().stream()
                                 .filter(candidate -> candidate.name().equals(project))
@@ -735,7 +736,7 @@ public final class ProjectDeletion {
 
     private List<Removal> plan(
             String project,
-            ProjectInventory.Summary summary,
+            ProjectSummary summary,
             List<TaskInventory.Task> tasks,
             List<ContainerSummary> unlisted,
             Map<String, String> gone) {

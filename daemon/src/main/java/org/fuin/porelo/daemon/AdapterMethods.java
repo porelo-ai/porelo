@@ -12,6 +12,7 @@ import java.util.TreeSet;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectReader;
@@ -74,7 +75,7 @@ final class AdapterMethods {
      */
     static List<Named> projects(final PoreloContext context) {
         final List<Named> read = new ArrayList<>();
-        for (final ProjectInventory.Summary summary : new ProjectInventory(context).projects()) {
+        for (final ProjectSummary summary : new ProjectInventory(context).projects()) {
             final String file = summary.file();
             if (file == null || summary.fileError() != null) {
                 continue;

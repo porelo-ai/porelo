@@ -6,6 +6,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Spec;
@@ -64,7 +65,7 @@ public class ProjectsCommand implements Callable<Integer>, PoreloFactory.Context
      */
     Integer render(PrintWriter out) {
 
-        final List<ProjectInventory.Summary> projects = new ProjectInventory(context).projects();
+        final List<ProjectSummary> projects = new ProjectInventory(context).projects();
 
         if (projects.isEmpty()) {
             out.println(
@@ -76,7 +77,7 @@ public class ProjectsCommand implements Callable<Integer>, PoreloFactory.Context
 
         final int width =
                 projects.stream().mapToInt(project -> project.name().length()).max().orElse(0);
-        for (final ProjectInventory.Summary project : projects) {
+        for (final ProjectSummary project : projects) {
             out.printf(
                     "%-" + width + "s  %-8s  %s%n",
                     project.name(),

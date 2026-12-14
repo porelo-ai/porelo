@@ -6,6 +6,7 @@ import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.gate.GitGate;
 
 /**
@@ -98,7 +99,7 @@ public final class BackupRestore {
             boolean dryRun,
             boolean force) {
 
-        final ProjectInventory.Summary summary =
+        final ProjectSummary summary =
                 new ProjectInventory(context)
                         .projects().stream()
                                 .filter(candidate -> candidate.name().equals(project))

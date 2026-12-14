@@ -12,6 +12,7 @@ import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectMembers;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.core.credential.Credential;
@@ -356,7 +357,7 @@ public final class TaskConversations {
             java.util.function.Predicate<String> here,
             java.util.function.BiConsumer<String, String> failed) {
         final List<String> left = new java.util.ArrayList<>();
-        for (final ProjectInventory.Summary summary : new ProjectInventory(context).projects()) {
+        for (final ProjectSummary summary : new ProjectInventory(context).projects()) {
             if (summary.file() == null || DefaultProject.is(summary.name())) {
                 continue;
             }
@@ -471,7 +472,7 @@ public final class TaskConversations {
     }
 
     private static @Nullable Project projectNamed(PoreloContext context, String project) {
-        final java.util.Optional<ProjectInventory.Summary> summary =
+        final java.util.Optional<ProjectSummary> summary =
                 new ProjectInventory(context)
                         .projects().stream()
                                 .filter(each -> each.file() != null)

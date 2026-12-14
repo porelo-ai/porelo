@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TaskInventory;
 
 /**
@@ -195,7 +195,7 @@ final class WireRows {
      */
     static Map<String, Object> projectRow(
             PoreloContext context,
-            ProjectInventory.Summary summary,
+            ProjectSummary summary,
             org.fuin.porelo.app.organization.ProjectHosts hosts) {
         final Map<String, Object> row = summary.asMap();
         // Left out where this machine cannot say, never "" for unknown.

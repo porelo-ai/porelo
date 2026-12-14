@@ -64,7 +64,7 @@ class ProjectReadinessTest {
         final Path file = projectFile(dir, "ubuntu:24.04");
 
         assertThat(ProjectInventory.readiness(context(dir), "demo", file, false))
-                .isEqualTo(ProjectInventory.Readiness.ABSENT);
+                .isEqualTo(Readiness.ABSENT);
     }
 
     @Test
@@ -74,7 +74,7 @@ class ProjectReadinessTest {
         runner.answering("inspect", recipeOf(file) + "\n");
 
         assertThat(ProjectInventory.readiness(context(dir), "demo", file, true))
-                .isEqualTo(ProjectInventory.Readiness.READY);
+                .isEqualTo(Readiness.READY);
     }
 
     @Test
@@ -88,7 +88,7 @@ class ProjectReadinessTest {
         runner.answering("inspect", beforeTheEdit + "\n");
 
         assertThat(ProjectInventory.readiness(context(dir), "demo", file, true))
-                .isEqualTo(ProjectInventory.Readiness.STALE);
+                .isEqualTo(Readiness.STALE);
     }
 
     @Test
@@ -100,7 +100,7 @@ class ProjectReadinessTest {
         runner.answering("inspect", "<no value>\n");
 
         assertThat(ProjectInventory.readiness(context(dir), "demo", file, true))
-                .isEqualTo(ProjectInventory.Readiness.UNKNOWN);
+                .isEqualTo(Readiness.UNKNOWN);
     }
 
     @Test
@@ -109,7 +109,7 @@ class ProjectReadinessTest {
         // Nothing left to compare against. Reporting stale would be asserting something no file
         // says.
         assertThat(ProjectInventory.readiness(context(dir), "demo", null, true))
-                .isEqualTo(ProjectInventory.Readiness.UNKNOWN);
+                .isEqualTo(Readiness.UNKNOWN);
     }
 
     @Test
@@ -120,7 +120,7 @@ class ProjectReadinessTest {
         runner.answering("inspect", "0123456789abcdef\n");
 
         assertThat(ProjectInventory.readiness(context(dir), "demo", file, true))
-                .isEqualTo(ProjectInventory.Readiness.UNKNOWN);
+                .isEqualTo(Readiness.UNKNOWN);
     }
 
     @Test

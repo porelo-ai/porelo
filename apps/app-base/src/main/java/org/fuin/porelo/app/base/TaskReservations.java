@@ -1,27 +1,23 @@
 package org.fuin.porelo.app.base;
 
+import static org.fuin.porelo.app.base.ClaimFile.taken;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.fuin.porelo.app.base.ClaimFile.Claim;
+import org.fuin.porelo.app.base.ClaimFile.Stage;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.vault.VaultException;
-import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 
@@ -45,6 +41,15 @@ public final class TaskReservations {
 
     private final Fault fault;
 
+    /** The claim files, read and written only under {@link #locked}. */
+    private final ClaimFile claims;
+
+    /** What a name has left on this machine. */
+    private final StateScan scan;
+
+    /** The answers read from the claims, which take the lock only where they did before. */
+    private final ReservationQueries queries;
+
     private static final ThreadLocal<Map<Path, String>> OWNED =
             ThreadLocal.withInitial(HashMap::new);
 
@@ -55,6 +60,9 @@ public final class TaskReservations {
     TaskReservations(PoreloContext context, Fault fault) {
         this.context = context;
         this.fault = fault;
+        this.claims = new ClaimFile(context.paths());
+        this.scan = new StateScan(context.paths());
+        this.queries = new ReservationQueries(context, claims, scan, this::locked);
     }
 
     /** A name already held by a task, or by state whose owner cannot be proved. */
@@ -151,43 +159,6 @@ public final class TaskReservations {
         }
     }
 
-    private enum Stage {
-        RESERVED,
-        CREATED,
-        RETIRED
-    }
-
-    private record Claim(
-            String project,
-            String task,
-            String container,
-            String attempt,
-            Stage stage,
-            String id,
-            long pid,
-            String started) {
-        boolean owner(String p, String t) {
-            return project.equals(p) && task.equals(t);
-        }
-
-        Claim held(long holder, String start) {
-            return new Claim(project, task, container, attempt, stage, id, holder, start);
-        }
-
-        boolean live() {
-            if (pid == 0) return false;
-            return ProcessHandle.of(pid)
-                    .filter(ProcessHandle::isAlive)
-                    .map(
-                            process ->
-                                    process.info()
-                                            .startInstant()
-                                            .map(time -> time.toString().equals(started))
-                                            .orElse(true))
-                    .orElse(false);
-        }
-    }
-
     /** Work performed with the account name lock held. */
     @FunctionalInterface
     public interface Operation<T> {
@@ -207,7 +178,7 @@ public final class TaskReservations {
             attempt = claim.attempt();
             this.made = made;
             this.ours = ours;
-            OWNED.get().put(claimKey(container), attempt);
+            OWNED.get().put(claims.claimKey(container), attempt);
         }
 
         public String attempt() {
@@ -245,16 +216,16 @@ public final class TaskReservations {
             if (!ours || closed) return false;
             return locked(
                     () -> {
-                        final Claim old = read(container, "", "");
+                        final Claim old = claims.read(container, "", "");
                         if (old == null
                                 || !old.attempt().equals(attempt)
                                 || old.stage() != Stage.RESERVED
                                 || !old.id().isEmpty()
-                                || recorded(old) != null
+                                || scan.recorded(old) != null
                                 || context.containers().poreloContainers().contains(container)) {
                             return Boolean.FALSE;
                         }
-                        write(
+                        claims.write(
                                 new Claim(
                                         old.project(),
                                         old.task(),
@@ -268,7 +239,7 @@ public final class TaskReservations {
                         // Let go here, under the same lock: a close of its own afterwards could
                         // meet another start's claim on the freed name.
                         closed = true;
-                        OWNED.get().remove(claimKey(container), attempt);
+                        OWNED.get().remove(claims.claimKey(container), attempt);
                         return Boolean.TRUE;
                     });
         }
@@ -277,11 +248,11 @@ public final class TaskReservations {
         public void created(String id) throws IOException {
             locked(
                     () -> {
-                        final Claim old = required(container);
-                        if (!old.attempt().equals(attempt) || !id.equals(recorded(old))) {
+                        final Claim old = claims.required(container);
+                        if (!old.attempt().equals(attempt) || !id.equals(scan.recorded(old))) {
                             throw taken(old.project(), old.task(), container, old);
                         }
-                        write(
+                        claims.write(
                                 new Claim(
                                         old.project(),
                                         old.task(),
@@ -302,15 +273,15 @@ public final class TaskReservations {
             try {
                 locked(
                         () -> {
-                            final Claim old = required(container);
+                            final Claim old = claims.required(container);
                             if (!old.attempt().equals(attempt))
                                 throw new IOException("Task attempt changed: " + container);
-                            write(old.held(0, ""), true);
+                            claims.write(old.held(0, ""), true);
                             return Boolean.TRUE;
                         });
             } finally {
                 closed = true;
-                OWNED.get().remove(claimKey(container), attempt);
+                OWNED.get().remove(claims.claimKey(container), attempt);
             }
         }
     }
@@ -325,7 +296,7 @@ public final class TaskReservations {
     public void checkClaim(String project, String task, String container) throws IOException {
         locked(
                 () -> {
-                    final Claim claim = read(container, project, task);
+                    final Claim claim = claims.read(container, project, task);
                     if (claim != null && (!claim.owner(project, task) || claim.live()))
                         throw taken(project, task, container, claim);
                     return Boolean.TRUE;
@@ -336,7 +307,7 @@ public final class TaskReservations {
     public Lease start(String project, String task, String container) throws IOException {
         return locked(
                 () -> {
-                    final Claim previous = read(container, project, task);
+                    final Claim previous = claims.read(container, project, task);
                     return reserveLocked(
                             project,
                             task,
@@ -355,12 +326,12 @@ public final class TaskReservations {
                 || !task.matches(org.fuin.porelo.core.project.Project.TASK_NAME_PATTERN)
                 || attempt.isBlank())
             throw new IllegalArgumentException("Invalid reservation owner or attempt");
-        validate(container);
-        final Claim old = read(container, project, task);
+        ClaimFile.validate(container);
+        final Claim old = claims.read(container, project, task);
         if (old != null) {
             if (!old.owner(project, task) || old.live()) throw taken(project, task, container, old);
             if (old.stage() == Stage.RETIRED) {
-                rejectLinks(old);
+                scan.rejectLinks(old);
                 if (context.containers().poreloContainers().contains(container)
                         || context.recordedId(container) != null
                         || Files.exists(
@@ -406,18 +377,18 @@ public final class TaskReservations {
                                     opener.get(),
                                     entries -> {
                                         try {
-                                            write(fresh, true);
+                                            claims.write(fresh, true);
                                         } catch (IOException ex) {
                                             throw new UncheckedIOException(ex);
                                         }
                                         return entries;
                                     });
-                } else write(fresh, true);
+                } else claims.write(fresh, true);
                 return new Lease(fresh, false, true);
             }
             if (!old.attempt().equals(attempt)) throw taken(project, task, container, old);
             reconcile(old);
-            final String recorded = recorded(old);
+            final String recorded = scan.recorded(old);
             final Claim next =
                     new Claim(
                             old.project(),
@@ -428,12 +399,12 @@ public final class TaskReservations {
                             recorded == null ? old.id() : recorded,
                             ProcessHandle.current().pid(),
                             processStart());
-            write(next, true);
+            claims.write(next, true);
             // A recorded id survived reconcile only with its container listed under it.
             return new Lease(next, recorded != null, false);
         }
-        for (String other : protectedNames()) {
-            final Claim owner = known(other);
+        for (String other : queries.protectedNames()) {
+            final Claim owner = claims.known(other);
             if (owner != null && !other.equals(container) && owner.owner(project, task))
                 throw taken(project, task, container, owner);
         }
@@ -462,7 +433,7 @@ public final class TaskReservations {
         }
         final boolean occupiedState;
         try {
-            occupiedState = verified == null && retainedState(container);
+            occupiedState = verified == null && scan.retainedState(container);
         } catch (IOException | org.fuin.porelo.wire.JsonException ex) {
             throw taken(project, task, container, null);
         }
@@ -507,7 +478,8 @@ public final class TaskReservations {
                             entries -> {
                                 if (!known
                                         && entries.keySet().stream()
-                                                .anyMatch(name -> scope(name, container))) {
+                                                .anyMatch(
+                                                        name -> StateScan.scope(name, container))) {
                                     throw taken(project, task, container, null);
                                 }
                                 try {
@@ -523,40 +495,10 @@ public final class TaskReservations {
         return new Lease(fresh, listed, fresh.stage() == Stage.RESERVED);
     }
 
-    /** Verifies every id independently; an unrecorded container is never adopted. */
-    private @Nullable String recorded(Claim claim) throws IOException {
-        final String name = claim.container();
-        String recorded = null;
-        for (Path directory :
-                List.of(
-                        context.paths().tasks().containerState(name),
-                        context.paths().tasks().taskRecord(name))) {
-            final Path file = directory.resolve(Sidecar.RECORDED_ID);
-            try {
-                final var attributes =
-                        Files.readAttributes(
-                                file,
-                                java.nio.file.attribute.BasicFileAttributes.class,
-                                LinkOption.NOFOLLOW_LINKS);
-                if (!attributes.isRegularFile())
-                    throw taken(claim.project(), claim.task(), name, claim);
-            } catch (NoSuchFileException absent) {
-                continue;
-            }
-            final String id = Sidecar.recordedId(directory);
-            if (id == null
-                    || recorded != null && !id.equals(recorded)
-                    || !claim.id().isEmpty() && !claim.id().equals(id))
-                throw taken(claim.project(), claim.task(), name, claim);
-            recorded = id;
-        }
-        return recorded;
-    }
-
     private void reconcile(Claim claim) throws IOException {
-        rejectLinks(claim);
+        scan.rejectLinks(claim);
         final String name = claim.container();
-        final String recorded = recorded(claim);
+        final String recorded = scan.recorded(claim);
         final boolean occupied = context.containers().poreloContainers().contains(name);
         if (occupied || !claim.id().isEmpty() || recorded != null) {
             final var row =
@@ -575,7 +517,7 @@ public final class TaskReservations {
                         && !occupied
                         && recorded == null
                         && !claim.id().isEmpty()
-                        && gone(claim.id())) {
+                        && queries.gone(claim.id())) {
                     throw new ContainerNameTaken(
                             name,
                             claim.project(),
@@ -598,39 +540,7 @@ public final class TaskReservations {
      * @throws IOException When the claim or a record cannot be read.
      */
     public @Nullable String goneId(String container) throws IOException {
-        final String id =
-                locked(
-                        () -> {
-                            final Claim claim = known(container);
-                            if (claim == null
-                                    || claim.stage() == Stage.RETIRED
-                                    || claim.id().isEmpty()
-                                    || claim.live()
-                                    || recordsOrRefuses(claim)
-                                    || context.containers().taskCandidates().stream()
-                                            .anyMatch(row -> row.name().equals(container)))
-                                return "";
-                            return gone(claim.id()) ? claim.id() : "";
-                        });
-        return id.isEmpty() ? null : id;
-    }
-
-    /** One unreadable record keeps its name protected and the others listed. */
-    private @Nullable String goneOrProtected(final String container) {
-        try {
-            return goneId(container);
-        } catch (IOException unreadable) {
-            return null;
-        }
-    }
-
-    /** A record that names an id, or one that cannot be trusted, keeps the name protected. */
-    private boolean recordsOrRefuses(final Claim claim) throws IOException {
-        try {
-            return recorded(claim) != null;
-        } catch (ContainerNameTaken refused) {
-            return true;
-        }
+        return queries.goneId(container);
     }
 
     /**
@@ -640,27 +550,7 @@ public final class TaskReservations {
      * @throws IOException When a claim cannot be read.
      */
     public java.util.Map<String, Owner> goneTasks() throws IOException {
-        return locked(
-                () -> {
-                    final java.util.Map<String, Owner> found = new java.util.LinkedHashMap<>();
-                    for (String container : protectedNames()) {
-                        final Claim claim = known(container);
-                        if (claim != null && goneOrProtected(container) != null)
-                            found.put(container, new Owner(claim.project(), claim.task()));
-                    }
-                    return found;
-                });
-    }
-
-    /**
-     * Returns whether podman knows no container of this id: asked by the id and in its listing, as
-     * {@link #forgetGone} asks, so one answer alone frees nothing.
-     */
-    private boolean gone(final String id) {
-        return context.containers().stateOf(id)
-                        == org.fuin.porelo.runtime.container.ContainerState.ABSENT
-                && context.containers().taskCandidates().stream()
-                        .noneMatch(row -> id.equals(row.id()));
+        return queries.goneTasks();
     }
 
     /**
@@ -668,58 +558,17 @@ public final class TaskReservations {
      * name.
      */
     public Set<String> protectedNames() throws IOException {
-        return new LinkedHashSet<>(
-                claimed(
-                        name -> {
-                            try {
-                                return required(name).stage() != Stage.RETIRED;
-                            } catch (IOException | RuntimeException ex) {
-                                return true;
-                            }
-                        }));
-    }
-
-    /**
-     * Walks the claims once: every actual name with a claim file that {@code keep} accepts, in the
-     * order the directory lists them. Takes no lock.
-     *
-     * @param keep Whether a name is wanted.
-     * @return The names.
-     * @throws IOException When the identity directory cannot be read.
-     */
-    private List<String> claimed(java.util.function.Predicate<String> keep) throws IOException {
-        final List<String> names = new java.util.ArrayList<>();
-        final Path directory =
-                java.util.Objects.requireNonNull(
-                        claim("porelo-x").getParent(), "a claim has its identity directory");
-        if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) return names;
-        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
-            throw new IOException("Unreadable task identities: " + directory);
-        try (var files = Files.list(directory)) {
-            for (Path file : files.toList()) {
-                final String filename = file.getFileName().toString();
-                if (!filename.endsWith(".json")) continue;
-                final String name = filename.substring(0, filename.length() - 5);
-                if (keep.test(name)) names.add(name);
-            }
-        }
-        return names;
+        return queries.protectedNames();
     }
 
     /** Retained logical owner, including retired tasks whose transport accounts still exist. */
     public @Nullable Owner owner(String container) {
-        final Claim claim = known(container);
-        return claim == null ? null : new Owner(claim.project(), claim.task());
+        return queries.owner(container);
     }
 
     /** Logical names claimed by this project, including starts with no container yet. */
     public Set<String> tasks(String project) throws IOException {
-        final Set<String> tasks = new LinkedHashSet<>();
-        for (String container : protectedNames()) {
-            final Claim owner = known(container);
-            if (owner != null && owner.project().equals(project)) tasks.add(owner.task());
-        }
-        return tasks;
+        return queries.tasks(project);
     }
 
     /**
@@ -732,25 +581,12 @@ public final class TaskReservations {
      * @throws IOException When the identity directory cannot be read.
      */
     public List<String> retiredNames(String project) throws IOException {
-        final List<String> names =
-                claimed(
-                        name -> {
-                            final Claim owner = known(name);
-                            return owner != null
-                                    && owner.stage() == Stage.RETIRED
-                                    && owner.project().equals(project);
-                        });
-        java.util.Collections.sort(names);
-        return List.copyOf(names);
+        return queries.retiredNames(project);
     }
 
     /** Projects with recoverable attempts cannot be cleared by orphan detection. */
     public Set<String> projects() throws IOException {
-        final Set<String> projects = new LinkedHashSet<>();
-        for (String container : protectedNames()) {
-            projects.add(required(container).project());
-        }
-        return projects;
+        return queries.projects();
     }
 
     /** The committed logical owner of an attempt that has not made a container. */
@@ -758,7 +594,7 @@ public final class TaskReservations {
 
     /** Exact actual names in committed pending claims can be selected for removal without an id. */
     public boolean pendingRemoval(String container) throws IOException {
-        return locked(() -> unmade(container) != null);
+        return queries.pendingRemoval(container);
     }
 
     /**
@@ -770,63 +606,31 @@ public final class TaskReservations {
      * @throws IOException When the claims cannot be read.
      */
     public List<String> unmadeNamed(String task) throws IOException {
-        return locked(
-                () -> {
-                    final List<String> named = new java.util.ArrayList<>();
-                    for (String container : protectedNames()) {
-                        final Claim owner = known(container);
-                        if (owner == null || !owner.task().equals(task)) continue;
-                        try {
-                            if (unmade(container) != null) named.add(container);
-                        } catch (ContainerNameTaken made) {
-                            // Its container exists: a task the lookup by identity finds, not this.
-                        }
-                    }
-                    return List.copyOf(named);
-                });
+        return queries.unmadeNamed(task);
     }
 
     /** An explicit removal may finish a start or removal whose container is confirmed absent. */
     public @Nullable Owner unmade(String container) throws IOException {
-        final Claim owner = read(container, "", "");
-        if (owner == null || owner.stage() == Stage.RETIRED) return null;
-        rejectLinks(owner);
-        if (recorded(owner) != null) return null;
-        if (!owner.id().isEmpty()
-                && context.containers().stateOf(owner.id())
-                        != org.fuin.porelo.runtime.container.ContainerState.ABSENT) {
-            throw taken(owner.project(), owner.task(), container, owner);
-        }
-        if (context.containers().poreloContainers().contains(container)) {
-            throw taken(owner.project(), owner.task(), container, owner);
-        }
-        return new Owner(owner.project(), owner.task());
+        return queries.unmade(container);
     }
 
     /** Unknown historical ownership is retained before any of its last files are removed. */
     public void retainBeforeRemoval(String container) throws IOException {
         locked(
                 () -> {
-                    if (read(container, "", "") == null) retire(container);
+                    if (claims.read(container, "", "") == null) retire(container);
                     return Boolean.TRUE;
                 });
     }
 
     /** Starts whose host state or secrets cannot be cleared, even before a container exists. */
     public Set<String> unfinishedNames() throws IOException {
-        final Set<String> containers = new LinkedHashSet<>(context.containers().poreloContainers());
-        final Set<String> unfinished = new LinkedHashSet<>();
-        for (String container : protectedNames()) {
-            final Claim owner = required(container);
-            if (owner.live() || owner.stage() == Stage.RESERVED || !containers.contains(container))
-                unfinished.add(container);
-        }
-        return unfinished;
+        return queries.unfinishedNames();
     }
 
     /** Clearing a project cannot cancel a live or recoverable start. Called under the name lock. */
     public @Nullable String projectBusy(String project) throws IOException {
-        return projectBusy(project, Set.of());
+        return queries.projectBusy(project);
     }
 
     /**
@@ -842,47 +646,12 @@ public final class TaskReservations {
      * @throws IOException When the claims cannot be read.
      */
     public Map<String, String> goneStarts(String project) throws IOException {
-        final Set<String> containers = new LinkedHashSet<>(context.containers().poreloContainers());
-        final Map<String, String> gone = new LinkedHashMap<>();
-        for (String container : protectedNames()) {
-            final Claim owner = known(container);
-            if (owner != null && owner.project().equals(project) && goneStart(owner, containers))
-                gone.put(container, owner.task());
-        }
-        return gone;
-    }
-
-    /** Whether a claim is a created, not live start whose container {@link #goneId} calls gone. */
-    private boolean goneStart(final Claim owner, final Set<String> containers) {
-        return owner.stage() == Stage.CREATED
-                && !owner.live()
-                && !containers.contains(owner.container())
-                && goneOrProtected(owner.container()) != null;
+        return queries.goneStarts(project);
     }
 
     /** As {@link #projectBusy(String)}, leaving out the named claims, which the caller retires. */
     public @Nullable String projectBusy(String project, Set<String> except) throws IOException {
-        final Set<String> containers = new LinkedHashSet<>(context.containers().poreloContainers());
-        for (String container : protectedNames()) {
-            if (except.contains(container)) continue;
-            final Claim owner = required(container);
-            if (owner.project().equals(project)
-                    && (owner.live()
-                            || owner.stage() == Stage.RESERVED
-                            || !containers.contains(container))) {
-                return "task "
-                        + owner.task()
-                        + " has an unfinished start; retry it, or remove it with 'porelo task"
-                        + " remove "
-                        + container
-                        + "'"
-                        + (goneStart(owner, containers)
-                                ? "; its container is gone, so --force finishes it and retires its"
-                                        + " claim"
-                                : "");
-            }
-        }
-        return null;
+        return queries.projectBusy(project, except);
     }
 
     /**
@@ -911,14 +680,14 @@ public final class TaskReservations {
             throws IOException {
         return locked(
                 () -> {
-                    Claim old = read(container, "", "");
+                    Claim old = claims.read(container, "", "");
                     if (old != null
                             && old.live()
-                            && !old.attempt().equals(OWNED.get().get(claimKey(container)))) {
+                            && !old.attempt().equals(OWNED.get().get(claims.claimKey(container)))) {
                         throw taken(old.project(), old.task(), container, old);
                     }
                     if (old != null) {
-                        final String id = recorded(old);
+                        final String id = scan.recorded(old);
                         if (old.stage() == Stage.RESERVED && id != null) {
                             reconcile(old);
                             old =
@@ -931,7 +700,7 @@ public final class TaskReservations {
                                             id,
                                             old.pid(),
                                             old.started());
-                            write(old, true);
+                            claims.write(old, true);
                         }
                     }
                     if (old == null) {
@@ -958,7 +727,7 @@ public final class TaskReservations {
                                             owner.recordedId(),
                                             0,
                                             "");
-                            write(old, false);
+                            claims.write(old, false);
                         }
                     }
                     return action.run();
@@ -979,7 +748,7 @@ public final class TaskReservations {
     public boolean forgetGone(String container, String id) throws IOException {
         return locked(
                 () -> {
-                    final Claim claim = known(container);
+                    final Claim claim = claims.known(container);
                     if (claim != null && claim.id().equals(id)) return false;
                     if (context.containers().stateOf(id)
                                     != org.fuin.porelo.runtime.container.ContainerState.ABSENT
@@ -1005,12 +774,13 @@ public final class TaskReservations {
     public void retire(String container) throws IOException {
         locked(
                 () -> {
-                    final Claim old = read(container, "", "");
+                    final Claim old = claims.read(container, "", "");
                     if (old != null) {
                         if (old.live()
-                                && !old.attempt().equals(OWNED.get().get(claimKey(container))))
+                                && !old.attempt()
+                                        .equals(OWNED.get().get(claims.claimKey(container))))
                             throw taken(old.project(), old.task(), container, old);
-                        write(
+                        claims.write(
                                 new Claim(
                                         old.project(),
                                         old.task(),
@@ -1022,7 +792,7 @@ public final class TaskReservations {
                                         ""),
                                 true);
                     } else {
-                        write(
+                        claims.write(
                                 new Claim(
                                         "",
                                         "",
@@ -1052,114 +822,18 @@ public final class TaskReservations {
         return FileLocks.heldHere(lockPath());
     }
 
-    private Path claimKey(String container) {
-        return claim(container).toAbsolutePath().normalize();
-    }
-
     private Path lockPath() {
         return context.paths().tasks().reservationsLock().toAbsolutePath().normalize();
     }
 
     Path claim(String container) {
-        validate(container);
-        return context.paths().tasks().identity(container);
-    }
-
-    private static void validate(String container) {
-        if (!container.matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN))
-            throw new IllegalArgumentException("Invalid actual task name");
-    }
-
-    private @Nullable Claim read(String container, String project, String task) {
-        try {
-            return required(container);
-        } catch (NoSuchFileException ex) {
-            return null;
-        } catch (IOException | RuntimeException ex) {
-            throw taken(project, task, container, null);
-        }
-    }
-
-    /** An unreadable claim still occupies its actual name, without inventing a logical owner. */
-    private @Nullable Claim known(String container) {
-        try {
-            return required(container);
-        } catch (IOException | RuntimeException ex) {
-            return null;
-        }
-    }
-
-    private Claim required(String container) throws IOException {
-        return required(context.paths(), container);
-    }
-
-    private static Claim required(PoreloPaths paths, String container) throws IOException {
-        validate(container);
-        final Path file = paths.tasks().identity(container);
-        final var attributes =
-                Files.readAttributes(
-                        file,
-                        java.nio.file.attribute.BasicFileAttributes.class,
-                        LinkOption.NOFOLLOW_LINKS);
-        if (!attributes.isRegularFile() || attributes.size() > 16384)
-            throw new IOException("Invalid task claim: " + container);
-        if (!(Json.parseExact(Files.readString(file)) instanceof Map<?, ?> map)
-                || !Long.valueOf(1).equals(map.get("version")))
-            throw new IOException("Unknown task claim: " + container);
-        final Claim result =
-                new Claim(
-                        text(map, "project"),
-                        text(map, "task"),
-                        text(map, "container"),
-                        text(map, "attempt"),
-                        Stage.valueOf(text(map, "stage")),
-                        text(map, "id"),
-                        Long.parseLong(text(map, "pid")),
-                        text(map, "started"));
-        final boolean unknown =
-                result.stage() == Stage.RETIRED
-                        && result.project().isEmpty()
-                        && result.task().isEmpty()
-                        && result.pid() == 0
-                        && result.id().isEmpty();
-        if (!result.container().equals(container)
-                || !unknown
-                        && (!result.project()
-                                        .matches(org.fuin.porelo.core.project.Project.NAME_PATTERN)
-                                || !result.task()
-                                        .matches(
-                                                org.fuin.porelo.core.project.Project
-                                                        .TASK_NAME_PATTERN))
-                || result.attempt().isBlank()
-                || result.pid() < 0
-                || result.stage() == Stage.CREATED && result.id().isEmpty()
-                || !result.id().isEmpty() && !result.id().matches("[0-9a-f]{12,64}"))
-            throw new IOException("Contradictory task claim: " + container);
-        if (result.pid() > 0) Instant.parse(result.started());
-        return result;
+        return claims.claim(container);
     }
 
     /** Reads the original owner kept after removal, without taking a lock or adopting a task. */
     public static java.util.Optional<TaskIdentity> historical(PoreloPaths paths, String container)
             throws IOException {
-        final Claim owner;
-        try {
-            owner = required(paths, container);
-        } catch (NoSuchFileException absent) {
-            return java.util.Optional.empty();
-        }
-        if (owner.project().isEmpty() || owner.id().isEmpty()) return java.util.Optional.empty();
-        return java.util.Optional.of(
-                new TaskIdentity(
-                        container.equals(
-                                        org.fuin.porelo.runtime.ContainerName.contract(
-                                                owner.project(), owner.task()))
-                                ? TaskIdentity.Format.LEGACY
-                                : TaskIdentity.Format.ENCODED,
-                        owner.project(),
-                        owner.task(),
-                        container,
-                        owner.id()));
+        return ReservationQueries.historical(paths, container);
     }
 
     /**
@@ -1168,57 +842,33 @@ public final class TaskReservations {
      * is no removal.
      */
     public boolean removed(String container) {
-        final Claim owner = known(container);
-        return owner != null && owner.stage() == Stage.RETIRED;
+        return queries.removed(container);
     }
 
     /**
      * Only explicitly retired scopes may be pruned; unidentified vault leftovers keep their name.
      */
     public boolean retired(String container) {
-        final Claim owner = known(container);
-        if (owner == null || owner.stage() != Stage.RETIRED || owner.project().isEmpty())
-            return false;
-        if (Files.notExists(
-                        context.paths().tasks().containerState(container),
-                        LinkOption.NOFOLLOW_LINKS)
-                && Files.notExists(
-                        context.paths().tasks().taskRecord(container), LinkOption.NOFOLLOW_LINKS))
-            return true;
-        return new TaskIdentities(context).retained(container) instanceof TaskIdentities.Found found
-                && owner.owner(found.identity().project(), found.identity().task())
-                && owner.id().equals(found.identity().recordedId());
+        return queries.retired(container);
     }
 
     /**
      * Checks committed metadata against the recorded owner; a legacy task may have no claim yet.
      */
     public static boolean matches(PoreloPaths paths, TaskIdentity identity) throws IOException {
-        final Claim owner;
-        try {
-            owner = required(paths, identity.container());
-        } catch (NoSuchFileException absent) {
-            return true;
-        }
-        return owner.stage() != Stage.RETIRED
-                && owner.owner(identity.project(), identity.task())
-                && (owner.id().isEmpty() || owner.id().equals(identity.recordedId()));
-    }
-
-    private static String text(Map<?, ?> map, String key) throws IOException {
-        if (map.get(key) instanceof String value) return value;
-        throw new IOException("Missing task claim field: " + key);
+        return ReservationQueries.matches(paths, identity);
     }
 
     private void publish(Claim fresh) throws IOException {
         fault.at(Publication.BEFORE);
         try {
-            write(fresh, false);
+            claims.write(fresh, false);
             fault.at(Publication.AFTER);
         } catch (IOException ex) {
             try {
-                final Claim published = required(fresh.container());
-                if (published.attempt().equals(fresh.attempt())) write(published.held(0, ""), true);
+                final Claim published = claims.required(fresh.container());
+                if (published.attempt().equals(fresh.attempt()))
+                    claims.write(published.held(0, ""), true);
             } catch (NoSuchFileException absent) {
                 // An interrupted temporary write has not claimed the name.
             } catch (IOException cleanup) {
@@ -1232,8 +882,9 @@ public final class TaskReservations {
     public java.util.Optional<Lease> resume(String container) throws IOException {
         return locked(
                 () -> {
-                    final Claim old = read(container, "", "");
-                    if (old != null && old.attempt().equals(OWNED.get().get(claimKey(container))))
+                    final Claim old = claims.read(container, "", "");
+                    if (old != null
+                            && old.attempt().equals(OWNED.get().get(claims.claimKey(container))))
                         return java.util.Optional.empty();
                     final TaskIdentities.Result result =
                             new TaskIdentities(context).lookup(container, null);
@@ -1258,154 +909,7 @@ public final class TaskReservations {
                 });
     }
 
-    private void write(Claim value, boolean replace) throws IOException {
-        final Path file = claim(value.container());
-        final Path directory =
-                java.util.Objects.requireNonNull(
-                        file.getParent(), "a claim has its identity directory");
-        if (Files.exists(directory, LinkOption.NOFOLLOW_LINKS)
-                && !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
-            throw new IOException("Invalid identity directory: " + directory);
-        Directories.create(directory);
-        Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
-        final Path temp =
-                Files.createTempFile(
-                        directory,
-                        ".claim-",
-                        ".tmp",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
-        try {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("version", 1);
-            map.put("project", value.project());
-            map.put("task", value.task());
-            map.put("container", value.container());
-            map.put("attempt", value.attempt());
-            map.put("stage", value.stage().name());
-            map.put("id", value.id());
-            map.put("pid", Long.toString(value.pid()));
-            map.put("started", value.started());
-            Files.writeString(temp, Json.write(map) + "\n");
-            try (var channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
-                channel.force(true);
-            }
-            if (replace) {
-                required(value.container());
-                Files.move(
-                        temp,
-                        file,
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            } else {
-                Files.createLink(file, temp);
-            }
-            try (var channel = FileChannel.open(directory, StandardOpenOption.READ)) {
-                channel.force(true);
-            }
-        } finally {
-            Files.deleteIfExists(temp);
-        }
-    }
-
-    private List<Path> statePaths(String container) {
-        final PoreloPaths paths = context.paths();
-        return List.of(
-                paths.tasks().containerState(container),
-                paths.tasks().taskRecord(container),
-                paths.messaging().mailbox(container),
-                paths.tasks().sessionRecord(container),
-                paths.tasks().guide(container),
-                paths.tasks().repositories(container),
-                paths.tasks().readOnly(container),
-                paths.tasks().pinnedRepository(container),
-                paths.tasks().given(container),
-                paths.tasks().usageRecord(container),
-                paths.tasks().clearanceJournal(container),
-                paths.xdg().state().resolve("hand-ins").resolve(container + ".jsonl"),
-                paths.xdg().state().resolve("builds").resolve(container + ".jsonl"),
-                paths.xdg().runtime().resolve("hand-in").resolve(container),
-                paths.xdg().runtime().resolve("mcp").resolve(container + ".sock"),
-                paths.xdg().runtime().resolve("mcp").resolve(container + ".daemon.sock"));
-    }
-
-    private void rejectLinks(Claim claim) throws IOException {
-        for (Path path : statePaths(claim.container())) {
-            try {
-                if (Files.readAttributes(
-                                path,
-                                java.nio.file.attribute.BasicFileAttributes.class,
-                                LinkOption.NOFOLLOW_LINKS)
-                        .isSymbolicLink()) {
-                    throw taken(claim.project(), claim.task(), claim.container(), claim);
-                }
-            } catch (NoSuchFileException absent) {
-                // Only this namespace is absent; every other one still needs checking.
-            }
-        }
-    }
-
-    private boolean retainedState(String container) throws IOException {
-        for (Path file : statePaths(container)) {
-            try {
-                Files.readAttributes(
-                        file,
-                        java.nio.file.attribute.BasicFileAttributes.class,
-                        LinkOption.NOFOLLOW_LINKS);
-                return true;
-            } catch (NoSuchFileException absent) {
-                // Only absence proves this namespace free.
-            }
-        }
-        return transportState(container);
-    }
-
-    private boolean transportState(String container) throws IOException {
-        final Path root = context.paths().xdg().state().resolve("transport");
-        if (Files.notExists(root, LinkOption.NOFOLLOW_LINKS)) return false;
-        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) return true;
-        try (var schemes = Files.list(root)) {
-            for (Path scheme : schemes.toList()) {
-                if (!Files.isDirectory(scheme, LinkOption.NOFOLLOW_LINKS)) return true;
-                for (String kind : List.of("addresses", "displays")) {
-                    final Path directory = scheme.resolve(kind);
-                    if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) continue;
-                    if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return true;
-                    try (var files = Files.list(directory)) {
-                        for (Path file : files.toList()) {
-                            if (!file.getFileName().toString().endsWith(".json")) continue;
-                            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return true;
-                            final Object parsed = Json.parse(Files.readString(file));
-                            if (!(parsed instanceof Map<?, ?> map) || map.containsKey(container))
-                                return true;
-                        }
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean scope(String entry, String container) {
-        if (entry.startsWith(VaultNames.TASK_PREFIX + container + "/")) return true;
-        final String[] parts = entry.split("/");
-        return parts.length == 4
-                && entry.startsWith(VaultNames.TRANSPORT_PREFIX)
-                && parts[2].equals("task")
-                && parts[3].equals(container);
-    }
-
     private static String processStart() {
         return ProcessHandle.current().info().startInstant().orElse(Instant.EPOCH).toString();
-    }
-
-    private static ContainerNameTaken taken(
-            String project, String task, String container, @Nullable Claim owner) {
-        return new ContainerNameTaken(
-                container,
-                project,
-                task,
-                owner == null || owner.project().isEmpty() ? null : owner.project(),
-                owner == null || owner.task().isEmpty() ? null : owner.task());
     }
 }

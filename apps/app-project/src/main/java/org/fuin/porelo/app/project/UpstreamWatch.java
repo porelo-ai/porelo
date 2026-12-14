@@ -9,6 +9,8 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectRepositorySummary;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.UpstreamRecords;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
@@ -99,17 +101,17 @@ public final class UpstreamWatch implements AutoCloseable {
         final UpstreamRecords records =
                 new UpstreamRecords(context.paths().projects().upstreamRecords());
         final ProjectInventory inventory = new ProjectInventory(context, hostFiles);
-        final List<ProjectInventory.Summary> projects = inventory.projects();
+        final List<ProjectSummary> projects = inventory.projects();
         int looked = 0;
 
-        for (final ProjectInventory.Summary summary : projects) {
+        for (final ProjectSummary summary : projects) {
             recordCentral(records, summary);
             if (summary.file() == null) {
                 // Nothing to read a security class from. Left as it was rather than recorded as a
                 // failure: it is not something anybody has to fix.
                 continue;
             }
-            for (final ProjectInventory.RepositorySummary repository : summary.repositories()) {
+            for (final ProjectRepositorySummary repository : summary.repositories()) {
                 if (repository.mirror().isEmpty()) {
                     // No mirror to compare. A repository that has never been used is not behind.
                     continue;
@@ -145,8 +147,7 @@ public final class UpstreamWatch implements AutoCloseable {
      * carried repository's answer. Off a host, or where the host's or the project's file does not
      * read, nothing is asked.
      */
-    private void recordCentral(
-            final UpstreamRecords records, final ProjectInventory.Summary summary) {
+    private void recordCentral(final UpstreamRecords records, final ProjectSummary summary) {
         final String file = summary.file();
         if (file == null) {
             return;

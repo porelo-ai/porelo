@@ -4,6 +4,8 @@ import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectRepositorySummary;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.UpstreamRecords;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateMode;
@@ -89,7 +91,7 @@ public final class UpstreamSync {
             String project,
             @org.jspecify.annotations.Nullable String repository) {
 
-        final ProjectInventory.Summary summary =
+        final ProjectSummary summary =
                 new ProjectInventory(context)
                         .projects().stream()
                                 .filter(candidate -> candidate.name().equals(project))
@@ -112,7 +114,7 @@ public final class UpstreamSync {
                     "the project file recorded for '" + project + "' is not there any more");
         }
         final String wanted = repository == null || repository.isBlank() ? project : repository;
-        final ProjectInventory.RepositorySummary chosen =
+        final ProjectRepositorySummary chosen =
                 summary.repositories().stream()
                         .filter(candidate -> candidate.name().equals(wanted))
                         .findFirst()

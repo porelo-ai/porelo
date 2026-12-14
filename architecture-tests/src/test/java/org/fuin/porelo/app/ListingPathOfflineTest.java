@@ -42,6 +42,16 @@ class ListingPathOfflineTest {
         assertThat(apps.contain("org.fuin.porelo.app.model.ProjectInventory"))
                 .as("ProjectInventory is imported")
                 .isTrue();
+        for (final String part :
+                java.util.List.of(
+                        "ProjectRows",
+                        "ProjectUsage",
+                        "ProjectSummary",
+                        "ProjectRepositorySummary")) {
+            assertThat(apps.contain("org.fuin.porelo.app.model." + part))
+                    .as("%s, a part of the project listing, is imported", part)
+                    .isTrue();
+        }
         assertThat(apps.contain("org.fuin.porelo.app.model.TaskInventory"))
                 .as("TaskInventory is imported")
                 .isTrue();
@@ -65,6 +75,14 @@ class ListingPathOfflineTest {
         return ArchRuleDefinition.noClasses()
                 .that()
                 .haveSimpleName("ProjectInventory")
+                .or()
+                .haveSimpleName("ProjectRows")
+                .or()
+                .haveSimpleName("ProjectUsage")
+                .or()
+                .haveSimpleName("ProjectSummary")
+                .or()
+                .haveSimpleName("ProjectRepositorySummary")
                 .or()
                 .haveSimpleName("TaskInventory")
                 .should()

@@ -4,8 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationProjects;
-import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectMembers;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.jspecify.annotations.Nullable;
@@ -165,7 +165,7 @@ public final class Conversations {
      */
     public static @Nullable Map<String, Object> ofProject(
             final PoreloContext context,
-            final ProjectInventory.Summary summary,
+            final ProjectSummary summary,
             final java.nio.file.Path hostFiles) {
         final String file = summary.file();
         if (file == null || file.isEmpty()) {

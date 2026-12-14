@@ -14,6 +14,7 @@ import org.fuin.porelo.app.base.MessageFile;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectNames;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.wire.varlink.Caller;
 
 /**
@@ -78,7 +79,7 @@ public final class MessageRelease {
                         container,
                         ProjectNames.labels(context),
                         new ProjectInventory(context)
-                                .projects().stream().map(ProjectInventory.Summary::name).toList());
+                                .projects().stream().map(ProjectSummary::name).toList());
         if (project == null) {
             return schemes;
         }

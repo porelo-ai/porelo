@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Suggests;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.SecretsKnown;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.project.Project;
@@ -42,8 +43,7 @@ public class ProjectSecretKnownCommand
 
     @Override
     public List<String> candidates() {
-        return new ProjectInventory(context)
-                .projects().stream().map(ProjectInventory.Summary::name).toList();
+        return new ProjectInventory(context).projects().stream().map(ProjectSummary::name).toList();
     }
 
     @Override

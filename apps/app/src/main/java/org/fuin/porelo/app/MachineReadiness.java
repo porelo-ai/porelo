@@ -19,6 +19,7 @@ import org.fuin.porelo.app.messaging.TransportDescription;
 import org.fuin.porelo.app.messaging.TransportInput;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.project.Prune;
 import org.fuin.porelo.app.vault.KeePassXcNeeds;
@@ -265,7 +266,7 @@ public final class MachineReadiness {
     static Probe messages(
             final PoreloContext context, final java.util.function.Predicate<String> answers) {
         final String name = "messages";
-        final java.util.List<ProjectInventory.Summary> projects;
+        final java.util.List<ProjectSummary> projects;
         try {
             projects = new ProjectInventory(context).projects();
         } catch (final RuntimeException ex) {
@@ -285,7 +286,7 @@ public final class MachineReadiness {
             // Unsure what runs, nothing is taken for orphaned: each project is still asked about.
             running = null;
         }
-        for (final ProjectInventory.Summary summary : projects) {
+        for (final ProjectSummary summary : projects) {
             // What nothing owns any more has its own line under projects.
             if (running != null && Prune.orphaned(summary, running)) {
                 continue;
@@ -462,7 +463,7 @@ public final class MachineReadiness {
      */
     Probe projects() {
         final String name = "projects";
-        final java.util.List<ProjectInventory.Summary> projects;
+        final java.util.List<ProjectSummary> projects;
         try {
             projects = new ProjectInventory(context).projects();
         } catch (final RuntimeException ex) {
@@ -471,14 +472,14 @@ public final class MachineReadiness {
         // What nothing owns any more is not listed here as a project with an unreadable file: it
         // has its own line.
         final java.util.Set<String> running = runningProjects(context);
-        final java.util.List<ProjectInventory.Summary> owned =
+        final java.util.List<ProjectSummary> owned =
                 projects.stream().filter(project -> !Prune.orphaned(project, running)).toList();
         if (owned.isEmpty()) {
             return Probe.ok(name, "none yet - one appears the first time you follow one");
         }
         final java.util.List<String> said = new java.util.ArrayList<>();
         String unreadable = null;
-        for (final ProjectInventory.Summary project : owned) {
+        for (final ProjectSummary project : owned) {
             if (project.fileError() != null) {
                 said.add(
                         project.name()
@@ -511,7 +512,7 @@ public final class MachineReadiness {
     }
 
     /** What a project holds, as this probe says it. */
-    static String repositories(final ProjectInventory.Summary project) {
+    static String repositories(final ProjectSummary project) {
         if (project.carried()) {
             return "(on this host, not started here yet)";
         }

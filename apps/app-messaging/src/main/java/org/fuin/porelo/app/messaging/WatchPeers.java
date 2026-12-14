@@ -12,6 +12,7 @@ import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectNames;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
@@ -28,7 +29,7 @@ final class WatchPeers {
      * The projects as the pass or move on this thread read them once, so each of its mailboxes does
      * not read them again: each read asks podman for every image and every task.
      */
-    private static final ThreadLocal<List<ProjectInventory.Summary>> READ = new ThreadLocal<>();
+    private static final ThreadLocal<List<ProjectSummary>> READ = new ThreadLocal<>();
 
     /** The runtime's labels as the pass or move on this thread read them once. */
     private static final ThreadLocal<ProjectNames.Read> LABELS = new ThreadLocal<>();
@@ -52,7 +53,7 @@ final class WatchPeers {
         }
         // All read before any is kept: one that fails leaves nothing on a thread that lives as
         // long as the daemon, which would take it for a read in progress for good.
-        final List<ProjectInventory.Summary> projects = new ProjectInventory(context).projects();
+        final List<ProjectSummary> projects = new ProjectInventory(context).projects();
         final ProjectNames.Read labels = ProjectNames.read(context);
         final List<org.fuin.porelo.runtime.ContainerSummary> tasks =
                 context.containers().poreloTasks();
@@ -74,16 +75,14 @@ final class WatchPeers {
      * Returns this machine's projects: as the running move read them, else read now. A move asked
      * for them three times a mailbox, each time reading every project's file.
      */
-    List<ProjectInventory.Summary> projects() {
-        final List<ProjectInventory.Summary> read = READ.get();
+    List<ProjectSummary> projects() {
+        final List<ProjectSummary> read = READ.get();
         return read != null ? read : new ProjectInventory(context).projects();
     }
 
     @Nullable String projectOf(final String container) {
         return ProjectNames.of(
-                container,
-                labels(),
-                projects().stream().map(ProjectInventory.Summary::name).toList());
+                container, labels(), projects().stream().map(ProjectSummary::name).toList());
     }
 
     /**
@@ -124,7 +123,7 @@ final class WatchPeers {
      */
     Moderation moderationOf(final String container) {
         final String owner = projectOf(container);
-        for (final ProjectInventory.Summary summary : projects()) {
+        for (final ProjectSummary summary : projects()) {
             if (summary.file() == null || !summary.name().equals(owner)) {
                 continue;
             }
@@ -150,7 +149,7 @@ final class WatchPeers {
         if (MessageSigners.NO_PROJECT.equals(owner)) {
             return MessageSigners.of(context, container, null);
         }
-        for (final ProjectInventory.Summary summary : projects()) {
+        for (final ProjectSummary summary : projects()) {
             if (summary.file() == null || !summary.name().equals(owner)) {
                 continue;
             }
@@ -204,7 +203,7 @@ final class WatchPeers {
 
     Mail peersOf(final String container) {
         final String owner = projectOf(container);
-        for (final ProjectInventory.Summary summary : projects()) {
+        for (final ProjectSummary summary : projects()) {
             if (summary.file() == null || !summary.name().equals(owner)) {
                 continue;
             }

@@ -71,8 +71,8 @@ class ProjectRowConversationTest {
     void aCarriedProjectNotTakenHereListsItsTransportNotReadyYetAndNamesNoRoom()
             throws IOException {
         final Path hostFiles = hostFiles("unix:/run/porelo-chat/client.sock", "#demo:host");
-        final ProjectInventory.Summary carried =
-                ProjectInventory.Summary.builder()
+        final ProjectSummary carried =
+                ProjectSummary.builder()
                         .name("demo")
                         .securityClass(null)
                         .file(null)
@@ -99,8 +99,8 @@ class ProjectRowConversationTest {
     @Test
     void aCarriedProjectWhoseHostNamesNoHomeserverHasNoConversation() throws IOException {
         final Path hostFiles = hostFiles(null, "#demo:host");
-        final ProjectInventory.Summary carried =
-                ProjectInventory.Summary.builder()
+        final ProjectSummary carried =
+                ProjectSummary.builder()
                         .name("demo")
                         .securityClass(null)
                         .file(null)
@@ -118,8 +118,8 @@ class ProjectRowConversationTest {
     void aFileThatDoesNotReadSaysSoInsteadOfDroppingTheConversation() throws IOException {
         final Path file = dir.resolve("project.yml");
         Files.writeString(file, "project: [not a project\n");
-        final ProjectInventory.Summary broken =
-                ProjectInventory.Summary.builder()
+        final ProjectSummary broken =
+                ProjectSummary.builder()
                         .name("demo")
                         .securityClass(null)
                         .file(file.toString())
@@ -141,8 +141,8 @@ class ProjectRowConversationTest {
     void theDetailOfAFileThatDoesNotReadNamesACommandTheTreeHas() throws IOException {
         final Path file = dir.resolve("project.yml");
         Files.writeString(file, "project: [not a project\n");
-        final ProjectInventory.Summary broken =
-                ProjectInventory.Summary.builder()
+        final ProjectSummary broken =
+                ProjectSummary.builder()
                         .name("demo")
                         .securityClass(null)
                         .file(file.toString())
@@ -193,8 +193,8 @@ class ProjectRowConversationTest {
                         + "image: {from: \"ubuntu:24.04\"}\n"
                         + "builds: {adapter: forge, address: \"https://forge.example.org/\", api:"
                         + " \"http://u:example-password@forge.example.org\"}\n");
-        final ProjectInventory.Summary refused =
-                ProjectInventory.Summary.builder()
+        final ProjectSummary refused =
+                ProjectSummary.builder()
                         .name("demo")
                         .securityClass(null)
                         .file(file.toString())
@@ -218,8 +218,8 @@ class ProjectRowConversationTest {
                 file,
                 "project:\n  name: \"demo\"\n  security_class: \"guarded\"\nimage:\n  from:"
                         + " \"ubuntu:24.04\"\n");
-        final ProjectInventory.Summary plain =
-                ProjectInventory.Summary.builder()
+        final ProjectSummary plain =
+                ProjectSummary.builder()
                         .name("demo")
                         .securityClass(null)
                         .file(file.toString())
