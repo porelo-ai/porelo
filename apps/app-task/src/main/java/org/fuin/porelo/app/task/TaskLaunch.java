@@ -12,17 +12,13 @@ import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProjectRegistry;
-import org.fuin.porelo.app.base.StartSpec;
 import org.fuin.porelo.app.base.TaskCertificates;
 import org.fuin.porelo.app.base.TaskGiven;
 import org.fuin.porelo.app.base.TaskGuide;
 import org.fuin.porelo.app.base.TaskHelpers;
-import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskLifecycle;
 import org.fuin.porelo.app.base.TaskRepositories;
-import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TaskResult;
-import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.cli.CliErrors;
 import org.fuin.porelo.app.egress.EgressReport;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
@@ -61,6 +57,10 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UpstreamProbe;
+import org.fuin.porelo.app.taskstate.StartSpec;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.AuthorizationsNeeded;
 import org.fuin.porelo.app.vault.CredentialChoice;
@@ -4379,9 +4379,10 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
-                                    public org.fuin.porelo.app.base.TaskRunner.StartGate
+                                    public org.fuin.porelo.app.taskstate.TaskRunner.StartGate
                                             startGate() {
-                                        return new org.fuin.porelo.app.base.TaskRunner.StartGate() {
+                                        return new org.fuin.porelo.app.taskstate.TaskRunner
+                                                .StartGate() {
                                             @Override
                                             public String starting(final Start start)
                                                     throws java.io.IOException {

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.AgentEnding;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;

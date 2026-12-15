@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.taskstate;
 
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;

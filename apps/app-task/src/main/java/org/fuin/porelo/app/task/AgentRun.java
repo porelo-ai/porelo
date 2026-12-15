@@ -7,12 +7,12 @@ import org.fuin.porelo.app.base.AgentBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskDone;
 import org.fuin.porelo.app.base.TaskResult;
-import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.TaskSession;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.jspecify.annotations.Nullable;
 
 /**

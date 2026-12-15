@@ -11,9 +11,12 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import java.util.Map;
 import org.fuin.porelo.app.base.PlantedLayerBreach;
+import org.fuin.porelo.app.base.PlantedSigningUser;
+import org.fuin.porelo.app.base.PlantedTaskStateUser;
 import org.fuin.porelo.app.cli.PlantedCliBreach;
 import org.fuin.porelo.app.kernel.PlantedKernelBreach;
 import org.fuin.porelo.app.mailbox.PlantedMailboxBreach;
+import org.fuin.porelo.app.taskstate.PlantedModelUser;
 import org.fuin.porelo.app.unlisted.PlantedUnlisted;
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +42,7 @@ class AreaLayersTest {
                     Map.entry("Signing", APPS + ".signing.."),
                     Map.entry("Mailbox", APPS + ".mailbox.."),
                     Map.entry("Base", APPS + ".base.."),
+                    Map.entry("TaskState", APPS + ".taskstate.."),
                     Map.entry("Model", APPS + ".model.."),
                     Map.entry("Agents", APPS + ".agents.."),
                     Map.entry("Vault", APPS + ".vault.."),
@@ -106,6 +110,27 @@ class AreaLayersTest {
     }
 
     @Test
+    void aBaseClassThatUsesTheTaskStateBreaksTheLayers() {
+        assertThatThrownBy(() -> layers().check(areasWith(PlantedTaskStateUser.class)))
+                .as("the layers with a planted base class that uses the task state")
+                .hasMessageContaining(PlantedTaskStateUser.class.getName());
+    }
+
+    @Test
+    void aBaseClassThatUsesSigningBreaksTheLayers() {
+        assertThatThrownBy(() -> layers().check(areasWith(PlantedSigningUser.class)))
+                .as("the layers with a planted base class that uses app-signing")
+                .hasMessageContaining(PlantedSigningUser.class.getName());
+    }
+
+    @Test
+    void aTaskStateClassThatUsesTheModelBreaksTheLayers() {
+        assertThatThrownBy(() -> layers().check(areasWith(PlantedModelUser.class)))
+                .as("the layers with a planted class of the task state that uses app-model")
+                .hasMessageContaining(PlantedModelUser.class.getName());
+    }
+
+    @Test
     void aClassInAPackageOfNoLayerIsFound() {
         assertThatThrownBy(() -> inALayer().check(areasWith(PlantedUnlisted.class)))
                 .as("the layer check with a planted class in a package no layer names")
@@ -127,6 +152,8 @@ class AreaLayersTest {
                 .definedBy(LAYERS.get("Mailbox"))
                 .layer("Base")
                 .definedBy(LAYERS.get("Base"))
+                .layer("TaskState")
+                .definedBy(LAYERS.get("TaskState"))
                 .layer("Model")
                 .definedBy(LAYERS.get("Model"))
                 .layer("Agents")
@@ -156,20 +183,23 @@ class AreaLayersTest {
                 .whereLayer("Mailbox")
                 .mayOnlyAccessLayers("Kernel")
                 .whereLayer("Base")
-                .mayOnlyAccessLayers("Kernel", "Mailbox", "Cli", "Signing")
+                .mayOnlyAccessLayers("Kernel", "Mailbox", "Cli")
+                .whereLayer("TaskState")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Mailbox", "Base")
                 .whereLayer("Model")
-                .mayOnlyAccessLayers("Kernel", "Mailbox", "Cli", "Signing", "Base")
+                .mayOnlyAccessLayers("Kernel", "TaskState", "Mailbox", "Cli", "Signing", "Base")
                 .whereLayer("Agents")
                 .mayOnlyAccessLayers("Kernel", "Cli", "Base")
                 .whereLayer("Vault")
                 .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base", "Model")
                 .whereLayer("Messaging")
-                .mayOnlyAccessLayers("Kernel", "Mailbox", "Cli", "Base", "Model")
+                .mayOnlyAccessLayers("Kernel", "TaskState", "Mailbox", "Cli", "Base", "Model")
                 .whereLayer("Egress")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Base", "Model", "Agents")
+                .mayOnlyAccessLayers("Kernel", "TaskState", "Cli", "Base", "Model", "Agents")
                 .whereLayer("Task")
                 .mayOnlyAccessLayers(
                         "Kernel",
+                        "TaskState",
                         "Mailbox",
                         "Cli",
                         "Signing",
@@ -182,6 +212,7 @@ class AreaLayersTest {
                 .whereLayer("Project")
                 .mayOnlyAccessLayers(
                         "Kernel",
+                        "TaskState",
                         "Mailbox",
                         "Cli",
                         "Signing",
@@ -192,7 +223,8 @@ class AreaLayersTest {
                         "Messaging",
                         "Task")
                 .whereLayer("Gate")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base", "Model", "Messaging")
+                .mayOnlyAccessLayers(
+                        "Kernel", "TaskState", "Cli", "Signing", "Base", "Model", "Messaging")
                 .whereLayer("Organization")
                 .mayOnlyAccessLayers(
                         "Kernel", "Mailbox", "Cli", "Signing", "Base", "Model", "Messaging")

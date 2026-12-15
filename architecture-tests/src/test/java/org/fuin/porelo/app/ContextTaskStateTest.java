@@ -11,10 +11,10 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskHistory;
-import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskReservations;
-import org.fuin.porelo.app.base.TaskRunner;
+import org.fuin.porelo.app.taskstate.TaskHistory;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.junit.jupiter.api.Test;
 
 /** Keeps the context independent of the task state that is built from it. */
@@ -68,7 +68,7 @@ class ContextTaskStateTest {
     private static JavaClasses main() {
         return new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("org.fuin.porelo.app.base");
+                .importPackages("org.fuin.porelo.app.base", "org.fuin.porelo.app.taskstate");
     }
 
     /** A copy of the context's task-runner construction, which the context must not own. */

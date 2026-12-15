@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Path;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.LoopbackMapping;
 import org.fuin.porelo.testing.FakeCommandRunner;

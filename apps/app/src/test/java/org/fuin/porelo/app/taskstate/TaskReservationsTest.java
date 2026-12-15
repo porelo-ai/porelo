@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.taskstate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.StoppingCommandRunner;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.ProjectRegistry;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.MessageRecord;

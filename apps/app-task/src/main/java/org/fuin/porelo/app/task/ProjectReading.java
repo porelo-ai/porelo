@@ -2,9 +2,9 @@ package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
 import java.util.Optional;
-import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.ProjectSource;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.jspecify.annotations.Nullable;

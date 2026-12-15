@@ -20,7 +20,7 @@ final class PartsFakes {
             List<org.fuin.porelo.runtime.ContainerSummary> tasks,
             java.util.function.Function<
                             org.fuin.porelo.runtime.ContainerSummary,
-                            org.fuin.porelo.app.base.TaskIdentities.Result>
+                            org.fuin.porelo.app.taskstate.TaskIdentities.Result>
                     identities) {
         return new org.fuin.porelo.app.messaging.MessageWatch.Parts(
                 lifecycle.paths(),

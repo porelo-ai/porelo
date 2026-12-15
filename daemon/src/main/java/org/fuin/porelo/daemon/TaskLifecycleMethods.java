@@ -231,8 +231,8 @@ final class TaskLifecycleMethods {
         // its mouth for whoever started it.
         if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own)
                 || !task.equals(own.task())
-                || !(new org.fuin.porelo.app.base.TaskIdentities(context).lookup(task, null)
-                        instanceof org.fuin.porelo.app.base.TaskIdentities.Found found)) {
+                || !(new org.fuin.porelo.app.taskstate.TaskIdentities(context).lookup(task, null)
+                        instanceof org.fuin.porelo.app.taskstate.TaskIdentities.Found found)) {
             throw new VarlinkException(
                     INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
         }
@@ -272,17 +272,18 @@ final class TaskLifecycleMethods {
         // Under the lock a removal takes, and only for the container the check found: a
         // replacement of the name would be counted the report of the task it replaced.
         final Object kept =
-                new org.fuin.porelo.app.base.TaskReservations(context)
+                new org.fuin.porelo.app.taskstate.TaskReservations(context)
                         .locked(
                                 () -> {
-                                    if (!(new org.fuin.porelo.app.base.TaskIdentities(context)
+                                    if (!(new org.fuin.porelo.app.taskstate.TaskIdentities(context)
                                                             .lookup(task, null)
                                                     instanceof
-                                                    org.fuin.porelo.app.base.TaskIdentities.Found
+                                                    org.fuin.porelo.app.taskstate.TaskIdentities
+                                                                    .Found
                                                             now)
                                             || !now.identity().recordedId().equals(incarnation)
-                                            || !org.fuin.porelo.app.base.TaskReservations.matches(
-                                                    context.paths(), now.identity())) {
+                                            || !org.fuin.porelo.app.taskstate.TaskReservations
+                                                    .matches(context.paths(), now.identity())) {
                                         return Boolean.FALSE;
                                     }
                                     try {
@@ -350,8 +351,8 @@ final class TaskLifecycleMethods {
         // For itself alone, as Report: a picture under another's name is put before its person.
         if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own)
                 || !task.equals(own.task())
-                || !(new org.fuin.porelo.app.base.TaskIdentities(context).lookup(task, null)
-                        instanceof org.fuin.porelo.app.base.TaskIdentities.Found found)) {
+                || !(new org.fuin.porelo.app.taskstate.TaskIdentities(context).lookup(task, null)
+                        instanceof org.fuin.porelo.app.taskstate.TaskIdentities.Found found)) {
             throw new VarlinkException(
                     INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
         }
@@ -428,17 +429,18 @@ final class TaskLifecycleMethods {
         final String incarnation = found.identity().recordedId();
         // Under the lock a removal takes, and only for the container the check found.
         final Object kept =
-                new org.fuin.porelo.app.base.TaskReservations(context)
+                new org.fuin.porelo.app.taskstate.TaskReservations(context)
                         .locked(
                                 () -> {
-                                    if (!(new org.fuin.porelo.app.base.TaskIdentities(context)
+                                    if (!(new org.fuin.porelo.app.taskstate.TaskIdentities(context)
                                                             .lookup(task, null)
                                                     instanceof
-                                                    org.fuin.porelo.app.base.TaskIdentities.Found
+                                                    org.fuin.porelo.app.taskstate.TaskIdentities
+                                                                    .Found
                                                             now)
                                             || !now.identity().recordedId().equals(incarnation)
-                                            || !org.fuin.porelo.app.base.TaskReservations.matches(
-                                                    context.paths(), now.identity())) {
+                                            || !org.fuin.porelo.app.taskstate.TaskReservations
+                                                    .matches(context.paths(), now.identity())) {
                                         return Boolean.FALSE;
                                     }
                                     try {
@@ -583,8 +585,8 @@ final class TaskLifecycleMethods {
         if (answer != null) {
             return answer.asMap();
         }
-        if (new org.fuin.porelo.app.base.TaskIdentities(context).lookup(task, null)
-                instanceof org.fuin.porelo.app.base.TaskIdentities.Found) {
+        if (new org.fuin.porelo.app.taskstate.TaskIdentities(context).lookup(task, null)
+                instanceof org.fuin.porelo.app.taskstate.TaskIdentities.Found) {
             throw new VarlinkException(INTERFACE + ".NoResultNamed", Map.of("task", task));
         }
         throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));

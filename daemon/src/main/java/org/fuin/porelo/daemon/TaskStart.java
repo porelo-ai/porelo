@@ -645,7 +645,7 @@ final class TaskStart {
 
     /** Maps the common start gate to the daemon's typed refusals. */
     static void containerNameRefused(
-            org.fuin.porelo.app.base.TaskReservations.@Nullable ContainerNameTaken taken) {
+            org.fuin.porelo.app.taskstate.TaskReservations.@Nullable ContainerNameTaken taken) {
         if (taken == null) return;
         final Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("container", taken.container);

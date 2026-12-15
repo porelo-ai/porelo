@@ -3,7 +3,7 @@ package org.fuin.porelo.app.model;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.function.Consumer;
-import org.fuin.porelo.app.base.TaskRunner;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.jspecify.annotations.Nullable;
 
 /** The words and transitions of a task's start, shared by every surface. */

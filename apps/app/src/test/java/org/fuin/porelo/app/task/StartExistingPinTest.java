@@ -444,7 +444,7 @@ class StartExistingPinTest {
     void aTaskNameAnotherStartHoldsIsRefused(@TempDir final Path dir) throws Exception {
         final PoreloContext context = context(dir);
         try (var claim =
-                new org.fuin.porelo.app.base.TaskReservations(context)
+                new org.fuin.porelo.app.taskstate.TaskReservations(context)
                         .reserve("web", "x", "porelo-w_x", "first")) {}
         Files.writeString(
                 dir.resolve("project.yml"),

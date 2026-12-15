@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.taskstate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -8,9 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import org.fuin.porelo.app.base.ClaimFile.Claim;
-import org.fuin.porelo.app.base.ClaimFile.Stage;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.taskstate.ClaimFile.Claim;
+import org.fuin.porelo.app.taskstate.ClaimFile.Stage;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.agents.AgentStaging;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.kernel.MachineName;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
@@ -19,6 +18,7 @@ import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.signing.HostKey;
 import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
 

@@ -983,7 +983,7 @@ class McpTaskSocketsTest {
         final String task = "porelo-uc-fresh";
         final String getInfo = "org.varlink.service.GetInfo";
         try (var lease =
-                new org.fuin.porelo.app.base.TaskReservations(sockets.context())
+                new org.fuin.porelo.app.taskstate.TaskReservations(sockets.context())
                         .reserve("uc", "fresh", task, "first")) {
             // A start opens the socket for its container's mount before it creates the container:
             // no id is recorded yet.
@@ -1018,7 +1018,7 @@ class McpTaskSocketsTest {
         final String task = "porelo-uc-fresh";
         final String getInfo = "org.varlink.service.GetInfo";
         try (var lease =
-                new org.fuin.porelo.app.base.TaskReservations(sockets.context())
+                new org.fuin.porelo.app.taskstate.TaskReservations(sockets.context())
                         .reserve("uc", "fresh", task, "first")) {
             final Path socket = sockets.open(task, "uc").orElseThrow();
             try (var held = connected(socket)) {

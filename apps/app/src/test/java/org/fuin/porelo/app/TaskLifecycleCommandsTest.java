@@ -12,7 +12,6 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProjectRegistry;
 import org.fuin.porelo.app.base.TaskHelpers;
-import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -31,6 +30,7 @@ import org.fuin.porelo.app.task.TaskNames;
 import org.fuin.porelo.app.task.TaskResumeCommand;
 import org.fuin.porelo.app.task.TaskStopCommand;
 import org.fuin.porelo.app.task.TaskUsage;
+import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.AfterEach;
@@ -1484,7 +1484,7 @@ class TaskLifecycleCommandsTest {
         final Path state = stateOf("porelo-default-app-1", "default");
         // What a gated start records: the gate's address and port, and the host's address.
         Files.writeString(
-                state.resolve(org.fuin.porelo.app.base.TaskRunner.HOST_ADDRESS_FILE),
+                state.resolve(org.fuin.porelo.app.taskstate.TaskRunner.HOST_ADDRESS_FILE),
                 "127.0.0.1\n");
         new TaskHelpers(
                         java.util.List.of(

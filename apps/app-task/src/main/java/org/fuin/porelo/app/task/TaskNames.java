@@ -1,8 +1,8 @@
 package org.fuin.porelo.app.task;
 
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.runtime.ContainerName;
 
 /**

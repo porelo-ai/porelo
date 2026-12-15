@@ -5,9 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.agent.api.InstalledAgent;
-import org.fuin.porelo.app.base.StartSpec;
 import org.fuin.porelo.app.egress.EgressReport;
 import org.fuin.porelo.app.model.StartSteps;
+import org.fuin.porelo.app.taskstate.StartSpec;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
 
@@ -108,7 +108,7 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
          *
          * @return The gate.
          */
-        org.fuin.porelo.app.base.TaskRunner.StartGate startGate();
+        org.fuin.porelo.app.taskstate.TaskRunner.StartGate startGate();
 
         /**
          * Writes what the task is, before its container runs.

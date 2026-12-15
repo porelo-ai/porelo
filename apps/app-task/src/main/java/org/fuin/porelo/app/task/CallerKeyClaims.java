@@ -19,7 +19,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;

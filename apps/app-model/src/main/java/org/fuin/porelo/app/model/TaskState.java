@@ -14,9 +14,9 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskCertificates;
 import org.fuin.porelo.app.base.TaskDone;
 import org.fuin.porelo.app.base.TaskHelpers;
-import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskReservations;
-import org.fuin.porelo.app.base.TaskRunner;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
 

@@ -265,7 +265,7 @@ public final class FileLocks {
      * @param lock The lock file.
      * @return Whether it does; a thread it waits for, or another process, is not it.
      */
-    static boolean heldHere(final Path lock) {
+    public static boolean heldHere(final Path lock) {
         final ReentrantLock here = HELD.get(lock.toAbsolutePath().normalize());
         return here != null && here.isHeldByCurrentThread();
     }

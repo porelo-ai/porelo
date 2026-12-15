@@ -1,6 +1,6 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.taskstate;
 
-import static org.fuin.porelo.app.base.ClaimFile.taken;
+import static org.fuin.porelo.app.taskstate.ClaimFile.taken;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,12 +11,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.app.base.ClaimFile.Claim;
-import org.fuin.porelo.app.base.ClaimFile.Stage;
-import org.fuin.porelo.app.base.TaskReservations.ContainerNameTaken;
-import org.fuin.porelo.app.base.TaskReservations.Owner;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.TaskIdentity;
+import org.fuin.porelo.app.taskstate.ClaimFile.Claim;
+import org.fuin.porelo.app.taskstate.ClaimFile.Stage;
+import org.fuin.porelo.app.taskstate.TaskReservations.ContainerNameTaken;
+import org.fuin.porelo.app.taskstate.TaskReservations.Owner;
 import org.jspecify.annotations.Nullable;
 
 /**

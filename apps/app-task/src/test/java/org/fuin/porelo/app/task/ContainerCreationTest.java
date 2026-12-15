@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.base.Destination;
-import org.fuin.porelo.app.base.StartSpec;
 import org.fuin.porelo.app.base.TaskWiring;
+import org.fuin.porelo.app.taskstate.StartSpec;
 import org.fuin.porelo.core.project.Egress;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateMode;
@@ -167,8 +167,8 @@ class ContainerCreationTest {
                     }
 
                     @Override
-                    public org.fuin.porelo.app.base.TaskRunner.StartGate startGate() {
-                        return org.fuin.porelo.app.base.TaskRunner.StartGate.OPEN;
+                    public org.fuin.porelo.app.taskstate.TaskRunner.StartGate startGate() {
+                        return org.fuin.porelo.app.taskstate.TaskRunner.StartGate.OPEN;
                     }
 
                     @Override

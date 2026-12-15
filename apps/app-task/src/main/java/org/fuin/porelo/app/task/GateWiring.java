@@ -4,8 +4,8 @@ import java.io.PrintWriter;
 import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHelpers;
-import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.jspecify.annotations.Nullable;
 
 /**

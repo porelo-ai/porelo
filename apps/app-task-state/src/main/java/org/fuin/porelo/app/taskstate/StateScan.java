@@ -1,6 +1,6 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.taskstate;
 
-import static org.fuin.porelo.app.base.ClaimFile.taken;
+import static org.fuin.porelo.app.taskstate.ClaimFile.taken;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -9,9 +9,9 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.ClaimFile.Claim;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.VaultNames;
+import org.fuin.porelo.app.taskstate.ClaimFile.Claim;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;

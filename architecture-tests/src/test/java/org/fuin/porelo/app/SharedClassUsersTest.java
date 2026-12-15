@@ -54,6 +54,7 @@ class SharedClassUsersTest {
                     Module.app("app-signing", "signing"),
                     Module.app("app-mailbox", "mailbox"),
                     Module.app("app-base", "base"),
+                    Module.app("app-task-state", "taskstate"),
                     Module.app("app-model", "model"));
 
     /** The area modules. */
@@ -95,19 +96,21 @@ class SharedClassUsersTest {
                             frozen("app-signing", "AllowedSigner", "HostKey"),
                             frozen(
                                     "app-base",
-                                    "ClaimFile",
                                     "HostVaultAccess",
                                     "HostVaultConnection",
                                     "HostVaultOwner",
                                     "RefusedContext",
-                                    "ReservationQueries",
-                                    "StartSpec",
-                                    "StateScan",
                                     "VaultCache",
                                     "VaultEntries",
                                     "VaultOpening",
                                     "VaultPrompt",
                                     "VaultSession"),
+                            frozen(
+                                    "app-task-state",
+                                    "ClaimFile",
+                                    "ReservationQueries",
+                                    "StartSpec",
+                                    "StateScan"),
                             frozen(
                                     "app-model",
                                     "AdapterDone",

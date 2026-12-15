@@ -35,8 +35,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.gate.ReviewRequest;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
@@ -52,6 +50,8 @@ import org.fuin.porelo.app.task.TaskCallScope;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.task.TaskMethodRights;
 import org.fuin.porelo.app.task.TaskPushPlace;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.ProjectReader;
@@ -577,8 +577,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "bytes"));
         }
-        if (!(new org.fuin.porelo.app.base.TaskIdentities(context).lookup(container, project)
-                instanceof org.fuin.porelo.app.base.TaskIdentities.Found found)) {
+        if (!(new org.fuin.porelo.app.taskstate.TaskIdentities(context).lookup(container, project)
+                instanceof org.fuin.porelo.app.taskstate.TaskIdentities.Found found)) {
             throw new VarlinkException(
                     INTERFACE + ".TaskUncertified",
                     Map.of("reason", "the identity of " + container + " cannot be read"));

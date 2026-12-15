@@ -2,9 +2,9 @@ package org.fuin.porelo.app.task;
 
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.core.project.Project;

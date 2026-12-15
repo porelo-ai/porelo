@@ -9,8 +9,8 @@ import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHelpers;
-import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.model.TaskState;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.wire.TaskProfile;
 import org.fuin.porelo.wire.varlink.Caller;
 

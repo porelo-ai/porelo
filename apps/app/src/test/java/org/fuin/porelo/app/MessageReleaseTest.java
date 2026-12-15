@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.BounceDelivery;
@@ -14,6 +13,7 @@ import org.fuin.porelo.app.messaging.MessageDispatch;
 import org.fuin.porelo.app.messaging.MessageRecord;
 import org.fuin.porelo.app.messaging.MessageRelease;
 import org.fuin.porelo.app.messaging.PersonNote;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

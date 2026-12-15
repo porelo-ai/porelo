@@ -204,7 +204,7 @@ final class KeywordExceptions {
                             "github",
                             "gitlab"),
                     outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/base/ReviewTextTest.java",
+                            "apps/app/src/test/java/org/fuin/porelo/app/taskstate/ReviewTextTest.java",
                             "a test that mirrors the forge literal of main code, which still names that forge",
                             "github"),
                     outside(

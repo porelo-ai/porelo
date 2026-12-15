@@ -3,7 +3,7 @@ package org.fuin.porelo.app.model;
 import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.gate.LocalRepository;

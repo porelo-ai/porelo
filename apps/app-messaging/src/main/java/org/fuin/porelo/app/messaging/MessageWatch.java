@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.kernel.BackgroundPass;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.mailbox.FilterDirectory;
@@ -20,6 +19,7 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TrustMark;
+import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
@@ -174,7 +174,7 @@ public final class MessageWatch implements AutoCloseable {
             java.util.function.BiFunction<String, @Nullable String, MessageSigners> nobody,
             java.util.function.Function<
                             org.fuin.porelo.runtime.ContainerSummary,
-                            org.fuin.porelo.app.base.TaskIdentities.Result>
+                            org.fuin.porelo.app.taskstate.TaskIdentities.Result>
                     identities,
             java.util.function.Function<Project, java.util.Map<String, String>> members,
             java.util.function.Predicate<String> reading,
@@ -235,7 +235,7 @@ public final class MessageWatch implements AutoCloseable {
                     project -> Moderation.of(context, project),
                     (container, project) -> MessageSigners.of(context, container, project),
                     (container, owner) -> MessageSigners.believingNobody(context, container, owner),
-                    task -> new org.fuin.porelo.app.base.TaskIdentities(context).read(task),
+                    task -> new org.fuin.porelo.app.taskstate.TaskIdentities(context).read(task),
                     project -> Conversations.members(context, project),
                     container -> ReadingTasks.readsAnothersWork(context, container),
                     () -> Conversations.vaultWait(context),
