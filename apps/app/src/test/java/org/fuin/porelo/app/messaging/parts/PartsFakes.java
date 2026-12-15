@@ -34,7 +34,7 @@ final class PartsFakes {
                 lifecycle.cache(),
                 List::of,
                 () ->
-                        new org.fuin.porelo.app.model.ProjectNames.Read(
+                        new org.fuin.porelo.app.messaging.ProjectNames.Read(
                                 java.util.Map.of(), java.util.Map.of()),
                 () -> tasks,
                 () -> tasks,

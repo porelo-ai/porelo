@@ -25,7 +25,6 @@ import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.TaskSecrets;
-import org.fuin.porelo.app.model.VaultEntryUse;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.StdinPassphrase;
 import org.fuin.porelo.vault.VaultEntry;

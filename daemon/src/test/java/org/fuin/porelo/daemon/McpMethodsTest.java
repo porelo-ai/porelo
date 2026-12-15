@@ -88,7 +88,7 @@ class McpMethodsTest {
         assertThat(offered).isEqualTo(new TreeSet<>(OFFERED));
         assertThat(OFFERED)
                 .as("every writing method a task's rights bound")
-                .containsAll(org.fuin.porelo.app.model.EndpointRights.writing());
+                .containsAll(org.fuin.porelo.app.task.EndpointRights.writing());
     }
 
     @Test

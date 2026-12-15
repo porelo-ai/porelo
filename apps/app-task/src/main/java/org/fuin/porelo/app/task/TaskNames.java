@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.task;
 
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;

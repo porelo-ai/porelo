@@ -3,7 +3,6 @@ package org.fuin.porelo.app.vault;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.RequestFields;
-import org.fuin.porelo.app.model.CredentialNeeds;
 
 /**
  * What a call of {@code CredentialCheck} asks.

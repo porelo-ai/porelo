@@ -3219,7 +3219,7 @@ class McpTaskSocketsTest {
     @Test
     void everyOfferedMethodWithoutAProjectOrTaskIsCutHeldOrTheAccountsByNature() {
         final Set<String> unscoped = new java.util.TreeSet<>(McpMethodsTest.OFFERED);
-        unscoped.removeAll(org.fuin.porelo.app.model.EndpointRights.writing());
+        unscoped.removeAll(org.fuin.porelo.app.task.EndpointRights.writing());
         unscoped.removeAll(TaskRightsPolicy.takingATask());
         unscoped.removeAll(TaskRightsPolicy.takingAProject());
         unscoped.removeAll(TaskRightsPolicy.ANY_PROJECT);

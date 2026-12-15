@@ -6,7 +6,6 @@ import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
-import org.fuin.porelo.app.model.EndpointRights;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.core.project.ProjectException;

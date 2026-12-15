@@ -234,8 +234,8 @@ final class GateMethods {
             final Reading reading,
             final org.fuin.porelo.gate.ReviewRanking.Review review) {
         // Matched by content against what was handed into the task that pushed.
-        final Map<String, org.fuin.porelo.app.model.DeliveredOrigins.Origin> origins =
-                org.fuin.porelo.app.model.DeliveredOrigins.of(
+        final Map<String, org.fuin.porelo.app.DeliveredOrigins.Origin> origins =
+                org.fuin.porelo.app.DeliveredOrigins.of(
                         org.fuin.porelo.app.model.HandIns.of(context)
                                 .deliveredForPush(
                                         GateSupport.project(projectFile(project, context)).name(),
@@ -1407,14 +1407,14 @@ final class GateMethods {
         final org.fuin.porelo.core.project.Project project =
                 GateSupport.project(projectFile(request.project(), context));
         try {
-            return org.fuin.porelo.app.model.ApprovalBranch.of(
+            return org.fuin.porelo.app.gate.ApprovalBranch.of(
                     context,
                     project,
                     // As PoreloDaemon.gate opens the gate, so both judge one repository.
                     GateSupport.repository(project, request.repositoryName()),
                     request.name(),
                     request.branch());
-        } catch (org.fuin.porelo.app.model.ApprovalBranch.Refused ex) {
+        } catch (org.fuin.porelo.app.gate.ApprovalBranch.Refused ex) {
             throw GateRefusals.branchRefused(ex);
         } catch (org.fuin.porelo.core.project.ProjectException ex) {
             throw GateRefusals.branchRequired(request.name());

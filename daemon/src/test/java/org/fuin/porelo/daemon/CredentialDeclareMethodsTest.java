@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
-import org.fuin.porelo.app.model.CredentialNeeds;
+import org.fuin.porelo.app.vault.CredentialNeeds;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;

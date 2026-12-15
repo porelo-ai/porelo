@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.messaging;
 
 import java.util.List;
 import java.util.Map;

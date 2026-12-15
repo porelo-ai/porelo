@@ -74,7 +74,7 @@ class ContainerNameShapeTest {
                             "a short name, which core refuses to begin 'porelo-' below"
                                     + " ContainerName's module"),
                     Map.entry(
-                            "apps/app-model/src/main/java/org/fuin/porelo/app/model/TaskNames.java",
+                            "apps/app-task/src/main/java/org/fuin/porelo/app/task/TaskNames.java",
                             "a repository's name, whose 'porelo-' a task named after it drops"),
                     Map.entry(
                             "acceptance/legs/src/main/java/org/fuin/porelo/legs/Leg.java",

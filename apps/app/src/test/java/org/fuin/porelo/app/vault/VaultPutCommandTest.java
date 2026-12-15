@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -11,10 +11,12 @@ import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.StandardInput;
-import org.fuin.porelo.app.vault.GrantEntry;
-import org.fuin.porelo.app.vault.HostIdentity;
-import org.fuin.porelo.app.vault.VaultPutCommand;
-import org.fuin.porelo.app.vault.VaultPutting;
+import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.model.CredentialSeams;
+import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.NeedCredentials;
+import org.fuin.porelo.app.model.OrganizationProjects;
+import org.fuin.porelo.app.model.TaskSecrets;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -531,7 +533,7 @@ class VaultPutCommandTest {
                         null,
                         null,
                         false);
-        new CredentialDeclarations(context).recordOnly(record);
+        CredentialSeams.recordOnly(new CredentialDeclarations(context), record);
         return record;
     }
 

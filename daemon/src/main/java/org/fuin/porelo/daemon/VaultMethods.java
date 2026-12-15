@@ -628,7 +628,7 @@ final class VaultMethods {
                 Allowed.OWNER,
                 (caller, request, replies) ->
                         replies.last(
-                                new org.fuin.porelo.app.model.CredentialNeeds(context)
+                                new org.fuin.porelo.app.vault.CredentialNeeds(context)
                                         .check(request.need())));
     }
 

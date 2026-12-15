@@ -64,7 +64,7 @@ class SharedClassUsersTest {
                     Module.app("app-test-support", "testsupport"));
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 88;
+    private static final int FROZEN_BOUND = 77;
 
     /** The classes fewer than two areas use today, by module: they only go. */
     private static final Set<String> FROZEN =
@@ -109,18 +109,12 @@ class SharedClassUsersTest {
                                     "AdapterDone",
                                     "AgentEnding",
                                     "AgentWaiting",
-                                    "ApprovalBranch",
-                                    "BuildsNeed",
                                     "CheckoutProject",
                                     "CredentialIds",
                                     "CredentialLifetime",
-                                    "CredentialNeeds",
                                     "CredentialRenewal",
-                                    "DeliveredOrigins",
                                     "EcosystemLookup",
-                                    "EndpointRights",
                                     "ForgeIdentity",
-                                    "GrantRecord",
                                     "HostCentralStateCommand",
                                     "HostForgeAddress",
                                     "HostPullRequestReader",
@@ -139,7 +133,6 @@ class SharedClassUsersTest {
                                     "OldForgeEntries",
                                     "ProjectApprovals",
                                     "ProjectGrant",
-                                    "ProjectNames",
                                     "ProjectRepositorySummary",
                                     "ProjectRows",
                                     "ProjectUsage",
@@ -153,13 +146,9 @@ class SharedClassUsersTest {
                                     "RunLimit",
                                     "Shown",
                                     "StartStepFile",
-                                    "TaskCandidates",
-                                    "TaskLogArchive",
-                                    "TaskNames",
                                     "ToolsDraft",
                                     "UnattendedGit",
                                     "UpstreamRecords",
-                                    "VaultEntryUse",
                                     "VaultGitCredentials"))
                     .flatMap(Set::stream)
                     .collect(Collectors.toUnmodifiableSet());

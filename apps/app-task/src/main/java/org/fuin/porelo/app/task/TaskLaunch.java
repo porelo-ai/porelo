@@ -42,7 +42,6 @@ import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.GrantRecord;
 import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.ImageChoice;

@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.zip.ZipFile;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
-import org.fuin.porelo.app.model.TaskLogArchive;
+import org.fuin.porelo.app.task.TaskLogArchive;
 import org.fuin.porelo.app.task.TaskLogArchiving;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;

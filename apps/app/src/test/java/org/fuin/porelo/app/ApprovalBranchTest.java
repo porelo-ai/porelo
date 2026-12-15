@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskReservations;
-import org.fuin.porelo.app.model.ApprovalBranch;
+import org.fuin.porelo.app.gate.ApprovalBranch;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Project;

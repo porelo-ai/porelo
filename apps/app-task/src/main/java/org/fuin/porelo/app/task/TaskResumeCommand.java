@@ -7,7 +7,6 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Suggests;
 import org.fuin.porelo.app.messaging.TaskConversations;
-import org.fuin.porelo.app.model.TaskCandidates;
 import org.fuin.porelo.app.model.TaskTarget;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;

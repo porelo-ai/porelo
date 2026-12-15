@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.function.Function;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
-import org.fuin.porelo.app.model.TaskLogArchive;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;

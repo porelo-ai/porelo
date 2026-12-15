@@ -1,8 +1,13 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.vault;
 
 import java.io.IOException;
 import java.io.PrintWriter;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.BuildsNeed;
+import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.NeedCredentials;
+import org.fuin.porelo.app.model.OrganizationProjects;
+import org.fuin.porelo.app.model.ProjectSource;
 import org.jspecify.annotations.Nullable;
 
 /**

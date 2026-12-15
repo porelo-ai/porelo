@@ -28,7 +28,6 @@ import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RepositorySettingsSignature;
 import org.fuin.porelo.app.model.RepositorySettingsText;
-import org.fuin.porelo.app.model.TaskNames;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.CredentialChoice;

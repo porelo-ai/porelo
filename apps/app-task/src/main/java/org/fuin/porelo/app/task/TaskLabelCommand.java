@@ -7,7 +7,6 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Suggests;
 import org.fuin.porelo.app.model.Shown;
-import org.fuin.porelo.app.model.TaskCandidates;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;

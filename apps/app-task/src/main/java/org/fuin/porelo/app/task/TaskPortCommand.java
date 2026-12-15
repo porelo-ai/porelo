@@ -15,7 +15,6 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.Suggests;
 import org.fuin.porelo.app.base.Teardown;
-import org.fuin.porelo.app.model.TaskCandidates;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.supervisor.PortRelay;
 import org.fuin.porelo.wire.HelperPid;

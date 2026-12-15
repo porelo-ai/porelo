@@ -27,7 +27,7 @@ final class TaskRequestMapper {
      * @return The name and its note, or {@code null} when the start names its task or has no
      *     repository to name one after.
      */
-    static org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed(
+    static org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed(
             StartAsks asked, PoreloContext context) {
         if (!asked.named().isEmpty()) {
             return null;
@@ -35,12 +35,12 @@ final class TaskRequestMapper {
         final String repository =
                 key(projectFile(asked.projectNamed(), context), asked.repositoryNamed());
         if (asked.everyRepository() && repository.isEmpty()) {
-            return org.fuin.porelo.app.model.TaskNames.choose(
+            return org.fuin.porelo.app.task.TaskNames.choose(
                     context, asked.projectNamed(), TaskLaunch.ALL_REPOSITORIES_TASK);
         }
         return repository.isEmpty()
                 ? null
-                : org.fuin.porelo.app.model.TaskNames.choose(
+                : org.fuin.porelo.app.task.TaskNames.choose(
                         context, asked.projectNamed(), repository);
     }
 
@@ -71,7 +71,7 @@ final class TaskRequestMapper {
     static LaunchRequest request(
             StartRequest asked,
             PoreloContext context,
-            org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed,
+            org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed,
             org.fuin.porelo.wire.varlink.Caller caller) {
         final @Nullable String parent =
                 caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own ? own.task() : null;
@@ -153,7 +153,7 @@ final class TaskRequestMapper {
      * @return The name given, else the one chosen, else {@code shell}.
      */
     static String taskName(
-            StartAsks asked, org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed) {
+            StartAsks asked, org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed) {
         final String task = asked.named();
         // Unnamed: after its repository, or after reading them all, as at the command line.
         return !task.isEmpty() ? task : unnamed == null ? "shell" : unnamed.name();

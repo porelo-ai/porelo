@@ -15,7 +15,6 @@ import org.fuin.porelo.app.model.AgentWaiting;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.TaskBuilds;
-import org.fuin.porelo.app.model.TaskCandidates;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.model.UnhandedWork;

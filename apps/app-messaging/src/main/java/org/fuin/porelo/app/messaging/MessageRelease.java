@@ -13,7 +13,6 @@ import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.MessageFile;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ProjectInventory;
-import org.fuin.porelo.app.model.ProjectNames;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.wire.varlink.Caller;
 

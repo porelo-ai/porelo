@@ -12,7 +12,6 @@ import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.Shown;
-import org.fuin.porelo.app.model.TaskCandidates;
 import org.fuin.porelo.app.model.TaskSession;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.runtime.ContainerName;

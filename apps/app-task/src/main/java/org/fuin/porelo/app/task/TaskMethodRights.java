@@ -2,7 +2,6 @@ package org.fuin.porelo.app.task;
 
 import java.util.Set;
 import java.util.function.Supplier;
-import org.fuin.porelo.app.model.EndpointRights;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.jspecify.annotations.Nullable;

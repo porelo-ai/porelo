@@ -1,8 +1,9 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.gate.GitGate;
 
 /**

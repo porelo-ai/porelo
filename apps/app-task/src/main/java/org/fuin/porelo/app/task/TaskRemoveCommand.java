@@ -9,7 +9,6 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Suggests;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
-import org.fuin.porelo.app.model.TaskCandidates;
 import org.fuin.porelo.app.model.TaskTarget;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;

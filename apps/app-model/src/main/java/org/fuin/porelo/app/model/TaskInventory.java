@@ -2062,7 +2062,7 @@ public final class TaskInventory {
      * Whom a task acts as: for each credential a person granted, who and when, written when it is
      * launched.
      */
-    static final String GRANTS_FILE = "grants.json";
+    public static final String GRANTS_FILE = "grants.json";
 
     private static Map<String, Map<String, String>> grantsGiven(Path directory) {
         final Path file = directory.resolve(GRANTS_FILE);

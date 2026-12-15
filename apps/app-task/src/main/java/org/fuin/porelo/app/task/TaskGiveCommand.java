@@ -12,7 +12,6 @@ import org.fuin.porelo.app.base.Suggests;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.Shown;
-import org.fuin.porelo.app.model.TaskCandidates;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;

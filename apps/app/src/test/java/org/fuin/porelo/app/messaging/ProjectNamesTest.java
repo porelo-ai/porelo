@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

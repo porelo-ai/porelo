@@ -8,7 +8,6 @@ import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.TerminalText;
-import org.fuin.porelo.app.model.ApprovalBranch;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateException;

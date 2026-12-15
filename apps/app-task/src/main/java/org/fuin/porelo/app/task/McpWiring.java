@@ -19,7 +19,6 @@ import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskLifecycle;
 import org.fuin.porelo.app.messaging.TaskGuideText;
-import org.fuin.porelo.app.model.EndpointRights;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.wire.Directories;

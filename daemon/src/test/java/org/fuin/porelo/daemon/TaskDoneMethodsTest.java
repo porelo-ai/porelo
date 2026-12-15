@@ -130,7 +130,7 @@ class TaskDoneMethodsTest {
     void theTaskEndpointMayCarryDone() {
         // Completion must be offered only as a permitted writing tool, never as a read.
         assertThat(TaskRightsPolicy.refusals(List.of("Done"))).isEmpty();
-        assertThat(org.fuin.porelo.app.model.EndpointRights.writing()).contains("Done");
+        assertThat(org.fuin.porelo.app.task.EndpointRights.writing()).contains("Done");
     }
 
     @Test

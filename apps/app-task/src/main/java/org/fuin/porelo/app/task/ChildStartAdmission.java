@@ -10,7 +10,6 @@ import java.util.TreeSet;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.StartRules;
-import org.fuin.porelo.app.model.TaskNames;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;

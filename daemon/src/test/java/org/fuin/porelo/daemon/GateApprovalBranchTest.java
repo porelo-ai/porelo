@@ -154,8 +154,7 @@ class GateApprovalBranchTest {
                 .isEqualTo("api");
         assertThat(request.task())
                 .as("an unnamed task is named after the key, as CanStart names it")
-                .isEqualTo(
-                        org.fuin.porelo.app.model.TaskNames.fromRepository(context, "uc", "api"));
+                .isEqualTo(org.fuin.porelo.app.task.TaskNames.fromRepository(context, "uc", "api"));
     }
 
     @Test

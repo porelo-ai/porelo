@@ -6,7 +6,6 @@ import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.model.VaultEntryUse;
 import org.fuin.porelo.supervisor.CodeGrant;
 import org.fuin.porelo.supervisor.DeviceGrant;
 import org.fuin.porelo.supervisor.TokenPurchase;

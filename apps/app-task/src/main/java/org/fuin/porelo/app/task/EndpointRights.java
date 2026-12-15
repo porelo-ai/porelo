@@ -1,9 +1,10 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.task;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.jspecify.annotations.Nullable;

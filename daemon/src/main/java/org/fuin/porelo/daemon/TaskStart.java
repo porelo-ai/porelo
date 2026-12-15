@@ -148,7 +148,7 @@ final class TaskStart {
         }
         final @Nullable String callerKey = request.callerKeyGiven();
         // Chosen once: the name the task runs under and the note about it are one value.
-        final org.fuin.porelo.app.model.TaskNames.Chosen unnamed = unnamed(request, context);
+        final org.fuin.porelo.app.task.TaskNames.Chosen unnamed = unnamed(request, context);
         final LaunchRequest asked = request(request, context, unnamed, caller);
         final TaskLaunch launch = launchOf(asked, unnamed, callerKey);
         // A task that already exists is brought back, not created again - the same call the CLI
@@ -240,7 +240,7 @@ final class TaskStart {
      */
     private TaskLaunch launchOf(
             final LaunchRequest asked,
-            final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed,
+            final org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed,
             final @Nullable String callerKey) {
         // Checked before anything is made, whether the task runs or not.
         final org.fuin.porelo.app.model.StartParts runPlace =
@@ -280,7 +280,7 @@ final class TaskStart {
     }
 
     private @Nullable String nameNote(
-            final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed) {
+            final org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed) {
         if (unnamed != null) {
             return unnamed.note();
         }

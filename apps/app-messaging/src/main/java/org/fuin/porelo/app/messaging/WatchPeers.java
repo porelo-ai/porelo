@@ -9,7 +9,6 @@ import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.ProjectNames;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;

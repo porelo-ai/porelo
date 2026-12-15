@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.task;
 
 import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;

@@ -70,7 +70,7 @@ final class GateRefusals {
      * @return {@code BranchRefused} naming the branch and the pattern.
      */
     static VarlinkException branchRefused(
-            final org.fuin.porelo.app.model.ApprovalBranch.Refused ex) {
+            final org.fuin.porelo.app.gate.ApprovalBranch.Refused ex) {
         return new VarlinkException(
                 INTERFACE + ".BranchRefused",
                 Map.of("branch", ex.branch(), "pattern", ex.pattern()));

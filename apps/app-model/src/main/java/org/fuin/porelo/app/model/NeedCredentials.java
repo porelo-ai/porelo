@@ -271,7 +271,7 @@ public final class NeedCredentials {
     }
 
     /** The kinds git takes at an address: a key over ssh, a token or a login over https. */
-    static Set<String> gitKinds(final String url) {
+    public static Set<String> gitKinds(final String url) {
         return GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY
                 ? Set.of("ssh-key")
                 : Set.of("token", "basic");
