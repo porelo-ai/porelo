@@ -102,7 +102,8 @@ class TaskDoneMethodsTest {
                         org.fuin.porelo.wire.LimitFactors.DEFAULT)
                 .writeTo(state.resolve("sidecar.json"));
         declare(context, Map.of("task", actual), Callers.task(actual));
-        assertThat(new org.fuin.porelo.app.base.TaskDone(context.paths()).read(actual)).isNotNull();
+        assertThat(new org.fuin.porelo.app.taskstate.TaskDone(context.paths()).read(actual))
+                .isNotNull();
         assertThat(context.paths().tasks().taskRecord(TASK).resolve("done")).doesNotExist();
     }
 

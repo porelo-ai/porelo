@@ -9,6 +9,7 @@ import org.fuin.porelo.app.messaging.TransportSend;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.task.CredentialWiring;
 import org.fuin.porelo.app.task.TaskLaunch;
+import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.CredentialImport;
 import org.junit.jupiter.api.Test;

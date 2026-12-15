@@ -3,15 +3,15 @@ package org.fuin.porelo.app.task;
 import java.nio.file.Path;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
-import org.fuin.porelo.app.base.AgentBinary;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskDone;
-import org.fuin.porelo.app.base.TaskResult;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.TaskSession;
+import org.fuin.porelo.app.taskstate.AgentBinary;
+import org.fuin.porelo.app.taskstate.TaskDone;
+import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.jspecify.annotations.Nullable;
 

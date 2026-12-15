@@ -410,13 +410,13 @@ class RestartReturnsTest {
     void aTaskThatNeedsTheVaultWaitsWithItsReasonAndComesBackAfterTheUnlock(@TempDir Path dir)
             throws Exception {
         final PoreloContext context = restarted(dir);
-        new org.fuin.porelo.app.base.TaskHelpers(
+        new org.fuin.porelo.app.taskstate.TaskHelpers(
                         List.of(
-                                new org.fuin.porelo.app.base.TaskHelpers.Helper(
+                                new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
                                         "gate",
                                         List.of("echo", "marker"),
                                         Map.of(),
-                                        org.fuin.porelo.app.base.TaskHelpers.BEFORE)))
+                                        org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
                 .writeTo(context.paths().tasks().taskRecord(UNATTENDED));
         // A vault that is there and that nothing opens.
         final Path vault = context.paths().vault().vaultFile();

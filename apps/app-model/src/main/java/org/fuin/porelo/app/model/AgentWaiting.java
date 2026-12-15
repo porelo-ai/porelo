@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.Waiting;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.ScreenFile;
+import org.fuin.porelo.app.taskstate.ScreenFile;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 

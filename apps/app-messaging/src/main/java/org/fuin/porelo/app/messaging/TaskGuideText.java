@@ -7,10 +7,10 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
-import org.fuin.porelo.app.base.TaskGiven;
-import org.fuin.porelo.app.base.TaskGuide;
-import org.fuin.porelo.app.base.TaskReports;
-import org.fuin.porelo.app.base.TaskResult;
+import org.fuin.porelo.app.taskstate.TaskGiven;
+import org.fuin.porelo.app.taskstate.TaskGuide;
+import org.fuin.porelo.app.taskstate.TaskReports;
+import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.runtime.Containerfile;
 import org.fuin.porelo.wire.Directories;
 

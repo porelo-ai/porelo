@@ -4,7 +4,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.RequestFields;
-import org.fuin.porelo.app.base.TaskResult;
+import org.fuin.porelo.app.taskstate.TaskResult;
 
 /**
  * What a call of {@code Shown} asks.

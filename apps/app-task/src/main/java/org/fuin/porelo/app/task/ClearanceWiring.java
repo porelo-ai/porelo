@@ -2,8 +2,8 @@ package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.runtime.container.TaskPid;

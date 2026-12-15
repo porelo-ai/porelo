@@ -19,6 +19,7 @@ import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.ClearanceWiring;
 import org.fuin.porelo.app.task.RunningClearance;
+import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;

@@ -2,12 +2,12 @@ package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectSource;
+import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;

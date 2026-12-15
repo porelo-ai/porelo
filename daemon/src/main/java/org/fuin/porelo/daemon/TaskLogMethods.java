@@ -395,7 +395,7 @@ final class TaskLogMethods {
                                         "task",
                                         task,
                                         "log",
-                                        org.fuin.porelo.app.base.ScreenFile.RECORDING));
+                                        org.fuin.porelo.app.taskstate.ScreenFile.RECORDING));
         try (ScreenRecording recording = ScreenRecording.open(state, keptDays, now)) {
             if (recording == null || !recording.of().equals(of)) {
                 throw gone.get();

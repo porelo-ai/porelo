@@ -5,11 +5,11 @@ import java.nio.file.Path;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskResult;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSession;
+import org.fuin.porelo.app.taskstate.TaskResult;
 import org.jspecify.annotations.Nullable;
 
 /**

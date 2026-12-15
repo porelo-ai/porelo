@@ -3,8 +3,8 @@ package org.fuin.porelo.app.task;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.app.base.TaskWiring;
 import org.fuin.porelo.app.kernel.SelectedProvider;
+import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.jspecify.annotations.Nullable;
 
 /**

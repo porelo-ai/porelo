@@ -1,9 +1,9 @@
 package org.fuin.porelo.app.task;
 
-import org.fuin.porelo.app.base.TaskWiring;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.PackagesNeed;
+import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
 

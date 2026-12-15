@@ -3,9 +3,9 @@ package org.fuin.porelo.app.task;
 import java.io.IOException;
 import java.util.function.Predicate;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskDone;
-import org.fuin.porelo.app.base.TaskResult;
+import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskResult;
 import org.jspecify.annotations.Nullable;
 
 /** Records a verified task's declaration before taking its handback. */

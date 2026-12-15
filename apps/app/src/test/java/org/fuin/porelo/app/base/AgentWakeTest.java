@@ -19,6 +19,7 @@ import org.fuin.porelo.app.messaging.BounceDelivery;
 import org.fuin.porelo.app.messaging.MessageSay;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.app.model.HandIns;
+import org.fuin.porelo.app.taskstate.TaskGuide;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;

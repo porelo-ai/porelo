@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.taskstate;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;

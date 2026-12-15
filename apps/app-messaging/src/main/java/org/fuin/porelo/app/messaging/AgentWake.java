@@ -9,11 +9,11 @@ import java.util.Map;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskGuide;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.Rest;
+import org.fuin.porelo.app.taskstate.TaskGuide;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
 

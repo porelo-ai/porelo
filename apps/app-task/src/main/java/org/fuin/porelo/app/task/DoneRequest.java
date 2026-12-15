@@ -4,7 +4,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.RequestFields;
-import org.fuin.porelo.app.base.TaskDone;
+import org.fuin.porelo.app.taskstate.TaskDone;
 import org.jspecify.annotations.Nullable;
 
 /**

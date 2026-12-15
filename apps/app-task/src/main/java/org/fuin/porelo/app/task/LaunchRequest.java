@@ -1,9 +1,9 @@
 package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
-import org.fuin.porelo.app.base.TaskGiven;
-import org.fuin.porelo.app.base.TaskResult;
 import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.app.taskstate.TaskGiven;
+import org.fuin.porelo.app.taskstate.TaskResult;
 import org.jspecify.annotations.Nullable;
 
 /**

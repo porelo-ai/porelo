@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.InstalledAgents;
-import org.fuin.porelo.app.base.TaskWiring;
+import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.runtime.ImageLayers;

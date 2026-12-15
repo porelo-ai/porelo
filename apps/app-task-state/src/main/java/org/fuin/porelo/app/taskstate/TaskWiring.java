@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.taskstate;
 
 import java.nio.file.Path;
 import org.jspecify.annotations.Nullable;

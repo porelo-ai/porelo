@@ -152,13 +152,13 @@ class RestartPassesTest {
         try {
             // The vault is locked: the task waits.
             Files.writeString(vaultFile(context), "locked");
-            new org.fuin.porelo.app.base.TaskHelpers(
+            new org.fuin.porelo.app.taskstate.TaskHelpers(
                             List.of(
-                                    new org.fuin.porelo.app.base.TaskHelpers.Helper(
+                                    new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
                                             "gate",
                                             List.of("echo", "marker"),
                                             Map.of(),
-                                            org.fuin.porelo.app.base.TaskHelpers.BEFORE)))
+                                            org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
                     .writeTo(context.paths().tasks().taskRecord(NIGHT));
             passes.nudge();
             settled(passes);

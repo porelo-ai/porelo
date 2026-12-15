@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskLifecycle;
+import org.fuin.porelo.app.taskstate.TaskLifecycle;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;

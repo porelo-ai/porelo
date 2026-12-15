@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.StringReader;
 import java.nio.file.Path;
-import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.model.TaskBuilds;
+import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.junit.jupiter.api.Test;

@@ -289,7 +289,7 @@ final class TaskLifecycleMethods {
                                     try {
                                         // Counted by the container the lookup found, never by
                                         // the work record, which a removal may have moved away.
-                                        return new org.fuin.porelo.app.base.TaskReports(
+                                        return new org.fuin.porelo.app.taskstate.TaskReports(
                                                         context.paths())
                                                 .report(
                                                         task,
@@ -300,17 +300,19 @@ final class TaskLifecycleMethods {
                                                         kind,
                                                         said,
                                                         most);
-                                    } catch (org.fuin.porelo.app.base.TaskReports.BoundReached ex) {
+                                    } catch (
+                                            org.fuin.porelo.app.taskstate.TaskReports.BoundReached
+                                                    ex) {
                                         return ex;
                                     } catch (IllegalArgumentException noContainer) {
                                         // No container id to count by: refused, never counted.
                                         return Boolean.FALSE;
                                     }
                                 });
-        if (kept instanceof org.fuin.porelo.app.base.TaskReports.Report report) {
+        if (kept instanceof org.fuin.porelo.app.taskstate.TaskReports.Report report) {
             return Map.of("seq", report.seq());
         }
-        if (kept instanceof org.fuin.porelo.app.base.TaskReports.BoundReached ex) {
+        if (kept instanceof org.fuin.porelo.app.taskstate.TaskReports.BoundReached ex) {
             throw new VarlinkException(
                     INTERFACE + ".NotAllowed",
                     Map.of(
@@ -332,7 +334,7 @@ final class TaskLifecycleMethods {
     static Map<String, Object> reports(
             final PoreloContext context, final org.fuin.porelo.app.task.ReportsRequest request)
             throws java.io.IOException {
-        return new org.fuin.porelo.app.base.TaskReports(context.paths())
+        return new org.fuin.porelo.app.taskstate.TaskReports(context.paths())
                 .page(request.task(), request.afterOrStart())
                 .asMap();
     }
@@ -577,11 +579,11 @@ final class TaskLifecycleMethods {
     /** Answers the file a task handed back, or why there is none; from the host's files alone. */
     static Map<String, Object> result(final PoreloContext context, final String task) {
         // A task's name and nothing else: one with a directory part would read beside the results.
-        if (!org.fuin.porelo.app.base.TaskResult.named(task)) {
+        if (!org.fuin.porelo.app.taskstate.TaskResult.named(task)) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
-        final org.fuin.porelo.app.base.TaskResult.Answer answer =
-                new org.fuin.porelo.app.base.TaskResult(context.paths()).answer(task);
+        final org.fuin.porelo.app.taskstate.TaskResult.Answer answer =
+                new org.fuin.porelo.app.taskstate.TaskResult(context.paths()).answer(task);
         if (answer != null) {
             return answer.asMap();
         }

@@ -183,7 +183,7 @@ class AreaLayersTest {
                 .whereLayer("Mailbox")
                 .mayOnlyAccessLayers("Kernel")
                 .whereLayer("Base")
-                .mayOnlyAccessLayers("Kernel", "Mailbox", "Cli")
+                .mayOnlyAccessLayers("Kernel", "Cli")
                 .whereLayer("TaskState")
                 .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Mailbox", "Base")
                 .whereLayer("Model")

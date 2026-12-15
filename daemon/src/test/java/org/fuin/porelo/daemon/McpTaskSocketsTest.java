@@ -411,14 +411,14 @@ class McpTaskSocketsTest {
         }
         call(socket, "Done", Map.of("task", LEAD));
         final Path record = context.paths().tasks().taskRecord(LEAD).resolve("done");
-        assertThat(new org.fuin.porelo.app.base.TaskDone(context.paths()).read(LEAD))
+        assertThat(new org.fuin.porelo.app.taskstate.TaskDone(context.paths()).read(LEAD))
                 .as("the default declaration still completes the task")
                 .isNotNull()
                 .satisfies(
                         ended -> {
                             assertThat(ended.outcome())
                                     .as("default outcome")
-                                    .isEqualTo(org.fuin.porelo.app.base.TaskDone.Outcome.DONE);
+                                    .isEqualTo(org.fuin.porelo.app.taskstate.TaskDone.Outcome.DONE);
                             assertThat(ended.why()).as("default reason").isEmpty();
                         });
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(record)))

@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.taskstate;
 
 import java.util.List;
 import org.fuin.porelo.agent.api.AgentDefinition;
