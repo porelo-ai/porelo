@@ -35,11 +35,12 @@ tasks, projects and their records are).
   `mailbox` and `task-state` (only the areas that act on tasks name `task-state`: `model`, `gate`, `messaging`,
   `project`, `task`, `egress`). Among the areas, `base` depends on none;
   `model` on `base`, `organization/api`, `organization/access` and
-  `organization/forge`; `agents` on `base`; `vault` on `base`, `model` and
-  `organization/access`; `messaging` on `base` and `model`; `egress` on `base`, `model` and `agents`; `task` on `base`,
-  `model`, `agents`, `vault`, `messaging`, `egress` and `organization/access`; `project` on `base`, `model`, `agents`,
+  `organization/forge`; `agents` on `base`; `vault` on `base`, `model`,
+  `organization/api` and `organization/access`; `messaging` on `base` and `model`; `egress` on `base`, `model` and `agents`; `task` on `base`,
+  `model`, `agents`, `vault`, `messaging`, `egress`, `organization/api` and `organization/access`; `project` on `base`, `model`, `agents`,
   `vault`, `messaging` and `task`; `gate` on `base`, `model` and `messaging`; `organization` on `base`, `model`, `messaging`,
-  `organization/api` and `organization/access`; `test-support` on `base` and `organization`; `app` on every one.
+  `organization/api` and `organization/access`; `test-support` on `kernel`, `base` and `organization`
+  (and, outside the areas, `testing`, `core`, `runtime` and `shield`); `app` on every one.
   `vault`, `messaging` and `egress` do not depend on each other. Each module also names Porelo modules outside `apps/`
   (`core`, `wire`, `runtime`, `shield`, the vault, the gate, the supervisor, the agent API), which are no area.
   `AreaLayersTest` holds these as layers, with no exception, and every class under `org.fuin.porelo.app` sits in one.
@@ -52,9 +53,9 @@ tasks, projects and their records are).
   `HostCentral.published`, `FollowCredential.openForOrganization`).
 - **A package-private method of a class that can be subclassed becomes public only when main code of another area
   calls it**; a test that calls or overrides it lives in its class's package.
-- **`app-test-support` is held by its own `TestSupportBoundariesTest`** to `base` and `organization` and to no public
-  mutable field, since `architecture-tests` cannot load its classes.
-- **Only `app` and `host` declare `organization/git-tree`**: they compose the program, and every area reaches the
+- **`app-test-support` is held by its own `TestSupportBoundariesTest`** to the packages its `pom.xml` declares and
+  to no public mutable field, since `architecture-tests` cannot load its classes.
+- **Only `app` declares `organization/git-tree`**: it composes the program, and every area reaches the
   organization's adapter through `organization/access` (`OrganizationKeeping.found()`, exactly one adapter, checked at
   start). `CompositionBoundaryTest` holds that list and the classes of the adapter no area names.
 - **The central forge's directory and a host's read keys are asked through `organization/forge`**: it implements

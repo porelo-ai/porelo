@@ -57,10 +57,12 @@ installs. Names are not unique in this field, and an agent that only says "Pi" o
 
 ### 1. `agents/<name>/pom.xml`
 
-Copy an existing one. Two dependencies: `porelo-agent-api`, and `porelo-wire` for
-`Json`. These are the agent's two allowed production dependencies, and
+Copy an existing one. Depend on `porelo-agent-api` and `porelo-wire` for `Json`.
 `porelo-agent-support`, which builds against those two alone, may join them for the
-code the agents share. Maven Central also holds `porelo-acceptance-kit`, `porelo-bom`,
+code the agents share, as may `porelo-agent-wire` from
+[porelo-adapters](https://github.com/porelo-ai/porelo-adapters) for the wire protocol.
+These are the agent's allowed production dependencies. This repository also publishes
+`porelo-acceptance-kit`, `porelo-bom`,
 `porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check`,
 making nine published artifacts; the acceptance kit is test-only for an agent. **Do not add a dependency on
 another agent** — the build will reject it.

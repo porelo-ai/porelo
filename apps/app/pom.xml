@@ -22,7 +22,21 @@
     </properties>
 
     <dependencies>
+
         <!-- compile -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-ecosystem-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-organization-access</artifactId>
+        </dependency>
 
         <!-- The organization's adapter: the program is composed here, and the areas find it
              through organization-access. -->

@@ -26,6 +26,20 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-runtime</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-shield</artifactId>
+        </dependency>
+
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-app-kernel</artifactId>
         </dependency>
         <dependency>

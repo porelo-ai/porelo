@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
  * and what lies below them. The host tool and the hooks are out of this rule: this module's class
  * path holds them, and they are left out of the import by where they were loaded from. The host's
  * forge client, {@code LocalForge}, is held by the host's own {@code HostForgeBoundaryTest}. Test
- * kits are not on the class path.
+ * kits and build tooling are on the architecture tests' class path but left out of this import.
  *
  * <p>No class depends on a forge client ({@code org.fuin.porelo.forge..}): a forge is reached
  * through its adapter, behind the build API's versioned contracts, and a client written into the
@@ -186,6 +186,27 @@ class ForgeLayeringTest {
     }
 
     @Test
+    void theScanLeavesOutAcceptanceAndBuildTooling() {
+        final JavaClasses porelo = porelo();
+        final JavaClasses all =
+                new ClassFileImporter()
+                        .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                        .importPackages("org.fuin.porelo");
+        for (final String name :
+                List.of(
+                        "org.fuin.porelo.acceptance.Artifactory",
+                        "org.fuin.porelo.machines.Machines",
+                        "org.fuin.porelo.json.Json")) {
+            assertThat(all.contain(name))
+                    .as("%s is on the class path, so its exclusion is the filter's doing", name)
+                    .isTrue();
+            assertThat(porelo.contain(name))
+                    .as("%s is build tooling, outside the daemon's forge boundary", name)
+                    .isFalse();
+        }
+    }
+
+    @Test
     void theFilterLeavesOutAPlantedClassOfTheHostToolAndTakesOneOfTheApps() {
         final ImportOption filter = notTheHostToolOrTheHooks();
         assertThat(filter.includes(planted(HOST_CLASS, "org/fuin/porelo/host/Planted.class")))
@@ -213,7 +234,16 @@ class ForgeLayeringTest {
         return new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                 .withImportOption(notTheHostToolOrTheHooks())
+                .withImportOption(notBuildTooling())
                 .importPackages("org.fuin.porelo");
+    }
+
+    private static ImportOption notBuildTooling() {
+        final List<String> packages =
+                List.of("acceptance", "legs", "packagecheck", "machines", "json", "pinned");
+        return location ->
+                packages.stream()
+                        .noneMatch(name -> location.contains("/org/fuin/porelo/" + name + "/"));
     }
 
     /** Leaves out every class loaded from where the host tool's or the hooks' classes are. */

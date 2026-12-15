@@ -8,6 +8,12 @@ Its class path holds the daemon, which takes in the apps, their areas and everyt
 the hooks; `apps/app-test-support` is never on it. Every scan of the sources finds the repository's root by this
 module's `pom.xml` below it, is shown to find a known hit, and refuses an empty set of sources.
 
+`ModuleRelationsTest` also imports the support and stub modules, the organization contract, the build checks and the
+acceptance kit; the `tools` profile adds the acceptance legs and package checks.
+
+- **`ModuleRelationsTest`** - every module's main bytecode uses only its own packages and those of its direct Porelo
+  pom dependencies; the explicit map matches those poms and covers every reactor module, with named exclusions and
+  nonempty imports. Planted classes prove undeclared library edges and unmapped packages fail by name.
 - **`AgentIsolationTest`** - no module outside `agents/` depends on or names an agent, a provider or the stub
   ecosystem.
 - **`ForgeLayeringTest`** - no class depends on a forge client or calls over `java.net.http` but the named non-forge

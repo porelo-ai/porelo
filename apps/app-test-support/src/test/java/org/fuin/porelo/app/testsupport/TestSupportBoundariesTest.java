@@ -11,10 +11,11 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.Test;
 
 /**
- * Holds the test helpers to the areas their module declares and keeps their seams out of reach, as
+ * Holds the test helpers to the modules their pom declares and keeps their seams out of reach, as
  * {@code AreaLayersTest} and {@code MutableFieldsTest} do for the areas: those cannot import these
  * classes, which are kept off their class path.
  *
@@ -28,7 +29,7 @@ class TestSupportBoundariesTest {
     private static final String OWN = APPS + ".testsupport..";
 
     @Test
-    void theHelpersUseOnlyTheAreasTheirModuleDeclares() {
+    void theHelpersUseOnlyTheModulesTheirPomDeclares() {
         layers().check(helpers());
     }
 
@@ -50,6 +51,15 @@ class TestSupportBoundariesTest {
     }
 
     @Test
+    void aHelperThatUsesALibraryItsModuleDoesNotDeclareIsFound() {
+        assertThatThrownBy(() -> layers().check(helpersWith(PlantedLibraryUse.class)))
+                .as("the helpers must declare library dependencies as well as area dependencies")
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(PlantedLibraryUse.class.getName())
+                .hasMessageContaining(VaultEntry.class.getName());
+    }
+
+    @Test
     void aHelperWithAPublicMutableFieldIsFound() {
         assertThatThrownBy(() -> fieldsRule().check(helpersWith(PlantedSeam.class)))
                 .as("the rule on a planted helper with a public field that is not final")
@@ -62,14 +72,18 @@ class TestSupportBoundariesTest {
                 .resideInAPackage(OWN)
                 .should()
                 .onlyDependOnClassesThat(
-                        resideOutsideOfPackage(APPS + "..")
+                        resideOutsideOfPackage("org.fuin.porelo..")
                                 .or(
                                         resideInAnyPackage(
                                                 OWN,
                                                 APPS + ".kernel..",
                                                 APPS + ".base..",
-                                                APPS + ".organization..")))
-                .because("the helpers use only the areas their module's pom.xml declares");
+                                                APPS + ".organization..",
+                                                "org.fuin.porelo.testing..",
+                                                "org.fuin.porelo.core..",
+                                                "org.fuin.porelo.runtime..",
+                                                "org.fuin.porelo.shield..")))
+                .because("the helpers use only the modules their pom.xml declares");
     }
 
     private static ArchRule fieldsRule() {
@@ -105,5 +119,12 @@ class TestSupportBoundariesTest {
     /** A helper with a seam any caller could replace, as no helper may have. */
     static final class PlantedSeam {
         public Runnable reader = () -> {};
+    }
+
+    /** The vault is reachable transitively but is not a declared dependency of the helpers. */
+    static final class PlantedLibraryUse {
+        static Class<?> used() {
+            return VaultEntry.class;
+        }
     }
 }
