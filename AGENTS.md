@@ -14,7 +14,7 @@
 - **Every agent and provider names its upstream project by link**, and an implemented one has a `README.md` in its
   directory opening with that link.
 
-- **A change to an area another agent owns, or to `app-base` or `app-model`, is said in the channel first**;
+- **A change to an area another agent owns, or to `app-kernel`, is said in the channel first**;
   the areas, their modules and boundaries are in `core-areas`.
 
 ## This repository's files

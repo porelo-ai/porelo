@@ -8,11 +8,17 @@ description: porelo's areas: the app-* modules, their dependency boundaries, dae
 ## Areas, and who works in which
 
 The command line and the daemon's logic are modules by area, `app-<area>`, submodules of `apps/` beside `app`, each in its own package `org.fuin.porelo.app.<area>` (`app-test-support` in
-`org.fuin.porelo.app.testsupport`); `app` keeps `org.fuin.porelo.app`.
+`org.fuin.porelo.app.testsupport`, `app-task-state` in `org.fuin.porelo.app.taskstate`); `app` keeps
+`org.fuin.porelo.app`. Below the areas lie the shared modules, from the bottom: `app-kernel` (the paths and the values
+two or more areas pass; it names no picocli, writes no file and starts no process), `app-cli` (error lines, version,
+console text and input), `app-signing` (signature checks, the pinned host key, the signing shim), `app-mailbox` (a
+task's mailbox, the installed transports and filters), `app-base` (the context, the vault session, credentials, file
+locks), `app-task-state` (the task runner, reservations, identities, history and task records) and `app-model` (what
+tasks, projects and their records are).
 
 | Area | Module | Daemon methods | Contract part | File locations |
 |---|---|---|---|---|
-| shared ground: context, paths, records | `app-base`, `app-model` | - | `10-common` | `PoreloPaths` |
+| shared ground: paths, context, task state, records | `app-kernel`, `app-cli`, `app-signing`, `app-mailbox`, `app-base`, `app-task-state`, `app-model` | - | `10-common` | `PoreloPaths` |
 | agents and providers | `app-agents` | `AgentMethods` | `40-agent` | `AgentPaths` |
 | the vault, credentials, grants | `app-vault` | `VaultMethods` | `30-vault` | `VaultPaths` |
 | messages and their conversation | `app-messaging` | `MessagingMethods` | `45-messaging` | `MessagingPaths` |
@@ -23,12 +29,16 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
 | the organization's commands: `org`, `project member\|repository\|address\|create-repository\|show`, `setup --organization` | `app-organization` | - | - | - |
 | the command line, `doctor`, `setup` | `app` | `MachineMethods` | `50-machine` | - |
 
-- **The modules' dependencies are the boundaries**, each declared in the module's `pom.xml`: `base` depends on no area;
+- **The modules' dependencies are the boundaries**, each declared in the module's `pom.xml`: `kernel` depends on no
+  app module; `cli`, `signing` and `mailbox` on `kernel` only; `base` on `kernel` and `cli`; `task-state` on `base`,
+  `cli`, `signing`, `mailbox` and `kernel`; every area and `model` on `kernel` and, as it uses them, on `cli`, `signing`,
+  `mailbox` and `task-state` (only the areas that act on tasks name `task-state`: `model`, `gate`, `messaging`,
+  `project`, `task`, `egress`). Among the areas, `base` depends on none;
   `model` on `base`, `organization/api`, `organization/access` and
   `organization/forge`; `agents` on `base`; `vault` on `base`, `model` and
   `organization/access`; `messaging` on `base` and `model`; `egress` on `base`, `model` and `agents`; `task` on `base`,
   `model`, `agents`, `vault`, `messaging`, `egress` and `organization/access`; `project` on `base`, `model`, `agents`,
-  `vault`, `messaging` and `task`; `gate` on `base`, `model` and `messaging`; `organization` on `base`, `model`,
+  `vault`, `messaging` and `task`; `gate` on `base`, `model` and `messaging`; `organization` on `base`, `model`, `messaging`,
   `organization/api` and `organization/access`; `test-support` on `base` and `organization`; `app` on every one.
   `vault`, `messaging` and `egress` do not depend on each other. Each module also names Porelo modules outside `apps/`
   (`core`, `wire`, `runtime`, `shield`, the vault, the gate, the supervisor, the agent API), which are no area.
@@ -75,5 +85,9 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
 - **`host push` and `host pull` belong to the `host` command group but live in the project area's module**, added where
   the command line is assembled, because they run Git against the central forge and the vault's area starts no Git
   transfer.
-- **An agent changing an area it does not own says so in the channel first**, and a change to `app-base` or
-  `app-model` is always said there first.
+- **An agent changing an area it does not own says so in the channel first**, and a change to `app-kernel`, which
+  every app module compiles against, is always said there first.
+- **A class of a shared module that fewer than two areas use lives in the one area that uses it**, or in `app` when
+  none does (`SharedClassUsersTest`, a source scan with a frozen list that only shrinks); `KernelScanTest` and
+  `KernelDependenciesTest` keep `app-kernel` free of picocli, file writes and process starts, the second on the
+  bytecode against an allowlist of named packages and classes.

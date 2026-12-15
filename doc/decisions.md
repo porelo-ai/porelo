@@ -161,6 +161,7 @@ would change the answer.
 | Only a transport a peer names is polled | a transport no peer names is never polled; a failure is said once | [entry](#only-a-transport-a-peer-names-is-polled) |
 | **The build and packages** | | |
 | Porelo is split into modules by area, not into repositories | `app-<area>` modules with enforced dependencies; one build, one package, one contract on the wire | [entry](#porelo-is-split-into-modules-by-area-not-into-repositories) |
+| The shared ground is split by what changes together | seven shared modules from `app-kernel` up; a class one area alone uses lives in that area | [entry](#the-shared-ground-is-split-by-what-changes-together) |
 | The build tooling lives in its own repository; the acceptance kit stays | FFM and CPU checks and the kit change with Porelo; release, machines and the package check's JSON stay in `porelo-buildtools` | [entry](#the-build-tooling-lives-in-its-own-repository-the-acceptance-kit-stays) |
 | Which machine types a leg rents | snapshots at the smallest disk; `cpx42` first for speed, three fallbacks; nothing enforces it | [entry](#which-machine-types-a-leg-rents) |
 | A developer's build labels itself | `chcon` after each build where SELinux is on; no build path in the shipped policy (not yet built) | [entry](#a-developers-build-labels-itself) |
@@ -1051,9 +1052,33 @@ locations in its own paths class; the modules' dependencies are the boundaries, 
 compile. `porelo` stays one build, one package, one push: it is one process, one socket contract and one installation,
 and one repository per command group would only move the bottleneck into ordering pushes. The areas keep one Java
 package across jars, so no access had to be widened and no class renamed; a sub-package per area is a later step if
-it ever pays. The contract stays one interface on the wire, written in parts. **The exposure:** `app-base` and
-`app-model` are about a third of the code and still shared, so two agents still meet there; a change there is said
-first, which makes the meeting visible rather than making it go away.
+it ever pays. The contract stays one interface on the wire, written in parts. **The exposure:** the shared modules
+below the areas are still shared, so two agents still meet there; how they are cut is the next entry, and a change to
+`app-kernel` is said first, which makes the meeting visible rather than making it go away.
+
+## The shared ground is split by what changes together
+
+The code every area shares is seven modules, each depending only on the ones below it: `app-kernel` (the paths and
+the values two or more areas pass), then `app-cli` (error lines, version, console text and input), `app-signing`
+(signature checks, the pinned host key, the signing shim) and `app-mailbox` (a task's mailbox, the installed
+transports and filters), each on `app-kernel` alone; `app-base` (the context, the vault session, credentials, file
+locks) on `app-kernel` and `app-cli`; `app-task-state` (the task runner, reservations, identities, history and task
+records) on all of these; and `app-model` above them. A change to how tasks are reserved or a mailbox is written
+rebuilds `app-model` and the areas above it, but no longer `app-agents`, which compiles against neither.
+
+- **The kernel writes no file and starts no process**: it names no picocli and only reads, for the paths and the
+  account's configuration, held by a source scan and by an allowlist of the packages and classes its bytecode may
+  use. A class that reaches an adapter through a library (the transport and filter directories run each adapter's
+  describe) stays out of it; the kernel hands out the adapters' directories as paths, and the caller builds the
+  finder.
+- **The context stays in `app-base`**: every area receives it, and it reads the console through `app-cli`; the task
+  runner is built from a context (`TaskRunner.of`), so the context names no task state.
+- **The task state sits between `app-base` and `app-model`**: it needs the context, and the model's records of tasks
+  need it. `TaskInventory` stays in `app-model`, since it both uses the task state and is used by the model's other
+  classes.
+- **A class of a shared module that fewer than two areas use lives in the one area that uses it**, or in `app` when
+  none does, held by a source scan with a frozen list that only shrinks. A class that calls a sealed member of its
+  package (`SealedSeamsTest`) stays with it and is on that list: moving it would widen the seal.
 
 ## The build tooling lives in its own repository; the acceptance kit stays
 

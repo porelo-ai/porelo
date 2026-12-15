@@ -16,6 +16,7 @@ import org.fuin.porelo.app.base.PlantedTaskStateUser;
 import org.fuin.porelo.app.cli.PlantedCliBreach;
 import org.fuin.porelo.app.kernel.PlantedKernelBreach;
 import org.fuin.porelo.app.mailbox.PlantedMailboxBreach;
+import org.fuin.porelo.app.signing.PlantedSigningBreach;
 import org.fuin.porelo.app.taskstate.PlantedModelUser;
 import org.fuin.porelo.app.unlisted.PlantedUnlisted;
 import org.junit.jupiter.api.Test;
@@ -128,6 +129,13 @@ class AreaLayersTest {
         assertThatThrownBy(() -> layers().check(areasWith(PlantedModelUser.class)))
                 .as("the layers with a planted class of the task state that uses app-model")
                 .hasMessageContaining(PlantedModelUser.class.getName());
+    }
+
+    @Test
+    void aSigningClassThatUsesTheContextBreaksTheLayers() {
+        assertThatThrownBy(() -> layers().check(areasWith(PlantedSigningBreach.class)))
+                .as("the layers with a planted class of app-signing that uses the context")
+                .hasMessageContaining(PlantedSigningBreach.class.getName());
     }
 
     @Test
