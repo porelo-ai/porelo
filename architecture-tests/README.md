@@ -14,6 +14,9 @@ module's `pom.xml` below it, is shown to find a known hit, and refuses an empty 
   users; each rule is shown to fail on a planted class.
 - **`ProcessStartScanTest`** - no main source file but the designated ones starts `git`, `ssh`, its key tools, `scp`,
   `sftp` or `curl`; the other starters of today are a frozen list in the test, by file, which only shrinks.
+- **`SharedClassUsersTest`** - every class of a shared module (`app-base`, `app-model`) is used by the main code of
+  at least two areas, a shared module above it counting as one; the others of today are a frozen list, by module
+  and class, which only shrinks. It writes the usage table of every class to `target/shared-class-usage.tsv`.
 - **`ForgePostCallerTest`**, **`ForgeUrlScanTest`**, **`ProfileTranslationBoundaryTest`**,
   **`ScannerImportRunCallerTest`**, **`TaskPartsBranchTest`**, **`ListingPathOfflineTest`**,
   **`BackgroundPassesTest`**, **`RealAccountTest`**, **`OrganizationBoundaryTest`** - each keeps one kind of call in
