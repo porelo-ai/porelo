@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.messaging.TransportSettingsCheck;
 import org.fuin.porelo.app.model.DefaultProject;

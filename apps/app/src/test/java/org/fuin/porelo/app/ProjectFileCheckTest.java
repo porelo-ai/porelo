@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.app.project.ProjectFileCheck;
 import org.fuin.porelo.core.config.XdgPaths;

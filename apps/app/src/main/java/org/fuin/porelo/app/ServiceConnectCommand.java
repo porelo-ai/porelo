@@ -471,7 +471,7 @@ public class ServiceConnectCommand
             final java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits) {
         return () ->
                 installed(
-                        new org.fuin.porelo.app.base.TransportDirectory(
+                        new org.fuin.porelo.app.mailbox.TransportDirectory(
                                 org.fuin.porelo.wire.adapter.AdapterDirectory.account().roots()),
                         new org.fuin.porelo.core.process.ProcessCommandRunner(),
                         limits);
@@ -487,7 +487,7 @@ public class ServiceConnectCommand
      * @throws IOException When the catalog or the factors cannot be read.
      */
     static Map<String, Reported> installed(
-            final org.fuin.porelo.app.base.TransportDirectory directory,
+            final org.fuin.porelo.app.mailbox.TransportDirectory directory,
             final org.fuin.porelo.core.process.CommandRunner runner,
             final java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits)
             throws IOException {

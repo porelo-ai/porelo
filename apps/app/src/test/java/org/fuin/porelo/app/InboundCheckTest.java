@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.InboundCheck;
 import org.fuin.porelo.app.messaging.MessageDelivery;
 import org.fuin.porelo.app.messaging.MessageFiltering;

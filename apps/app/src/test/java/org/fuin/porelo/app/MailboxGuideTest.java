@@ -9,7 +9,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.ConversationNote;
 import org.fuin.porelo.app.messaging.MailboxGuide;
 import org.fuin.porelo.app.messaging.MessageIntake;

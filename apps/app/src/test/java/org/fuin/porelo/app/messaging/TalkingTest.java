@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.core.project.Mail;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;

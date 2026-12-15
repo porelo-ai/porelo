@@ -13,6 +13,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PlantedLayerBreach;
 import org.fuin.porelo.app.cli.PlantedCliBreach;
 import org.fuin.porelo.app.kernel.PlantedKernelBreach;
+import org.fuin.porelo.app.mailbox.PlantedMailboxBreach;
 import org.fuin.porelo.app.unlisted.PlantedUnlisted;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +37,7 @@ class AreaLayersTest {
                     Map.entry("Kernel", APPS + ".kernel.."),
                     Map.entry("Cli", APPS + ".cli.."),
                     Map.entry("Signing", APPS + ".signing.."),
+                    Map.entry("Mailbox", APPS + ".mailbox.."),
                     Map.entry("Base", APPS + ".base.."),
                     Map.entry("Model", APPS + ".model.."),
                     Map.entry("Agents", APPS + ".agents.."),
@@ -97,6 +99,13 @@ class AreaLayersTest {
     }
 
     @Test
+    void aMailboxClassThatUsesTheContextBreaksTheLayers() {
+        assertThatThrownBy(() -> layers().check(areasWith(PlantedMailboxBreach.class)))
+                .as("the layers with a planted class of app-mailbox that uses the context")
+                .hasMessageContaining(PlantedMailboxBreach.class.getName());
+    }
+
+    @Test
     void aClassInAPackageOfNoLayerIsFound() {
         assertThatThrownBy(() -> inALayer().check(areasWith(PlantedUnlisted.class)))
                 .as("the layer check with a planted class in a package no layer names")
@@ -114,6 +123,8 @@ class AreaLayersTest {
                 .definedBy(LAYERS.get("Cli"))
                 .layer("Signing")
                 .definedBy(LAYERS.get("Signing"))
+                .layer("Mailbox")
+                .definedBy(LAYERS.get("Mailbox"))
                 .layer("Base")
                 .definedBy(LAYERS.get("Base"))
                 .layer("Model")
@@ -142,21 +153,24 @@ class AreaLayersTest {
                 .mayOnlyAccessLayers("Kernel")
                 .whereLayer("Signing")
                 .mayOnlyAccessLayers("Kernel")
+                .whereLayer("Mailbox")
+                .mayOnlyAccessLayers("Kernel")
                 .whereLayer("Base")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Signing")
+                .mayOnlyAccessLayers("Kernel", "Mailbox", "Cli", "Signing")
                 .whereLayer("Model")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base")
+                .mayOnlyAccessLayers("Kernel", "Mailbox", "Cli", "Signing", "Base")
                 .whereLayer("Agents")
                 .mayOnlyAccessLayers("Kernel", "Cli", "Base")
                 .whereLayer("Vault")
                 .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base", "Model")
                 .whereLayer("Messaging")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Base", "Model")
+                .mayOnlyAccessLayers("Kernel", "Mailbox", "Cli", "Base", "Model")
                 .whereLayer("Egress")
                 .mayOnlyAccessLayers("Kernel", "Cli", "Base", "Model", "Agents")
                 .whereLayer("Task")
                 .mayOnlyAccessLayers(
                         "Kernel",
+                        "Mailbox",
                         "Cli",
                         "Signing",
                         "Base",
@@ -168,6 +182,7 @@ class AreaLayersTest {
                 .whereLayer("Project")
                 .mayOnlyAccessLayers(
                         "Kernel",
+                        "Mailbox",
                         "Cli",
                         "Signing",
                         "Base",
@@ -179,7 +194,8 @@ class AreaLayersTest {
                 .whereLayer("Gate")
                 .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base", "Model", "Messaging")
                 .whereLayer("Organization")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base", "Model", "Messaging")
+                .mayOnlyAccessLayers(
+                        "Kernel", "Mailbox", "Cli", "Signing", "Base", "Model", "Messaging")
                 .because("an area uses only the areas its module declares in its pom.xml");
     }
 

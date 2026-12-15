@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.signing.SigningShim;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;

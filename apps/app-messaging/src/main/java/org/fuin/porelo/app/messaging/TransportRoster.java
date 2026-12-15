@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.base.FileLocks;
-import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.TransportLifecycle.Conversation;
 import org.fuin.porelo.app.messaging.TransportLifecycle.Refused;
 import org.fuin.porelo.app.model.OrganizationProjects;

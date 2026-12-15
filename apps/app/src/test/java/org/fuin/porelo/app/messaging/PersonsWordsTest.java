@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

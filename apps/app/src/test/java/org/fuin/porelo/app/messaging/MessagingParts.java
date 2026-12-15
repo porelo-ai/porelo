@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.messaging;
 
 import java.time.Duration;
-import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 
 /**
  * Builds the messaging classes from given parts for a test in another package; the members it calls

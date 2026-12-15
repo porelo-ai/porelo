@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.app.PeerKeys;
+import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.mailbox.MailboxSeams;
 import org.fuin.porelo.app.messaging.MessageDelivery;
 import org.fuin.porelo.app.messaging.MessageIntake;
 import org.fuin.porelo.app.messaging.MessageRecord;
@@ -112,7 +114,9 @@ class MessageVerifyTest {
 
         assertThat(
                         new MessageVerify()
-                                .check(new Mailbox(mailbox.root(), () -> "someone-else"), certified)
+                                .check(
+                                        MailboxSeams.seenBy(mailbox.root(), () -> "someone-else"),
+                                        certified)
                                 .faults())
                 .singleElement()
                 .satisfies(

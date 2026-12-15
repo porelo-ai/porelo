@@ -517,7 +517,7 @@ class ServiceConnectCommandTest {
 
         final Map<String, ServiceConnectCommand.Reported> all =
                 ServiceConnectCommand.installed(
-                        new org.fuin.porelo.app.base.TransportDirectory(List.of(directory)),
+                        new org.fuin.porelo.app.mailbox.TransportDirectory(List.of(directory)),
                         command -> {
                             final List<String> arguments = command.arguments();
                             // The fence asks the machine's pasta for its options first, which

@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.InboundCommentFilter;
 import org.fuin.porelo.app.messaging.InboundFilter;
 import org.fuin.porelo.app.messaging.MessageFiltering;

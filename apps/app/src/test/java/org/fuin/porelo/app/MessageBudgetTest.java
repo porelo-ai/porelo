@@ -6,7 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.MessageBudget;
 import org.fuin.porelo.app.messaging.MessageRecord;
 import org.fuin.porelo.core.project.Mail;

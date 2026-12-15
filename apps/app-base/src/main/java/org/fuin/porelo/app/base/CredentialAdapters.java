@@ -1,10 +1,6 @@
 package org.fuin.porelo.app.base;
 
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -12,11 +8,6 @@ import org.fuin.porelo.wire.adapter.AdapterDescription;
 /** Validates a record against what the installed adapter actually serves. */
 public final class CredentialAdapters {
     private CredentialAdapters() {}
-
-    /** Returns its checked adapter, refusing unknown services and functions by name. */
-    public static AdapterDescription require(PoreloContext context, Credential credential) {
-        return require(described(context), credential);
-    }
 
     /** The service a transport's credentials are held under, at the instance of its server. */
     public static final String CHAT = "chat";
@@ -29,60 +20,6 @@ public final class CredentialAdapters {
 
     /** The function of {@link #CHAT} a person's access token serves to write in a conversation. */
     public static final String SEND = "send";
-
-    /**
-     * Describes every installed adapter once, for a caller that checks several records. An
-     * installed transport is an adapter too, of the {@link #CHAT} service: it asks no describe
-     * here, since what a record at its server may state is {@link #REGISTER}, {@link #READ} or
-     * {@link #SEND} with a token, and what it is lent for is its own describe's word.
-     */
-    public static List<ForgeAdapters.Described> described(PoreloContext context) {
-        final List<ForgeAdapters.Described> all =
-                new ArrayList<>(
-                        ForgeAdapters.of(context)
-                                .described(context.limits().machines(Duration.ofSeconds(10))));
-        final Set<String> taken = new HashSet<>();
-        all.forEach(row -> taken.add(row.name()));
-        for (final String transport :
-                TransportDirectory.of(context.paths().messaging()).byName().keySet()) {
-            if (taken.add(transport)) {
-                all.add(
-                        new ForgeAdapters.Described(
-                                transport,
-                                false,
-                                AdapterDescription.of(transport, List.of(), chat()),
-                                null));
-            } else {
-                // An installed adapter of the transport's name serves its chat beside its own.
-                for (int i = 0; i < all.size(); i++) {
-                    final ForgeAdapters.Described row = all.get(i);
-                    final AdapterDescription own = row.description();
-                    if (row.name().equals(transport)
-                            && own != null
-                            && own.service(CHAT).isEmpty()) {
-                        final List<AdapterDescription.Service> services =
-                                new ArrayList<>(own.services());
-                        services.add(chat());
-                        all.set(
-                                i,
-                                new ForgeAdapters.Described(
-                                        row.name(),
-                                        row.builtIn(),
-                                        new AdapterDescription(
-                                                own.adapter(), services, own.gitAddresses()),
-                                        row.refused()));
-                    }
-                }
-            }
-        }
-        return all;
-    }
-
-    /** The chat service a transport's records are held under. */
-    private static AdapterDescription.Service chat() {
-        return new AdapterDescription.Service(
-                CHAT, "Transport", 1, List.of(READ, REGISTER, SEND), List.of("token"));
-    }
 
     /** Returns its checked adapter against descriptions already asked for. */
     public static AdapterDescription require(

@@ -226,7 +226,7 @@ final class MessagingMethods {
             PoreloContext context, PeersRequest request, VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final org.fuin.porelo.app.base.Mailbox mailbox = mailboxOf(context, request.task());
+        final org.fuin.porelo.app.mailbox.Mailbox mailbox = mailboxOf(context, request.task());
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.core.project.ProjectReader.read(
                         projectFile(request.project(), context));
@@ -274,8 +274,8 @@ final class MessagingMethods {
         boolean first = true;
         try {
             while (replies.open()) {
-                for (final org.fuin.porelo.app.base.Mailbox mailbox :
-                        new org.fuin.porelo.app.base.Mailboxes(context.paths()).all()) {
+                for (final org.fuin.porelo.app.mailbox.Mailbox mailbox :
+                        new org.fuin.porelo.app.mailbox.Mailboxes(context.paths()).all()) {
                     final String task = mailbox.root().getFileName().toString();
                     final java.util.List<Map<String, Object>> lines =
                             new org.fuin.porelo.app.messaging.MessageRecord(mailbox).entries();
@@ -375,12 +375,12 @@ final class MessagingMethods {
         // One task's mailbox when one is named - an unknown name is NoSuchTask, as
         // everywhere - or every mailbox on the machine.
         final String task = request.task();
-        final java.util.List<org.fuin.porelo.app.base.Mailbox> mailboxes =
+        final java.util.List<org.fuin.porelo.app.mailbox.Mailbox> mailboxes =
                 task == null
-                        ? new org.fuin.porelo.app.base.Mailboxes(context.paths()).all()
+                        ? new org.fuin.porelo.app.mailbox.Mailboxes(context.paths()).all()
                         : java.util.List.of(mailboxOf(context, task));
         final java.util.List<Map<String, Object>> messages = new java.util.ArrayList<>();
-        for (final org.fuin.porelo.app.base.Mailbox mailbox : mailboxes) {
+        for (final org.fuin.porelo.app.mailbox.Mailbox mailbox : mailboxes) {
             for (final org.fuin.porelo.app.messaging.MessageRead.Held held :
                     new org.fuin.porelo.app.messaging.MessageRead().list(mailbox)) {
                 final Map<String, Object> message = new LinkedHashMap<>();
@@ -651,14 +651,15 @@ final class MessagingMethods {
      * @param task The task, as the call named it.
      * @return Its mailbox.
      */
-    private static org.fuin.porelo.app.base.Mailbox mailboxOf(PoreloContext context, String task) {
+    private static org.fuin.porelo.app.mailbox.Mailbox mailboxOf(
+            PoreloContext context, String task) {
         if (!org.fuin.porelo.runtime.ContainerName.isTask(task)) {
             // '' and '..' resolved to directories that exist; a name that is no task's is answered
             // as one.
             throw MessagingRefusals.noSuchTask(task);
         }
-        final org.fuin.porelo.app.base.Mailbox mailbox =
-                new org.fuin.porelo.app.base.Mailbox(context.paths().messaging().mailbox(task));
+        final org.fuin.porelo.app.mailbox.Mailbox mailbox =
+                new org.fuin.porelo.app.mailbox.Mailbox(context.paths().messaging().mailbox(task));
         if (!mailbox.exists()) {
             throw MessagingRefusals.noSuchTask(task);
         }

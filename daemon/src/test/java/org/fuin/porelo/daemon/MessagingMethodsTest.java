@@ -98,8 +98,8 @@ class MessagingMethodsTest {
     void aPersonsRefusalOfAnUnsignedMessageReachesTheLiveStreamWithItsVerdict(
             @TempDir final Path mail) throws Exception {
         // The stream reads each line alone: the refusal's own line must carry what intake found.
-        final org.fuin.porelo.app.base.Mailbox mailbox =
-                new org.fuin.porelo.app.base.Mailbox(mail.resolve("porelo-p-t"));
+        final org.fuin.porelo.app.mailbox.Mailbox mailbox =
+                new org.fuin.porelo.app.mailbox.Mailbox(mail.resolve("porelo-p-t"));
         mailbox.create();
         Files.writeString(
                 mailbox.hold().resolve("m-1.json"),

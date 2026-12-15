@@ -3,7 +3,7 @@ package org.fuin.porelo.app.messaging;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.ProjectSummary;

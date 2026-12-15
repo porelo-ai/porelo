@@ -13,8 +13,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.fuin.porelo.app.base.Mailbox;
-import org.fuin.porelo.app.base.MessageFile;
+import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.mailbox.MessageFile;
 import org.fuin.porelo.wire.Json;
 
 /**

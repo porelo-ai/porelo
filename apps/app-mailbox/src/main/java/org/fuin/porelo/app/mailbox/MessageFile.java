@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.mailbox;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

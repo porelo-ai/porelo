@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.mailbox;
 
 import java.nio.file.Path;
 import java.time.Duration;

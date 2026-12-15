@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.FilterFixture;
-import org.fuin.porelo.app.base.FilterDirectory;
+import org.fuin.porelo.app.mailbox.FilterDirectory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

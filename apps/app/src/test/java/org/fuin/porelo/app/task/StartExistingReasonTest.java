@@ -611,8 +611,8 @@ class StartExistingReasonTest {
                 "root deletes from a directory without write permission");
         final PoreloContext context = context(dir);
         retiredAndVanishing(context);
-        final org.fuin.porelo.app.base.Mailbox mailbox =
-                new org.fuin.porelo.app.base.Mailbox(
+        final org.fuin.porelo.app.mailbox.Mailbox mailbox =
+                new org.fuin.porelo.app.mailbox.Mailbox(
                         context.paths().messaging().mailbox(CONTAINER));
         mailbox.create();
         Files.writeString(mailbox.accepted().resolve("marker"), "echo marker");

@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.mailbox;
 
 import java.util.List;
 import org.fuin.porelo.wire.adapter.ServiceContract;

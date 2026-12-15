@@ -608,8 +608,8 @@ class StartRefusalPinTest {
         final String container = "porelo-acme_t1";
         try (var original = reservations.reserve("acme", "t1", container, "first")) {}
         reservations.retire(container);
-        final org.fuin.porelo.app.base.Mailbox mailbox =
-                new org.fuin.porelo.app.base.Mailbox(
+        final org.fuin.porelo.app.mailbox.Mailbox mailbox =
+                new org.fuin.porelo.app.mailbox.Mailbox(
                         context.paths().messaging().mailbox(container));
         mailbox.create();
         Files.writeString(mailbox.accepted().resolve("marker"), "echo marker");

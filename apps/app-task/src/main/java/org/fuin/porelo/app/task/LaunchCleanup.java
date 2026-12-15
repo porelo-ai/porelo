@@ -2,7 +2,6 @@ package org.fuin.porelo.app.task;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskGiven;
 import org.fuin.porelo.app.base.TaskGuide;
@@ -10,6 +9,7 @@ import org.fuin.porelo.app.base.TaskLifecycle;
 import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TaskResult;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.TaskConversations;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.TaskState;

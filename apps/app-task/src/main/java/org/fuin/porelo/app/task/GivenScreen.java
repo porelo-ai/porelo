@@ -3,8 +3,8 @@ package org.fuin.porelo.app.task;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.app.base.FilterDirectory;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.mailbox.FilterDirectory;
 import org.fuin.porelo.app.messaging.FilterScreen;
 
 /**
@@ -53,7 +53,7 @@ final class GivenScreen {
             final java.nio.file.Path program;
             try {
                 program = FilterDirectory.of(context.paths().messaging()).executable();
-            } catch (final org.fuin.porelo.app.base.FilterDirectory.Missing
+            } catch (final org.fuin.porelo.app.mailbox.FilterDirectory.Missing
                     | java.io.UncheckedIOException ex) {
                 throw new IOException(ex.getMessage(), ex);
             }

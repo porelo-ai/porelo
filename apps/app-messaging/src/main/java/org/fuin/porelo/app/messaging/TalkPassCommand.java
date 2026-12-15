@@ -2,11 +2,11 @@ package org.fuin.porelo.app.messaging;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.cli.TerminalText;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.model.GateSupport;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;

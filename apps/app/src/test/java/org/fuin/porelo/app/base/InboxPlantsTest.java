@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.mailbox.MailboxSeams;
 import org.fuin.porelo.app.messaging.InboxPlants;
 import org.fuin.porelo.app.messaging.MessageRecord;
 import org.junit.jupiter.api.Test;
@@ -25,7 +27,7 @@ class InboxPlantsTest {
                 mailbox.intoInbox(Files.writeString(mailbox.inboxTmp().resolve("real.json"), "{}"));
         Files.createSymbolicLink(mailbox.inboxNew().resolve("link.json"), delivered);
         Files.writeString(mailbox.inboxCur().resolve("cur.json"), "{}");
-        final Mailbox seenByOther = new Mailbox(mailbox.root(), () -> "someone-else");
+        final Mailbox seenByOther = MailboxSeams.seenBy(mailbox.root(), () -> "someone-else");
 
         assertThat(InboxPlants.note(mailbox))
                 .as("the account's own files are delivered; the link is not")
@@ -42,7 +44,8 @@ class InboxPlantsTest {
     @Test
     void aProcessThatPlantsWithoutEndFillsTheRecordOnlyUpToItsBound() throws IOException {
         // Harm: a record that grows without bound fills the account's disk.
-        final Mailbox mailbox = new Mailbox(dir.resolve("porelo-p-t"), () -> "someone-else");
+        final Mailbox mailbox =
+                MailboxSeams.seenBy(dir.resolve("porelo-p-t"), () -> "someone-else");
         mailbox.create();
         for (int i = 0; i < InboxPlants.MOST + 5; i++) {
             Files.writeString(mailbox.inboxNew().resolve(i + ".json"), "{}");
@@ -59,7 +62,8 @@ class InboxPlantsTest {
     @Test
     void whatIsShownIsWhatIsInTheInboxNowNotWhatWasRecordedOnce() throws IOException {
         // Harm: a status naming files long gone hides the one planted after the record's bound.
-        final Mailbox mailbox = new Mailbox(dir.resolve("porelo-p-t"), () -> "someone-else");
+        final Mailbox mailbox =
+                MailboxSeams.seenBy(dir.resolve("porelo-p-t"), () -> "someone-else");
         mailbox.create();
         final Path old = Files.writeString(mailbox.inboxNew().resolve("old.json"), "{}");
         InboxPlants.note(mailbox);

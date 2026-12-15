@@ -18,7 +18,7 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
-import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.TransportSettingsCheck.SettingsCheck;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.StartStep;

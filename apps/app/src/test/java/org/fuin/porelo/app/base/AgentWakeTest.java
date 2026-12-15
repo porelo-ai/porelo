@@ -11,6 +11,9 @@ import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.mailbox.MailboxSeams;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.messaging.BounceDelivery;
 import org.fuin.porelo.app.messaging.MessageSay;
@@ -725,7 +728,7 @@ class AgentWakeTest {
         assertThat(
                         new AgentWake(context)
                                 .announce(
-                                        new Mailbox(root, () -> "someone-else"),
+                                        MailboxSeams.seenBy(root, () -> "someone-else"),
                                         "porelo-p-review",
                                         "p",
                                         () -> true))

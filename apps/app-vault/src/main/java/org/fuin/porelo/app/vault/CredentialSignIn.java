@@ -121,7 +121,7 @@ final class CredentialSignIn {
                 new Forge() {
                     @Override
                     public List<ForgeAdapters.Described> described() {
-                        return CredentialAdapters.described(context);
+                        return CredentialDeclarations.describedAdapters(context);
                     }
 
                     @Override

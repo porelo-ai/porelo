@@ -5,19 +5,23 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import org.fuin.porelo.app.base.CredentialAdapters;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialAccountDiffers;
@@ -29,6 +33,7 @@ import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.jspecify.annotations.Nullable;
 
 /** Checks and records a credential, with its secret bound before any reader receives it. */
@@ -226,8 +231,70 @@ public final class CredentialDeclarations {
      * @return Each adapter and what it describes.
      */
     public List<ForgeAdapters.Described> described() {
-        if (described == null) described = CredentialAdapters.described(context);
+        if (described == null) described = describedAdapters(context);
         return described;
+    }
+
+    /**
+     * Describes every installed adapter once, for a caller that checks several records. An
+     * installed transport is an adapter too, of the {@link CredentialAdapters#CHAT} service: it
+     * asks no describe here, since what a record at its server may state is {@link
+     * CredentialAdapters#REGISTER}, {@link CredentialAdapters#READ} or {@link
+     * CredentialAdapters#SEND} with a token, and what it is lent for is its own describe's word.
+     */
+    public static List<ForgeAdapters.Described> describedAdapters(final PoreloContext context) {
+        final List<ForgeAdapters.Described> all =
+                new ArrayList<>(
+                        ForgeAdapters.of(context)
+                                .described(context.limits().machines(Duration.ofSeconds(10))));
+        final Set<String> taken = new HashSet<>();
+        all.forEach(row -> taken.add(row.name()));
+        for (final String transport :
+                TransportDirectory.of(context.paths().messaging()).byName().keySet()) {
+            if (taken.add(transport)) {
+                all.add(
+                        new ForgeAdapters.Described(
+                                transport,
+                                false,
+                                AdapterDescription.of(transport, List.of(), chat()),
+                                null));
+            } else {
+                // An installed adapter of the transport's name serves its chat beside its own.
+                for (int i = 0; i < all.size(); i++) {
+                    final ForgeAdapters.Described row = all.get(i);
+                    final AdapterDescription own = row.description();
+                    if (row.name().equals(transport)
+                            && own != null
+                            && own.service(CredentialAdapters.CHAT).isEmpty()) {
+                        final List<AdapterDescription.Service> services =
+                                new ArrayList<>(own.services());
+                        services.add(chat());
+                        all.set(
+                                i,
+                                new ForgeAdapters.Described(
+                                        row.name(),
+                                        row.builtIn(),
+                                        new AdapterDescription(
+                                                own.adapter(), services, own.gitAddresses()),
+                                        row.refused()));
+                    }
+                }
+            }
+        }
+        return all;
+    }
+
+    /** The chat service a transport's records are held under. */
+    private static AdapterDescription.Service chat() {
+        return new AdapterDescription.Service(
+                CredentialAdapters.CHAT,
+                "Transport",
+                1,
+                List.of(
+                        CredentialAdapters.READ,
+                        CredentialAdapters.REGISTER,
+                        CredentialAdapters.SEND),
+                List.of("token"));
     }
 
     private Check checkDeclared(Credential record, String url) {

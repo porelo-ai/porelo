@@ -23,6 +23,7 @@
         <module>app-kernel</module>
         <module>app-cli</module>
         <module>app-signing</module>
+        <module>app-mailbox</module>
         <module>app-base</module>
         <module>app-model</module>
         <module>app-agents</module>

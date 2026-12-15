@@ -3,8 +3,8 @@ package org.fuin.porelo.app.messaging;
 import java.io.IOException;
 import java.nio.file.NoSuchFileException;
 import java.util.Objects;
-import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.jspecify.annotations.Nullable;
 
 /**

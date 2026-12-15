@@ -2697,8 +2697,8 @@ class PoreloDaemonTest {
         // The contract says live only; every client that connected got the machine's whole history
         // as new events.
         final PoreloContext context = context(dir);
-        final org.fuin.porelo.app.base.Mailbox mailbox =
-                new org.fuin.porelo.app.base.Mailbox(
+        final org.fuin.porelo.app.mailbox.Mailbox mailbox =
+                new org.fuin.porelo.app.mailbox.Mailbox(
                         context.paths().messaging().mailbox("porelo-uc-shell-1"));
         mailbox.create();
         new org.fuin.porelo.app.messaging.MessageRecord(mailbox)
@@ -2745,8 +2745,8 @@ class PoreloDaemonTest {
 
         // A client said what to do by matching the English sentence, which is no contract.
         final PoreloContext context = context(dir);
-        final org.fuin.porelo.app.base.Mailbox mailbox =
-                new org.fuin.porelo.app.base.Mailbox(
+        final org.fuin.porelo.app.mailbox.Mailbox mailbox =
+                new org.fuin.porelo.app.mailbox.Mailbox(
                         context.paths().messaging().mailbox("porelo-uc-shell-1"));
         mailbox.create();
         Files.createDirectories(mailbox.error());
@@ -2793,8 +2793,8 @@ class PoreloDaemonTest {
                         context.paths().tasks().containerState("porelo-uc-shell-1")),
                 org.fuin.porelo.gate.review.TaskParts.anothersWork(
                         List.of(org.fuin.porelo.gate.review.Right.REPLY)));
-        final org.fuin.porelo.app.base.Mailbox mailbox =
-                new org.fuin.porelo.app.base.Mailbox(
+        final org.fuin.porelo.app.mailbox.Mailbox mailbox =
+                new org.fuin.porelo.app.mailbox.Mailbox(
                         context.paths().messaging().mailbox("porelo-uc-shell-1"));
         mailbox.create();
         Files.createDirectories(mailbox.rejected());

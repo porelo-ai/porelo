@@ -1,17 +1,17 @@
 package org.fuin.porelo.app;
 
 import org.fuin.porelo.agent.api.AgentDirectory;
-import org.fuin.porelo.app.base.FilterDirectory;
 import org.fuin.porelo.app.base.ForgeAdapters;
-import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TransportContracts;
-import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.cli.PoreloVersion;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.gate.ForgeListCommand;
 import org.fuin.porelo.app.kernel.HelperEnvironment;
+import org.fuin.porelo.app.mailbox.FilterDirectory;
+import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.mailbox.TransportContracts;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.Conversations;
 import org.fuin.porelo.app.messaging.MessageIntake;
 import org.fuin.porelo.app.messaging.TaskConversations;
@@ -437,7 +437,7 @@ public final class MachineReadiness {
         final java.nio.file.Path filter;
         try {
             filter = FilterDirectory.of(context.paths().messaging()).executable();
-        } catch (final org.fuin.porelo.app.base.FilterDirectory.Missing ex) {
+        } catch (final org.fuin.porelo.app.mailbox.FilterDirectory.Missing ex) {
             return Probe.degraded(
                     name,
                     ex.getMessage() + ", so nothing a task writes ever leaves this machine",
