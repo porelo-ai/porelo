@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.vault.VaultImportCommand;
 import org.fuin.porelo.app.vault.VaultPutCommand;
 import org.fuin.porelo.core.config.RealAccount;

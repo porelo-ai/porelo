@@ -11,6 +11,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import java.util.Map;
 import org.fuin.porelo.app.base.PlantedLayerBreach;
+import org.fuin.porelo.app.kernel.PlantedKernelBreach;
 import org.fuin.porelo.app.unlisted.PlantedUnlisted;
 import org.junit.jupiter.api.Test;
 
@@ -31,6 +32,7 @@ class AreaLayersTest {
     private static final Map<String, String> LAYERS =
             Map.ofEntries(
                     Map.entry("App", APPS),
+                    Map.entry("Kernel", APPS + ".kernel.."),
                     Map.entry("Base", APPS + ".base.."),
                     Map.entry("Model", APPS + ".model.."),
                     Map.entry("Agents", APPS + ".agents.."),
@@ -78,6 +80,13 @@ class AreaLayersTest {
     }
 
     @Test
+    void aKernelClassThatUsesTheContextBreaksTheLayers() {
+        assertThatThrownBy(() -> layers().check(areasWith(PlantedKernelBreach.class)))
+                .as("the layers with a planted kernel class that uses the context")
+                .hasMessageContaining(PlantedKernelBreach.class.getName());
+    }
+
+    @Test
     void aClassInAPackageOfNoLayerIsFound() {
         assertThatThrownBy(() -> inALayer().check(areasWith(PlantedUnlisted.class)))
                 .as("the layer check with a planted class in a package no layer names")
@@ -89,6 +98,8 @@ class AreaLayersTest {
                 .consideringOnlyDependenciesInLayers()
                 .layer("App")
                 .definedBy(LAYERS.get("App"))
+                .layer("Kernel")
+                .definedBy(LAYERS.get("Kernel"))
                 .layer("Base")
                 .definedBy(LAYERS.get("Base"))
                 .layer("Model")
@@ -111,26 +122,30 @@ class AreaLayersTest {
                 .definedBy(LAYERS.get("Organization"))
                 .whereLayer("App")
                 .mayNotBeAccessedByAnyLayer()
-                .whereLayer("Base")
+                .whereLayer("Kernel")
                 .mayNotAccessAnyLayer()
+                .whereLayer("Base")
+                .mayOnlyAccessLayers("Kernel")
                 .whereLayer("Model")
-                .mayOnlyAccessLayers("Base")
+                .mayOnlyAccessLayers("Kernel", "Base")
                 .whereLayer("Agents")
-                .mayOnlyAccessLayers("Base")
+                .mayOnlyAccessLayers("Kernel", "Base")
                 .whereLayer("Vault")
-                .mayOnlyAccessLayers("Base", "Model")
+                .mayOnlyAccessLayers("Kernel", "Base", "Model")
                 .whereLayer("Messaging")
-                .mayOnlyAccessLayers("Base", "Model")
+                .mayOnlyAccessLayers("Kernel", "Base", "Model")
                 .whereLayer("Egress")
-                .mayOnlyAccessLayers("Base", "Model", "Agents")
+                .mayOnlyAccessLayers("Kernel", "Base", "Model", "Agents")
                 .whereLayer("Task")
-                .mayOnlyAccessLayers("Base", "Model", "Agents", "Vault", "Messaging", "Egress")
+                .mayOnlyAccessLayers(
+                        "Kernel", "Base", "Model", "Agents", "Vault", "Messaging", "Egress")
                 .whereLayer("Project")
-                .mayOnlyAccessLayers("Base", "Model", "Agents", "Vault", "Messaging", "Task")
+                .mayOnlyAccessLayers(
+                        "Kernel", "Base", "Model", "Agents", "Vault", "Messaging", "Task")
                 .whereLayer("Gate")
-                .mayOnlyAccessLayers("Base", "Model", "Messaging")
+                .mayOnlyAccessLayers("Kernel", "Base", "Model", "Messaging")
                 .whereLayer("Organization")
-                .mayOnlyAccessLayers("Base", "Model", "Messaging")
+                .mayOnlyAccessLayers("Kernel", "Base", "Model", "Messaging")
                 .because("an area uses only the areas its module declares in its pom.xml");
     }
 

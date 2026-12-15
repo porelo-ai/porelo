@@ -20,6 +20,7 @@
          porelo executable. Grouped only; each keeps its own coordinates. -->
 
     <modules>
+        <module>app-kernel</module>
         <module>app-base</module>
         <module>app-model</module>
         <module>app-agents</module>

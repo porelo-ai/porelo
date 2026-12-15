@@ -6,7 +6,7 @@ import java.util.Map;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentGrant;
 import org.fuin.porelo.agent.api.ProviderDefinition;
-import org.fuin.porelo.app.base.Offer;
+import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
 

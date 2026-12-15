@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.core.project.Project;
@@ -302,7 +303,7 @@ public class ProjectShowCommand extends OrgReading {
         final Map<String, Map<String, String>> shown = new java.util.TreeMap<>();
         final org.fuin.porelo.app.messaging.TransportLifecycle lifecycle =
                 new org.fuin.porelo.app.messaging.TransportLifecycle(
-                        context, context.paths().messaging().transportDirectory());
+                        context, TransportDirectory.of(context.paths().messaging()));
         for (final Map.Entry<String, Object> each : read.mail().transports().entrySet()) {
             final Map<String, Object> settings = new LinkedHashMap<>();
             if (each.getValue() instanceof Map<?, ?> declared) {

@@ -208,7 +208,7 @@ class PullRequestMethodsTest {
         final var context =
                 new org.fuin.porelo.app.base.PoreloContext(
                         new org.fuin.porelo.testing.FakeCommandRunner(),
-                        new org.fuin.porelo.app.base.PoreloPaths(xdg, dir.resolve("bin")),
+                        new org.fuin.porelo.app.kernel.PoreloPaths(xdg, dir.resolve("bin")),
                         args -> 0);
         final var record =
                 context.paths().hostDirectory().resolve("organization/projects/demo.json");

@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.process.Command;

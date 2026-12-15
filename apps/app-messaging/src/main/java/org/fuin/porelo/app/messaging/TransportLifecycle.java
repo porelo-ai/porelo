@@ -228,7 +228,7 @@ public final class TransportLifecycle {
     /** Creates a lifecycle for the machine's transport directory. */
     public static TransportLifecycle of(final PoreloContext context) {
         final Parts parts = Parts.of(context);
-        return TransportLifecycle.of(parts, parts.paths().get().messaging().transportDirectory());
+        return TransportLifecycle.of(parts, TransportDirectory.of(parts.paths().get().messaging()));
     }
 
     /** Looks up verified task identities, including a pass's existing container snapshot. */
@@ -238,7 +238,7 @@ public final class TransportLifecycle {
         TaskIdentities.Result lookup(String container, @Nullable String project);
 
         /** Returns the verified identity, or none. */
-        default org.fuin.porelo.app.base.@Nullable TaskIdentity identity(
+        default org.fuin.porelo.app.kernel.@Nullable TaskIdentity identity(
                 String container, @Nullable String project) {
             return lookup(container, project) instanceof TaskIdentities.Found found
                     ? found.identity()
@@ -289,7 +289,7 @@ public final class TransportLifecycle {
 
     /** The files, readers and execution policies used by a lifecycle and its helpers. */
     public record Parts(
-            Supplier<org.fuin.porelo.app.base.PoreloPaths> paths,
+            Supplier<org.fuin.porelo.app.kernel.PoreloPaths> paths,
             org.fuin.porelo.core.process.CommandRunner runner,
             Supplier<org.fuin.porelo.wire.LimitFactors> limits,
             Supplier<VaultFile> vault,

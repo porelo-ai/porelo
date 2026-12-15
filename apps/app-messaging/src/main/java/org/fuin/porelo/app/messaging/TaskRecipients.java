@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.jspecify.annotations.Nullable;
 
 /** The exact task names used both to hand out a message and to wake its recipient. */

@@ -2,6 +2,11 @@ package org.fuin.porelo.app.base;
 
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.agent.api.AgentDirectory;
+import org.fuin.porelo.app.kernel.AccountConfig;
+import org.fuin.porelo.app.kernel.MachineName;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.runtime.HookInstaller;
@@ -1031,7 +1036,7 @@ public record PoreloContext(
      */
     public org.fuin.porelo.agent.api.InstalledAgents agents() {
         return new org.fuin.porelo.agent.api.InstalledAgents(
-                paths().agents().agentDirectory(), paths().xdg().runtime(), limits());
+                new AgentDirectory(paths().adapterRoots()), paths().xdg().runtime(), limits());
     }
 
     /**

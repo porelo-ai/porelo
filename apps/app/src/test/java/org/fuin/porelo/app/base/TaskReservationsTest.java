@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.StoppingCommandRunner;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.MessageRecord;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;

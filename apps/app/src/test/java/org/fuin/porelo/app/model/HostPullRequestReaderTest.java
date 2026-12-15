@@ -16,7 +16,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.ProjectTaking;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;

@@ -9,6 +9,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.TaskIdentityFixture;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;

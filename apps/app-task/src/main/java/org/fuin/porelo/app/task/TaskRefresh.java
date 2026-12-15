@@ -6,7 +6,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.messaging.PersonNote;
 import org.fuin.porelo.app.model.GateSupport;

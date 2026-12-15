@@ -2,6 +2,7 @@ package org.fuin.porelo.app.vault;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.BuildsNeed;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -268,9 +269,12 @@ public final class VaultEntryUse {
             java.util.Set<String> agents;
             try {
                 agents =
-                        context.paths().agents().agentDirectory().found().stream()
-                                .map(org.fuin.porelo.wire.adapter.AdapterDirectory.Found::name)
-                                .collect(java.util.stream.Collectors.toSet());
+                        new AgentDirectory(context.paths().adapterRoots())
+                                .found().stream()
+                                        .map(
+                                                org.fuin.porelo.wire.adapter.AdapterDirectory.Found
+                                                        ::name)
+                                        .collect(java.util.stream.Collectors.toSet());
             } catch (RuntimeException ex) {
                 agents = java.util.Set.of();
             }

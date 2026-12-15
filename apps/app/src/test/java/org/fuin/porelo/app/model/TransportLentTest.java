@@ -20,9 +20,10 @@ import org.fuin.porelo.app.base.CredentialAdapters;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.ProjectRegistry;
-import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.messaging.TalkCommand;
 import org.fuin.porelo.app.messaging.TransportDescription;
 import org.fuin.porelo.app.messaging.TransportInput;
@@ -116,7 +117,8 @@ class TransportLentTest {
                                                 && top.get("settings") instanceof Map<?, ?> named
                                         ? named.get("homeserver")
                                         : null;
-                        final String instance = org.fuin.porelo.app.base.LentEntry.instance(given);
+                        final String instance =
+                                org.fuin.porelo.app.kernel.LentEntry.instance(given);
                         answering(
                                 " settings",
                                 instance == null
@@ -224,7 +226,7 @@ class TransportLentTest {
     private void adapter(final PoreloContext context) throws IOException {
         final Path adapters =
                 Files.createDirectories(
-                        context.paths().messaging().transportDirectory().locations().getFirst());
+                        TransportDirectory.of(context.paths().messaging()).locations().getFirst());
         final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "chat");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
@@ -256,7 +258,7 @@ class TransportLentTest {
     }
 
     private static TransportLifecycle lifecycle(final PoreloContext context) {
-        return new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+        return new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
     }
 
     /** What a verb read as its secrets on its standard input; empty when it read none. */
@@ -806,7 +808,7 @@ class TransportLentTest {
     private Path standIn(final PoreloContext context) throws IOException {
         final Path adapters =
                 Files.createDirectories(
-                        context.paths().messaging().transportDirectory().locations().getFirst());
+                        TransportDirectory.of(context.paths().messaging()).locations().getFirst());
         final Path script = org.fuin.porelo.testing.Adapters.file(adapters, "chat");
         final Path seen = Files.createDirectories(dir.resolve("seen"));
         Files.writeString(

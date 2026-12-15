@@ -11,8 +11,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskReservations;
-import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.base.VaultShare;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.LeftDeployKeys;
@@ -155,7 +156,7 @@ public final class VaultClearing {
 
         boolean failed = false;
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         if (!dryRun) lifecycle.retainAccountReaches();
         for (final Elsewhere each : elsewhere(projects)) {
             final String what =

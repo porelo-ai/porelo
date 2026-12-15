@@ -2,13 +2,13 @@ package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.app.base.Offer;
-import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Suggests;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.TaskTarget;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;

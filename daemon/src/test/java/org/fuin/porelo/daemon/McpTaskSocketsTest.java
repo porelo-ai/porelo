@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.review.Right;

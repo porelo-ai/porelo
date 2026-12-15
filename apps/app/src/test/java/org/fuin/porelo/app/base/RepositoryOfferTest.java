@@ -3,6 +3,8 @@ package org.fuin.porelo.app.base;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.StringReader;
+import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.kernel.OwnRepository;
 import org.fuin.porelo.app.task.TaskRunCommand;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.junit.jupiter.api.Test;

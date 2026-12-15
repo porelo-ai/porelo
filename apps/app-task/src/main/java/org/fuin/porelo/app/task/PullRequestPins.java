@@ -14,7 +14,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostGitTransport;
 import org.fuin.porelo.app.model.RunPlace;

@@ -12,9 +12,11 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.base.FilterDirectory;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.Conversations;
 import org.fuin.porelo.app.messaging.MessageIntake;
 import org.fuin.porelo.app.messaging.MessageSigners;
@@ -103,7 +105,7 @@ class TalkPassProjectTest {
         final Path filter =
                 FilterFixture.install(
                         context.paths().xdg().data().resolve("adapters"), FilterFixture.NAME);
-        assertThat(context.paths().messaging().messageFilter())
+        assertThat(FilterDirectory.messageFilter(context.paths().messaging()))
                 .as("the filter asked")
                 .isEqualTo(filter);
         return context;
@@ -553,7 +555,7 @@ class TalkPassProjectTest {
         final Path inbound = room(context, "p");
         runner.answering(" enroll ", "{\"secrets\":{\"TASK\":\"task-token\"}}");
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         recorded(context, "porelo-p-review", "p");
         recorded(context, "porelo-p-build", "p");
         lifecycle.enroll("room", "p", "porelo-p-review", "scout", Map.of(), false);

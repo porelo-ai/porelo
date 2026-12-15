@@ -122,7 +122,7 @@ final class FirstStartDetection {
 
     /** The plugins a first start finds: the account's own first, then the packaged ones. */
     private List<InstalledEcosystems.Description> installed() {
-        return InstalledEcosystems.all(context.paths().adapters().roots(), context.limits());
+        return InstalledEcosystems.all(context.paths().adapterRoots(), context.limits());
     }
 
     /**

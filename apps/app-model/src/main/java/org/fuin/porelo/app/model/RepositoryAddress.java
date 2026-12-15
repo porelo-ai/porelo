@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.model;
 
 import java.util.Locale;
-import org.fuin.porelo.app.base.GitCredentialNames;
+import org.fuin.porelo.app.kernel.GitCredentialNames;
 import org.fuin.porelo.core.project.AddressForm;
 import org.jspecify.annotations.Nullable;
 

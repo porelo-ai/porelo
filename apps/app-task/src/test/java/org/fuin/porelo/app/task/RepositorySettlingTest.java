@@ -8,7 +8,7 @@ import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.fuin.porelo.app.base.Offer;
+import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.core.project.Project;

@@ -8,7 +8,7 @@ import java.time.Duration;
 import java.util.Map;
 import org.fuin.porelo.app.FilterFixture;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -45,8 +45,7 @@ class GivenScreenInstalledTest {
     @Test
     void aFileTheInstalledFilterRejectsIsWithheldAndNamedByItsGivenNameAlone() throws IOException {
         final PoreloContext context = context();
-        FilterFixture.installScreening(
-                context.paths().adapters().roots().getFirst(), "any-filter", 0);
+        FilterFixture.installScreening(context.paths().adapterRoots().getFirst(), "any-filter", 0);
 
         final GivenScreen.Stopped stopped = screen(context).orElseThrow();
 
@@ -58,8 +57,7 @@ class GivenScreenInstalledTest {
     @Test
     void filesTheFilterAcceptsAreGiven() throws IOException {
         final PoreloContext context = context();
-        FilterFixture.installScreening(
-                context.paths().adapters().roots().getFirst(), "any-filter", 0);
+        FilterFixture.installScreening(context.paths().adapterRoots().getFirst(), "any-filter", 0);
 
         assertThat(GivenScreen.screen(GivenScreen.installed(context), Map.of("notes", "fine")))
                 .isEmpty();
@@ -74,8 +72,7 @@ class GivenScreenInstalledTest {
     @Test
     void anExitOtherThanZeroOrOneLeavesTheFilesUnscreened() throws IOException {
         final PoreloContext context = context();
-        FilterFixture.installScreening(
-                context.paths().adapters().roots().getFirst(), "any-filter", 2);
+        FilterFixture.installScreening(context.paths().adapterRoots().getFirst(), "any-filter", 2);
 
         assertThat(
                         GivenScreen.screen(GivenScreen.installed(context), Map.of("notes", "fine"))
@@ -87,8 +84,7 @@ class GivenScreenInstalledTest {
     @Test
     void aTextWithANulNeverReachesTheFilter() throws IOException {
         final PoreloContext context = context();
-        FilterFixture.installScreening(
-                context.paths().adapters().roots().getFirst(), "any-filter", 0);
+        FilterFixture.installScreening(context.paths().adapterRoots().getFirst(), "any-filter", 0);
 
         assertThat(
                         GivenScreen.screen(GivenScreen.installed(context), Map.of("a", "x\0y"))

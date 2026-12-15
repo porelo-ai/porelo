@@ -9,8 +9,8 @@ import java.time.Duration;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.TaskPaths;
 import org.fuin.porelo.app.base.Teardown;
+import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.TaskBuilds;
@@ -146,9 +146,9 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         context.openIfShut(true, true, err);
         final TaskPaths paths = context.paths().tasks();
         final Path state = paths.containerState(container);
-        final AdapterDirectory catalog = new AdapterDirectory(context.paths().adapters().roots());
+        final AdapterDirectory catalog = new AdapterDirectory(context.paths().adapterRoots());
         try {
-            InstalledBuildReader.find(forge, context.paths().adapters().roots());
+            InstalledBuildReader.find(forge, context.paths().adapterRoots());
         } catch (RuntimeException ex) {
             err.println("porelo: " + ex.getMessage());
             said(paths, String.valueOf(ex.getMessage()));
@@ -311,8 +311,8 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
     /** Resolves once so a project change cannot send a token to the previous adapter. */
     private @Nullable PullRequest projectPullRequest(final String name, final Path state) {
         final var instance = BuildTarget.reviewInstance(context, upstream, container);
-        InstalledBuildReader.find(instance.adapter(), context.paths().adapters().roots());
-        final AdapterDirectory catalog = new AdapterDirectory(context.paths().adapters().roots());
+        InstalledBuildReader.find(instance.adapter(), context.paths().adapterRoots());
+        final AdapterDirectory catalog = new AdapterDirectory(context.paths().adapterRoots());
         try (ReviewSide side =
                 new ReviewSide(
                         () -> new ReviewAdapter(catalog, instance.adapter()),

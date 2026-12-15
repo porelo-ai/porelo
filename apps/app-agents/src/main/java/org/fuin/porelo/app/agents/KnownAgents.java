@@ -403,7 +403,7 @@ public final class KnownAgents implements AutoCloseable {
         // Looked at before the directory is asked: a program changed after this is the next
         // call's.
         final Map<Path, Program> programs = new LinkedHashMap<>(programs());
-        final AgentDirectory directory = context.paths().agents().agentDirectory();
+        final AgentDirectory directory = new AgentDirectory(context.paths().adapterRoots());
         final List<AdapterDirectory.Found> found = directory.found();
         final Map<Path, Path> shadowed = directory.shadowedBy();
         final Supplier<Optional<Map<String, VaultEntry>>> stored = AgentChoice.vaultOnce(context);
@@ -569,7 +569,7 @@ public final class KnownAgents implements AutoCloseable {
     /** Every adapter program under the directories, as it is now. */
     private Map<Path, Program> programs() {
         final Map<Path, Program> found = new HashMap<>();
-        for (final Path root : context.paths().agents().agentDirectory().locations()) {
+        for (final Path root : new AgentDirectory(context.paths().adapterRoots()).locations()) {
             if (Files.notExists(root)) {
                 continue;
             }

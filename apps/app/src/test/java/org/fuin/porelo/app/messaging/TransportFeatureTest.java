@@ -11,7 +11,8 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.feature.FeatureLocks;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,7 +94,7 @@ class TransportFeatureTest {
         assertThat(context.openerAsking(false, new PrintWriter(new StringWriter()))).isPresent();
         final Path adapters =
                 Files.createDirectories(
-                        context.paths().messaging().transportDirectory().locations().getFirst());
+                        TransportDirectory.of(context.paths().messaging()).locations().getFirst());
         final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "chat");
         Files.writeString(adapter, TransportFixture.standIn(adapter));
         adapter.toFile().setExecutable(true);
@@ -111,7 +112,7 @@ class TransportFeatureTest {
         return TransportLifecycle.of(
                 TransportLifecycle.Parts.of(context)
                         .withFeatures(FeatureLocks.at(features)::forRequest),
-                context.paths().messaging().transportDirectory());
+                TransportDirectory.of(context.paths().messaging()));
     }
 
     private void installed(final String feature) throws IOException {

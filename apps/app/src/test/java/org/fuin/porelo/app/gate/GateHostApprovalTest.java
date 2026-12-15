@@ -18,7 +18,7 @@ import java.util.Optional;
 import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.app.model.HostPullRequests;
 import org.fuin.porelo.app.model.HostReview;

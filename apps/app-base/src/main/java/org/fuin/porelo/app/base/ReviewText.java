@@ -3,6 +3,8 @@ package org.fuin.porelo.app.base;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.ReviewRanking;
 import org.fuin.porelo.wire.TaskProfile;

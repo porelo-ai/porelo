@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.supervisor.ClientRegistration;
 import org.fuin.porelo.supervisor.CodeGrant;
 import org.fuin.porelo.supervisor.DeviceGrant;

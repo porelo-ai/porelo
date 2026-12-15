@@ -6,6 +6,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.testsupport.NoAccount;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;

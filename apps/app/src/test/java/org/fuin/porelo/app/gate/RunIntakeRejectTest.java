@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.ReviewStandIns;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Completeness;

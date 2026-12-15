@@ -38,7 +38,7 @@ public final class ForgeAdapters {
      * @return Them.
      */
     public static ForgeAdapters of(final PoreloContext context) {
-        return new ForgeAdapters(context.paths().adapters().roots());
+        return new ForgeAdapters(context.paths().adapterRoots());
     }
 
     /**

@@ -88,9 +88,9 @@ public final class OwnPullRequests {
         static Adapter of(final PoreloContext context) {
             return (name, api, credential, upstream, branch) -> {
                 final AdapterDirectory catalog =
-                        new AdapterDirectory(context.paths().adapters().roots());
+                        new AdapterDirectory(context.paths().adapterRoots());
                 try {
-                    InstalledBuildReader.find(name, context.paths().adapters().roots());
+                    InstalledBuildReader.find(name, context.paths().adapterRoots());
                 } catch (BuildReaderException ex) {
                     throw new PlaceUnreadable(
                             PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING,

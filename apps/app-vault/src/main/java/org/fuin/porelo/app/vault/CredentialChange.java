@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
-import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.LoginCredentials;
 import org.fuin.porelo.app.model.ProviderCredentials;

@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.PlacedFixture;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.RepositoryAllowance;

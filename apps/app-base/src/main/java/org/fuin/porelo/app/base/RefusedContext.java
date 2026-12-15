@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.base;
 
 import java.nio.file.Path;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.RealAccount;
 import org.fuin.porelo.core.config.XdgPaths;
 

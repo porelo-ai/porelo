@@ -11,7 +11,7 @@ import java.util.List;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.clearance.ClearanceJournal;
 import org.fuin.porelo.clearance.Decision;
 import org.fuin.porelo.clearance.Verdict;

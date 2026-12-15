@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.project.Mail;
@@ -113,7 +114,7 @@ public class TalkPeersCommand implements Callable<Integer>, PoreloFactory.Contex
             out.flush();
             return 0;
         }
-        final var installed = context.paths().messaging().transportDirectory().byName();
+        final var installed = TransportDirectory.of(context.paths().messaging()).byName();
         out.printf("%-16s %-10s %-10s %s%n", "PEER", "TRANSPORT", "TRUST", "REACHED BY");
         for (final Mail.Peer peer : peers) {
             out.printf(

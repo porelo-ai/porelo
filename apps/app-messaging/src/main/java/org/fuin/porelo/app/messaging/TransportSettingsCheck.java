@@ -6,8 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.app.base.GitCredentialNames;
-import org.fuin.porelo.app.base.LentEntry;
+import org.fuin.porelo.app.kernel.GitCredentialNames;
+import org.fuin.porelo.app.kernel.LentEntry;
 import org.fuin.porelo.app.messaging.TransportLifecycle.Refused;
 import org.jspecify.annotations.Nullable;
 

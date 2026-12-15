@@ -6,7 +6,7 @@ import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.fuin.porelo.app.base.Offer;
+import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.core.project.Project;

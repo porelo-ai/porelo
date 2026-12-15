@@ -1,11 +1,11 @@
 package org.fuin.porelo.app.vault;
 
 import java.io.PrintWriter;
-import org.fuin.porelo.app.base.CredentialHeaders;
-import org.fuin.porelo.app.base.Offer;
-import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.kernel.CredentialHeaders;
+import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;

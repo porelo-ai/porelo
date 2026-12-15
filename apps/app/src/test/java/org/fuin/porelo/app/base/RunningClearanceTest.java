@@ -15,6 +15,8 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.HelperStandIn;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.TaskProcessFixture;
+import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.ClearanceWiring;
 import org.fuin.porelo.app.task.RunningClearance;
 import org.fuin.porelo.core.config.XdgPaths;

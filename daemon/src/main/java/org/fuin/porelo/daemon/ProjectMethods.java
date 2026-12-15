@@ -726,7 +726,7 @@ final class ProjectMethods {
         } catch (RuntimeException | java.io.IOException ex) {
             // Retirement refuses even an unknown project or an unreadable record.
         }
-        final String host = org.fuin.porelo.app.base.GitCredentialNames.hostOf(upstream);
+        final String host = org.fuin.porelo.app.kernel.GitCredentialNames.hostOf(upstream);
         return host == null ? "<host>" : host;
     }
 

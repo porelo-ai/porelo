@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.base.ClaimFile.Claim;
 import org.fuin.porelo.app.base.ClaimFile.Stage;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.BeforeEach;

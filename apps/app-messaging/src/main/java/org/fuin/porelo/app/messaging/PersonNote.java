@@ -15,7 +15,7 @@ import java.util.UUID;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewRefused;

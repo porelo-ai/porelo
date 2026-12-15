@@ -119,7 +119,7 @@ public final class ForgeFactsView {
      * @return The view, possibly read up to thirty seconds ago.
      */
     public static ForgeFactsView reused(final PoreloContext context) {
-        final List<java.nio.file.Path> roots = context.paths().adapters().roots();
+        final List<java.nio.file.Path> roots = context.paths().adapterRoots();
         final long now = System.nanoTime();
         final Kept kept = KEPT.get(roots);
         if (kept != null && now - kept.at() < KEPT_NANOS) {

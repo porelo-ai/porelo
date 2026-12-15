@@ -13,7 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.agent.api.Credential;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.LoginCredentials;
 import org.fuin.porelo.app.vault.AgentLogin.Detached;

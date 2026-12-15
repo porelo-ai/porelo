@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.daemon.PoreloDaemon;

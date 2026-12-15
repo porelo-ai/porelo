@@ -9,7 +9,7 @@ import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.agent.api.ProviderDefinitionReader;
-import org.fuin.porelo.app.base.Offer;
+import org.fuin.porelo.app.kernel.Offer;
 import org.junit.jupiter.api.Test;
 
 /**

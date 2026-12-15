@@ -8,8 +8,8 @@ import java.util.Optional;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentProvider;
 import org.fuin.porelo.agent.api.ProviderDefinition;
-import org.fuin.porelo.app.base.CredentialHeaders;
-import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.kernel.CredentialHeaders;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
 

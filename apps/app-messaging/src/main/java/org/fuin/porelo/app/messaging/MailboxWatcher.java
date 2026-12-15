@@ -7,8 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import org.fuin.porelo.app.base.BackgroundPass;
 import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.kernel.BackgroundPass;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 

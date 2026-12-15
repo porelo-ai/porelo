@@ -13,6 +13,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.net.TrustedCertificates;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.runtime.Containerfile;
@@ -38,7 +39,7 @@ public final class TaskCertificates {
     }
 
     /** Name in the account's configuration and in a task's state. */
-    public static final String FILE = "task-ca-certificates.pem";
+    public static final String FILE = PoreloPaths.TASK_CA_CERTIFICATES;
 
     /** Fixed mount outside the directory of files handed in by a person. */
     public static final String MOUNT = Containerfile.HAND_IN_ROOT + "/host-ca.pem";

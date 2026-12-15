@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.gate.TaskReviewReplies;
 import org.fuin.porelo.app.gate.TaskWrites;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.LineAnchor;
 import org.fuin.porelo.gate.review.Origin;

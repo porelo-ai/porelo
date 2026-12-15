@@ -583,7 +583,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                     INTERFACE + ".TaskUncertified",
                     Map.of("reason", "the identity of " + container + " cannot be read"));
         }
-        final org.fuin.porelo.app.base.TaskIdentity identity = found.identity();
+        final org.fuin.porelo.app.kernel.TaskIdentity identity = found.identity();
         final org.fuin.porelo.app.model.TaskSecrets secrets =
                 new org.fuin.porelo.app.model.TaskSecrets(context);
         try {

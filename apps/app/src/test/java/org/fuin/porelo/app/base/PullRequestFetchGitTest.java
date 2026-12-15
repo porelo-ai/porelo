@@ -27,6 +27,7 @@ import java.util.stream.Stream;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import org.fuin.porelo.app.PoreloCli;
+import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.task.PullRequestPins;
 import org.fuin.porelo.core.process.CommandResult;

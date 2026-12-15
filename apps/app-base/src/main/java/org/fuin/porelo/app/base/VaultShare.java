@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Optional;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.vault.KernelKeyring;
 
 /**

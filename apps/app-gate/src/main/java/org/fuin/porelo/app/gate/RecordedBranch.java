@@ -2,7 +2,7 @@ package org.fuin.porelo.app.gate;
 
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHistory;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
 

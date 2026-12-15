@@ -4,7 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.app.project.ProjectFileCheck;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -158,7 +159,7 @@ class ProjectFileCheckTest {
     private static void adapter(PoreloContext context, String scheme) throws java.io.IOException {
         final Path adapter =
                 org.fuin.porelo.testing.Adapters.file(
-                        context.paths().messaging().transportDirectory().locations().get(0),
+                        TransportDirectory.of(context.paths().messaging()).locations().get(0),
                         scheme);
         java.nio.file.Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);

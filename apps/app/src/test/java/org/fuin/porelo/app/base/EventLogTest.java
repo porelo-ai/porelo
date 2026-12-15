@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.kernel.HashChain;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Json;

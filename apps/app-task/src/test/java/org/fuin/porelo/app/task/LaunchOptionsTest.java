@@ -103,8 +103,8 @@ class LaunchOptionsTest {
         assertThat(options.startParts()).isEqualTo(StartParts.ownWork());
         assertThat(options.reads()).isEmpty();
         assertThat(options.runPlace()).isNull();
-        assertThat(options.offer()).isSameAs(org.fuin.porelo.app.base.Offer.NOBODY);
-        assertThat(options.leavingDefault()).isSameAs(org.fuin.porelo.app.base.Offer.NOBODY);
+        assertThat(options.offer()).isSameAs(org.fuin.porelo.app.kernel.Offer.NOBODY);
+        assertThat(options.leavingDefault()).isSameAs(org.fuin.porelo.app.kernel.Offer.NOBODY);
         assertThat(options.runStarts()).isSameAs(TaskLaunch.RunStarts.NONE);
     }
 }

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.ProviderRoute;
-import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.vault.PhantomToken;
 import org.fuin.porelo.vault.TokenBroker;

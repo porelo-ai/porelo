@@ -13,7 +13,7 @@ import java.util.Map;
 import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.StartSteps;

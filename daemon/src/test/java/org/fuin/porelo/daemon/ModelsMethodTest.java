@@ -17,7 +17,7 @@ import org.fuin.porelo.agent.api.ProviderDefinitionReader;
 import org.fuin.porelo.app.agents.ModelLists;
 import org.fuin.porelo.app.agents.ModelsRequest;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;

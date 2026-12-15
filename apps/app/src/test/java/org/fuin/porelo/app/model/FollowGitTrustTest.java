@@ -20,7 +20,7 @@ import javax.net.ssl.SSLContext;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.net.GitCertificates;

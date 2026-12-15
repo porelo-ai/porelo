@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.KeyStock;
 import org.fuin.porelo.app.testsupport.TestSshAgent;
 import org.fuin.porelo.core.config.XdgPaths;

@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.TaskCertificateRecords;

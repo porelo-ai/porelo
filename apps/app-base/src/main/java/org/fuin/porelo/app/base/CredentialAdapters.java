@@ -44,7 +44,7 @@ public final class CredentialAdapters {
         final Set<String> taken = new HashSet<>();
         all.forEach(row -> taken.add(row.name()));
         for (final String transport :
-                context.paths().messaging().transportDirectory().byName().keySet()) {
+                TransportDirectory.of(context.paths().messaging()).byName().keySet()) {
             if (taken.add(transport)) {
                 all.add(
                         new ForgeAdapters.Described(

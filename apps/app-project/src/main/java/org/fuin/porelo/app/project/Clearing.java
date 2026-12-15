@@ -7,9 +7,10 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.agents.AgentStaging;
 import org.fuin.porelo.app.base.HostKey;
-import org.fuin.porelo.app.base.MachineName;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.MachineName;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
@@ -330,7 +331,7 @@ public final class Clearing {
         boolean refused = false;
         final java.util.Set<String> names = new java.util.TreeSet<>();
         final TransportLifecycle transports =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         if (!dryRun) transports.retainAccountReaches();
         new ProjectInventory(context).projects().forEach(summary -> names.add(summary.name()));
         names.remove(DefaultProject.NAME);
@@ -383,7 +384,8 @@ public final class Clearing {
         transports(
                 dryRun,
                 items,
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory()));
+                new TransportLifecycle(
+                        context, TransportDirectory.of(context.paths().messaging())));
     }
 
     /** Uses endpoints captured before project cleanup removes their saved conversations. */
@@ -392,7 +394,7 @@ public final class Clearing {
         final java.nio.file.Path kept = context.paths().xdg().state().resolve("transport");
         final java.util.Set<String> schemes =
                 new java.util.TreeSet<>(
-                        context.paths().messaging().transportDirectory().byName().keySet());
+                        TransportDirectory.of(context.paths().messaging()).byName().keySet());
         if (Files.isDirectory(kept)) {
             try (java.util.stream.Stream<java.nio.file.Path> found = Files.list(kept)) {
                 found.filter(Files::isDirectory)
@@ -409,7 +411,7 @@ public final class Clearing {
         for (final String scheme : schemes) {
             final java.nio.file.Path files = kept.resolve(scheme);
             final boolean installed =
-                    context.paths().messaging().transportDirectory().find(scheme) != null;
+                    TransportDirectory.of(context.paths().messaging()).find(scheme) != null;
             if (dryRun) {
                 items.add(
                         new Item(
@@ -499,7 +501,7 @@ public final class Clearing {
             final boolean dryRun,
             final List<Item> items) {
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         for (final ConversationSettings each : settings) {
             final String scheme = each.scheme();
             final String what =

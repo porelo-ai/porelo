@@ -7,7 +7,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.agent.api.Credential;
-import org.fuin.porelo.app.base.CredentialHeaders;
+import org.fuin.porelo.app.kernel.CredentialHeaders;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.junit.jupiter.api.Test;

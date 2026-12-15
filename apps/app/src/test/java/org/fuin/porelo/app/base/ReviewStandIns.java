@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.fuin.porelo.app.gate.CommentIntake;
 import org.fuin.porelo.app.gate.TaskWrites;
+import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.gate.review.CommentCheck;
 import org.fuin.porelo.gate.review.Kept;

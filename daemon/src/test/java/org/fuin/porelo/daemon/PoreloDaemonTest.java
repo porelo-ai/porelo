@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.clearance.ClearanceHub;
 import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.clearance.Verdict;
@@ -194,7 +194,7 @@ class PoreloDaemonTest {
         final PoreloContext slow =
                 context(dir)
                         .withAccount(
-                                org.fuin.porelo.app.base.AccountConfig.read(
+                                org.fuin.porelo.app.kernel.AccountConfig.read(
                                         new java.io.StringReader(
                                                 "limits:\n  services: 2\n  polling: 0.5\n"),
                                         "config.yml"));
@@ -313,7 +313,7 @@ class PoreloDaemonTest {
         servingContext(
                 context(dir)
                         .withAccount(
-                                org.fuin.porelo.app.base.AccountConfig.read(
+                                org.fuin.porelo.app.kernel.AccountConfig.read(
                                         new java.io.StringReader(
                                                 "task:\n  certificate_days: 14\nrecords:\n  kept_days: 90\n"),
                                         "config.yml")),

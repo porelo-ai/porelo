@@ -20,7 +20,7 @@ import org.fuin.porelo.agent.api.Finding;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.agents.AgentChoice;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.StartCheck;
 import org.fuin.porelo.app.task.StartCheckRequest;
 import org.fuin.porelo.app.testsupport.SocketPaths;

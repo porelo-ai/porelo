@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.NoTasks;
 import org.fuin.porelo.app.gate.BackupRestore;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;

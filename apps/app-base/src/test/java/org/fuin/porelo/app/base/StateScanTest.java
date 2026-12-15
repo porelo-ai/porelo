@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.util.stream.IntStream;
 import org.fuin.porelo.app.base.ClaimFile.Claim;
 import org.fuin.porelo.app.base.ClaimFile.Stage;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.Test;

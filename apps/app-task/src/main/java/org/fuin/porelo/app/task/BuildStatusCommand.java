@@ -143,7 +143,7 @@ public class BuildStatusCommand implements Callable<Integer>, PoreloFactory.Cont
     private static Reader installed(
             final PoreloContext context, final String forge, final Path socket) {
         try {
-            InstalledBuildReader.find(forge, context.paths().adapters().roots());
+            InstalledBuildReader.find(forge, context.paths().adapterRoots());
         } catch (org.fuin.porelo.build.api.BuildReaderException ex) {
             throw new BuildStatus.Refused(
                     BuildStatus.Reason.READER_UNAVAILABLE, String.valueOf(ex.getMessage()));
@@ -151,7 +151,7 @@ public class BuildStatusCommand implements Callable<Integer>, PoreloFactory.Cont
         return new Installed(
                 new InstalledBuildReader(
                         forge,
-                        new AdapterDirectory(context.paths().adapters().roots()),
+                        new AdapterDirectory(context.paths().adapterRoots()),
                         socket,
                         context.limits()));
     }

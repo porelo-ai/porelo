@@ -6,8 +6,9 @@ import java.util.Map;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
@@ -62,7 +63,7 @@ public final class TaskConversations {
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context)
                                 .withFeatures(feature -> features.forRequest(feature)),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
     }
 
     /**
@@ -160,7 +161,7 @@ public final class TaskConversations {
             }
             steps.conversation(scheme);
             final java.nio.file.Path adapter =
-                    context.paths().messaging().transportDirectory().find(scheme);
+                    TransportDirectory.of(context.paths().messaging()).find(scheme);
             final String waitsOn =
                     adapter == null
                             ? ""

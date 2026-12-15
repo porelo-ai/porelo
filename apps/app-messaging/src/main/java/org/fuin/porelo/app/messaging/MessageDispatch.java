@@ -14,7 +14,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.MessageFile;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.gate.review.ProfileRefused;
 import org.fuin.porelo.wire.Json;

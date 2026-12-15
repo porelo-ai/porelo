@@ -2,6 +2,7 @@ package org.fuin.porelo.app.base;
 
 import java.nio.file.Path;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;

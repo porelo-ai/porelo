@@ -9,12 +9,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.base.BackgroundPass;
+import org.fuin.porelo.app.base.FilterDirectory;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.BackgroundPass;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
@@ -155,7 +156,7 @@ public final class MessageWatch implements AutoCloseable {
 
     /** The readers and actions shared by the watch, its peers and its mailbox watcher. */
     public record Parts(
-            java.util.function.Supplier<org.fuin.porelo.app.base.PoreloPaths> paths,
+            java.util.function.Supplier<org.fuin.porelo.app.kernel.PoreloPaths> paths,
             org.fuin.porelo.core.process.CommandRunner runner,
             java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits,
             java.util.function.Supplier<TransportLifecycle.Parts> lifecycle,
@@ -391,7 +392,7 @@ public final class MessageWatch implements AutoCloseable {
             if (mailboxes.isEmpty()) {
                 // Its tasks removed, a conversation's poll still asked every five seconds for
                 // nobody.
-                waiting(parts.paths().get().messaging().transportDirectory(), List.of());
+                waiting(TransportDirectory.of(parts.paths().get().messaging()), List.of());
                 keepFeatures(mailboxes, List.of());
                 return 0;
             }
@@ -526,8 +527,8 @@ public final class MessageWatch implements AutoCloseable {
         final MessagePass pass =
                 new MessagePass(
                         parts.runner(),
-                        parts.paths().get().messaging().messageFilter(),
-                        parts.paths().get().messaging().transportDirectory(),
+                        FilterDirectory.messageFilter(parts.paths().get().messaging()),
+                        TransportDirectory.of(parts.paths().get().messaging()),
                         parts.limits().get());
         pass.marking(marks());
         pass.replying(replies, this::taskOf);
@@ -1272,7 +1273,7 @@ public final class MessageWatch implements AutoCloseable {
         final TransportLifecycle lifecycle =
                 TransportLifecycle.of(
                         parts.lifecycle().get(),
-                        parts.paths().get().messaging().transportDirectory());
+                        TransportDirectory.of(parts.paths().get().messaging()));
         // Each conversation's transport asked once a pass, however many of its tasks run and
         // whether it names a feature or not.
         final java.util.Set<String> asked = new java.util.HashSet<>();
@@ -1368,7 +1369,7 @@ public final class MessageWatch implements AutoCloseable {
 
     void startConversations() {
         waiting(
-                parts.paths().get().messaging().transportDirectory(),
+                TransportDirectory.of(parts.paths().get().messaging()),
                 members(mailboxes(), new java.util.LinkedHashMap<>(), null));
     }
 }

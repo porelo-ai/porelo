@@ -2,9 +2,9 @@ package org.fuin.porelo.app.project;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.kernel.Offer;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;

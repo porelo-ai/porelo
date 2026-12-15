@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.TaskPaths;
+import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.wire.BuildFields;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;

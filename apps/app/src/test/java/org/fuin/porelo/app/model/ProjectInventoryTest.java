@@ -11,7 +11,7 @@ import org.fuin.porelo.app.DoctorCommand;
 import org.fuin.porelo.app.PlacedFixture;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.MessageRecord;
 import org.fuin.porelo.app.project.Prune;
 import org.fuin.porelo.core.config.XdgPaths;

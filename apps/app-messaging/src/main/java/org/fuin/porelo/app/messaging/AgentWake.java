@@ -11,6 +11,7 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskGuide;
+import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.Rest;
 import org.fuin.porelo.wire.Directories;
@@ -335,7 +336,7 @@ public final class AgentWake {
             final String knownProject = project == null ? "" : project;
             final List<String> displays =
                     new TransportLifecycle(
-                                    context, context.paths().messaging().transportDirectory())
+                                    context, TransportDirectory.of(context.paths().messaging()))
                             .displayNames(knownProject, container);
             if (Files.isDirectory(mailbox.inboxNew())) {
                 try (java.util.stream.Stream<Path> listed = Files.list(mailbox.inboxNew())) {

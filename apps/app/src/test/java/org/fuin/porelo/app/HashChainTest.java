@@ -3,7 +3,7 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import org.fuin.porelo.app.base.HashChain;
+import org.fuin.porelo.app.kernel.HashChain;
 import org.junit.jupiter.api.Test;
 
 /**

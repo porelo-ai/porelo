@@ -3,7 +3,7 @@ package org.fuin.porelo.app.task;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
-import org.fuin.porelo.app.base.Offer;
+import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.HostCentral;

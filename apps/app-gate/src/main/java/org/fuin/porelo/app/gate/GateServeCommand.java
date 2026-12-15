@@ -8,7 +8,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.TaskHistory;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.TaskBuilds;

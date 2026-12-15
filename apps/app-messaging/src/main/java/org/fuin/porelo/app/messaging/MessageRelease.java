@@ -12,6 +12,7 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.MessageFile;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.wire.varlink.Caller;
@@ -84,7 +85,7 @@ public final class MessageRelease {
         }
         final TransportConversations conversations =
                 new TransportConversations(
-                        context, context.paths().messaging().transportDirectory());
+                        context, TransportDirectory.of(context.paths().messaging()));
         for (final String scheme : peersOf(context, container).conversations()) {
             try {
                 if (conversations.acting(scheme, project, container) != null) {

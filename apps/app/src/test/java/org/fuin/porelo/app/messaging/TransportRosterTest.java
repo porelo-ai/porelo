@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,7 @@ class TransportRosterTest {
                                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                                 arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
-        final var transports = context.paths().messaging().transportDirectory();
+        final var transports = TransportDirectory.of(context.paths().messaging());
         final TransportRun execution =
                 new TransportRun(
                         TransportLifecycle.Parts.of(context),

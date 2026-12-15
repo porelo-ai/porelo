@@ -3,7 +3,7 @@ package org.fuin.porelo.app.task;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.StringReader;
-import org.fuin.porelo.app.base.AccountConfig;
+import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 

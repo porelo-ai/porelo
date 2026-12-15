@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.build.stub.StubReader;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -70,7 +70,7 @@ class ForgeServicesTest {
                                 .toList(),
                         forms);
         final Path folder =
-                Files.createDirectories(machine().paths().adapters().roots().get(0).resolve(name));
+                Files.createDirectories(machine().paths().adapterRoots().get(0).resolve(name));
         final Path marker = dir.resolve(name + ".started");
         final Path file = folder.resolve("adapter");
         Files.writeString(

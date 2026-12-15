@@ -3,6 +3,7 @@ package org.fuin.porelo.app.base;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.RealAccount;
 import org.junit.jupiter.api.Test;
 

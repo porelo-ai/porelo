@@ -66,7 +66,7 @@ class IdentityShowCommandTest {
         IdentityRun.keep(registry, organization.card("alice"));
         registry.agent("alice");
         ForgeKeyPageFixture.install(
-                registry.context().paths().adapters().roots().getFirst(),
+                registry.context().paths().adapterRoots().getFirst(),
                 "example-forge",
                 "https://forge.example.org/",
                 "user/settings/keys");

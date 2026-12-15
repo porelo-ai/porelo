@@ -6,9 +6,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.Offer;
-import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.model.LocalGit;
@@ -245,7 +245,7 @@ public class ProjectInitCommand extends OrgReading {
                 }
                 final var plugin =
                         org.fuin.porelo.ecosystem.api.InstalledEcosystems.all(
-                                        machine.paths().adapters().roots(), machine.limits())
+                                        machine.paths().adapterRoots(), machine.limits())
                                 .stream()
                                 .filter(one -> one.name().equals(each.adapter()))
                                 .findFirst()

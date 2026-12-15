@@ -27,7 +27,7 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.supervisor.TokenPurchase;

@@ -6,7 +6,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.agents.AgentChoice;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.organization.OrgSetup;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.CredentialChoice;

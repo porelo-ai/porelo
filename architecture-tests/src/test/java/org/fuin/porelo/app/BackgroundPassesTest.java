@@ -10,7 +10,7 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import java.util.List;
-import org.fuin.porelo.app.base.BackgroundPass;
+import org.fuin.porelo.app.kernel.BackgroundPass;
 import org.junit.jupiter.api.Test;
 
 /**

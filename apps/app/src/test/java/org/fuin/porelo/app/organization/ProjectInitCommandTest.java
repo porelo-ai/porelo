@@ -13,8 +13,8 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -411,7 +411,7 @@ class ProjectInitCommandTest {
         install("unrecognized");
         final Path broken =
                 org.fuin.porelo.testing.Adapters.file(
-                        context().paths().adapters().roots().getFirst(), "broken");
+                        context().paths().adapterRoots().getFirst(), "broken");
         Files.writeString(broken, "#!/bin/sh\nexit 7\n");
         Files.setPosixFilePermissions(broken, PosixFilePermissions.fromString("rwx------"));
         var before = snapshot(checkout);
@@ -748,7 +748,7 @@ class ProjectInitCommandTest {
     void install(String name) throws Exception {
         Path plugin =
                 org.fuin.porelo.testing.Adapters.file(
-                        context().paths().adapters().roots().getFirst(), name);
+                        context().paths().adapterRoots().getFirst(), name);
         Files.writeString(
                 plugin,
                 "#!/bin/sh\nexec '"

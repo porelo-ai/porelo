@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.RunLimit;

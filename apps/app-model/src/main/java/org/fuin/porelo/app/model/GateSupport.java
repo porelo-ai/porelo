@@ -1,10 +1,10 @@
 package org.fuin.porelo.app.model;
 
 import java.nio.file.Path;
-import org.fuin.porelo.app.base.OwnRepository;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHistory;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.OwnRepository;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;

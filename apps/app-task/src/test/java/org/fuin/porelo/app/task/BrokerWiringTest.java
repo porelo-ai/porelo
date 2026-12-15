@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.base.Destination;
-import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.review.TaskParts;

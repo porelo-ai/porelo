@@ -3,9 +3,9 @@ package org.fuin.porelo.app.model;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProjectRegistry;
+import org.fuin.porelo.app.kernel.Offer;
 import org.jspecify.annotations.Nullable;
 
 /**

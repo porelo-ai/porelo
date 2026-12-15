@@ -7,8 +7,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.base.HelperEnvironment;
 import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.wire.LimitFactors;
 

@@ -6,8 +6,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.core.project.Mail;
@@ -178,7 +179,7 @@ final class WatchPeers {
             room =
                     TransportLifecycle.of(
                                     parts.lifecycle().get(),
-                                    parts.paths().get().messaging().transportDirectory())
+                                    TransportDirectory.of(parts.paths().get().messaging()))
                             .displayNames(project == null ? "" : project, container);
         } catch (IOException | RuntimeException ex) {
             // Read again on the next pass; the card must not keep the task's messages from moving.

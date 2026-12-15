@@ -5,7 +5,7 @@ import java.time.Clock;
 import java.time.Instant;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHistory;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.messaging.PersonNote;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.review.Push;

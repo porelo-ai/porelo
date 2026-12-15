@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.organization.ProposalClient;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -135,7 +135,7 @@ class ProposalMethodsTest {
         for (final String name : List.of("maven", "npm")) {
             final Path plugin =
                     org.fuin.porelo.testing.Adapters.file(
-                            context.paths().adapters().roots().getFirst(), name);
+                            context.paths().adapterRoots().getFirst(), name);
             Files.writeString(
                     plugin,
                     "#!/bin/sh\nexec '"

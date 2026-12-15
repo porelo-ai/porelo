@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.messaging.TransportSettingsCheck;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -122,7 +123,7 @@ public final class ProjectFileCheck {
                             }
                         });
         for (final String scheme : project.mail().conversations()) {
-            if (context.paths().messaging().transportDirectory().find(scheme) == null) {
+            if (TransportDirectory.of(context.paths().messaging()).find(scheme) == null) {
                 warnings.add(
                         "no '"
                                 + scheme
@@ -133,7 +134,7 @@ public final class ProjectFileCheck {
         // and the transport otherwise refuses it only when setup runs, at the first task start -
         // after the commit.
         final TransportLifecycle transports =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         project.mail()
                 .transports()
                 .forEach(

@@ -11,7 +11,8 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -30,7 +31,7 @@ class TransportRunTest {
                                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                                 arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
-        final var transports = context.paths().messaging().transportDirectory();
+        final var transports = TransportDirectory.of(context.paths().messaging());
         final Path root = Files.createDirectories(transports.locations().getFirst());
         final Path adapter = TransportFixture.standInFile(root, "chat");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + body);

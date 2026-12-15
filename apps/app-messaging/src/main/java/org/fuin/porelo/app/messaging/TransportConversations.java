@@ -17,8 +17,8 @@ import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.MessageFile;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -144,7 +144,7 @@ public final class TransportConversations {
     public static TransportConversations of(final PoreloContext context) {
         final Parts parts = Parts.of(context);
         return new TransportConversations(
-                parts, parts.lifecycle().paths().get().messaging().transportDirectory());
+                parts, TransportDirectory.of(parts.lifecycle().paths().get().messaging()));
     }
 
     /** The lifecycle readers and current project policies used by conversation passes. */

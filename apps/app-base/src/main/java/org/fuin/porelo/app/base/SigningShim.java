@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import org.fuin.porelo.app.kernel.ShellSeconds;
 
 /**
  * The program a certified task's git signs with in place of {@code ssh-keygen}: it sends what git

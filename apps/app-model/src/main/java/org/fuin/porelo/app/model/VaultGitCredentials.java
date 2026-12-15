@@ -2,8 +2,8 @@ package org.fuin.porelo.app.model;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.GitCredentialNames;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.GitCredentialNames;
 import org.fuin.porelo.gate.GitCredentials;
 
 /**

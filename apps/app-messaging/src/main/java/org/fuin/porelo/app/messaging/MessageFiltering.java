@@ -1,8 +1,8 @@
 package org.fuin.porelo.app.messaging;
 
 import java.nio.file.Path;
-import org.fuin.porelo.app.base.HelperEnvironment;
 import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;

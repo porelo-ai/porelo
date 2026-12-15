@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;

@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.kernel.MessagingPaths;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 
@@ -35,6 +36,16 @@ public class TransportDirectory {
      */
     public TransportDirectory(final List<Path> locations) {
         this.adapters = new AdapterDirectory(locations);
+    }
+
+    /**
+     * Returns the transports installed for this user, their own before the packaged ones.
+     *
+     * @param paths The account's messaging paths.
+     * @return The directory.
+     */
+    public static TransportDirectory of(final MessagingPaths paths) {
+        return new TransportDirectory(paths.paths().adapterRoots());
     }
 
     /**

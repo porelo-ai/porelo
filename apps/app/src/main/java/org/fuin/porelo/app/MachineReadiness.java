@@ -1,7 +1,8 @@
 package org.fuin.porelo.app;
 
+import org.fuin.porelo.agent.api.AgentDirectory;
+import org.fuin.porelo.app.base.FilterDirectory;
 import org.fuin.porelo.app.base.ForgeAdapters;
-import org.fuin.porelo.app.base.HelperEnvironment;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -10,6 +11,7 @@ import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.base.TransportContracts;
 import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.gate.ForgeListCommand;
+import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.app.messaging.Conversations;
 import org.fuin.porelo.app.messaging.MessageIntake;
 import org.fuin.porelo.app.messaging.TaskConversations;
@@ -26,6 +28,7 @@ import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.shield.DnsmasqProbe;
 import org.fuin.porelo.wire.SocketContext;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 
 /** Reads the machine's task prerequisites without constructing a command. */
 public final class MachineReadiness {
@@ -131,7 +134,7 @@ public final class MachineReadiness {
         final String name = "transports";
         final java.util.List<org.fuin.porelo.wire.adapter.AdapterDirectory.Found> listed;
         try {
-            listed = context.paths().messaging().transportDirectory().found();
+            listed = TransportDirectory.of(context.paths().messaging()).found();
         } catch (final TransportDirectory.Unreadable ex) {
             return Probe.degraded(
                     name,
@@ -273,7 +276,7 @@ public final class MachineReadiness {
             return Probe.unknown(
                     name, "the projects cannot be listed: " + ex.getMessage(), "porelo projects");
         }
-        final TransportDirectory directory = context.paths().messaging().transportDirectory();
+        final TransportDirectory directory = TransportDirectory.of(context.paths().messaging());
         final java.util.Map<String, Boolean> describes = new java.util.HashMap<>();
         final java.util.List<String> carried = new java.util.ArrayList<>();
         final java.util.List<String> problems = new java.util.ArrayList<>();
@@ -433,7 +436,7 @@ public final class MachineReadiness {
         final String name = "message filter";
         final java.nio.file.Path filter;
         try {
-            filter = context.paths().messaging().filterDirectory().executable();
+            filter = FilterDirectory.of(context.paths().messaging()).executable();
         } catch (final org.fuin.porelo.app.base.FilterDirectory.Missing ex) {
             return Probe.degraded(
                     name,
@@ -908,7 +911,7 @@ public final class MachineReadiness {
      * @return Locations.
      */
     java.util.List<java.nio.file.Path> agentLocations() {
-        return context.paths().agents().agentDirectory().locations();
+        return new AgentDirectory(context.paths().adapterRoots()).locations();
     }
 
     /**
@@ -975,7 +978,7 @@ public final class MachineReadiness {
         if (hooks != null) {
             hidden.add(new java.nio.file.Path[] {hooks, context.paths().binaryDirectory()});
         }
-        final org.fuin.porelo.wire.adapter.AdapterDirectory adapters = context.paths().adapters();
+        final AdapterDirectory adapters = new AdapterDirectory(context.paths().adapterRoots());
         final java.util.List<String[]> notes = new java.util.ArrayList<>();
         final java.util.List<String[]> refused = new java.util.ArrayList<>();
         try {

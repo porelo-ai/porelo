@@ -13,8 +13,8 @@ import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskHelpers;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskBase;
@@ -875,7 +875,7 @@ class StartExistingPinTest {
                         new org.fuin.porelo.app.model.StartSteps(step -> {}),
                         LaunchOptions.builder(launchRequest)
                                 .offering(
-                                        new org.fuin.porelo.app.base.Offer(
+                                        new org.fuin.porelo.app.kernel.Offer(
                                                 question -> {
                                                     asked.add(question);
                                                     return answer;

@@ -23,7 +23,7 @@ final class RelayMain {
         relay.setContext(
                 new org.fuin.porelo.app.base.PoreloContext(
                                 new org.fuin.porelo.core.process.ProcessCommandRunner(),
-                                new org.fuin.porelo.app.base.PoreloPaths(
+                                new org.fuin.porelo.app.kernel.PoreloPaths(
                                         org.fuin.porelo.core.config.XdgPaths.of(
                                                 name -> null, scratch),
                                         scratch.resolve("bin")),

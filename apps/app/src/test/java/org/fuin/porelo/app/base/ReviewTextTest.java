@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.TaskIdentityFixture;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.ReviewRanking;

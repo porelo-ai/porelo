@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.PassphraseSource;
 import org.fuin.porelo.vault.PassphraseTiers;

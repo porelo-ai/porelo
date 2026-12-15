@@ -10,6 +10,7 @@ import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.TransportFixture;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.messaging.BounceDelivery;
 import org.fuin.porelo.app.messaging.MessageSay;
@@ -370,7 +371,7 @@ class AgentWakeTest {
         final PoreloContext context = context();
         final Path adapter =
                 org.fuin.porelo.testing.Adapters.file(
-                        context.paths().messaging().transportDirectory().locations().getFirst(),
+                        TransportDirectory.of(context.paths().messaging()).locations().getFirst(),
                         "room");
         Files.createDirectories(adapter.getParent());
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");

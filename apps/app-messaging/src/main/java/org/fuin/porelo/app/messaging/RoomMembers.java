@@ -102,7 +102,7 @@ public record RoomMembers(String room, List<Member> members) {
         } catch (ProjectMembers.Withheld ex) {
             throw new Refused(Failure.REFUSED, scheme, String.valueOf(ex.getMessage()), 78);
         }
-        final TransportDirectory transports = context.paths().messaging().transportDirectory();
+        final TransportDirectory transports = TransportDirectory.of(context.paths().messaging());
         final java.nio.file.Path adapter = transports.find(scheme);
         try {
             if (adapter == null

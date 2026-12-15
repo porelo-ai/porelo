@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.messaging;
 
 import java.util.Optional;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 
 /**
  * Takes a task's reply in a review thread, after the message filter passed it.

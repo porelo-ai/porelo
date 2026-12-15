@@ -14,9 +14,10 @@ import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.UnassembledReview;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -137,7 +138,7 @@ class TaskMailIdentityTest {
             new TaskConversations(context).retire(context, actual, "web");
             final var lifecycle =
                     new TransportLifecycle(
-                            context, context.paths().messaging().transportDirectory());
+                            context, TransportDirectory.of(context.paths().messaging()));
             assertThat(lifecycle.secrets("room", "task/" + actual)).isEmpty();
             assertThat(lifecycle.secrets("room", "task/porelo-web-app-review"))
                     .containsEntry("TOKEN", "other");
@@ -247,7 +248,7 @@ class TaskMailIdentityTest {
                                 java.util.UUID.randomUUID().toString())) {
             final var lifecycle =
                     new TransportLifecycle(
-                            context, context.paths().messaging().transportDirectory());
+                            context, TransportDirectory.of(context.paths().messaging()));
             lifecycle.enroll("room", "web", "porelo-web-review", "scout", Map.of(), false);
             assertThat(lifecycle.displays("room", "web"))
                     .containsEntry("porelo-web-review", "Agent Review");
@@ -299,7 +300,7 @@ class TaskMailIdentityTest {
         record(context, "porelo-web-app-x", "web-app", "x");
         record(context, "porelo-web_x", "web", "x");
         final var lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         lifecycle.clear("room", "web", Map.of());
         assertThat(lifecycle.secrets("room", "task/porelo-web-app-x"))
                 .containsEntry("TOKEN", "other");

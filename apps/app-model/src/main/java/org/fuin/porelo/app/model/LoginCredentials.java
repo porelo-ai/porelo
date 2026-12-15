@@ -3,10 +3,10 @@ package org.fuin.porelo.app.model;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.agent.api.Credential;
-import org.fuin.porelo.app.base.CredentialHeaders;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
-import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.kernel.CredentialHeaders;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.vault.VaultEntry;
 
 /**

@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.app.AgentChoiceTest;
 import org.fuin.porelo.app.EcosystemFixture;
 import org.fuin.porelo.app.HelperStandIn;
@@ -26,10 +27,7 @@ import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.Mailbox;
-import org.fuin.porelo.app.base.Offer;
-import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskDone;
 import org.fuin.porelo.app.base.TaskGiven;
 import org.fuin.porelo.app.base.TaskGuide;
@@ -37,6 +35,10 @@ import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.base.TaskLifecycle;
 import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
@@ -2294,7 +2296,7 @@ public class TaskRunCommandTest {
         }
         final Path plugin =
                 org.fuin.porelo.testing.Adapters.file(
-                        context.paths().adapters().roots().getFirst(), "maven");
+                        context.paths().adapterRoots().getFirst(), "maven");
         Files.writeString(
                 plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe("maven") + "'\n");
         plugin.toFile().setExecutable(true);
@@ -6034,7 +6036,7 @@ public class TaskRunCommandTest {
         ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
         context.openerAsking(false, new PrintWriter(new StringWriter()));
         final Path adapters =
-                context.paths().messaging().transportDirectory().locations().getFirst();
+                TransportDirectory.of(context.paths().messaging()).locations().getFirst();
         Files.createDirectories(adapters);
         final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
@@ -6079,7 +6081,7 @@ public class TaskRunCommandTest {
                 .anyMatch(line -> line.contains(" retire "));
         assertThat(
                         new TransportLifecycle(
-                                        context, context.paths().messaging().transportDirectory())
+                                        context, TransportDirectory.of(context.paths().messaging()))
                                 .secrets("room", "task/porelo-uc-shell"))
                 .as("nothing is kept to retire it by")
                 .isEmpty();
@@ -6686,7 +6688,7 @@ public class TaskRunCommandTest {
                         },
                         agentsFailingToCloseAfter(
                                 context,
-                                context.paths().agents().agentDirectory().locations(),
+                                new AgentDirectory(context.paths().adapterRoots()).locations(),
                                 handedOver));
 
         assertThat(handedOver).as("the hand-over ran: %s", said).isTrue();
@@ -9071,7 +9073,7 @@ public class TaskRunCommandTest {
         ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
         context.openerAsking(false, new PrintWriter(new StringWriter()));
         final Path adapters =
-                context.paths().messaging().transportDirectory().locations().getFirst();
+                TransportDirectory.of(context.paths().messaging()).locations().getFirst();
         Files.createDirectories(adapters);
         final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
@@ -12184,7 +12186,7 @@ public class TaskRunCommandTest {
         Files.createDirectories(context.vault().path().getParent());
         ProviderRecords.write(context, java.util.Map.of(), "test-passphrase".toCharArray());
         final Path adapters =
-                context.paths().messaging().transportDirectory().locations().getFirst();
+                TransportDirectory.of(context.paths().messaging()).locations().getFirst();
         Files.createDirectories(adapters);
         final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
@@ -15600,7 +15602,7 @@ public class TaskRunCommandTest {
             throws IOException {
         final Path adapter =
                 org.fuin.porelo.testing.Adapters.file(
-                        context.paths().adapters().roots().getFirst(), name);
+                        context.paths().adapterRoots().getFirst(), name);
         Files.writeString(
                 adapter, "#!/bin/sh\nprintf \'" + EcosystemFixture.describe(name) + "'\n");
         adapter.toFile().setExecutable(true);

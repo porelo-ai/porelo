@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.task.FirstStart;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -58,7 +58,7 @@ class FirstStartEcosystemsTest {
     private Path plugin(final String name, final String description) throws IOException {
         final Path plugin =
                 org.fuin.porelo.testing.Adapters.file(
-                        context.paths().adapters().roots().getFirst(), name);
+                        context.paths().adapterRoots().getFirst(), name);
         Files.writeString(plugin, "#!/bin/sh\nprintf '%s' '" + description + "'\n");
         Files.setPosixFilePermissions(plugin, PosixFilePermissions.fromString("rwx------"));
         return plugin;

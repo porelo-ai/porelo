@@ -6,7 +6,7 @@ import java.io.StringReader;
 import java.nio.file.Path;
 import java.time.Duration;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.MessageWatch;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.core.config.XdgPaths;

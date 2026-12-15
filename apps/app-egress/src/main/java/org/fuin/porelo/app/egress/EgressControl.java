@@ -11,7 +11,7 @@ import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.agents.AgentChoice;
 import org.fuin.porelo.app.base.CliErrors;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;

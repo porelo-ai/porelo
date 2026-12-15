@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import org.fuin.porelo.agent.api.AgentEnd;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.task.LaunchRequest;

@@ -19,9 +19,10 @@ import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
-import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.base.VaultShare;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.StartStep;
@@ -281,7 +282,7 @@ class MachineTransportsTest {
                         + "line short7x and spaced7\n");
         final List<String> said = new java.util.ArrayList<>();
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         lifecycle.saying(said::add);
 
         lifecycle.setup("room", "p", Map.of("homeserver", "https://project.example"), false);
@@ -394,7 +395,7 @@ class MachineTransportsTest {
         PlacedFixture.record(context, "p");
         assertThat(
                         new TransportLifecycle(
-                                        context, context.paths().messaging().transportDirectory())
+                                        context, TransportDirectory.of(context.paths().messaging()))
                                 .persons("room", "p"))
                 .as("neither is heard by account")
                 .isEmpty();
@@ -639,7 +640,7 @@ class MachineTransportsTest {
         conversations(context).pass(group(review));
         runner.answering(" clear", "{\"removed\":[]}");
 
-        new TransportLifecycle(context, context.paths().messaging().transportDirectory())
+        new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
                 .clear("room", "p", Map.of());
 
         assertThat(context.paths().xdg().state().resolve("transport/room/taken/p.json"))
@@ -661,7 +662,7 @@ class MachineTransportsTest {
         runner.answering(
                 " enroll", "{\"secrets\":{\"T\":\"t-1\"},\"address\":\"@porelo-p-review:hs\"}");
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         lifecycle.enroll("room", "p", "porelo-p-review", Map.of());
         saidDirectly(context, "t1--room-person-one.json", "@bob:hs", "bob");
 
@@ -685,7 +686,7 @@ class MachineTransportsTest {
                         + "\"login\":\"follower\",\"admitted\":true,"
                         + "\"secrets\":{\"POLLER\":\"p-1\"}}");
         followed(context);
-        new TransportLifecycle(context, context.paths().messaging().transportDirectory())
+        new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
                 .setup("room", "p", Map.of());
         final Mailbox review = new Mailbox(dir.resolve("review"));
         review.create();
@@ -838,7 +839,7 @@ class MachineTransportsTest {
                         + "  peers:\n    people: {address: \""
                         + scheme
                         + ":\", trust: \"external\"}\n");
-        new TransportLifecycle(context, context.paths().messaging().transportDirectory())
+        new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
                 .setup(scheme, "p", Map.of());
         final Mailbox review = new Mailbox(dir.resolve("review"));
         review.create();
@@ -910,7 +911,7 @@ class MachineTransportsTest {
                         + address
                         + "\",\"admitted\":true,\"secrets\":{\"POLLER\":\"p-1\"}}");
         followed(context);
-        new TransportLifecycle(context, context.paths().messaging().transportDirectory())
+        new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
                 .setup("room", "p", Map.of());
         // Made, as a started task's is: nothing a transport hands over makes a mailbox.
         final Mailbox review = new Mailbox(dir.resolve("review"));
@@ -929,7 +930,7 @@ class MachineTransportsTest {
                         .withFilesAndPrograms(
                                 dir.resolve("host-files"),
                                 TransportVerbs.programs(context.runner())),
-                context.paths().messaging().transportDirectory());
+                TransportDirectory.of(context.paths().messaging()));
     }
 
     /** A person's words as the transport left them, with the host account it names, if any. */
@@ -1055,7 +1056,7 @@ class MachineTransportsTest {
                 .doesNotExist();
         assertThat(
                         new TransportLifecycle(
-                                        context, context.paths().messaging().transportDirectory())
+                                        context, TransportDirectory.of(context.paths().messaging()))
                                 .secrets("room", "project/p"))
                 .as("no secret kept that would start polling the server elsewhere")
                 .isEmpty();
@@ -1123,7 +1124,7 @@ class MachineTransportsTest {
         runner.failing(" setup", 78, "cannot register with token " + TOKEN);
         project(context, "guarded");
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
 
         assertThatThrownBy(
                         () ->
@@ -1155,7 +1156,7 @@ class MachineTransportsTest {
                 "cannot register with machine-token-\u001b[31mSECRET-1234 and pw-SECRET-98765");
         project(context, "guarded");
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
 
         assertThatThrownBy(
                         () ->

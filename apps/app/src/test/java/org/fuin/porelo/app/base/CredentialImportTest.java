@@ -18,6 +18,7 @@ import org.fuin.porelo.agent.api.Credential;
 import org.fuin.porelo.agent.api.CredentialExtractor;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TestAgent;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.testsupport.SocketPaths;

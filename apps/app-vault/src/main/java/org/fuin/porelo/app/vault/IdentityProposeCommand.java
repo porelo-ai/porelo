@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PinnedHostSsh;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.ShellSeconds;
+import org.fuin.porelo.app.kernel.ShellSeconds;
 import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.HostKeys;

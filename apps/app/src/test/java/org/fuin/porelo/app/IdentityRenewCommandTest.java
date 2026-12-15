@@ -6,7 +6,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Map;
-import org.fuin.porelo.app.base.AccountConfig;
+import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.vault.IdentityRun;
 import org.fuin.porelo.app.vault.IdentityStore;
 import org.fuin.porelo.vault.PersonCard;

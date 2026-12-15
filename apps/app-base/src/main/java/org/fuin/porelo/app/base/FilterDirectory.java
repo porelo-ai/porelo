@@ -3,6 +3,7 @@ package org.fuin.porelo.app.base;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import org.fuin.porelo.app.kernel.MessagingPaths;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 
 /**
@@ -28,6 +29,37 @@ public class FilterDirectory {
      */
     public FilterDirectory(final List<Path> locations) {
         this.adapters = new AdapterDirectory(locations);
+    }
+
+    /**
+     * Returns the filters installed for this user, their own before the packaged ones.
+     *
+     * @param paths The account's messaging paths.
+     * @return The directory.
+     */
+    public static FilterDirectory of(final MessagingPaths paths) {
+        return new FilterDirectory(paths.paths().adapterRoots());
+    }
+
+    /**
+     * Returns the filter that decides what a message may contain, or {@code null} when this machine
+     * has none to use.
+     *
+     * <p>A machine without it sends nothing: the filter is what stands between an agent's outbox
+     * and every transport, so its absence is a closed door rather than an open one. Why there is
+     * none is told by {@link #executable()}.
+     *
+     * @param paths The account's messaging paths.
+     * @return The executable, or {@code null}.
+     */
+    public static @org.jspecify.annotations.Nullable Path messageFilter(
+            final MessagingPaths paths) {
+        try {
+            return of(paths).executable();
+        } catch (final Missing | java.io.UncheckedIOException ex) {
+            // An adapter directory that cannot be listed leaves no filter to use: a closed door.
+            return null;
+        }
     }
 
     /**

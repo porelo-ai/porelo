@@ -1,8 +1,9 @@
 package org.fuin.porelo.app.messaging;
 
 import java.util.Map;
-import org.fuin.porelo.app.base.MachineName;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.MachineName;
 import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.core.process.CommandException;
@@ -135,6 +136,6 @@ public final class MachineTransports {
     }
 
     private static TransportLifecycle lifecycle(PoreloContext context) {
-        return new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+        return new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
     }
 }

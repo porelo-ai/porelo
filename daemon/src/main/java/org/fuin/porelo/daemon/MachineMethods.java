@@ -118,7 +118,7 @@ final class MachineMethods {
                 MachineRequests.ACCOUNT_SETTINGS,
                 Allowed.OWNER_OR_TASK,
                 (caller, request, replies) -> {
-                    final org.fuin.porelo.app.base.AccountConfig account = context.account();
+                    final org.fuin.porelo.app.kernel.AccountConfig account = context.account();
                     replies.last(
                             Map.of(
                                     "certificateDays", account.certificateDays(),

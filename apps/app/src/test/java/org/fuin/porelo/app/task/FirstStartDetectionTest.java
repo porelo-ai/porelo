@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.EcosystemFixture;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -61,7 +61,7 @@ class FirstStartDetectionTest {
     private void plugin() throws Exception {
         final Path plugin =
                 org.fuin.porelo.testing.Adapters.file(
-                        context.paths().adapters().roots().getFirst(), "maven");
+                        context.paths().adapterRoots().getFirst(), "maven");
         Files.writeString(
                 plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe("maven") + "'\n");
         Files.setPosixFilePermissions(plugin, PosixFilePermissions.fromString("rwx------"));

@@ -3,6 +3,7 @@ package org.fuin.porelo.app.messaging;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.ProjectSummary;
@@ -264,7 +265,7 @@ public final class Conversations {
     private static Map<String, Object> row(
             PoreloContext context, Project project, TaskConversations.Described described) {
         final boolean installed =
-                context.paths().messaging().transportDirectory().find(described.transport())
+                TransportDirectory.of(context.paths().messaging()).find(described.transport())
                         != null;
         final TransportLifecycle.Conversation said = described.said();
         final boolean admitted = described.setUp() && said.admitted();

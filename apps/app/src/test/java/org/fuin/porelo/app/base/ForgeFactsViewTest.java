@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.project.ServiceInstance;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.ForgeFacts;
@@ -164,7 +165,7 @@ class ForgeFactsViewTest {
                                 dir.resolve("bin")),
                         arguments -> 0);
         org.fuin.porelo.app.ForgeKeyPageFixture.installBroken(
-                context.paths().adapters().roots().getFirst(), "broken");
+                context.paths().adapterRoots().getFirst(), "broken");
 
         assertThat(ForgeFactsView.of(context).unavailable()).containsExactly("broken");
         assertThat(ForgeFactsView.of(context).warnings())

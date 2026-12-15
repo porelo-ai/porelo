@@ -10,15 +10,10 @@ import org.fuin.porelo.app.agents.AgentStaging;
 import org.fuin.porelo.app.base.CliErrors;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.EventLog;
-import org.fuin.porelo.app.base.GitCredentialNames;
 import org.fuin.porelo.app.base.Mailbox;
-import org.fuin.porelo.app.base.Offer;
-import org.fuin.porelo.app.base.OwnRepository;
 import org.fuin.porelo.app.base.PastaFloor;
-import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProjectRegistry;
-import org.fuin.porelo.app.base.SelectedProvider;
 import org.fuin.porelo.app.base.StartSpec;
 import org.fuin.porelo.app.base.TaskCertificates;
 import org.fuin.porelo.app.base.TaskGiven;
@@ -31,6 +26,11 @@ import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TaskResult;
 import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.egress.EgressReport;
+import org.fuin.porelo.app.kernel.GitCredentialNames;
+import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.kernel.OwnRepository;
+import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.MailboxGuide;
 import org.fuin.porelo.app.messaging.MessageWatch;
@@ -3090,7 +3090,7 @@ public final class TaskLaunch {
                                             final java.util.Set<String> brokered) {
                                         return ToolSettings.ask(
                                                 project,
-                                                context.paths().adapters().roots(),
+                                                context.paths().adapterRoots(),
                                                 options.adapters(),
                                                 context.limits(),
                                                 brokered);

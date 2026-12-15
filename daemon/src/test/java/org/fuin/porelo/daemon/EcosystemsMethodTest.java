@@ -9,7 +9,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
@@ -107,7 +107,7 @@ class EcosystemsMethodTest {
         runner.answering("get-url origin", "https://forge.example/acme/shop.git");
         final Path plugin =
                 org.fuin.porelo.testing.Adapters.file(
-                        context.paths().adapters().roots().getFirst(), "maven");
+                        context.paths().adapterRoots().getFirst(), "maven");
         Files.writeString(
                 plugin,
                 "#!/bin/sh\nexec '"
@@ -260,7 +260,7 @@ class EcosystemsMethodTest {
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         // A file where the directory belongs: listing it fails for any account, root too.
-        final Path plugins = context.paths().adapters().roots().getFirst();
+        final Path plugins = context.paths().adapterRoots().getFirst();
         Files.createDirectories(plugins.getParent());
         Files.writeString(plugins, "no directory");
         serving(

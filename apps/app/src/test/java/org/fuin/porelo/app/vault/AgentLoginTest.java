@@ -15,7 +15,7 @@ import org.fuin.porelo.agent.api.LoginFlow;
 import org.fuin.porelo.app.ProviderRecords;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.core.config.XdgPaths;

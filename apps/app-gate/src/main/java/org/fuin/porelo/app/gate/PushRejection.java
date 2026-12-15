@@ -5,7 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.messaging.PersonNote;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.project.Project;

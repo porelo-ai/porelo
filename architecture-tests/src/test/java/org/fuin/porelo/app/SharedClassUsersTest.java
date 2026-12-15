@@ -48,7 +48,10 @@ class SharedClassUsersTest {
 
     /** The shared modules, lowest first: every module above a class's own counts as its area. */
     private static final List<Module> SHARED =
-            List.of(Module.app("app-base", "base"), Module.app("app-model", "model"));
+            List.of(
+                    Module.app("app-kernel", "kernel"),
+                    Module.app("app-base", "base"),
+                    Module.app("app-model", "model"));
 
     /** The area modules. */
     private static final List<Module> AREAS =
@@ -64,44 +67,42 @@ class SharedClassUsersTest {
                     Module.app("app-test-support", "testsupport"));
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 77;
+    private static final int FROZEN_BOUND = 73;
 
     /** The classes fewer than two areas use today, by module: they only go. */
     private static final Set<String> FROZEN =
             Stream.of(
                             frozen(
-                                    "app-base",
+                                    "app-kernel",
                                     "AccountConfig",
                                     "AgentPaths",
+                                    "EgressPaths",
+                                    "GatePaths",
+                                    "LentEntry",
+                                    "MessagingPaths",
+                                    "ProjectPaths",
+                                    "VaultPaths"),
+                            frozen(
+                                    "app-base",
+                                    "FilterContracts",
                                     "AllowedSigner",
                                     "ClaimFile",
-                                    "EgressPaths",
-                                    "FilterContracts",
-                                    "FilterDirectory",
-                                    "GatePaths",
-                                    "HashChain",
                                     "HostKey",
                                     "HostVaultAccess",
                                     "HostVaultConnection",
                                     "HostVaultOwner",
-                                    "LentEntry",
                                     "Mailboxes",
                                     "MessageFile",
-                                    "MessagingPaths",
                                     "PoreloVersion",
-                                    "ProjectPaths",
                                     "RefusedContext",
                                     "ReservationQueries",
-                                    "ShellSeconds",
                                     "SigningShim",
                                     "StartSpec",
                                     "StateScan",
                                     "TransportContracts",
-                                    "TransportDirectory",
                                     "VaultCache",
                                     "VaultEntries",
                                     "VaultOpening",
-                                    "VaultPaths",
                                     "VaultPrompt",
                                     "VaultSession"),
                             frozen(

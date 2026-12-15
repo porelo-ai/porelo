@@ -15,7 +15,7 @@ import org.fuin.porelo.app.FixtureAgent;
 import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.core.config.XdgPaths;

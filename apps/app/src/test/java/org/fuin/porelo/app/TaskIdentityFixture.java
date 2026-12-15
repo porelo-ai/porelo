@@ -3,8 +3,8 @@ package org.fuin.porelo.app;
 import java.io.IOException;
 import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.wire.Sidecar;
 
 /** Ownership records written by a real start, without a container runtime. */

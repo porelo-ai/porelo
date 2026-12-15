@@ -2,6 +2,7 @@ package org.fuin.porelo.app.base;
 
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialFieldsChanged;
 import org.fuin.porelo.core.credential.CredentialRefusal;

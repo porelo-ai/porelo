@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.time.LocalDate;
-import org.fuin.porelo.app.base.AccountConfig;
+import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.testsupport.NoAccount;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.SigningKey;

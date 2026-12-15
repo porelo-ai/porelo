@@ -5,9 +5,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHelpers;
+import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.BuildsNeed;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.MissingCredential;
@@ -179,7 +179,7 @@ public final class BuildsWiring {
             return false;
         }
         try {
-            InstalledBuildReader.find(builds.adapter(), context.paths().adapters().roots());
+            InstalledBuildReader.find(builds.adapter(), context.paths().adapterRoots());
         } catch (RuntimeException ex) {
             // The task runs either way: the builds are what it is told, not what it needs to work.
             err.println(

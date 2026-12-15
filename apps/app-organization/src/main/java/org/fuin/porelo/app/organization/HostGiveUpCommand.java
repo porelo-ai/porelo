@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.organization.ForgeAddress;

@@ -18,7 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.TrustMark;
 import org.fuin.porelo.core.project.Project;

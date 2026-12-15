@@ -3,6 +3,7 @@ package org.fuin.porelo.app.vault;
 import java.io.PrintWriter;
 import java.util.List;
 import org.fuin.porelo.agent.api.AgentContracts;
+import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.AnswerUsage;
 import org.fuin.porelo.agent.api.InstalledAgent;
@@ -117,7 +118,7 @@ final class UsageAdapter implements AutoCloseable {
 
     private static Opener installed(PoreloContext context) {
         return name -> {
-            for (final var found : context.paths().agents().agentDirectory().found()) {
+            for (final var found : new AgentDirectory(context.paths().adapterRoots()).found()) {
                 if (!found.name().equals(name)) {
                     continue;
                 }

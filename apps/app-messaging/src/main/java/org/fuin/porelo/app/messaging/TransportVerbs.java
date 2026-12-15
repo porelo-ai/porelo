@@ -7,8 +7,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import org.fuin.porelo.app.base.HelperEnvironment;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
@@ -160,7 +161,7 @@ final class TransportVerbs implements CommandRunner {
             final String project,
             final boolean loopbackOnly) {
         final TransportLifecycle.Conversation conversation =
-                new TransportLifecycle(context, context.paths().messaging().transportDirectory())
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
                         .conversation(scheme, project);
         return reaching(conversation == null ? List.of() : conversation.reaches(), loopbackOnly);
     }

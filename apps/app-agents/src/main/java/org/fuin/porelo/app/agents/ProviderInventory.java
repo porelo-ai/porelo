@@ -6,7 +6,7 @@ import java.util.Map;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
-import org.fuin.porelo.app.base.SelectedProvider;
+import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.vault.VaultEntry;
 
 /**

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.fuin.porelo.app.base.EventLog;
+import org.fuin.porelo.app.base.FilterDirectory;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.AdapterForgeReview;
@@ -122,7 +123,7 @@ final class ReviewParts {
         final InboundCommentFilter filter =
                 new InboundCommentFilter(
                         context.runner(),
-                        context.paths().messaging().messageFilter(),
+                        FilterDirectory.messageFilter(context.paths().messaging()),
                         context.limits(),
                         context.paths().gate().commentChecks());
         final ConversationNote delivery = new ConversationNote(context);

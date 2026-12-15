@@ -10,10 +10,11 @@ import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.ProjectRegistry;
 import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RunPlace;
@@ -1915,7 +1916,7 @@ class TaskLifecycleCommandsTest {
         context.vault().write(java.util.Map.of(), passphrase.clone());
         context.openerAsking(false, new PrintWriter(new StringWriter()));
         final Path adapters =
-                context.paths().messaging().transportDirectory().locations().getFirst();
+                TransportDirectory.of(context.paths().messaging()).locations().getFirst();
         Files.createDirectories(adapters);
         final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");

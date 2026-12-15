@@ -415,12 +415,12 @@ final class VaultMethods {
                         .filter(
                                 name ->
                                         name.startsWith(
-                                                org.fuin.porelo.app.base.VaultNames
+                                                org.fuin.porelo.app.kernel.VaultNames
                                                         .HOST_IDENTITY_PREFIX))
                         .map(
                                 name ->
                                         name.substring(
-                                                org.fuin.porelo.app.base.VaultNames
+                                                org.fuin.porelo.app.kernel.VaultNames
                                                         .HOST_IDENTITY_PREFIX
                                                         .length()))
                         .sorted()

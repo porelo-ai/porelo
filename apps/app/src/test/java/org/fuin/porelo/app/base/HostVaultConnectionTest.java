@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.app.kernel.AccountConfig;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.project.VaultClearing;
 import org.fuin.porelo.app.vault.VaultLockCommand;
 import org.fuin.porelo.core.config.XdgPaths;

@@ -71,7 +71,7 @@ class DoctorReadinessTest {
                             command ->
                                     new org.fuin.porelo.core.process.CommandResult(
                                             command, 0, reading.getKey(), ""),
-                            new org.fuin.porelo.app.base.PoreloPaths(
+                            new org.fuin.porelo.app.kernel.PoreloPaths(
                                     org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
                                     dir.resolve("bin")),
                             arguments -> 0);

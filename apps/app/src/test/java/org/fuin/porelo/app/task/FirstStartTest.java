@@ -13,10 +13,10 @@ import java.util.List;
 import org.fuin.porelo.app.EcosystemFixture;
 import org.fuin.porelo.app.PlacedFixture;
 import org.fuin.porelo.app.base.FileLocks;
-import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.ProjectRegistry;
+import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.model.ImageChoice;
@@ -88,7 +88,7 @@ class FirstStartTest {
     private void plugin() throws Exception {
         final Path plugin =
                 org.fuin.porelo.testing.Adapters.file(
-                        context.paths().adapters().roots().getFirst(), "maven");
+                        context.paths().adapterRoots().getFirst(), "maven");
         Files.writeString(
                 plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe("maven") + "'\n");
         Files.setPosixFilePermissions(plugin, PosixFilePermissions.fromString("rwx------"));
@@ -1570,7 +1570,7 @@ class FirstStartTest {
 
     @Test
     void twoPluginsAgreeingKeepBothTheirWords() throws Exception {
-        final Path own = context.paths().adapters().roots().getFirst();
+        final Path own = context.paths().adapterRoots().getFirst();
         plugin();
         final Path other = org.fuin.porelo.testing.Adapters.file(own, "gradle");
         Files.writeString(
@@ -1756,7 +1756,7 @@ class FirstStartTest {
     private void plugin(final String name) throws Exception {
         final Path plugin =
                 org.fuin.porelo.testing.Adapters.file(
-                        context.paths().adapters().roots().getFirst(), name);
+                        context.paths().adapterRoots().getFirst(), name);
         Files.writeString(plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe(name) + "'\n");
         Files.setPosixFilePermissions(plugin, PosixFilePermissions.fromString("rwx------"));
     }
@@ -2068,7 +2068,7 @@ class FirstStartTest {
         final ToolSettings.Answer answer =
                 ToolSettings.ask(
                         startedProject(),
-                        context.paths().adapters().roots(),
+                        context.paths().adapterRoots(),
                         configuring(asked, new ArrayList<>()),
                         java.util.Set.of());
 
@@ -2111,7 +2111,7 @@ class FirstStartTest {
         final ToolSettings.Answer answer =
                 ToolSettings.ask(
                         startedProject(),
-                        context.paths().adapters().roots(),
+                        context.paths().adapterRoots(),
                         configuring(new ArrayList<>(), blocks),
                         java.util.Set.of());
 
@@ -2135,7 +2135,7 @@ class FirstStartTest {
         final List<org.fuin.porelo.ecosystem.api.Repository> asked = new ArrayList<>();
         ToolSettings.ask(
                 startedProject(),
-                context.paths().adapters().roots(),
+                context.paths().adapterRoots(),
                 configuring(asked, new ArrayList<>()),
                 java.util.Set.of());
 

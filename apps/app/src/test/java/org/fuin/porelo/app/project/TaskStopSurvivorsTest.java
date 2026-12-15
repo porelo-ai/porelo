@@ -16,12 +16,13 @@ import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.StoppingCommandRunner;
 import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.TransportFixture;
-import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskGuide;
 import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
@@ -431,7 +432,7 @@ class TaskStopSurvivorsTest {
                 .as("the fixture project declares the task's conversation")
                 .contains("room");
         final Path adapters =
-                context.paths().messaging().transportDirectory().locations().getFirst();
+                TransportDirectory.of(context.paths().messaging()).locations().getFirst();
         Files.createDirectories(adapters);
         final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
@@ -505,7 +506,7 @@ class TaskStopSurvivorsTest {
                 .containsKey("service");
         assertThat(
                         new TransportLifecycle(
-                                        context, context.paths().messaging().transportDirectory())
+                                        context, TransportDirectory.of(context.paths().messaging()))
                                 .secrets("room", "task/" + CONTAINER))
                 .as("conversation credentials survive for retry")
                 .containsKey("TASK");

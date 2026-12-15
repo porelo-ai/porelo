@@ -65,7 +65,10 @@ class TestSupportBoundariesTest {
                         resideOutsideOfPackage(APPS + "..")
                                 .or(
                                         resideInAnyPackage(
-                                                OWN, APPS + ".base..", APPS + ".organization..")))
+                                                OWN,
+                                                APPS + ".kernel..",
+                                                APPS + ".base..",
+                                                APPS + ".organization..")))
                 .because("the helpers use only the areas their module's pom.xml declares");
     }
 

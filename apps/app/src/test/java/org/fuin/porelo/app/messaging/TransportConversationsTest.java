@@ -13,15 +13,16 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.TransportFixture;
-import org.fuin.porelo.app.base.AccountConfig;
 import org.fuin.porelo.app.base.HostKey;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.MailboxSeams;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.ProjectRegistry;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TransportDirectory;
+import org.fuin.porelo.app.kernel.AccountConfig;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialSeams;
 import org.fuin.porelo.app.model.NeedCredentials;
@@ -87,7 +88,7 @@ class TransportConversationsTest {
                                         ? named.get("homeserver")
                                         : named.get("server");
                         final String instance =
-                                org.fuin.porelo.app.base.LentEntry.invitationInstance(given);
+                                org.fuin.porelo.app.kernel.LentEntry.invitationInstance(given);
                         answering(
                                 " settings",
                                 instance == null ? "{}" : "{\"person\":\"" + instance + "\"}");
@@ -538,7 +539,7 @@ class TransportConversationsTest {
         final var conversations =
                 new TransportConversations(
                         TransportConversations.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
         assertThat(conversations.pass(group).handed())
                 .as("the joined person reaches the task before removal")
                 .isNotEmpty();
@@ -663,7 +664,7 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle =
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
         lifecycle.setup("room", "p", Map.of());
 
         lifecycle.enroll("room", "p", "porelo-p-unit", Map.of());
@@ -724,7 +725,7 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle =
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
         lifecycle.setup("room", "p", Map.of());
         return lifecycle;
     }
@@ -886,7 +887,7 @@ class TransportConversationsTest {
         final List<String> whileLocked =
                 TransportLifecycle.of(
                                 TransportLifecycle.Parts.of(locked),
-                                locked.paths().messaging().transportDirectory())
+                                TransportDirectory.of(locked.paths().messaging()))
                         .leaveEnded("room", "p", Map.of(), task -> false, (task, why) -> {});
         final PoreloContext open = context().asking(prompt -> PASSPHRASE.clone());
         assertThat(open.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter())))
@@ -895,7 +896,7 @@ class TransportConversationsTest {
         final List<String> opened =
                 TransportLifecycle.of(
                                 TransportLifecycle.Parts.of(open),
-                                open.paths().messaging().transportDirectory())
+                                TransportDirectory.of(open.paths().messaging()))
                         .leaveEnded("room", "p", Map.of(), task -> false, (task, why) -> {});
 
         assertThat(whileLocked).as("nothing while locked").isEmpty();
@@ -1068,7 +1069,7 @@ class TransportConversationsTest {
                                 .withFilesAndPrograms(
                                         OrganizationProjects.HOST_FILES,
                                         name -> Path.of("/usr/bin", name)),
-                        context().paths().messaging().transportDirectory());
+                        TransportDirectory.of(context().paths().messaging()));
 
         assertThat(asked.members("room", "p", Map.of(), false).members())
                 .as("the member is the task's container")
@@ -1140,7 +1141,7 @@ class TransportConversationsTest {
                             () -> {
                                 TransportLifecycle.of(
                                                 TransportLifecycle.Parts.of(context),
-                                                context.paths().messaging().transportDirectory())
+                                                TransportDirectory.of(context.paths().messaging()))
                                         .setup("room", "p", Map.of());
                                 return null;
                             });
@@ -1150,7 +1151,7 @@ class TransportConversationsTest {
             final TransportLifecycle second =
                     TransportLifecycle.of(
                             TransportLifecycle.Parts.of(context),
-                            context.paths().messaging().transportDirectory());
+                            TransportDirectory.of(context.paths().messaging()));
 
             second.setup("room", "p", Map.of());
             first.get(10, java.util.concurrent.TimeUnit.SECONDS);
@@ -1255,7 +1256,7 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle =
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
         final Map<String, Object> central = Map.of("homeserver", "https://central.example/");
         final Map<String, Object> own = Map.of("homeserver", "https://own.example/");
 
@@ -1320,7 +1321,7 @@ class TransportConversationsTest {
         serving = context;
         return TransportLifecycle.of(
                 TransportLifecycle.Parts.of(context),
-                context.paths().messaging().transportDirectory());
+                TransportDirectory.of(context.paths().messaging()));
     }
 
     // Harm: a whole clear asked no project's settings, fell back to the one account and forgot the
@@ -1672,7 +1673,7 @@ class TransportConversationsTest {
             final TransportLifecycle lifecycle =
                     TransportLifecycle.of(
                             TransportLifecycle.Parts.of(context),
-                            context.paths().messaging().transportDirectory());
+                            TransportDirectory.of(context.paths().messaging()));
             final List<Throwable> failed =
                     java.util.Collections.synchronizedList(new java.util.ArrayList<>());
             final List<Thread> starts =
@@ -1732,7 +1733,7 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle =
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
         final boolean login = name.matches("[a-z][a-z0-9-]*");
 
         final TalkReply byDisplay = talk(context, "join", "p", "carol", "--display", name);
@@ -1775,7 +1776,7 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle =
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
         lifecycle.setup("room", "p", Map.of());
 
         lifecycle.enroll("room", "p", "porelo-p-unit", Map.of());
@@ -1847,7 +1848,7 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle =
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
         lifecycle.setup("room", "p", Map.of());
         lifecycle.enroll("room", "p", "porelo-p-review", Map.of());
         final Path projectFile = dir.resolve("project.yml");
@@ -1883,7 +1884,7 @@ class TransportConversationsTest {
         final TransportConversations conversations =
                 new TransportConversations(
                         TransportConversations.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
 
         final TransportConversations.Outcome outcome = conversations.pass(members);
         conversations.pass(members);
@@ -1987,7 +1988,7 @@ class TransportConversationsTest {
         final TransportConversations.Outcome outcome =
                 new TransportConversations(
                                 TransportConversations.Parts.of(context),
-                                context.paths().messaging().transportDirectory())
+                                TransportDirectory.of(context.paths().messaging()))
                         .pass(
                                 List.of(
                                         member("porelo-p-review", reviewP, "p", "room"),
@@ -2032,7 +2033,7 @@ class TransportConversationsTest {
         final TransportConversations.Outcome outcome =
                 new TransportConversations(
                                 TransportConversations.Parts.of(context),
-                                context.paths().messaging().transportDirectory())
+                                TransportDirectory.of(context.paths().messaging()))
                         .pass(
                                 List.of(
                                         member(
@@ -2077,7 +2078,7 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle =
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
         for (final String name : List.of("p", "q")) {
             lifecycle.setup("room", name, Map.of());
             final Path file = dir.resolve(name + ".yml");
@@ -2612,7 +2613,7 @@ class TransportConversationsTest {
             final TransportConversations.Outcome outcome =
                     new TransportConversations(
                                     TransportConversations.Parts.of(context),
-                                    context.paths().messaging().transportDirectory())
+                                    TransportDirectory.of(context.paths().messaging()))
                             .pass(List.of(member("porelo-p-review", review, "p", "room")));
 
             assertThat(outcome.marked()).containsExactly("$a.json");
@@ -2647,7 +2648,7 @@ class TransportConversationsTest {
             assertThat(
                             new TransportConversations(
                                             TransportConversations.Parts.of(context),
-                                            context.paths().messaging().transportDirectory())
+                                            TransportDirectory.of(context.paths().messaging()))
                                     .acting("room", "p", "porelo-p-review"))
                     .extracting(
                             TransportSend.Acting::environment,
@@ -2699,7 +2700,7 @@ class TransportConversationsTest {
             final TransportConversations conversations =
                     new TransportConversations(
                             TransportConversations.Parts.of(context),
-                            context.paths().messaging().transportDirectory());
+                            TransportDirectory.of(context.paths().messaging()));
             final List<TransportConversations.Member> members =
                     List.of(member("porelo-p-review", review, "p", "room"));
 
@@ -2837,9 +2838,8 @@ class TransportConversationsTest {
                             () ->
                                     TransportLifecycle.of(
                                                     TransportLifecycle.Parts.of(context),
-                                                    context.paths()
-                                                            .messaging()
-                                                            .transportDirectory())
+                                                    TransportDirectory.of(
+                                                            context.paths().messaging()))
                                             .setup("room", "p", Map.of()))
                     .as("a configuration fault, which the daemon's set-up answers with")
                     .isInstanceOfSatisfying(
@@ -2887,7 +2887,7 @@ class TransportConversationsTest {
             assertThat(
                             TransportLifecycle.of(
                                             TransportLifecycle.Parts.of(context),
-                                            context.paths().messaging().transportDirectory())
+                                            TransportDirectory.of(context.paths().messaging()))
                                     .secrets("room", "account"))
                     .as("the account it registered is kept, not lost with a refusal")
                     .containsEntry("MACHINE", "m-1");
@@ -2961,7 +2961,7 @@ class TransportConversationsTest {
 
             new TransportConversations(
                             TransportConversations.Parts.of(context),
-                            context.paths().messaging().transportDirectory())
+                            TransportDirectory.of(context.paths().messaging()))
                     .pass(List.of(member("porelo-p-write", write, "p", "room")));
 
             assertThat(
@@ -3019,7 +3019,7 @@ class TransportConversationsTest {
             final TransportConversations conversations =
                     new TransportConversations(
                             TransportConversations.Parts.of(context),
-                            context.paths().messaging().transportDirectory());
+                            TransportDirectory.of(context.paths().messaging()));
             final List<TransportConversations.Member> members =
                     List.of(member("porelo-p-write", write, "p", "room"));
 
@@ -3082,7 +3082,7 @@ class TransportConversationsTest {
             final TransportLifecycle lifecycle =
                     TransportLifecycle.of(
                             TransportLifecycle.Parts.of(context),
-                            context.paths().messaging().transportDirectory());
+                            TransportDirectory.of(context.paths().messaging()));
             final List<String> containers =
                     java.util.stream.IntStream.range(0, tasks)
                             .mapToObj(n -> "porelo-p-t" + n)
@@ -3226,7 +3226,7 @@ class TransportConversationsTest {
         final TransportConversations conversations =
                 new TransportConversations(
                         TransportConversations.Parts.of(context),
-                        context.paths().messaging().transportDirectory());
+                        TransportDirectory.of(context.paths().messaging()));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () -> conversations.acting("room", "p", "porelo-p-review"))
@@ -3268,7 +3268,7 @@ class TransportConversationsTest {
             final TransportLifecycle lifecycle =
                     TransportLifecycle.of(
                             TransportLifecycle.Parts.of(context),
-                            context.paths().messaging().transportDirectory());
+                            TransportDirectory.of(context.paths().messaging()));
 
             final List<String> removed = lifecycle.clear("room", "p", Map.of());
 
@@ -3323,7 +3323,7 @@ class TransportConversationsTest {
             final TransportConversations conversations =
                     new TransportConversations(
                             TransportConversations.Parts.of(context),
-                            context.paths().messaging().transportDirectory());
+                            TransportDirectory.of(context.paths().messaging()));
 
             conversations.waitOnce(group);
 
@@ -3377,7 +3377,7 @@ class TransportConversationsTest {
             final TransportConversations.Outcome outcome =
                     new TransportConversations(
                                     TransportConversations.Parts.of(context),
-                                    context.paths().messaging().transportDirectory())
+                                    TransportDirectory.of(context.paths().messaging()))
                             .pass(List.of(member("porelo-p-review", review, "p", "room")));
 
             assertThat(outcome.failures())

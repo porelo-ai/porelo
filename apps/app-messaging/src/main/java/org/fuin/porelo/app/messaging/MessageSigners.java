@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TrustMark;
