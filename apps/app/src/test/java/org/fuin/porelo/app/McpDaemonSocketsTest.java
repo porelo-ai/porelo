@@ -3,7 +3,7 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import org.fuin.porelo.app.base.McpDaemonSockets;
+import org.fuin.porelo.app.task.McpDaemonSockets;
 import org.junit.jupiter.api.Test;
 
 /** The per-task socket opener porelod installs. */

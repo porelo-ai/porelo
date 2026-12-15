@@ -13,7 +13,6 @@ import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.GitCredentialNames;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.Offer;
-import org.fuin.porelo.app.base.OpenSshFloor;
 import org.fuin.porelo.app.base.OwnRepository;
 import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.app.base.PoreloBinary;

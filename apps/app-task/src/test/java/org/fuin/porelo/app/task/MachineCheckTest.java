@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import org.fuin.porelo.app.base.OpenSshFloor;
 import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.runtime.HookInstaller;
 import org.junit.jupiter.api.Test;

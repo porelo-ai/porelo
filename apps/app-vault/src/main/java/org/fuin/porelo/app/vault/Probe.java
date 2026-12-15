@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.vault;
 
 import org.jspecify.annotations.Nullable;
 

@@ -85,8 +85,8 @@ final class BringBackChecks {
         // Refused by the launch: a stopped task needs 'ssh-keygen -Y' as a new one does. A running
         // one is only gone into, which needs no signature.
         if (!summary.running()
-                && org.fuin.porelo.app.base.OpenSshFloor.ask(context.runner())
-                        instanceof org.fuin.porelo.app.base.OpenSshFloor.TooOld) {
+                && org.fuin.porelo.app.task.OpenSshFloor.ask(context.runner())
+                        instanceof org.fuin.porelo.app.task.OpenSshFloor.TooOld) {
             return new BringBackOutcome.NotThere();
         }
         final String theirs = TaskInventory.ofAnotherProject(summary, project.name());

@@ -17,7 +17,6 @@ import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.base.AccountConfig;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.Probe;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SshAgentClient;
 import org.junit.jupiter.api.AfterEach;

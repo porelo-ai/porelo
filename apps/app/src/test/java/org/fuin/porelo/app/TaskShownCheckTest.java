@@ -5,9 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import org.fuin.porelo.app.base.ShownPicture;
-import org.fuin.porelo.app.base.ShownSvg;
-import org.fuin.porelo.app.base.TaskShown;
+import org.fuin.porelo.app.task.ShownPicture;
+import org.fuin.porelo.app.task.ShownSvg;
+import org.fuin.porelo.app.task.TaskShown;
 import org.junit.jupiter.api.Test;
 
 /**

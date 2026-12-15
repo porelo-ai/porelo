@@ -590,7 +590,7 @@ final class GateMethods {
                                     // line to paste. Nothing runs the work.
                                     row.put(
                                             "fetch",
-                                            org.fuin.porelo.app.base.WaitingFetch.of(
+                                            org.fuin.porelo.app.gate.WaitingFetch.of(
                                                     gate.mirror(), push.name()));
                                     row.put("alreadyUpstream", upstreamHas.contains(push.name()));
                                     // What the gate decided when it arrived, so an

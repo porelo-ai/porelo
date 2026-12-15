@@ -44,7 +44,7 @@ final class MachineMethods {
                     // The same probes the CLI prints, through the same object, so a machine cannot
                     // be called ready here and unready there.
                     final var result = new org.fuin.porelo.app.MachineReadiness(context).assess();
-                    final java.util.List<org.fuin.porelo.app.base.Probe> found = result.probes();
+                    final java.util.List<org.fuin.porelo.app.vault.Probe> found = result.probes();
                     replies.last(
                             Map.of(
                                     "probes",
@@ -79,7 +79,7 @@ final class MachineMethods {
                     replies.last(
                             Map.of(
                                     "id",
-                                    org.fuin.porelo.app.base.NodeIdentity.of(
+                                    org.fuin.porelo.app.NodeIdentity.of(
                                             context.paths().nodeIdFile(), context.limits())));
                 });
 

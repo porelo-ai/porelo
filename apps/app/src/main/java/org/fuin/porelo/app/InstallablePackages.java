@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

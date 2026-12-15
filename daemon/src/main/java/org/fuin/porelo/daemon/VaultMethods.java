@@ -1027,7 +1027,7 @@ final class VaultMethods {
         replies.last(
                 Map.of(
                         "keys",
-                        new org.fuin.porelo.app.base.SshKeys(context.paths().xdg().home())
+                        new org.fuin.porelo.app.vault.SshKeys(context.paths().xdg().home())
                                 .all(context).stream()
                                         .map(
                                                 key -> {

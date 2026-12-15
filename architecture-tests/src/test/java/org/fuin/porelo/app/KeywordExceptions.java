@@ -419,11 +419,11 @@ final class KeywordExceptions {
                             "the role words a rights page must not hold, listed as a pattern",
                             "planner"),
                     sense(
-                            "apps/app/src/test/java/org/fuin/porelo/app/base/ShownSvgTest.java",
+                            "apps/app/src/test/java/org/fuin/porelo/app/task/ShownSvgTest.java",
                             "SVG filter element and attribute names such as feColorMatrix, and the matrix transform",
                             "matrix"),
                     sense(
-                            "apps/app-base/src/main/java/org/fuin/porelo/app/base/ShownSvg.java",
+                            "apps/app-task/src/main/java/org/fuin/porelo/app/task/ShownSvg.java",
                             "SVG filter element and attribute names such as feColorMatrix, and the matrix transform",
                             "matrix"),
                     sense(

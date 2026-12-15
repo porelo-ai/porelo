@@ -287,7 +287,7 @@ final class AgentMethods {
         replies.last(
                 Map.of(
                         "packages",
-                        new org.fuin.porelo.app.base.InstallablePackages(context.runner())
+                        new org.fuin.porelo.app.InstallablePackages(context.runner())
                                 .list().stream()
                                         .map(
                                                 one ->

@@ -356,10 +356,10 @@ final class TaskLifecycleMethods {
                     INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
         }
         final String given = request.path();
-        final org.fuin.porelo.app.base.ShownPicture.WorkspacePath place =
-                org.fuin.porelo.app.base.ShownPicture.workspacePath(given);
+        final org.fuin.porelo.app.task.ShownPicture.WorkspacePath place =
+                org.fuin.porelo.app.task.ShownPicture.workspacePath(given);
         final String path = place.path();
-        final String name = org.fuin.porelo.app.base.ShownPicture.displayName(given);
+        final String name = org.fuin.porelo.app.task.ShownPicture.displayName(given);
         if (path == null) {
             throw new VarlinkException(
                     INTERFACE + ".FileNameRefused",
@@ -395,19 +395,19 @@ final class TaskLifecycleMethods {
                                     + " default"));
         }
         final byte[] taken = taken(context, task, path, limits.shownBytes(), name);
-        final org.fuin.porelo.app.base.ShownPicture.Read seen =
-                org.fuin.porelo.app.base.ShownPicture.read(taken);
+        final org.fuin.porelo.app.task.ShownPicture.Read seen =
+                org.fuin.porelo.app.task.ShownPicture.read(taken);
         final byte[] bytes;
-        final org.fuin.porelo.app.base.ShownPicture.Read read;
+        final org.fuin.porelo.app.task.ShownPicture.Read read;
         if ("svg".equals(seen.kind())) {
             // Only the SVG written anew from the allowlist is kept, numbered and handed on.
-            final org.fuin.porelo.app.base.ShownSvg.Outcome outcome =
-                    org.fuin.porelo.app.base.ShownSvg.clean(taken, limits.shownBytes());
-            if (outcome instanceof org.fuin.porelo.app.base.ShownSvg.TooLarge) {
+            final org.fuin.porelo.app.task.ShownSvg.Outcome outcome =
+                    org.fuin.porelo.app.task.ShownSvg.clean(taken, limits.shownBytes());
+            if (outcome instanceof org.fuin.porelo.app.task.ShownSvg.TooLarge) {
                 throw new VarlinkException(
                         INTERFACE + ".PictureTooLarge", Map.of("limit", limits.shownBytes()));
             }
-            if (!(outcome instanceof org.fuin.porelo.app.base.ShownSvg.Cleaned cleaned)) {
+            if (!(outcome instanceof org.fuin.porelo.app.task.ShownSvg.Cleaned cleaned)) {
                 throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", "svg"));
             }
             bytes = cleaned.bytes();
@@ -419,9 +419,9 @@ final class TaskLifecycleMethods {
             throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", seen.kind()));
         }
         // Checked here, outside the lock: a picture refused is never taken for a task gone.
-        final org.fuin.porelo.app.base.TaskShown.Checked picture;
+        final org.fuin.porelo.app.task.TaskShown.Checked picture;
         try {
-            picture = org.fuin.porelo.app.base.TaskShown.check(read, bytes);
+            picture = org.fuin.porelo.app.task.TaskShown.check(read, bytes);
         } catch (IllegalArgumentException notKept) {
             throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", read.kind()));
         }
@@ -442,7 +442,7 @@ final class TaskLifecycleMethods {
                                         return Boolean.FALSE;
                                     }
                                     try {
-                                        return new org.fuin.porelo.app.base.TaskShown(
+                                        return new org.fuin.porelo.app.task.TaskShown(
                                                         context.paths())
                                                 .keep(
                                                         task,
@@ -456,7 +456,7 @@ final class TaskLifecycleMethods {
                                         return Boolean.FALSE;
                                     }
                                 });
-        if (kept instanceof org.fuin.porelo.app.base.TaskShown.Draft draft) {
+        if (kept instanceof org.fuin.porelo.app.task.TaskShown.Draft draft) {
             return Map.of("number", draft.number());
         }
         // Removed, or its name started again, since the check: the socket's task is gone.
@@ -530,11 +530,11 @@ final class TaskLifecycleMethods {
             final PoreloContext context, final String task, final VarlinkServer.Replies replies)
             throws java.io.IOException {
         // One read for the first answer, and each change after it once, across a compaction too.
-        final org.fuin.porelo.app.base.TaskShown.Watch watch =
-                new org.fuin.porelo.app.base.TaskShown(context.paths()).watch(task);
+        final org.fuin.porelo.app.task.TaskShown.Watch watch =
+                new org.fuin.porelo.app.task.TaskShown(context.paths()).watch(task);
         final List<Map<String, Object>> first =
                 watch.first().stream()
-                        .map(org.fuin.porelo.app.base.TaskShown.Draft::asMap)
+                        .map(org.fuin.porelo.app.task.TaskShown.Draft::asMap)
                         .toList();
         if (!replies.streaming()) {
             replies.last(Map.of("drafts", first));
@@ -548,7 +548,7 @@ final class TaskLifecycleMethods {
                 Thread.currentThread().interrupt();
                 return;
             }
-            for (final org.fuin.porelo.app.base.TaskShown.Draft change : watch.next()) {
+            for (final org.fuin.porelo.app.task.TaskShown.Draft change : watch.next()) {
                 replies.more(Map.of("drafts", List.of(change.asMap())));
             }
         }
@@ -560,8 +560,8 @@ final class TaskLifecycleMethods {
             throws java.io.IOException {
         final String task = request.task();
         final long number = request.number();
-        final org.fuin.porelo.app.base.TaskShown.Part part =
-                new org.fuin.porelo.app.base.TaskShown(context.paths())
+        final org.fuin.porelo.app.task.TaskShown.Part part =
+                new org.fuin.porelo.app.task.TaskShown(context.paths())
                         .content(task, number, request.start());
         if (part == null) {
             throw new VarlinkException(

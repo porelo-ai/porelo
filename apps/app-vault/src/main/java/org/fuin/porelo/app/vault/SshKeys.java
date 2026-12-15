@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.vault;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -11,6 +11,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.app.base.AgentPublicKeys;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.jspecify.annotations.Nullable;
 

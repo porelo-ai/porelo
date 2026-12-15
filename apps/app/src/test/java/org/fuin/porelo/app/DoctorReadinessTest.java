@@ -3,7 +3,7 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import org.fuin.porelo.app.base.Probe;
+import org.fuin.porelo.app.vault.Probe;
 import org.junit.jupiter.api.Test;
 
 /**

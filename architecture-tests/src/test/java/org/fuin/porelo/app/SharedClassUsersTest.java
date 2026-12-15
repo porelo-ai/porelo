@@ -64,7 +64,7 @@ class SharedClassUsersTest {
                     Module.app("app-test-support", "testsupport"));
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 100;
+    private static final int FROZEN_BOUND = 88;
 
     /** The classes fewer than two areas use today, by module: they only go. */
     private static final Set<String> FROZEN =
@@ -72,9 +72,7 @@ class SharedClassUsersTest {
                             frozen(
                                     "app-base",
                                     "AccountConfig",
-                                    "Age",
                                     "AgentPaths",
-                                    "AgentPublicKeys",
                                     "AllowedSigner",
                                     "ClaimFile",
                                     "EgressPaths",
@@ -86,27 +84,18 @@ class SharedClassUsersTest {
                                     "HostVaultAccess",
                                     "HostVaultConnection",
                                     "HostVaultOwner",
-                                    "InstallablePackages",
                                     "LentEntry",
                                     "Mailboxes",
-                                    "McpDaemonSockets",
                                     "MessageFile",
                                     "MessagingPaths",
-                                    "NodeIdentity",
-                                    "OpenSshFloor",
                                     "PoreloVersion",
-                                    "Probe",
                                     "ProjectPaths",
                                     "RefusedContext",
                                     "ReservationQueries",
                                     "ShellSeconds",
-                                    "ShownPicture",
-                                    "ShownSvg",
                                     "SigningShim",
-                                    "SshKeys",
                                     "StartSpec",
                                     "StateScan",
-                                    "TaskShown",
                                     "TransportContracts",
                                     "TransportDirectory",
                                     "VaultCache",
@@ -114,8 +103,7 @@ class SharedClassUsersTest {
                                     "VaultOpening",
                                     "VaultPaths",
                                     "VaultPrompt",
-                                    "VaultSession",
-                                    "WaitingFetch"),
+                                    "VaultSession"),
                             frozen(
                                     "app-model",
                                     "AdapterDone",

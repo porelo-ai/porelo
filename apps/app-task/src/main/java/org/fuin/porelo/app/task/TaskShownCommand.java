@@ -11,7 +11,6 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.TaskResult;
-import org.fuin.porelo.app.base.TaskShown;
 import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.wire.Json;

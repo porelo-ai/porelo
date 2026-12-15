@@ -185,7 +185,7 @@ class ProcessStartScanTest {
                     Map.entry(app("organization", "OrgFetchCommand"), ORGANIZATION),
                     Map.entry(app("base", "AgentPublicKeys"), AGENT_KEYS),
                     Map.entry(app("base", "AllowedSigner"), SIGNATURES),
-                    Map.entry(app("base", "OpenSshFloor"), VERSION),
+                    Map.entry(app("task", "OpenSshFloor"), VERSION),
                     Map.entry(app("base", "PinnedHostSsh"), PINNED),
                     Map.entry(app("base", "Revocations"), SIGNATURES),
                     Map.entry(app("base", "SignedBy"), COMMIT_OBJECT),

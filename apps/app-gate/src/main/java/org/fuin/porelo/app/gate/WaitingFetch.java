@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.gate;
 
 import java.nio.file.Path;
 import org.fuin.porelo.gate.GitGate;

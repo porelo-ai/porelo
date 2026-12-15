@@ -3,7 +3,7 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
-import org.fuin.porelo.app.base.WaitingFetch;
+import org.fuin.porelo.app.gate.WaitingFetch;
 import org.junit.jupiter.api.Test;
 
 /**

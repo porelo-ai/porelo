@@ -1174,7 +1174,7 @@ public final class PoreloDaemon {
                 McpTaskSockets taskSockets =
                         new McpTaskSockets(owned, signIns, watches.reviews())) {
             // A task's start asks for its MCP socket through this; nothing else installs one.
-            org.fuin.porelo.app.base.McpDaemonSockets.install(taskSockets);
+            org.fuin.porelo.app.task.McpDaemonSockets.install(taskSockets);
             // On this thread, before anything that could call podman beside it is started.
             firstPodmanCall(owned, System.out);
             // A task still running keeps its porelo-mcp, pointed at a socket the daemon before
