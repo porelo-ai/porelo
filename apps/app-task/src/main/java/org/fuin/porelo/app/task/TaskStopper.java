@@ -14,6 +14,7 @@ import org.fuin.porelo.app.base.TaskLifecycle;
 import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TaskResult;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.HostPerson;
@@ -136,7 +137,7 @@ final class TaskStopper {
                         // First, before anything is forgotten: a record that cannot be kept
                         // leaves the task as it was, for a removal that tries again.
                         archive.keepRecord(container);
-                        context.tasks().reapOrphans(container);
+                        TaskRunner.of(context).reapOrphans(container);
                         new TaskConversations(context)
                                 .retire(context, container, pending.project());
                         TaskRecordArchive.deleteTree(

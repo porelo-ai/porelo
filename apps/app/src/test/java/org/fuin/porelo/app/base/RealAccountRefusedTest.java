@@ -78,7 +78,7 @@ class RealAccountRefusedTest {
                         real::credentials,
                         real::opener,
                         real::hooks,
-                        real::tasks,
+                        () -> TaskRunner.of(real),
                         real::runtime,
                         real::agents,
                         real::providers,

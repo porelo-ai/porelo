@@ -35,7 +35,7 @@ class RecordedIdReachesEveryActTest {
         final PoreloContext context = context();
 
         context.processes().processOf(TASK);
-        context.tasks().remove(TASK);
+        TaskRunner.of(context).remove(TASK);
 
         assertThat(runner.lines())
                 .as("every act names the recorded id")

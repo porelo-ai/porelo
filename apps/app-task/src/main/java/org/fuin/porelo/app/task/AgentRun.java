@@ -576,7 +576,7 @@ final class AgentRun {
             // given.
             final StartResult ran =
                     runAgentOnly(
-                            context.tasks(),
+                            TaskRunner.of(context),
                             selected,
                             container,
                             java.util.Map.of(),

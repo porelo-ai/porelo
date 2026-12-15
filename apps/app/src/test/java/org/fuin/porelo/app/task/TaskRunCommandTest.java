@@ -34,6 +34,7 @@ import org.fuin.porelo.app.base.TaskHelpers;
 import org.fuin.porelo.app.base.TaskLifecycle;
 import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -569,7 +570,7 @@ public class TaskRunCommandTest {
         final var project =
                 org.fuin.porelo.core.project.ProjectReader.read(
                         ProjectSource.require(context, projectName));
-        final String container = context.tasks().containerName(project, "shell");
+        final String container = TaskRunner.of(context).containerName(project, "shell");
         final TaskReservations reservations = new TaskReservations(context);
         try (final var original = reservations.reserve("uc", "shell", container, "first")) {}
         reservations.retire(container);
@@ -8342,7 +8343,7 @@ public class TaskRunCommandTest {
             // The other start, finished meanwhile: its claim made, its container up, its broker's
             // files where every start of the name writes them.
             final String container =
-                    context.tasks()
+                    TaskRunner.of(context)
                             .containerName(
                                     org.fuin.porelo.core.project.ProjectReader.read(projectFile),
                                     "shell");

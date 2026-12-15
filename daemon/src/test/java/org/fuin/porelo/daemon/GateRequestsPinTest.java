@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -93,7 +94,7 @@ class GateRequestsPinTest {
         commit(work, "the work");
         head = git(work, "rev-parse", "HEAD");
         git(work, "push", "-q", mirror.toString(), "HEAD:refs/porelo/incoming/t");
-        final String container = context.tasks().containerName(project, "t");
+        final String container = TaskRunner.of(context).containerName(project, "t");
         record(container);
         new Mailbox(context.paths().messaging().mailbox(container)).create();
     }

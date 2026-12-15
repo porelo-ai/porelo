@@ -1460,7 +1460,7 @@ public final class TaskLaunch {
             @Override
             public @Nullable String atPinnedHead(final String container, final RunPlace place) {
                 return TaskLaunch.this.atPinnedHead(
-                        context.tasks(), container, place, java.util.Map.of());
+                        TaskRunner.of(context), container, place, java.util.Map.of());
             }
 
             /** {@inheritDoc} */
@@ -2049,7 +2049,8 @@ public final class TaskLaunch {
             return found.identity().container();
         }
         try {
-            return context.tasks().containerName(project, request.task(), request.shortName());
+            return TaskRunner.of(context)
+                    .containerName(project, request.task(), request.shortName());
         } catch (IllegalArgumentException unnamed) {
             // A name no task can have is refused by the start in its own words, before anything
             // is made; until then the name it would have had is only looked at.
@@ -2458,7 +2459,7 @@ public final class TaskLaunch {
         final Underway at = underway;
         final Project project = at.project();
 
-        final TaskRunner runner = context.tasks();
+        final TaskRunner runner = TaskRunner.of(context);
         final String container = startContainer(project);
         final TaskReservations.Lease claimed = reservation;
         if (claimed != null && claimed.made()) {

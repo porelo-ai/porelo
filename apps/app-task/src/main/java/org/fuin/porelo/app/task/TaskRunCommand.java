@@ -2070,7 +2070,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             final int left =
                     TerminalAttach.run(
                             context,
-                            context.tasks()
+                            TaskRunner.of(context)
                                     .attachCommand(
                                             existing.container(),
                                             shell,
@@ -2860,7 +2860,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             container = identity.identity().container();
         } else {
             try {
-                container = context.tasks().containerName(project, task);
+                container = TaskRunner.of(context).containerName(project, task);
             } catch (IllegalArgumentException tooLong) {
                 return false;
             }
@@ -2883,7 +2883,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         }
         final String container;
         try {
-            container = context.tasks().containerName(project, task);
+            container = TaskRunner.of(context).containerName(project, task);
         } catch (IllegalArgumentException tooLong) {
             // No new task can have it, so none exists under it.
             return false;

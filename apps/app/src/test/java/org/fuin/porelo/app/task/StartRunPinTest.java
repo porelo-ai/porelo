@@ -15,6 +15,7 @@ import org.fuin.porelo.app.FixtureAgent;
 import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.StartSteps;
@@ -599,7 +600,7 @@ class StartRunPinTest {
         final int code =
                 launcher(context, request(projectFile(dir, MINIMAL)).prompt("echo marker").build())
                         .runAgent(
-                                context.tasks(),
+                                TaskRunner.of(context),
                                 null,
                                 CONTAINER,
                                 Map.of(),
@@ -628,7 +629,7 @@ class StartRunPinTest {
             code =
                     launcher(context, request(projectFile(dir, MINIMAL)).build())
                             .runAgent(
-                                    context.tasks(),
+                                    TaskRunner.of(context),
                                     stub,
                                     CONTAINER,
                                     Map.of(),
@@ -662,7 +663,7 @@ class StartRunPinTest {
                                             .prompt("echo marker")
                                             .build())
                             .runAgent(
-                                    context.tasks(),
+                                    TaskRunner.of(context),
                                     stub,
                                     CONTAINER,
                                     Map.of(),
@@ -745,7 +746,7 @@ class StartRunPinTest {
                             () ->
                                     launcher(context, request(file).prompt("echo marker").build())
                                             .runAgent(
-                                                    context.tasks(),
+                                                    TaskRunner.of(context),
                                                     stub,
                                                     CONTAINER,
                                                     Map.of(),

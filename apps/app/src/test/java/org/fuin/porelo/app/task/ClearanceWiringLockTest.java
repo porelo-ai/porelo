@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Project;
@@ -87,7 +88,7 @@ class ClearanceWiringLockTest {
                                                 () -> {
                                                     started.countDown();
                                                     return wiring.startClearance(
-                                                            context.tasks(),
+                                                            TaskRunner.of(context),
                                                             project,
                                                             CONTAINER,
                                                             new PrintWriter(new StringWriter()),

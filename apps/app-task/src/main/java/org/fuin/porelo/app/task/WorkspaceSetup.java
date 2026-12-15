@@ -606,7 +606,7 @@ final class WorkspaceSetup {
     /** The name a new task of that name gets, or "" when it is too long to get one. */
     private String newName(org.fuin.porelo.core.project.Project project, String task) {
         try {
-            return context.tasks().containerName(project, task);
+            return TaskRunner.of(context).containerName(project, task);
         } catch (IllegalArgumentException tooLong) {
             return "";
         }

@@ -60,7 +60,7 @@ class RuntimeSettingsReachTest {
                 context().recognizingTasks().withLimits(LimitFactors.parse("machines=2"));
         Sidecar.recordId(context.paths().tasks().containerState("porelo-p-real"), "a1b2c3d4e5f6");
 
-        context.tasks().remove("porelo-p-real");
+        TaskRunner.of(context).remove("porelo-p-real");
 
         assertThat(runner.only(" stop ").arguments())
                 .containsExactly("podman", "stop", "--time", "10", "a1b2c3d4e5f6");

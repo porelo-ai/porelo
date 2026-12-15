@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.base.VaultPrompt;
 import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -248,7 +249,7 @@ class GateEndsTest {
     }
 
     private void record(final String recordedId) throws Exception {
-        final String container = context.tasks().containerName(project, "writer");
+        final String container = TaskRunner.of(context).containerName(project, "writer");
         final Path state = context.paths().tasks().taskRecord(container);
         Sidecar.recordId(state, recordedId);
         Files.setPosixFilePermissions(

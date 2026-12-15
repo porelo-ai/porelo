@@ -6,6 +6,7 @@ import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.core.project.ProjectException;
@@ -111,7 +112,7 @@ public final class ChildStartRecords implements ChildStartAdmission.Records, Tas
     public String container(
             final String project, final String name, final @Nullable String shortName) {
         try {
-            return context.tasks()
+            return TaskRunner.of(context)
                     .containerName(
                             ProjectReader.read(ProjectSource.require(context, project)),
                             name,

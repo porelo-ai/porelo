@@ -15,6 +15,7 @@ import org.fuin.porelo.app.FixtureAgent;
 import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -65,7 +66,7 @@ class StartRunReasonTest {
 
         final StartResult result =
                 launcher(context, request(dir).prompt("echo marker").build())
-                        .runAgent(context.tasks(), null, CONTAINER, Map.of(), said);
+                        .runAgent(TaskRunner.of(context), null, CONTAINER, Map.of(), said);
 
         assertRefused(said, result, StartRefusal.AGENT_MISSING, 69, false);
     }
@@ -105,7 +106,7 @@ class StartRunReasonTest {
             result =
                     launcher(context, request(dir).build())
                             .runAgent(
-                                    context.tasks(),
+                                    TaskRunner.of(context),
                                     agents.find(FixtureAgent.name()).orElseThrow(),
                                     CONTAINER,
                                     Map.of(),
@@ -127,7 +128,7 @@ class StartRunReasonTest {
             result =
                     launcher(context, request(dir).prompt("echo marker").build())
                             .runAgent(
-                                    context.tasks(),
+                                    TaskRunner.of(context),
                                     agents.find(FixtureAgent.name()).orElseThrow(),
                                     CONTAINER,
                                     Map.of(),
@@ -212,7 +213,7 @@ class StartRunReasonTest {
 
         launcher(context, request(dir).prompt("echo marker").build(), stepsPrintingTo(writer))
                 .runAgent(
-                        context.tasks(),
+                        TaskRunner.of(context),
                         null,
                         CONTAINER,
                         Map.of(),
@@ -234,7 +235,7 @@ class StartRunReasonTest {
             final InstalledAgent stub = agents.find(FixtureAgent.name()).orElseThrow();
             launcher(context, request(dir).prompt("echo marker").build(), stepsPrintingTo(writer))
                     .runAgent(
-                            context.tasks(),
+                            TaskRunner.of(context),
                             stub,
                             CONTAINER,
                             Map.of(),

@@ -14,6 +14,7 @@ import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskLifecycle;
 import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.base.TaskResult;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.model.BuildsNeed;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.NoAgent;
@@ -336,7 +337,7 @@ final class TaskResumer {
             if (differ != null) {
                 return differ;
             }
-            context.tasks().trustCertificates(container);
+            TaskRunner.of(context).trustCertificates(container);
             final Resumed refused =
                     blockNotShown(
                             container, state, recorded, List.of(), 0, null, logs, problems, false);
@@ -384,8 +385,8 @@ final class TaskResumer {
             if (differ != null) {
                 return differ;
             }
-            context.tasks().trustCertificates(container);
-            context.tasks().startScreenWriter(container);
+            TaskRunner.of(context).trustCertificates(container);
+            TaskRunner.of(context).startScreenWriter(container);
 
             // The process id, not only whether it runs: the helpers after the start enter its
             // namespace by it.

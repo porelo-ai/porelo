@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.mailbox.Mailbox;
@@ -85,7 +86,7 @@ class RejectThreadsTest {
                 new Mailbox(
                         context.paths()
                                 .messaging()
-                                .mailbox(context.tasks().containerName(project, "t")));
+                                .mailbox(TaskRunner.of(context).containerName(project, "t")));
         mailbox.create();
         TaskIdentityFixture.record(context.paths(), "porelo-p_t", "p", "t", RECORDED);
     }

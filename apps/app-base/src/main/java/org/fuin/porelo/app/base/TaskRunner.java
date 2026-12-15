@@ -165,6 +165,17 @@ public class TaskRunner {
     }
 
     /**
+     * Creates a task runner with the context's runner, paths, runtime and limits.
+     *
+     * @param context The machine.
+     * @return A new runner.
+     */
+    public static TaskRunner of(PoreloContext context) {
+        return new TaskRunner(
+                context.runner(), context.paths(), context.runtime(), context::limits);
+    }
+
+    /**
      * Returns the container name a new task is made under.
      *
      * <p>Only for a task that does not exist yet: one made before keeps the name it was made with,

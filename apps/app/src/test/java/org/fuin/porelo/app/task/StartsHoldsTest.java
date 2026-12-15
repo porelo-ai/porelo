@@ -15,6 +15,7 @@ import java.util.Map;
 import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.core.process.MachineBoots;
@@ -401,7 +402,7 @@ class StartsHoldsTest {
 
         final StartResult result =
                 launcher(context, request(dir).prompt("echo marker").build())
-                        .runAgent(context.tasks(), null, CONTAINER, Map.of(), said);
+                        .runAgent(TaskRunner.of(context), null, CONTAINER, Map.of(), said);
 
         assertRefused(said, result, false);
     }

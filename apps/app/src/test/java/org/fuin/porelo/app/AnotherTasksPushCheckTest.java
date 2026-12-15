@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.gate.RunPlaceCheck;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunPlace;
@@ -107,7 +108,7 @@ class AnotherTasksPushCheckTest {
     /** Leaves the durable record of the task of that name that pushed, gone since. */
     private void pushedBy(final String task, final String id) throws IOException {
         final String container =
-                context.tasks()
+                TaskRunner.of(context)
                         .containerName(
                                 org.fuin.porelo.core.project.ProjectReader.read(projectFile),
                                 task,

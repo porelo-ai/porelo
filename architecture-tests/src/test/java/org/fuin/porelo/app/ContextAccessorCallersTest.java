@@ -20,21 +20,22 @@ import org.junit.jupiter.api.Test;
  * Freezes the main classes that reach the machine through the context's building accessors, so that
  * their number only falls as classes take a {@code Parts} record of the interfaces they need.
  *
- * <p>The accessors are {@code vault()}, {@code tasks()} and {@code runtime()}, the last being what
- * {@code podman()} became: each hands out a whole subsystem, where a narrow accessor or a part
- * hands out one role. A class is named by its top-level class, a nested class or lambda counting as
- * its own; a call through a variable of any name, or a method reference, counts, since the scan
- * reads the class files. A main class not on the list that calls one fails, and so does a listed
- * class that no longer calls one, until it is taken off. The list's size is pinned, so taking an
- * entry off lowers the bound and adding one shows as a raised bound.
+ * <p>The accessors are {@code vault()} and {@code runtime()}, the last being what {@code podman()}
+ * became: each hands out a whole subsystem, where a narrow accessor or a part hands out one role. A
+ * class is named by its top-level class, a nested class or lambda counting as its own; a call
+ * through a variable of any name, or a method reference, counts, since the scan reads the class
+ * files. A main class not on the list that calls one fails, and so does a listed class that no
+ * longer calls one, until it is taken off. The list's size is pinned, so taking an entry off lowers
+ * the bound and adding one shows as a raised bound. {@code TaskRunner.of} is the adapter that
+ * builds a task runner from the context's runtime.
  */
 class ContextAccessorCallersTest {
 
     /** The building accessors, by name; each takes no argument. */
-    private static final Set<String> ACCESSORS = Set.of("vault", "tasks", "runtime");
+    private static final Set<String> ACCESSORS = Set.of("vault", "runtime");
 
     /** The list's size, lowered with each entry taken off. */
-    private static final int BOUND = 65;
+    private static final int BOUND = 59;
 
     /** Each main class that calls a building accessor today, by its top-level class's name. */
     static final List<String> CALLERS =
@@ -45,6 +46,7 @@ class ContextAccessorCallersTest {
                     "org.fuin.porelo.app.agents.AgentsCommand",
                     "org.fuin.porelo.app.base.ProviderViews",
                     "org.fuin.porelo.app.base.TaskReservations",
+                    "org.fuin.porelo.app.base.TaskRunner",
                     "org.fuin.porelo.app.base.VaultOpening",
                     "org.fuin.porelo.app.gate.RunPlaceCheck",
                     "org.fuin.porelo.app.messaging.MessageSigners",
@@ -66,19 +68,12 @@ class ContextAccessorCallersTest {
                     "org.fuin.porelo.app.project.HostGatherPush",
                     "org.fuin.porelo.app.project.Prune",
                     "org.fuin.porelo.app.project.VaultClearing",
-                    "org.fuin.porelo.app.task.AgentRun",
                     "org.fuin.porelo.app.task.AgentRunSettling",
                     "org.fuin.porelo.app.task.BuildStatus",
-                    "org.fuin.porelo.app.task.ChildStartRecords",
                     "org.fuin.porelo.app.task.CredentialWiring",
                     "org.fuin.porelo.app.task.KeyStock",
                     "org.fuin.porelo.app.task.StartCredentialChecks",
-                    "org.fuin.porelo.app.task.TaskAttachCommand",
                     "org.fuin.porelo.app.task.TaskLaunch",
-                    "org.fuin.porelo.app.task.TaskResumer",
-                    "org.fuin.porelo.app.task.TaskRunCommand",
-                    "org.fuin.porelo.app.task.TaskStopper",
-                    "org.fuin.porelo.app.task.WorkspaceSetup",
                     "org.fuin.porelo.app.vault.AgentLogin",
                     "org.fuin.porelo.app.vault.CredentialChange",
                     "org.fuin.porelo.app.vault.CredentialListing",
@@ -113,7 +108,7 @@ class ContextAccessorCallersTest {
                                 CALLERS,
                                 "is not on the list",
                                 "no longer calls one: take it off the list"))
-                .as("main classes that call vault(), tasks() or runtime() on the context")
+                .as("main classes that call vault() or runtime() on the context")
                 .isEmpty();
     }
 
@@ -138,7 +133,7 @@ class ContextAccessorCallersTest {
         assertThat(
                         FrozenList.differences(
                                 callers(planted), List.of(), "is not on the list", "is stale"))
-                .as("the scan on a planted class that reaches tasks() by a method reference")
+                .as("the scan on a planted class that reaches runtime() by a method reference")
                 .containsExactly(PlantedAccessorCaller.class.getName() + " is not on the list");
     }
 

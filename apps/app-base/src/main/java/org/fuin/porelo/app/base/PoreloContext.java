@@ -1145,15 +1145,6 @@ public record PoreloContext(
     }
 
     /**
-     * Returns the task runner.
-     *
-     * @return Runner.
-     */
-    public TaskRunner tasks() {
-        return new TaskRunner(runner, paths(), runtime(), this::limits);
-    }
-
-    /**
      * Returns the enforcement of the tasks' network blocks, acting through {@link #runtime()}.
      *
      * @return The enforcement.

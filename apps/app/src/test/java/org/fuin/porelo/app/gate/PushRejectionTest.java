@@ -13,6 +13,7 @@ import java.util.Map;
 import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.base.VaultPrompt;
 import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -119,7 +120,7 @@ class PushRejectionTest {
         project = GateSupport.byName(context, "default");
         gate = GateSupport.gate(context, project, project.repository("app"), null, null);
         gate.initialize();
-        final String container = context.tasks().containerName(project, "writer");
+        final String container = TaskRunner.of(context).containerName(project, "writer");
         TaskIdentityFixture.record(context.paths(), container, "default", "writer", PUSHER);
         mailbox = new Mailbox(context.paths().messaging().mailbox(container));
         mailbox.create();

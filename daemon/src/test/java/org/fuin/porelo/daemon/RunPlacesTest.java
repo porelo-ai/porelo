@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.gate.OwnPullRequests;
 import org.fuin.porelo.app.gate.RunPlaceCheck;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -400,7 +401,7 @@ class RunPlacesTest {
     /** Leaves the durable record of the task that pushed under {@code task}, gone since. */
     private void pushedBy(final String task) throws IOException {
         final String container =
-                context.tasks()
+                TaskRunner.of(context)
                         .containerName(
                                 org.fuin.porelo.core.project.ProjectReader.read(projectFile),
                                 task,
@@ -426,7 +427,7 @@ class RunPlacesTest {
     /** Leaves the record of the task {@code fix} and its runtime row at {@code repository}. */
     private void recordedAt(final String repository, final boolean listed) throws IOException {
         final String container =
-                context.tasks()
+                TaskRunner.of(context)
                         .containerName(
                                 org.fuin.porelo.core.project.ProjectReader.read(projectFile),
                                 "fix",
@@ -968,7 +969,7 @@ class RunPlacesTest {
     /** Says to the runtime that the task of this name runs. */
     private void running(final String task) {
         final String container =
-                context.tasks()
+                TaskRunner.of(context)
                         .containerName(
                                 org.fuin.porelo.core.project.ProjectReader.read(projectFile),
                                 task,

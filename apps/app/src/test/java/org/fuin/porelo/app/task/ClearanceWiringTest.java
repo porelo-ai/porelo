@@ -13,6 +13,7 @@ import java.util.List;
 import org.fuin.porelo.app.HelperStandIn;
 import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -94,7 +95,7 @@ class ClearanceWiringTest {
         try {
             assertThat(
                             wiring.startClearance(
-                                    context.tasks(),
+                                    TaskRunner.of(context),
                                     project,
                                     container,
                                     new PrintWriter(java.io.Writer.nullWriter()),

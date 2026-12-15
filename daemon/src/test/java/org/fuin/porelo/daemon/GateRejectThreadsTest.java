@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -410,7 +411,7 @@ class GateRejectThreadsTest {
                 "the work");
         final String head = git(work, "rev-parse", "HEAD");
         git(work, "push", "-q", mirror.toString(), "HEAD:refs/porelo/incoming/t");
-        final String container = context.tasks().containerName(project, "t");
+        final String container = TaskRunner.of(context).containerName(project, "t");
         record(context, container);
         new Mailbox(context.paths().messaging().mailbox(container)).create();
         return new Waiting(context, project, mirror, head);

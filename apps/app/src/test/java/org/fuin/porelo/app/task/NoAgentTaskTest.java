@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskHelpers;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.RunPlace;
@@ -120,7 +121,7 @@ class NoAgentTaskTest {
                         () ->
                                 launch(context)
                                         .runAgent(
-                                                context.tasks(),
+                                                TaskRunner.of(context),
                                                 null,
                                                 TASK,
                                                 Map.of(),

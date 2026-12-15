@@ -7,6 +7,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskRepositories;
+import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.cli.Suggests;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.NoAgent;
@@ -333,7 +334,8 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
                 agent != null || label != null || stopsOnExit(context, container)
                         ? TerminalAttach.run(
                                 context,
-                                context.tasks().attachCommand(container, "/bin/bash", agent, label),
+                                TaskRunner.of(context)
+                                        .attachCommand(container, "/bin/bash", agent, label),
                                 terminal,
                                 out,
                                 err)
@@ -386,7 +388,7 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
         }
         if ((!chosen && !new TaskRepositories(context.paths(), container).exists())
                 || (chosen && (code >= 128 || Thread.currentThread().isInterrupted()))
-                || !context.tasks().sessionEnded(container)) {
+                || !TaskRunner.of(context).sessionEnded(container)) {
             return code;
         }
         final TaskControl.Stopped stopped = new TaskControl(context).stop(container);
