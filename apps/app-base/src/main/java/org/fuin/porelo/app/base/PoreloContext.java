@@ -3,6 +3,7 @@ package org.fuin.porelo.app.base;
 import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.agent.api.AgentDirectory;
+import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.kernel.MachineName;
 import org.fuin.porelo.app.kernel.PoreloPaths;

@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
-import org.fuin.porelo.app.base.AllowedSigner;
+import org.fuin.porelo.app.signing.AllowedSigner;
 import org.junit.jupiter.api.Test;
 
 class SignerValidityTest {

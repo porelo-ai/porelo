@@ -393,6 +393,16 @@
             </dependency>
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-app-cli</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-app-signing</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-app-base</artifactId>
                 <version>${porelo.version}</version>
             </dependency>

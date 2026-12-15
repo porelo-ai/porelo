@@ -11,7 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.app.base.TerminalText;
+import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.TrustMark;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Decision;

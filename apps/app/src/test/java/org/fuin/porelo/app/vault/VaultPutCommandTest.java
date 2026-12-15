@@ -9,7 +9,7 @@ import java.io.StringReader;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialSeams;

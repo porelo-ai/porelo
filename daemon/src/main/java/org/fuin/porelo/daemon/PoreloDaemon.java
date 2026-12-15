@@ -332,7 +332,7 @@ public final class PoreloDaemon {
                                         sweep,
                                         owner))
                         .describedBy(ownDescription())
-                        .reporting(org.fuin.porelo.app.base.PoreloVersion.version());
+                        .reporting(org.fuin.porelo.app.cli.PoreloVersion.version());
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
         final TaskInventory inventory = TaskInventory.deriving(context);
@@ -923,11 +923,13 @@ public final class PoreloDaemon {
         final String principal = "porelo@" + hostName();
         try {
             final org.fuin.porelo.vault.SigningKey key =
-                    org.fuin.porelo.app.base.HostKey.loadOrCreate(
+                    org.fuin.porelo.app.signing.HostKey.loadOrCreate(
                             context.paths().messaging().messageKey(), principal);
-            final String line = org.fuin.porelo.app.base.HostKey.allowedSignersLine(key, principal);
+            final String line =
+                    org.fuin.porelo.app.signing.HostKey.allowedSignersLine(key, principal);
             final String publicKey = line.substring(line.indexOf(' ') + 1);
-            final String fingerprint = org.fuin.porelo.app.base.SignedBy.fingerprintOf(publicKey);
+            final String fingerprint =
+                    org.fuin.porelo.app.signing.SignedBy.fingerprintOf(publicKey);
             return Map.of(
                     "principal",
                     principal,
@@ -1005,7 +1007,7 @@ public final class PoreloDaemon {
             out.flush();
             return 0;
         }
-        out.println("porelod " + org.fuin.porelo.app.base.PoreloVersion.version());
+        out.println("porelod " + org.fuin.porelo.app.cli.PoreloVersion.version());
         out.flush();
         return 0;
     }

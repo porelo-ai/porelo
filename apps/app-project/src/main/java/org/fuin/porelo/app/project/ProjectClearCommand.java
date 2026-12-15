@@ -3,7 +3,7 @@ package org.fuin.porelo.app.project;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.Suggests;
+import org.fuin.porelo.app.cli.Suggests;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import picocli.CommandLine.Command;

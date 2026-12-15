@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.agents;
 
 import java.io.PrintWriter;
-import org.fuin.porelo.app.base.CliErrors;
+import org.fuin.porelo.app.cli.CliErrors;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.wire.Directories;

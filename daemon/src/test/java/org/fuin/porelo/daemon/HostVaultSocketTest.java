@@ -270,7 +270,7 @@ class HostVaultSocketTest {
                 final var cli =
                         org.fuin.porelo.app.PoreloCli.commandLine(
                                 context.reading(
-                                        new org.fuin.porelo.app.base.StandardInput(
+                                        new org.fuin.porelo.app.cli.StandardInput(
                                                 new java.io.ByteArrayInputStream(new byte[32]),
                                                 false)));
                 final var out = new java.io.StringWriter();
@@ -497,7 +497,7 @@ class HostVaultSocketTest {
                 final var cli =
                         org.fuin.porelo.app.PoreloCli.commandLine(
                                 context.reading(
-                                        new org.fuin.porelo.app.base.StandardInput(
+                                        new org.fuin.porelo.app.cli.StandardInput(
                                                 new java.io.ByteArrayInputStream(wrong), false)));
                 final var out = new java.io.StringWriter();
                 cli.setOut(new java.io.PrintWriter(out));

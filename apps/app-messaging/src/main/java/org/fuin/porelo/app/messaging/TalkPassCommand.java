@@ -6,7 +6,7 @@ import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.TaskIdentities;
-import org.fuin.porelo.app.base.TerminalText;
+import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;

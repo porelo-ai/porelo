@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;

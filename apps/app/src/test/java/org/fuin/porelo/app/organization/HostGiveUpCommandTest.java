@@ -20,7 +20,7 @@ import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.HostVaultAccess;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.build.api.AdminProtocol;
 import org.fuin.porelo.build.api.RawForgeAdapter;

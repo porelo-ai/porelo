@@ -11,6 +11,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import java.util.Map;
 import org.fuin.porelo.app.base.PlantedLayerBreach;
+import org.fuin.porelo.app.cli.PlantedCliBreach;
 import org.fuin.porelo.app.kernel.PlantedKernelBreach;
 import org.fuin.porelo.app.unlisted.PlantedUnlisted;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,8 @@ class AreaLayersTest {
             Map.ofEntries(
                     Map.entry("App", APPS),
                     Map.entry("Kernel", APPS + ".kernel.."),
+                    Map.entry("Cli", APPS + ".cli.."),
+                    Map.entry("Signing", APPS + ".signing.."),
                     Map.entry("Base", APPS + ".base.."),
                     Map.entry("Model", APPS + ".model.."),
                     Map.entry("Agents", APPS + ".agents.."),
@@ -87,6 +90,13 @@ class AreaLayersTest {
     }
 
     @Test
+    void aCliClassThatUsesTheContextBreaksTheLayers() {
+        assertThatThrownBy(() -> layers().check(areasWith(PlantedCliBreach.class)))
+                .as("the layers with a planted class of app-cli that uses the context")
+                .hasMessageContaining(PlantedCliBreach.class.getName());
+    }
+
+    @Test
     void aClassInAPackageOfNoLayerIsFound() {
         assertThatThrownBy(() -> inALayer().check(areasWith(PlantedUnlisted.class)))
                 .as("the layer check with a planted class in a package no layer names")
@@ -100,6 +110,10 @@ class AreaLayersTest {
                 .definedBy(LAYERS.get("App"))
                 .layer("Kernel")
                 .definedBy(LAYERS.get("Kernel"))
+                .layer("Cli")
+                .definedBy(LAYERS.get("Cli"))
+                .layer("Signing")
+                .definedBy(LAYERS.get("Signing"))
                 .layer("Base")
                 .definedBy(LAYERS.get("Base"))
                 .layer("Model")
@@ -124,28 +138,48 @@ class AreaLayersTest {
                 .mayNotBeAccessedByAnyLayer()
                 .whereLayer("Kernel")
                 .mayNotAccessAnyLayer()
-                .whereLayer("Base")
+                .whereLayer("Cli")
                 .mayOnlyAccessLayers("Kernel")
+                .whereLayer("Signing")
+                .mayOnlyAccessLayers("Kernel")
+                .whereLayer("Base")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Signing")
                 .whereLayer("Model")
-                .mayOnlyAccessLayers("Kernel", "Base")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base")
                 .whereLayer("Agents")
-                .mayOnlyAccessLayers("Kernel", "Base")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Base")
                 .whereLayer("Vault")
-                .mayOnlyAccessLayers("Kernel", "Base", "Model")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base", "Model")
                 .whereLayer("Messaging")
-                .mayOnlyAccessLayers("Kernel", "Base", "Model")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Base", "Model")
                 .whereLayer("Egress")
-                .mayOnlyAccessLayers("Kernel", "Base", "Model", "Agents")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Base", "Model", "Agents")
                 .whereLayer("Task")
                 .mayOnlyAccessLayers(
-                        "Kernel", "Base", "Model", "Agents", "Vault", "Messaging", "Egress")
+                        "Kernel",
+                        "Cli",
+                        "Signing",
+                        "Base",
+                        "Model",
+                        "Agents",
+                        "Vault",
+                        "Messaging",
+                        "Egress")
                 .whereLayer("Project")
                 .mayOnlyAccessLayers(
-                        "Kernel", "Base", "Model", "Agents", "Vault", "Messaging", "Task")
+                        "Kernel",
+                        "Cli",
+                        "Signing",
+                        "Base",
+                        "Model",
+                        "Agents",
+                        "Vault",
+                        "Messaging",
+                        "Task")
                 .whereLayer("Gate")
-                .mayOnlyAccessLayers("Kernel", "Base", "Model", "Messaging")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base", "Model", "Messaging")
                 .whereLayer("Organization")
-                .mayOnlyAccessLayers("Kernel", "Base", "Model", "Messaging")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base", "Model", "Messaging")
                 .because("an area uses only the areas its module declares in its pom.xml");
     }
 

@@ -9,7 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.app.base.AllowedSigner;
+import org.fuin.porelo.app.signing.AllowedSigner;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.wire.Json;

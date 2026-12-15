@@ -1,8 +1,8 @@
 package org.fuin.porelo.app.model;
 
-import org.fuin.porelo.app.base.PinnedHostSsh;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
+import org.fuin.porelo.app.signing.PinnedHostSsh;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.jspecify.annotations.Nullable;

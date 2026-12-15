@@ -1028,7 +1028,7 @@ class InterfaceDescriptionTest {
                         client.call("org.varlink.service.GetInfo", Map.of());
                 assertThat(info.get("version"))
                         .as("the build version, not a literal somebody has to remember to bump")
-                        .isEqualTo(org.fuin.porelo.app.base.PoreloVersion.version())
+                        .isEqualTo(org.fuin.porelo.app.cli.PoreloVersion.version())
                         .isNotEqualTo("unknown");
                 assertThat(new java.util.ArrayList<Object>((List<?>) info.get("interfaces")))
                         .contains(PoreloDaemon.INTERFACE);

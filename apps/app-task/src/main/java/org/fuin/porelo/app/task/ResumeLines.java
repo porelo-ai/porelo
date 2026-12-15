@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
-import org.fuin.porelo.app.base.Suggests;
+import org.fuin.porelo.app.cli.Suggests;
 
 /**
  * The words that say what resuming a task did: one place for them, so a command and a start that

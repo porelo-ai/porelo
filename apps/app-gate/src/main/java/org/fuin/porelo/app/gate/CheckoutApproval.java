@@ -7,7 +7,7 @@ import java.util.List;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.TerminalText;
+import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RepositoryAddress;

@@ -412,7 +412,7 @@ final class EgressMethods {
                                     "ok",
                                     Boolean.FALSE,
                                     "reason",
-                                    org.fuin.porelo.app.base.TerminalText.line(reason.strip())));
+                                    org.fuin.porelo.app.cli.TerminalText.line(reason.strip())));
         }
     }
 }

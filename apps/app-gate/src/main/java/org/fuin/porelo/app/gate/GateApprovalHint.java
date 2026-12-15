@@ -3,7 +3,7 @@ package org.fuin.porelo.app.gate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
-import org.fuin.porelo.app.base.TerminalText;
+import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.gate.GitGate;
 import org.jspecify.annotations.Nullable;
 

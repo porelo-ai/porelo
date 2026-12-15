@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.Revocations;
+import org.fuin.porelo.app.signing.Revocations;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.organization.IdentitySource;

@@ -12,7 +12,7 @@ import java.util.Arrays;
 import java.util.Map;
 import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;

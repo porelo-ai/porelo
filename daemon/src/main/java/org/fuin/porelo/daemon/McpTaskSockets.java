@@ -311,7 +311,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         boolean opened = false;
         try {
             try {
-                server.reporting(org.fuin.porelo.app.base.PoreloVersion.version());
+                server.reporting(org.fuin.porelo.app.cli.PoreloVersion.version());
                 PoreloDaemon.register(
                         server, context, inventory, control, signIns, sweep, reviews, null);
                 // Registered on a task's own socket alone, for its task alone, and answered only

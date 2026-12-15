@@ -3,7 +3,7 @@ package org.fuin.porelo.app.task;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.Map;
-import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.WorkOrigin;

@@ -4,7 +4,7 @@ import java.io.PrintWriter;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskRepositories;
 import org.fuin.porelo.app.base.TaskRunner;
-import org.fuin.porelo.app.base.TerminalText;
+import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.OrganizationProjects;

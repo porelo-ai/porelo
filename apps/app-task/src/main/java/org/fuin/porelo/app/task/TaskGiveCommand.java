@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.Suggests;
+import org.fuin.porelo.app.cli.Suggests;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.Shown;

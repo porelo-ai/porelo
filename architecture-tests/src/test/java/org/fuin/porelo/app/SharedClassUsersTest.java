@@ -50,6 +50,8 @@ class SharedClassUsersTest {
     private static final List<Module> SHARED =
             List.of(
                     Module.app("app-kernel", "kernel"),
+                    Module.app("app-cli", "cli"),
+                    Module.app("app-signing", "signing"),
                     Module.app("app-base", "base"),
                     Module.app("app-model", "model"));
 
@@ -67,7 +69,7 @@ class SharedClassUsersTest {
                     Module.app("app-test-support", "testsupport"));
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 73;
+    private static final int FROZEN_BOUND = 72;
 
     /** The classes fewer than two areas use today, by module: they only go. */
     private static final Set<String> FROZEN =
@@ -82,21 +84,19 @@ class SharedClassUsersTest {
                                     "MessagingPaths",
                                     "ProjectPaths",
                                     "VaultPaths"),
+                            frozen("app-cli", "PoreloVersion"),
+                            frozen("app-signing", "AllowedSigner", "HostKey"),
                             frozen(
                                     "app-base",
                                     "FilterContracts",
-                                    "AllowedSigner",
                                     "ClaimFile",
-                                    "HostKey",
                                     "HostVaultAccess",
                                     "HostVaultConnection",
                                     "HostVaultOwner",
                                     "Mailboxes",
                                     "MessageFile",
-                                    "PoreloVersion",
                                     "RefusedContext",
                                     "ReservationQueries",
-                                    "SigningShim",
                                     "StartSpec",
                                     "StateScan",
                                     "TransportContracts",

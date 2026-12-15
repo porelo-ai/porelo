@@ -7,7 +7,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.TaskReports;
 import org.fuin.porelo.app.base.TaskResult;
-import org.fuin.porelo.app.base.TerminalText;
+import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.wire.Json;
 import picocli.CommandLine.Command;

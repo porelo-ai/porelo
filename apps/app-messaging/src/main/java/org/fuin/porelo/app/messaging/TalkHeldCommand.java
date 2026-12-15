@@ -9,7 +9,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.TerminalText;
+import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.TaskTarget;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;

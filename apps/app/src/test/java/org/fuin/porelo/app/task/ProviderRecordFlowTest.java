@@ -14,7 +14,7 @@ import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
-import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.core.config.XdgPaths;

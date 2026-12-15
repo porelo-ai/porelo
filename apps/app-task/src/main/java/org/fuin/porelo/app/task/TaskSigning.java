@@ -2,7 +2,7 @@ package org.fuin.porelo.app.task;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.fuin.porelo.app.base.SigningShim;
+import org.fuin.porelo.app.signing.SigningShim;
 import org.jspecify.annotations.Nullable;
 
 /**

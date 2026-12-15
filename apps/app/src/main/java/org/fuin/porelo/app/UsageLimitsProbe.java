@@ -70,6 +70,6 @@ public final class UsageLimitsProbe {
     }
 
     private static String name(final InstalledAgent agent) {
-        return org.fuin.porelo.app.base.TerminalText.line(agent.name());
+        return org.fuin.porelo.app.cli.TerminalText.line(agent.name());
     }
 }
