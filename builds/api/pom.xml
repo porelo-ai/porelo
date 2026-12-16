@@ -27,12 +27,22 @@
 
         <!-- compile -->
 
-        <!-- Json, and the varlink client and server. Both halves of the build protocol live
-             here, so Porelo and every reader agree on the wire by construction. -->
+        <!-- Json, the varlink client and server, and the describe types. Both halves of the build
+             protocol live here, so Porelo and every reader agree on the wire by construction. -->
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-varlink</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-adapter</artifactId>
         </dependency>
 
         <!-- The hardened SARIF reader: SARIF's model, bound by one Jackson set, held to the bundled profile schemas. -->

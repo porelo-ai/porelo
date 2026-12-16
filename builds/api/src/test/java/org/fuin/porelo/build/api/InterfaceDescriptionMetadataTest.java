@@ -23,13 +23,13 @@ class InterfaceDescriptionMetadataTest {
     private static final String METADATA =
             "/META-INF/native-image/org.fuin.porelo/porelo-build-api/reachability-metadata.json";
 
-    private static final String WIRE_METADATA =
-            "/META-INF/native-image/org.fuin.porelo/porelo-wire/reachability-metadata.json";
+    private static final String ADAPTER_METADATA =
+            "/META-INF/native-image/org.fuin.porelo/porelo-wire-adapter/reachability-metadata.json";
 
     @Test
-    void theDescribeDescriptionIsDeclaredToTheNativeImageByTheWireJar() throws IOException {
-        assertThat(globs(WIRE_METADATA))
-                .as("the resource globs of %s", WIRE_METADATA)
+    void theDescribeDescriptionIsDeclaredToTheNativeImageByTheAdapterJar() throws IOException {
+        assertThat(globs(ADAPTER_METADATA))
+                .as("the resource globs of %s", ADAPTER_METADATA)
                 .contains("org/fuin/porelo/wire/adapter/" + AdapterProtocol.INTERFACE + ".varlink");
     }
 

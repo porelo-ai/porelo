@@ -14,10 +14,12 @@ import org.w3c.dom.Element;
 import org.xml.sax.InputSource;
 
 /**
- * Keeps the statically linked hooks on porelo-wire alone of Porelo's artifacts, and porelo-wire on
- * no dependency outside tests, profiles included; a group named through a property counts as
- * Porelo's, since the project's own group is the usual one. Harm: the hooks take a module that may
- * use the Foreign Function API, or porelo-wire takes a dependency every agent then resolves.
+ * Keeps the statically linked hooks on porelo-wire alone of Porelo's artifacts, porelo-wire and
+ * porelo-tasks-contract on no dependency outside tests, profiles included, porelo-wire-varlink and
+ * porelo-wire-adapter on the wire modules below them alone, and the stub agent on what an agent may
+ * build against; a group named through a property counts as Porelo's, since the project's own group
+ * is the usual one. Harm: the hooks take a module that may use the Foreign Function API, or
+ * porelo-wire takes a dependency every agent then resolves.
  */
 class HooksAndWirePomsTest {
 
@@ -29,6 +31,52 @@ class HooksAndWirePomsTest {
     @Test
     void wireNamesNoDependencyOutsideTests() throws Exception {
         assertWire(project("wire/pom.xml"));
+    }
+
+    @Test
+    void theTasksContractNamesNoDependencyOutsideTests() throws Exception {
+        assertExactly(project("tasks-contract/pom.xml"));
+    }
+
+    @Test
+    void wireVarlinkNamesPoreloWireAloneOutsideTests() throws Exception {
+        assertExactly(project("wire-varlink/pom.xml"), "org.fuin.porelo:porelo-wire");
+    }
+
+    @Test
+    void wireAdapterNamesWireAndWireVarlinkAloneOutsideTests() throws Exception {
+        assertExactly(
+                project("wire-adapter/pom.xml"),
+                "org.fuin.porelo:porelo-wire",
+                "org.fuin.porelo:porelo-wire-varlink");
+    }
+
+    @Test
+    void theStubAgentNamesOnlyWhatAnAgentMayBuildAgainst() throws Exception {
+        assertThat(outsideTests(project("agents/stub/pom.xml")))
+                .as("the agent rule of AGENTS.md")
+                .isSubsetOf(
+                        "org.fuin.porelo:porelo-agent-api",
+                        "org.fuin.porelo:porelo-wire",
+                        "org.fuin.porelo:porelo-wire-adapter",
+                        "org.fuin.porelo:porelo-agent-support",
+                        "org.fuin.porelo:porelo-agent-wire");
+    }
+
+    @Test
+    void anotherModuleOrAThirdPartyLibraryInAWireModulesPomFails() throws Exception {
+        final Element planted =
+                parse(
+                        "<project><dependencies>"
+                                + dependency("org.fuin.porelo", "porelo-wire", "")
+                                + dependency("org.fuin.porelo", "porelo-task-records", "")
+                                + "</dependencies><profiles><profile><dependencies>"
+                                + dependency("org.yaml", "snakeyaml", "")
+                                + "</dependencies></profile></profiles></project>");
+        assertThatThrownBy(() -> assertExactly(planted, "org.fuin.porelo:porelo-wire"))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("porelo-task-records")
+                .hasMessageContaining("org.yaml:snakeyaml");
     }
 
     @Test
@@ -98,6 +146,15 @@ class HooksAndWirePomsTest {
                                 .toList())
                 .as("Porelo artifacts the hooks name outside tests")
                 .containsExactly("org.fuin.porelo:porelo-wire");
+    }
+
+    /**
+     * A wire module names exactly these outside tests, third-party libraries and profiles included.
+     */
+    private static void assertExactly(final Element project, final String... expected) {
+        assertThat(outsideTests(project))
+                .as("dependencies %s names outside tests", text(project, "artifactId", "the pom"))
+                .containsExactlyInAnyOrder(expected);
     }
 
     private static void assertWire(final Element project) {

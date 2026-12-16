@@ -49,6 +49,18 @@
         </dependency>
 
         <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-varlink</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-adapter</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
             <groupId>io.cucumber</groupId>
             <artifactId>cucumber-java</artifactId>
             <version>${cucumber.version}</version>

@@ -193,6 +193,16 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-varlink</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-adapter</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-host-files</artifactId>
         </dependency>
 

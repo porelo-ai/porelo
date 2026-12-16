@@ -271,7 +271,9 @@ class ProcessStartScanTest {
                                     + "org/fuin/porelo/organization/gittree/ProjectFile.java",
                             "ssh is the kind of an address"),
                     Map.entry(
-                            "wire" + MAIN + "org/fuin/porelo/wire/adapter/AdapterDescription.java",
+                            "wire-adapter"
+                                    + MAIN
+                                    + "org/fuin/porelo/wire/adapter/AdapterDescription.java",
                             "git is a key of the adapter's description"),
                     Map.entry(
                             "runtime" + MAIN + "org/fuin/porelo/runtime/Containerfile.java",

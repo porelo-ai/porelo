@@ -7,5 +7,5 @@ lists, who owns an organisation, whose a token is, how far it reaches) and `Adap
 contracts of [build-api](../../builds/api/README.md) and the review contract's `Account`, described in
 [build readers](../../doc/build-readers.md); the adapters that serve them live in
 [porelo-adapters](https://github.com/porelo-ai/porelo-adapters). A started adapter lives for one question and is
-ended after it; the token is lent in the call and is in no argument, message or log line. It needs `api`, `build-api` and
-`wire`, and names no adapter.
+ended after it; the token is lent in the call and is in no argument, message or log line. It needs `api`, `build-api`,
+`wire` and `wire-adapter`, and names no adapter.

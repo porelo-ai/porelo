@@ -13,9 +13,9 @@
 
     <artifactId>porelo-wire</artifactId>
     <name>Porelo Wire</name>
-    <description>Porelo - Cross-boundary records, varlink and socket labeling (WIRE)</description>
+    <description>Porelo - The records the hooks share with porelo and the agents: JSON, limits, sidecar, directories (WIRE)</description>
 
-    <!-- Apache-2.0, unlike the parent's license this replaces: the plugin contract, under the same license, builds on it. -->
+    <!-- Apache-2.0, unlike the parent's license this replaces: the published contracts, under the same license, build on it. -->
 
     <licenses>
         <license>
@@ -26,31 +26,10 @@
     </licenses>
 
     <properties>
-        <!-- Deployed to Central. Not interesting on its own - it is deployed because
-             porelo-agent-api's pom names it, so resolving the agent API needs it too. -->
+        <!-- Deployed to Central: porelo-wire-varlink, porelo-wire-adapter and the published APIs name it. -->
         <maven.deploy.skip>false</maven.deploy.skip>
         <skipPublishing>false</skipPublishing>
     </properties>
-
-    <dependencies>
-
-        <!-- test -->
-
-        <!-- Holds the published machine list cases to the published schema; the module itself stays free of dependencies. -->
-
-        <dependency>
-            <groupId>com.networknt</groupId>
-            <artifactId>json-schema-validator</artifactId>
-            <scope>test</scope>
-        </dependency>
-
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-nop</artifactId>
-            <scope>test</scope>
-        </dependency>
-
-    </dependencies>
 
     <build>
 

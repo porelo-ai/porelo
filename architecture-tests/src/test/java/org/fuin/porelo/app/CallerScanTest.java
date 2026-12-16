@@ -45,7 +45,7 @@ class CallerScanTest {
                             + "|\\bSocketPeer\\s*\\.\\s*read\\s*\\(|\\bsameUser\\s*\\(");
 
     /** The one package whose every class may read a peer: the server that tells callers apart. */
-    private static final String VARLINK = "wire" + MAIN + "org/fuin/porelo/wire/varlink/";
+    private static final String VARLINK = "wire-varlink" + MAIN + "org/fuin/porelo/wire/varlink/";
 
     /** Every peer reader outside that package, each with what it does. */
     private static final Map<String, String> PEER_READERS =
@@ -153,7 +153,7 @@ class CallerScanTest {
                         + " Allowed.OWNER, (p, r) -> r.last(java.util.Map.of())); } }\n");
         plant(
                 root,
-                "wire/src/test/java/org/fuin/porelo/wire/varlink/PlantedTest.java",
+                "wire-varlink/src/test/java/org/fuin/porelo/wire/varlink/PlantedTest.java",
                 "class PlantedTest { void serve(VarlinkServer server) {"
                         + " server.method(\"Read\", Allowed.OWNER, (parameters, replies) -> {}); }"
                         + " }\n");
@@ -167,7 +167,7 @@ class CallerScanTest {
                 .containsExactly(
                         "builds/api" + MAIN + "org/fuin/porelo/build/api/PlantedServer.java",
                         DAEMON + "PlantedMethods.java",
-                        "wire/src/test/java/org/fuin/porelo/wire/varlink/PlantedTest.java");
+                        "wire-varlink/src/test/java/org/fuin/porelo/wire/varlink/PlantedTest.java");
     }
 
     @Test

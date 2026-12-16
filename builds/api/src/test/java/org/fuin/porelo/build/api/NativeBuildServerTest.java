@@ -26,7 +26,7 @@ class NativeBuildServerTest {
             Thread.ofPlatform().daemon().start(server::serve);
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                 assertThat(description(client, AdapterProtocol.INTERFACE))
-                        .as("the describe contract served as the wire jar carries it")
+                        .as("the describe contract served as the wire-adapter jar carries it")
                         .asString()
                         .contains("interface " + AdapterProtocol.INTERFACE);
                 assertThat(description(client, BuildProtocol.INTERFACE))

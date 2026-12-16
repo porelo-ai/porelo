@@ -38,12 +38,20 @@
 
         <!-- compile -->
 
-        <!-- Json, and the varlink client and server. Both halves of the plugin protocol live
-             here, so Porelo and every plugin agree on the wire by construction. -->
+        <!-- Json, the varlink client and server, and the describe types. Both halves of the plugin
+             protocol live here, so Porelo and every plugin agree on the wire by construction. -->
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-varlink</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-adapter</artifactId>
         </dependency>
 
     </dependencies>

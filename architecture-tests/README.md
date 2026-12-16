@@ -17,8 +17,9 @@ acceptance kit; the `tools` profile adds the acceptance legs and package checks.
   classes prove undeclared library edges and unmapped packages fail by name.
 - **`SharedPackageInfoTest`** - every `package-info` of a package several modules share declares the same
   annotations, since the class path serves whichever copy comes first
-- **`HooksAndWirePomsTest`** - the hooks name porelo-wire alone of Porelo's artifacts and porelo-wire no dependency
-  outside tests, profiles included.
+- **`HooksAndWirePomsTest`** - the hooks name porelo-wire alone of Porelo's artifacts, porelo-wire and
+  porelo-tasks-contract no dependency outside tests, porelo-wire-varlink and porelo-wire-adapter only the wire modules
+  below them, profiles included, and the stub agent only what an agent may build against.
 - **`AgentIsolationTest`** - no module outside `agents/` depends on or names an agent, a provider or the stub
   ecosystem.
 - **`ForgeLayeringTest`** - no class depends on a forge client or calls over `java.net.http` but the named non-forge

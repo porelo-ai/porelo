@@ -21,7 +21,9 @@ This page is for writing a reader for a forge Porelo does not read yet.
 
 ## What it is built on
 
-Build against `porelo-build-api` on Central and `porelo-wire` beside it, with nothing else of Porelo's. A reader
+Build against `porelo-build-api` on Central and, beside it, `porelo-wire` (`Json`), `porelo-wire-adapter` (the
+describe types) and `porelo-wire-varlink` (the varlink transport, which the other two bring along), with nothing else
+of Porelo's. A reader
 implements `BuildReader`, and its main method is one line:
 
 ```java
@@ -43,7 +45,7 @@ public static void main(String[] arguments) {
   port of the one host it names, `<port>` right after the host, chosen before a form for any host and standing
   alike with one for a single port of that host, so two such adapters are refused by name; such a form covers no
   ssh address, and one with both covers nothing). The types are `AdapterDescription` and
-  `ServiceContract` in `porelo-wire`; `ForgeContracts` names the review and build contracts.
+  `ServiceContract` in `porelo-wire-adapter`; `ForgeContracts` names the review and build contracts.
 - `BuildMain` answers `describe` with that describe as JSON, and `serve <socket>` with the varlink interface
   `org.fuin.porelo.Adapter1` (its `Describe`) beside each service it names: `org.fuin.porelo.Build3` and, for an
   adapter that also implements `ReviewReader`, `org.fuin.porelo.Review2`. A describe Porelo would refuse is refused

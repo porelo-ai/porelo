@@ -33,6 +33,11 @@
             <artifactId>porelo-wire</artifactId>
         </dependency>
 
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-adapter</artifactId>
+        </dependency>
+
         <!-- test: the describe contract an adapter's own test runs against its executable. -->
 
         <dependency>

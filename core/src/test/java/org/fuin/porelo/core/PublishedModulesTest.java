@@ -34,6 +34,8 @@ class PublishedModulesTest {
                 .as("a snapshot: what the agent, adapter and ecosystem repositories resolve")
                 .containsExactlyInAnyOrder(
                         "porelo-wire",
+                        "porelo-wire-varlink",
+                        "porelo-wire-adapter",
                         "porelo-tasks-contract",
                         "porelo-agent-api",
                         "porelo-agent-support",
@@ -45,6 +47,8 @@ class PublishedModulesTest {
                 .as("a release: those and the native-image checks")
                 .containsExactlyInAnyOrder(
                         "porelo-wire",
+                        "porelo-wire-varlink",
+                        "porelo-wire-adapter",
                         "porelo-tasks-contract",
                         "porelo-agent-api",
                         "porelo-agent-support",

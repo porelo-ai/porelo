@@ -42,7 +42,7 @@
 
     <properties>
 
-        <!-- Publishing is opt-in: Central holds ten artifacts: porelo-agent-api, porelo-agent-support, porelo-wire, porelo-tasks-contract, porelo-acceptance-kit, porelo-bom, porelo-build-api, porelo-ecosystem-api, porelo-ffm-check and porelo-cpu-check; all other modules stay internal. Shared Java and tool versions come from porelo-parent. -->
+        <!-- Publishing is opt-in: Central holds twelve artifacts: porelo-agent-api, porelo-agent-support, porelo-wire, porelo-wire-varlink, porelo-wire-adapter, porelo-tasks-contract, porelo-acceptance-kit, porelo-bom, porelo-build-api, porelo-ecosystem-api, porelo-ffm-check and porelo-cpu-check; all other modules stay internal. Shared Java and tool versions come from porelo-parent. -->
 
         <!-- Porelo's own release line. Every internal module except an agent is on it.
              A literal, deliberately: writing ${project.version} here would reintroduce
@@ -134,6 +134,8 @@
     <modules>
         <module>bom</module>
         <module>wire</module>
+        <module>wire-varlink</module>
+        <module>wire-adapter</module>
         <module>task-records</module>
         <module>host-files</module>
         <module>tasks-contract</module>
@@ -282,6 +284,18 @@
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-wire</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-wire-varlink</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-wire-adapter</artifactId>
                 <version>${porelo.version}</version>
             </dependency>
 

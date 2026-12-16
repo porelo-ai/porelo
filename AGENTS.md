@@ -5,11 +5,12 @@
 - **Nothing outside `agents/` names an agent** - no class, string or comment that turns into a `switch`; Porelo finds
   agents at runtime, and `AgentIsolationTest` fails the build otherwise. A difference between agents is a new field
   in the agent definition, never a branch in Porelo.
-- **An agent builds only against `porelo-agent-api` and `porelo-wire`**, with `porelo-acceptance-kit` in test scope and
-  `porelo-bom` imported, and may use `porelo-agent-support` and `porelo-agent-wire` beside them.
+- **An agent builds only against `porelo-agent-api`, `porelo-wire` and `porelo-wire-adapter`**, which bring
+  `porelo-wire-varlink` along, with `porelo-acceptance-kit` in test scope and `porelo-bom` imported, and may use
+  `porelo-agent-support` and `porelo-agent-wire` beside them.
   `porelo-agent-wire` is published by [porelo-adapters](https://github.com/porelo-ai/porelo-adapters); this repository
-  publishes ten artifacts to Central, including `porelo-tasks-contract`, `porelo-build-api`, `porelo-ecosystem-api`,
-  `porelo-ffm-check` and `porelo-cpu-check`.
+  publishes twelve artifacts to Central, including `porelo-wire-varlink`, `porelo-tasks-contract`, `porelo-build-api`,
+  `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check`.
 - **Every shipped agent has its own repository** (`porelo-claude-code`, `porelo-pi`, `porelo-omp`); `agents/` holds the
   contract and the **stub**, which the acceptance suite drives, so every scenario that starts a task names
   `--agent stub` and reads what it asserts about it from `porelo agents --verbose`.

@@ -140,8 +140,10 @@ project reader checks the draft before printing.
 
 ### Build and wire startup
 
-- Build against `org.fuin.porelo:porelo-ecosystem-api` and `org.fuin.porelo:porelo-wire`, importing
-  `org.fuin.porelo:porelo-bom` for their versions. Both use Apache-2.0, so an adapter may choose its own license.
+- Build against `org.fuin.porelo:porelo-ecosystem-api`, `org.fuin.porelo:porelo-wire` and
+  `org.fuin.porelo:porelo-wire-adapter`, which brings `porelo-wire-varlink` along, importing
+  `org.fuin.porelo:porelo-bom` for their versions. All of them use Apache-2.0, so an adapter may choose its own
+  license.
 - Implement `Ecosystem` and pass it to `EcosystemMain.run` from the executable's main method, which supplies
   `describe` and `serve <socket>`. Build the executable with GraalVM Native Image.
 - Porelo starts an adapter as `--limits <line> serve <socket>`, passing its [time factors](limits.md).

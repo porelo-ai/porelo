@@ -557,6 +557,14 @@ final class KeywordExceptions {
                             "the licence's own text: 'issue' in its legal sense",
                             "issue"),
                     sense(
+                            "wire-varlink/LICENSE",
+                            "the licence's own text: 'issue' in its legal sense",
+                            "issue"),
+                    sense(
+                            "wire-adapter/LICENSE",
+                            "the licence's own text: 'issue' in its legal sense",
+                            "issue"),
+                    sense(
                             "tasks-contract/LICENSE",
                             "the licence's own text: 'issue' in its legal sense",
                             "issue"),

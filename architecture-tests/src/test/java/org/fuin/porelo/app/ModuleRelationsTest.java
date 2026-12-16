@@ -58,7 +58,7 @@ class ModuleRelationsTest {
     private static final Module CORE_MODULE = module("core", "porelo-core", "porelo-wire");
 
     private static final Module CORE_PROCESS_MODULE =
-            module("core-process", "porelo-core-process", "porelo-wire");
+            module("core-process", "porelo-core-process", "porelo-wire", "porelo-wire-varlink");
 
     private static final String TEST_SUPPORT = PREFIX + ".app.testsupport..";
 
@@ -122,6 +122,20 @@ class ModuleRelationsTest {
     private static final String TASKS_CONTRACT = WIRE + ".varlink#tasks-contract";
 
     /**
+     * porelo-wire-varlink's socket files and porelo-wire-adapter's root classes, in wire's own
+     * package.
+     */
+    private static final String WIRE_VARLINK_ROOT = WIRE + "#wire-varlink";
+
+    private static final String WIRE_ADAPTER_ROOT = WIRE + "#wire-adapter";
+
+    private static final Module WIRE_VARLINK_MODULE =
+            module("wire-varlink", "porelo-wire-varlink", "porelo-wire");
+
+    private static final Module WIRE_ADAPTER_MODULE =
+            module("wire-adapter", "porelo-wire-adapter", "porelo-wire", "porelo-wire-varlink");
+
+    /**
      * The top-level classes of a shared package, by the key of the module that holds them; nested
      * classes follow.
      */
@@ -138,7 +152,11 @@ class ModuleRelationsTest {
                     HOST_FILES,
                     Set.of("AppArmorProfile", "RootOwnedFile", "RootOwnedAuthority"),
                     TASKS_CONTRACT,
-                    Set.of("TasksContract"));
+                    Set.of("TasksContract"),
+                    WIRE_VARLINK_ROOT,
+                    Set.of("SocketContext", "LiveSocket"),
+                    WIRE_ADAPTER_ROOT,
+                    Set.of("AdapterWords", "ChosenEnvironment", "BuildFields"));
 
     private static final Map<String, Module> MODULES =
             Map.ofEntries(
@@ -148,20 +166,28 @@ class ModuleRelationsTest {
                                     "acceptance/kit",
                                     "porelo-acceptance-kit",
                                     "porelo-machines",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.legs..",
                             module("acceptance/legs", "porelo-acceptance-legs", "porelo-machines")),
                     Map.entry(
                             "org.fuin.porelo.agent.api..",
-                            module("agents/api", "porelo-agent-api", "porelo-wire")),
+                            module(
+                                    "agents/api",
+                                    "porelo-agent-api",
+                                    "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.agent.impl.stub..",
                             module(
                                     "agents/stub",
                                     "porelo-agent-stub",
                                     "porelo-agent-api",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.agent.support..",
                             module(
@@ -194,6 +220,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -216,6 +244,8 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -234,6 +264,8 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -262,6 +294,7 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
                                     "porelo-task-records",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -286,6 +319,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-tasks-contract",
                                     "porelo-task-records",
                                     "porelo-host-files",
@@ -305,6 +340,8 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-vault",
                                     "porelo-shield",
                                     "porelo-agent-api")),
@@ -315,6 +352,7 @@ class ModuleRelationsTest {
                                     "porelo-app-mailbox",
                                     "porelo-app-kernel",
                                     "porelo-wire",
+                                    "porelo-wire-adapter",
                                     "porelo-agent-api")),
                     Map.entry(
                             "org.fuin.porelo.app.messaging..",
@@ -331,6 +369,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-task-records",
                                     "porelo-host-files",
                                     "porelo-runtime",
@@ -360,6 +400,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-task-records",
                                     "porelo-host-files",
                                     "porelo-runtime",
@@ -390,6 +432,8 @@ class ModuleRelationsTest {
                                     "porelo-core-process",
                                     "porelo-vault",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-tasks-contract")),
                     Map.entry(
                             "org.fuin.porelo.app.project..",
@@ -449,6 +493,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-tasks-contract",
                                     "porelo-task-records",
                                     "porelo-host-files",
@@ -475,6 +521,7 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
                                     "porelo-task-records",
                                     "porelo-runtime",
                                     "porelo-vault",
@@ -496,6 +543,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -514,17 +563,27 @@ class ModuleRelationsTest {
                             module("build/ffm-check", "porelo-ffm-check", "porelo-wire")),
                     Map.entry(
                             "org.fuin.porelo.build.api..",
-                            module("builds/api", "porelo-build-api", "porelo-wire")),
+                            module(
+                                    "builds/api",
+                                    "porelo-build-api",
+                                    "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.build.stub..",
                             module(
                                     "builds/stub",
                                     "porelo-build-stub",
                                     "porelo-build-api",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.clearance..",
-                            module("clearance", "porelo-clearance", "porelo-wire")),
+                            module(
+                                    "clearance",
+                                    "porelo-clearance",
+                                    "porelo-wire",
+                                    "porelo-wire-varlink")),
                     Map.entry("org.fuin.porelo.core", CORE_MODULE),
                     Map.entry("org.fuin.porelo.core.project", CORE_MODULE),
                     Map.entry("org.fuin.porelo.core.credential..", CORE_MODULE),
@@ -569,6 +628,8 @@ class ModuleRelationsTest {
                                     "porelo-supervisor",
                                     "porelo-vault",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
                                     "porelo-tasks-contract",
                                     "porelo-task-records")),
                     Map.entry(
@@ -580,14 +641,20 @@ class ModuleRelationsTest {
                                     "porelo-agent-api")),
                     Map.entry(
                             "org.fuin.porelo.ecosystem.api..",
-                            module("ecosystems/api", "porelo-ecosystem-api", "porelo-wire")),
+                            module(
+                                    "ecosystems/api",
+                                    "porelo-ecosystem-api",
+                                    "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.ecosystem.stub..",
                             module(
                                     "ecosystems/stub",
                                     "porelo-ecosystem-stub",
                                     "porelo-ecosystem-api",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.gate..",
                             module(
@@ -610,6 +677,7 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-adapter",
                                     "porelo-host-files")),
                     Map.entry(
                             "org.fuin.porelo.organization.access..",
@@ -635,7 +703,8 @@ class ModuleRelationsTest {
                                     "porelo-organization-forge",
                                     "porelo-organization-api",
                                     "porelo-build-api",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.organization.gittree..",
                             module(
@@ -673,6 +742,7 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-wire-varlink",
                                     "porelo-vault",
                                     "porelo-gate",
                                     "porelo-clearance",
@@ -683,11 +753,21 @@ class ModuleRelationsTest {
                                     "testing",
                                     "porelo-testing",
                                     "porelo-core-process",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.vault..",
-                            module("vault", "porelo-vault", "porelo-core-process", "porelo-wire")),
-                    Map.entry("org.fuin.porelo.wire..", module("wire", "porelo-wire")),
+                            module(
+                                    "vault",
+                                    "porelo-vault",
+                                    "porelo-core-process",
+                                    "porelo-wire",
+                                    "porelo-wire-varlink")),
+                    Map.entry(WIRE, module("wire", "porelo-wire")),
+                    Map.entry(WIRE + ".varlink..", WIRE_VARLINK_MODULE),
+                    Map.entry(WIRE_VARLINK_ROOT, WIRE_VARLINK_MODULE),
+                    Map.entry(WIRE + ".adapter..", WIRE_ADAPTER_MODULE),
+                    Map.entry(WIRE_ADAPTER_ROOT, WIRE_ADAPTER_MODULE),
                     Map.entry(
                             TASK_RECORDS,
                             module("task-records", "porelo-task-records", "porelo-wire")),
@@ -1354,7 +1434,7 @@ class ModuleRelationsTest {
     void aClassFromAJarOrAClassesFolderOfTheModuleLiesInIt() {
         final Path target = RepositoryFiles.root().resolve("wire").resolve("target");
         final String jar = target.resolve("porelo-wire.jar").toFile().toURI().toString();
-        final Module wire = MODULES.get(WIRE + "..");
+        final Module wire = MODULES.get(WIRE);
         assertThat(liesIn(URI.create("jar:" + jar + "!/org/fuin/porelo/wire/Json.class"), wire))
                 .as("a class in wire's reactor jar, as a class loader names it")
                 .isTrue();
@@ -1377,7 +1457,7 @@ class ModuleRelationsTest {
         assertThat(liesIn(imported.get(WIRE + ".Json"), MODULES.get(TASK_RECORDS)))
                 .as("wire's Json in task-records")
                 .isFalse();
-        assertThat(liesIn(imported.get(WIRE + ".TaskProfile"), MODULES.get(WIRE + "..")))
+        assertThat(liesIn(imported.get(WIRE + ".TaskProfile"), MODULES.get(WIRE)))
                 .as("TaskProfile in wire")
                 .isFalse();
         assertThat(liesIn(imported.get(WIRE + ".TaskProfile"), MODULES.get(TASK_RECORDS)))
@@ -1387,17 +1467,32 @@ class ModuleRelationsTest {
         assertThat(liesIn(contract, MODULES.get(TASKS_CONTRACT)))
                 .as("TasksContract in tasks-contract")
                 .isTrue();
-        assertThat(liesIn(contract, MODULES.get(WIRE + "..")))
-                .as("TasksContract in wire")
+        assertThat(liesIn(contract, MODULES.get(WIRE + ".varlink..")))
+                .as("TasksContract in wire-varlink")
                 .isFalse();
+        assertThat(liesIn(imported.get(WIRE + ".SocketContext"), MODULES.get(WIRE_VARLINK_ROOT)))
+                .as("SocketContext in wire-varlink")
+                .isTrue();
+        assertThat(liesIn(imported.get(WIRE + ".SocketContext"), MODULES.get(WIRE)))
+                .as("SocketContext in wire")
+                .isFalse();
+        assertThat(liesIn(imported.get(WIRE + ".BuildFields"), MODULES.get(WIRE_ADAPTER_ROOT)))
+                .as("BuildFields in wire-adapter")
+                .isTrue();
+        assertThat(
+                        liesIn(
+                                imported.get(WIRE + ".varlink.VarlinkServer"),
+                                MODULES.get(WIRE + ".varlink..")))
+                .as("VarlinkServer in wire-varlink")
+                .isTrue();
     }
 
     @Test
-    void theDaemonNeedsTheContractsModuleNotWiresForTheContract() {
-        final String key = PREFIX + ".daemon..";
+    void aModuleThatNamesWireAloneMayNotUseTheSocketFiles() {
+        final String key = PREFIX + ".supervisor..";
         final Module module = MODULES.get(key);
         final Set<Artifact> reduced = new HashSet<>(module.dependencies());
-        assertThat(reduced.remove(jar("porelo-tasks-contract"))).isTrue();
+        assertThat(reduced.remove(jar("porelo-wire-varlink"))).isTrue();
         assertThat(reduced).contains(jar("porelo-wire"));
         assertThatThrownBy(
                         () ->
@@ -1409,8 +1504,84 @@ class ModuleRelationsTest {
                                                         Set.copyOf(reduced)),
                                                 ownedBy(key))
                                         .check(mainClasses()))
+                .as("the supervisor uses SocketContext, which porelo-wire no longer holds")
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(WIRE + ".SocketContext");
+    }
+
+    @Test
+    void aModuleThatNamesWireAloneMayNotUseTheAdaptersRootClasses() {
+        final String key = PREFIX + ".app.model..";
+        final Module module = MODULES.get(key);
+        final Set<Artifact> reduced = new HashSet<>(module.dependencies());
+        assertThat(reduced.remove(jar("porelo-wire-adapter"))).isTrue();
+        assertThat(reduced).contains(jar("porelo-wire"));
+        assertThatThrownBy(
+                        () ->
+                                dependencies(
+                                                key,
+                                                new Module(
+                                                        module.path(),
+                                                        module.artifact(),
+                                                        Set.copyOf(reduced)),
+                                                ownedBy(key))
+                                        .check(mainClasses()))
+                .as("app-model uses BuildFields, which porelo-wire no longer holds")
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(WIRE + ".BuildFields");
+    }
+
+    @Test
+    void theExactWireKeyRefusesTheMovedPackages() {
+        final JavaClasses imported = mainClasses();
+        final DescribedPredicate<JavaClass> wireAlone = allowedTargets(Set.of(WIRE));
+        assertThat(wireAlone.test(imported.get(WIRE + ".Json")))
+                .as("Json with wire alone")
+                .isTrue();
+        assertThat(wireAlone.test(imported.get(WIRE + ".varlink.VarlinkServer")))
+                .as("VarlinkServer with wire alone")
+                .isFalse();
+        assertThat(wireAlone.test(imported.get(WIRE + ".adapter.AdapterDescription")))
+                .as("AdapterDescription with wire alone")
+                .isFalse();
+        assertThat(
+                        allowedTargets(Set.of(WIRE, WIRE + ".varlink.."))
+                                .test(imported.get(WIRE + ".varlink.VarlinkServer")))
+                .as("VarlinkServer with wire-varlink")
+                .isTrue();
+    }
+
+    @Test
+    void theWireModulesNameOnlyEachOther() {
+        assertThat(MODULES.get(WIRE).dependencies()).as("porelo-wire's").isEmpty();
+        assertThat(WIRE_VARLINK_MODULE.dependencies())
+                .as("porelo-wire-varlink's")
+                .containsExactly(jar("porelo-wire"));
+        assertThat(WIRE_ADAPTER_MODULE.dependencies())
+                .as("porelo-wire-adapter's")
+                .containsExactlyInAnyOrder(jar("porelo-wire"), jar("porelo-wire-varlink"));
+    }
+
+    @Test
+    void theDaemonNeedsTheContractsModuleNotWireVarlinkForTheContract() {
+        final String key = PREFIX + ".daemon..";
+        final Module module = MODULES.get(key);
+        final Set<Artifact> reduced = new HashSet<>(module.dependencies());
+        assertThat(reduced.remove(jar("porelo-tasks-contract"))).isTrue();
+        assertThat(reduced).contains(jar("porelo-wire"), jar("porelo-wire-varlink"));
+        assertThatThrownBy(
+                        () ->
+                                dependencies(
+                                                key,
+                                                new Module(
+                                                        module.path(),
+                                                        module.artifact(),
+                                                        Set.copyOf(reduced)),
+                                                ownedBy(key))
+                                        .check(mainClasses()))
                 .as(
-                        "PoreloDaemon.description() calls TasksContract, which porelo-wire no longer holds")
+                        "PoreloDaemon.description() calls TasksContract, which neither porelo-wire nor"
+                                + " porelo-wire-varlink holds")
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining(WIRE + ".varlink.TasksContract");
     }
@@ -1450,10 +1621,10 @@ class ModuleRelationsTest {
         final JavaClass nested = user.getField("attributes").getRawType();
         assertThat(owner(array)).as("owner of %s", array.getName()).contains(TASK_RECORDS);
         assertThat(owner(nested)).as("owner of %s", nested.getName()).contains(HOST_FILES);
-        final DescribedPredicate<JavaClass> wireAlone = allowedTargets(Set.of(WIRE + ".."));
+        final DescribedPredicate<JavaClass> wireAlone = allowedTargets(Set.of(WIRE));
         assertThat(wireAlone.test(array)).as("an array of TaskProfile with wire alone").isFalse();
         assertThat(wireAlone.test(nested)).as("RootOwnedFile.Attributes with wire alone").isFalse();
-        assertThat(allowedTargets(Set.of(WIRE + "..", HOST_FILES)).test(nested))
+        assertThat(allowedTargets(Set.of(WIRE, HOST_FILES)).test(nested))
                 .as("RootOwnedFile.Attributes with host-files")
                 .isTrue();
     }

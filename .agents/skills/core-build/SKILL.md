@@ -45,7 +45,7 @@ description: porelo (core) build and publishing rules. Use when building, packag
 - **A new native image goes into its module's `porelo.cpu.images`**, or `porelo-cpu-check` never sees it.
 - **FFM and static linking exclude each other** (`Linker.defaultLookup()` loads `libc.so.6`), so `porelo` and `porelod`
   link dynamically and the hooks, with no FFM, statically against musl; `NoForeignFunctionMemoryTest` in
-  `architecture-tests` holds `wire` and the hooks so, not their own `test`.
+  `architecture-tests` holds `wire` (with `wire-varlink` and `wire-adapter`) and the hooks so, not their own `test`.
 - **A CI job compiles with the pinned GraalVM**, through `.github/actions/pinned-jdk`, never `setup-graalvm` with
   `'25'`.
 - **`porelo-release` is a set of commands**, called through `exec-maven-plugin`; a pin beside the CLI is a
@@ -58,13 +58,13 @@ description: porelo (core) build and publishing rules. Use when building, packag
 - **porelo's Build ignores a push that changes only `**/*.md`, `mkdocs.yml`, `doc/**`, `.github/**` or
   `porelo.yml`** (`paths-ignore` in `build.yml`), even without `[skip ci]`. A change there that needs a Build is
   dispatched, or rides on the next code push.
-- **Ten artifacts reach Central: `porelo-agent-api`, `porelo-agent-support`, `porelo-wire`, `porelo-tasks-contract`, `porelo-acceptance-kit`, `porelo-bom`, `porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check`**, the `wire`, `tasks-contract` and `ecosystems/api` ones under Apache-2.0 and the others under GPL-3.0-or-later; the
+- **Twelve artifacts reach Central: `porelo-agent-api`, `porelo-agent-support`, `porelo-wire`, `porelo-wire-varlink`, `porelo-wire-adapter`, `porelo-tasks-contract`, `porelo-acceptance-kit`, `porelo-bom`, `porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check`**, the `wire`, `wire-varlink`, `wire-adapter`, `tasks-contract` and `ecosystems/api` ones under Apache-2.0 and the others under GPL-3.0-or-later; the
   packages and the agents' go to Artifactory, `porelo-dist-deb` and `porelo-dist-rpm`.
-- **Under `-Pcentral-sonatype-release` only `skipPublishing` counts**, default-deny in the root and off in those ten.
-- **A snapshot publishes eight of them, unsigned and without sources or javadoc jars**: on the `snapshots` channel
+- **Under `-Pcentral-sonatype-release` only `skipPublishing` counts**, default-deny in the root and off in those twelve.
+- **A snapshot publishes ten of them, unsigned and without sources or javadoc jars**: on the `snapshots` channel
   Publish adds `-Dgpg.skip=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -DskipInternalPublishing=true`,
   which `porelo-ffm-check` and `porelo-cpu-check` read as `skipPublishing`, since no repository resolves their snapshot
-  and Central validates no snapshot. A release on a `v*` tag publishes all ten, signed, with both jars.
+  and Central validates no snapshot. A release on a `v*` tag publishes all twelve, signed, with both jars.
 - **Artifactory is spoken to with curl, through `.github/scripts/artifactory.sh`**: no client is downloaded into a job
   holding the token. A Debian upload needs `deb.distribution`, `deb.component` and `deb.architecture` (Annotate
   permission), or it is stored and never indexed; build-info is not published.

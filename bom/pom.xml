@@ -58,6 +58,16 @@
             </dependency>
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-wire-varlink</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-wire-adapter</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-tasks-contract</artifactId>
                 <version>${porelo.version}</version>
             </dependency>

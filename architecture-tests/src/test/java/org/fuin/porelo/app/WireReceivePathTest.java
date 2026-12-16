@@ -19,7 +19,8 @@ import org.junit.jupiter.api.Test;
  */
 class WireReceivePathTest {
 
-    private static final String VARLINK = "wire/src/main/java/org/fuin/porelo/wire/varlink/";
+    private static final String VARLINK =
+            "wire-varlink/src/main/java/org/fuin/porelo/wire/varlink/";
 
     private static final String JSON = "wire/src/main/java/org/fuin/porelo/wire/Json.java";
 

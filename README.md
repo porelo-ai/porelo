@@ -165,11 +165,12 @@ The pages of this repository's chapter on [the site](https://porelo-ai.github.io
 
 What each Maven module is, in a few sentences of its own:
 
-- [bom](bom/README.md), [wire](wire/README.md), [task-records](task-records/README.md),
-  [host-files](host-files/README.md), [tasks-contract](tasks-contract/README.md), [core](core/README.md),
-  [core-file](core-file/README.md), [core-process](core-process/README.md), [testing](testing/README.md) - the
-  versions, the records that cross a boundary, a task's records, the host files read under root's control, the
-  daemon's contract, the domain records, the project file's
+- [bom](bom/README.md), [wire](wire/README.md), [wire-varlink](wire-varlink/README.md),
+  [wire-adapter](wire-adapter/README.md), [task-records](task-records/README.md), [host-files](host-files/README.md),
+  [tasks-contract](tasks-contract/README.md), [core](core/README.md), [core-file](core-file/README.md),
+  [core-process](core-process/README.md), [testing](testing/README.md) - the versions, the records that cross a
+  boundary, the varlink transport, the adapter protocol, a task's records, the host files read under root's control,
+  the daemon's contract, the domain records, the project file's
   format, starting and hardening processes, the tests' fixtures
 - [runtime](runtime/README.md), [shield](shield/README.md), [clearance](clearance/README.md),
   [vault](vault/README.md), [gate](gate/README.md), [supervisor](supervisor/README.md) - what runs around a task
@@ -188,6 +189,7 @@ What each Maven module is, in a few sentences of its own:
 
 ## License
 GNU General Public License v3.0 or later — see [LICENSE](LICENSE). [wire](wire/README.md),
+[wire-varlink](wire-varlink/README.md), [wire-adapter](wire-adapter/README.md),
 [task-records](task-records/README.md), [host-files](host-files/README.md),
 [tasks-contract](tasks-contract/README.md) and [ecosystems/api](ecosystems/api/README.md) are under Apache-2.0. Each carries its own `LICENSE`.
 
