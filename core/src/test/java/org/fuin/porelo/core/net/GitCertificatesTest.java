@@ -113,6 +113,18 @@ class GitCertificatesTest {
                 .doesNotExist();
     }
 
+    @Test
+    void theDefaultCandidatesAreInPreferenceOrder(@TempDir Path dir) {
+        assertThat(new GitCertificates(paths(dir)).systemBundles())
+                .as(
+                        "Debian's bundle, then the extracted bundle Fedora 43 and later keep alone,"
+                                + " then the legacy link older Fedora kept")
+                .containsExactly(
+                        Path.of("/etc/ssl/certs/ca-certificates.crt"),
+                        Path.of("/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"),
+                        Path.of("/etc/pki/tls/certs/ca-bundle.crt"));
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {

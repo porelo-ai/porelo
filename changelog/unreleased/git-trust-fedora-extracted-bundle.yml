@@ -1,0 +1,2 @@
+title: The certificates an account adds to git's trust work on Fedora 43 and later, whose only system CA bundle is the extracted tls-ca-bundle.pem
+type: fixed

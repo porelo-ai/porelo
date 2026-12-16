@@ -29,16 +29,23 @@ public record GitCertificates(XdgPaths paths, List<Path> systemBundles) {
     }
 
     /**
-     * Uses the Debian/Ubuntu bundle, or Fedora's when the first is absent.
+     * The system bundles looked for, in preference order: Debian's and Ubuntu's; the extracted
+     * bundle of Fedora and its family, the only one Fedora 43 and later keep; the legacy link older
+     * Fedora kept to it.
+     */
+    public static final List<Path> SYSTEM_BUNDLES =
+            List.of(
+                    Path.of("/etc/ssl/certs/ca-certificates.crt"),
+                    Path.of("/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"),
+                    Path.of("/etc/pki/tls/certs/ca-bundle.crt"));
+
+    /**
+     * Uses the first of {@link #SYSTEM_BUNDLES} that is there.
      *
      * @param paths The account's directories.
      */
     public GitCertificates(final XdgPaths paths) {
-        this(
-                paths,
-                List.of(
-                        Path.of("/etc/ssl/certs/ca-certificates.crt"),
-                        Path.of("/etc/pki/tls/certs/ca-bundle.crt")));
+        this(paths, SYSTEM_BUNDLES);
     }
 
     /**
