@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Guards what the host's own program names of Porelo: the wire, the process identities of {@code
- * core}, and the installed forge adapter client. Harm: root's program reaching into the
+ * core-process}, and the installed forge adapter client. Harm: root's program reaching into the
  * applications or their environment-derived paths, or into the organization's adapter beyond the
  * forge's administration, so that what runs as root grows with every area.
  */

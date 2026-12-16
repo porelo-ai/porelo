@@ -43,6 +43,10 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-core-process</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
         </dependency>
         <dependency>
@@ -64,6 +68,11 @@
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-agent-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-core-file</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

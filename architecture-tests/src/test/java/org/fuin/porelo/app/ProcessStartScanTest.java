@@ -283,10 +283,10 @@ class ProcessStartScanTest {
                             app("vault", "IdentityOrganization"),
                             "git is the adapter the organization's tree is read with"),
                     Map.entry(
-                            "core" + MAIN + "org/fuin/porelo/core/project/file/FileYaml.java",
+                            "core-file" + MAIN + "org/fuin/porelo/core/project/file/FileYaml.java",
                             "git is a section of the project file"),
                     Map.entry(
-                            "core"
+                            "core-file"
                                     + MAIN
                                     + "org/fuin/porelo/core/project/file/ProjectFileCheck.java",
                             "git is a section of the project file"),

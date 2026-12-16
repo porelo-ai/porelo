@@ -1,4 +1,5 @@
 # core
 
-Porelo's domain model and configuration stack: projects, their files and the rules read from them.
-Bounded helpers use a required process scope and verify their effective CPU, memory, and swap limits before reading untrusted input.
+Porelo's domain records: a project and its repositories, the credential registry and the usage records. The project
+file's format is in [core-file](../core-file/README.md); starting and hardening processes are in
+[core-process](../core-process/README.md).

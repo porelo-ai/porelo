@@ -40,9 +40,9 @@ tasks, projects and their records are).
   `model`, `agents`, `vault`, `messaging`, `egress`, `organization/api` and `organization/access`; `project` on `base`, `model`, `agents`,
   `vault`, `messaging` and `task`; `gate` on `base`, `model` and `messaging`; `organization` on `base`, `model`, `messaging`,
   `organization/api` and `organization/access`; `test-support` on `kernel`, `base` and `organization`
-  (and, outside the areas, `testing`, `core`, `runtime` and `shield`); `app` on every one.
+  (and, outside the areas, `testing`, `core-process`, `runtime` and `shield`); `app` on every one.
   `vault`, `messaging` and `egress` do not depend on each other. Each module also names Porelo modules outside `apps/`
-  (`core`, `wire`, `runtime`, `shield`, the vault, the gate, the supervisor, the agent API), which are no area.
+  (`core`, `core-file`, `core-process`, `wire`, `runtime`, `shield`, the vault, the gate, the supervisor, the agent API), which are no area.
   `AreaLayersTest` holds these as layers, with no exception, and every class under `org.fuin.porelo.app` sits in one.
 - **No area class has a public instance field that is not final** (`MutableFieldsTest`): a seam a test replaces stays
   package-private, set from a test in the class's own package or through a constructor parameter or a factory.

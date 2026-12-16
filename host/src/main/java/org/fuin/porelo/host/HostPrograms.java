@@ -35,9 +35,9 @@ final class HostPrograms {
      * transient unit's command without it. A systemd-run that does not know the option refuses to
      * start the unit, so nothing runs with changed arguments.
      *
-     * <p>Porelo's own copy is {@code Scope.VERBATIM} in {@code porelo-core}, which this module does
-     * not depend on; the two must be the same text, and {@code SystemdRunVerbatimTest} fails when a
-     * class that starts systemd-run leaves the option out.
+     * <p>Porelo's own copy is {@code Scope.VERBATIM} in {@code porelo-core-process}, of which this
+     * module uses only the process identities; the two must be the same text, and {@code
+     * SystemdRunVerbatimTest} fails when a class that starts systemd-run leaves the option out.
      */
     static final String SYSTEMD_RUN_VERBATIM = "--expand-environment=no";
 

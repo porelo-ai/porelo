@@ -258,6 +258,8 @@ class AgentIsolationTest {
             final String relative = root.relativize(path).toString();
             if (!relative.startsWith("supervisor/src/main/")
                     && !relative.startsWith("core/src/main/")
+                    && !relative.startsWith("core-file/src/main/")
+                    && !relative.startsWith("core-process/src/main/")
                     && !relative.startsWith("apps/app-vault/src/main/")) {
                 continue;
             }
@@ -276,6 +278,8 @@ class AgentIsolationTest {
                         "supervisor/src/main/java/org/fuin/porelo/supervisor/UsageReading.java",
                         "supervisor/src/main/java/org/fuin/porelo/supervisor/VaultProxy.java",
                         "core/src/main/java/org/fuin/porelo/core/project/McpEndpoint.java",
+                        "core-file/src/main/java/org/fuin/porelo/core/project/file/ProjectReader.java",
+                        "core-process/src/main/java/org/fuin/porelo/core/process/Command.java",
                         "apps/app-vault/src/main/java/org/fuin/porelo/app/vault/UsageAdapter.java");
         assertThat(offences)
                 .as("a provider's wire format named in the supervisor, core or the vault app")

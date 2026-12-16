@@ -123,7 +123,7 @@ jobs:
             # FFM downcalls are not found by native-image's analysis: an unregistered one fails only in the shipped binary.
             # The check is porelo-ffm-check, built in this reactor from build/ffm-check at porelo.version.
             - name: Every FFM downcall the tests made is registered
-              run: ./mvnw -B -s settings.xml -Pnative,ffm-check -Dagent=true -pl core,shield,vault -am verify
+              run: ./mvnw -B -s settings.xml -Pnative,ffm-check -Dagent=true -pl core-process,shield,vault -am verify
 
             # The legs start beside this job rather than after it, and each rents a machine for about a
             # quarter of an hour. A commit that fails here is not worth that: the run is cancelled, and each

@@ -29,7 +29,7 @@ description: porelo (core) build and publishing rules. Use when building, packag
 - **The root POM names its version as a literal `<porelo.version>`**, because `${project.version}` in a parent's
   `<dependencyManagement>` resolves against the inheriting module; an enforcer rule checks the two match.
 - **An FFM downcall is not found by static analysis**: `./mvnw -s settings.xml -Pnative,ffm-check -Dagent=true
-  -pl core,shield,vault -am verify` fails on one the tests made that is not registered, and
+  -pl core-process,shield,vault -am verify` fails on one the tests made that is not registered, and
   `-Dporelo.ffm.update=true` records it; the changed `reachability-metadata.json` goes into the commit that adds or
   changes the downcall.
 - **A library proves its own native metadata**: a `Native*Test` class, `porelo.native.test.skip` set to `false` in its

@@ -10,15 +10,22 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+import org.fuin.porelo.core.process.PlantedCredentialReach;
+import org.fuin.porelo.core.process.PlantedRecordReach;
+import org.fuin.porelo.core.process.PlantedUsageReach;
 import org.fuin.porelo.core.project.PlantedFileFormatUse;
+import org.fuin.porelo.core.project.PlantedForeignUse;
 import org.fuin.porelo.core.project.PlantedProtocolUse;
 import org.fuin.porelo.core.project.PlantedTransportUse;
+import org.fuin.porelo.core.project.PlantedYamlUse;
 import org.junit.jupiter.api.Test;
 
 /**
- * Keeps core's domain records apart from the project file's format and from the wire protocols, and
- * core's packages free of cycles. The records are what every area builds on; when they reach the
- * file reader or the adapter protocol, every change to either rebuilds and retests all of it.
+ * Keeps core's domain records apart from the project file's format, the wire protocols, YAML and
+ * the Foreign Function API; keeps the process side (process, hardening, net, config, feature) off
+ * the records, the credentials and the usage records; and keeps core's packages free of cycles. The
+ * records are what every area builds on; when they reach the file reader, a protocol or the process
+ * side, every change to either rebuilds and retests all of it.
  */
 class CoreLayersTest {
 
@@ -29,6 +36,16 @@ class CoreLayersTest {
     @Test
     void theProjectRecordsNameNeitherTheFileFormatNorAProtocol() {
         recordsStayApart().check(core());
+    }
+
+    @Test
+    void theProjectRecordsParseNoYamlAndCallNoForeignFunction() {
+        recordsStayPlain().check(core());
+    }
+
+    @Test
+    void theProcessSideTakesNoRecordAndNoCredential() {
+        processStaysApart().check(core());
     }
 
     @Test
@@ -45,7 +62,12 @@ class CoreLayersTest {
                         PROJECT + ".Project",
                         PROJECT + ".file.ProjectReader",
                         CORE + ".credential.CredentialRegistry",
-                        CORE + ".process.Command")
+                        CORE + ".UsageSums",
+                        CORE + ".process.Command",
+                        CORE + ".hardening.ProcessHardening",
+                        CORE + ".net.TrustedCertificates",
+                        CORE + ".config.XdgPaths",
+                        CORE + ".feature.Features")
                 .noneMatch(name -> name.contains(".Planted"));
     }
 
@@ -92,6 +114,72 @@ class CoreLayersTest {
                         "org.fuin.porelo.wire.varlink..",
                         "org.fuin.porelo.wire.adapter..")
                 .because("the project's records are read by the file format, never the reverse");
+    }
+
+    @Test
+    void aRecordThatParsesYamlBreaksTheRule() {
+        assertThatThrownBy(() -> recordsStayPlain().check(coreWith(PlantedYamlUse.class)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(PlantedYamlUse.class.getName())
+                .hasMessageContaining("org.yaml.snakeyaml.Yaml");
+    }
+
+    @Test
+    void aRecordThatCallsAForeignFunctionBreaksTheRule() {
+        assertThatThrownBy(() -> recordsStayPlain().check(coreWith(PlantedForeignUse.class)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(PlantedForeignUse.class.getName())
+                .hasMessageContaining("java.lang.foreign.Arena");
+    }
+
+    @Test
+    void aProcessClassThatTakesARecordBreaksTheRule() {
+        assertThatThrownBy(() -> processStaysApart().check(coreWith(PlantedRecordReach.class)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(PlantedRecordReach.class.getName())
+                .hasMessageContaining(PROJECT + ".Project");
+    }
+
+    @Test
+    void aProcessClassThatTakesACredentialBreaksTheRule() {
+        assertThatThrownBy(() -> processStaysApart().check(coreWith(PlantedCredentialReach.class)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(PlantedCredentialReach.class.getName())
+                .hasMessageContaining(CORE + ".credential.Credential");
+    }
+
+    @Test
+    void aProcessClassThatTakesTheUsageRecordsBreaksTheRule() {
+        assertThatThrownBy(() -> processStaysApart().check(coreWith(PlantedUsageReach.class)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(PlantedUsageReach.class.getName())
+                .hasMessageContaining(CORE + ".UsageSums");
+    }
+
+    private static ArchRule recordsStayPlain() {
+        return noClasses()
+                .that()
+                .resideInAPackage(PROJECT)
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage("org.yaml..", "java.lang.foreign..")
+                .because(
+                        "the records are values; reading the file and the downcalls live beside them");
+    }
+
+    private static ArchRule processStaysApart() {
+        return noClasses()
+                .that()
+                .resideInAnyPackage(
+                        CORE + ".process..",
+                        CORE + ".hardening..",
+                        CORE + ".net..",
+                        CORE + ".config..",
+                        CORE + ".feature..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage(CORE, PROJECT + "..", CORE + ".credential..")
+                .because("a change to the records must not rebuild the process side");
     }
 
     private static ArchRule cycleFree() {

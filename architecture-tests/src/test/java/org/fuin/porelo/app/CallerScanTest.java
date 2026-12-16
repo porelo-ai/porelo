@@ -50,7 +50,7 @@ class CallerScanTest {
     /** Every peer reader outside that package, each with what it does. */
     private static final Map<String, String> PEER_READERS =
             Map.of(
-                    "core" + MAIN + "org/fuin/porelo/core/process/SocketPeer.java",
+                    "core-process" + MAIN + "org/fuin/porelo/core/process/SocketPeer.java",
                     "the reader every server is handed: same account or not, by the kernel's word",
                     "host" + MAIN + "org/fuin/porelo/host/ForgeGate.java",
                     "the host's gate names the task's login from the connecting account",

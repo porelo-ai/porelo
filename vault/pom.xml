@@ -27,7 +27,7 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-core</artifactId>
+            <artifactId>porelo-core-process</artifactId>
         </dependency>
 
         <dependency>

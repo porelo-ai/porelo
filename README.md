@@ -165,8 +165,9 @@ The pages of this repository's chapter on [the site](https://porelo-ai.github.io
 
 What each Maven module is, in a few sentences of its own:
 
-- [bom](bom/README.md), [wire](wire/README.md), [core](core/README.md), [testing](testing/README.md) - the versions,
-  the records that cross a boundary, the domain model, the tests' fixtures
+- [bom](bom/README.md), [wire](wire/README.md), [core](core/README.md), [core-file](core-file/README.md),
+  [core-process](core-process/README.md), [testing](testing/README.md) - the versions, the records that cross a
+  boundary, the domain records, the project file's format, starting and hardening processes, the tests' fixtures
 - [runtime](runtime/README.md), [shield](shield/README.md), [clearance](clearance/README.md),
   [vault](vault/README.md), [gate](gate/README.md), [supervisor](supervisor/README.md) - what runs around a task
 - [organization](organization/README.md) - who may do what, behind an API

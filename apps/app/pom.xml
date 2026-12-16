@@ -110,6 +110,14 @@
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-core</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-core-file</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-core-process</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>info.picocli</groupId>

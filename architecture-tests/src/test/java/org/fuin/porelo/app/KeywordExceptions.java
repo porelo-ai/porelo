@@ -402,12 +402,12 @@ final class KeywordExceptions {
                             "DEBIAN_FRONTEND, the name of an apt environment variable",
                             "frontend"),
                     sense(
-                            "core/src/test/java/org/fuin/porelo/core/project/file/ProjectFileFaultsTest.java",
+                            "core-file/src/test/java/org/fuin/porelo/core/project/file/ProjectFileFaultsTest.java",
                             "removed and outside keys of the project file, named to prove each is refused",
                             "issues",
                             "tracker"),
                     sense(
-                            "core/src/main/java/org/fuin/porelo/core/project/file/Sections.java",
+                            "core-file/src/main/java/org/fuin/porelo/core/project/file/Sections.java",
                             "removed and outside keys of the project file, refused by name",
                             "issues"),
                     sense(
@@ -575,15 +575,15 @@ final class KeywordExceptions {
                             "issue",
                             "issues"),
                     sense(
-                            "core/src/main/java/org/fuin/porelo/core/feature/Features.java",
+                            "core-process/src/main/java/org/fuin/porelo/core/feature/Features.java",
                             "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
                             "matrix"),
                     sense(
-                            "core/src/test/java/org/fuin/porelo/core/feature/FeatureLocksTest.java",
+                            "core-process/src/test/java/org/fuin/porelo/core/feature/FeatureLocksTest.java",
                             "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
                             "matrix"),
                     sense(
-                            "core/src/test/java/org/fuin/porelo/core/feature/FeatureNeedsTest.java",
+                            "core-process/src/test/java/org/fuin/porelo/core/feature/FeatureNeedsTest.java",
                             "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
                             "matrix"),
                     sense(

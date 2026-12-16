@@ -135,6 +135,8 @@
         <module>bom</module>
         <module>wire</module>
         <module>core</module>
+        <module>core-file</module>
+        <module>core-process</module>
         <module>testing</module>
         <module>runtime</module>
         <module>shield</module>
@@ -283,6 +285,18 @@
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-core</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-core-file</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-core-process</artifactId>
                 <version>${porelo.version}</version>
             </dependency>
 

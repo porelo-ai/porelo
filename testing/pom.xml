@@ -27,7 +27,7 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-core</artifactId>
+            <artifactId>porelo-core-process</artifactId>
         </dependency>
 
         <!-- compile: PicocliCommands builds the command models an app module's native test parses -->

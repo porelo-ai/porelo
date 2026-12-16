@@ -21,7 +21,9 @@ class SystemdRunVerbatimTest {
 
     private static final Path MAIN = Path.of("src", "main", "java");
 
-    /** The option; the text of {@code Scope.VERBATIM} in core, which this module cannot read. */
+    /**
+     * The option; the text of {@code Scope.VERBATIM} in core-process, kept apart from this copy.
+     */
     private static final String OPTION = "--expand-environment=no";
 
     @Test

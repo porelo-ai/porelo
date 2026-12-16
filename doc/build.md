@@ -48,8 +48,8 @@ You want to check the native registrations for Java's Foreign Function & Memory 
 Choose a command:
 
 ```
-./mvnw -s settings.xml -Pnative,ffm-check -Dagent=true -pl core,shield,vault -am verify                            # verify; fails on drift
-./mvnw -s settings.xml -Pnative,ffm-check -Dagent=true -pl core,shield,vault -am verify -Dporelo.ffm.update=true  # writes the registrations
+./mvnw -s settings.xml -Pnative,ffm-check -Dagent=true -pl core-process,shield,vault -am verify                            # verify; fails on drift
+./mvnw -s settings.xml -Pnative,ffm-check -Dagent=true -pl core-process,shield,vault -am verify -Dporelo.ffm.update=true  # writes the registrations
 ```
 
 The first checks for drift. The second writes the registrations in `reachability-metadata.json` beside the code.

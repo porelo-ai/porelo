@@ -13,11 +13,7 @@
 
     <artifactId>porelo-core</artifactId>
     <name>Porelo Core</name>
-    <description>Porelo - Domain model and config stack (CORE)</description>
-
-    <properties>
-        <porelo.native.test.skip>false</porelo.native.test.skip>
-    </properties>
+    <description>Porelo - Project records, credentials and usage records (CORE)</description>
 
     <dependencies>
 
@@ -28,68 +24,12 @@
             <artifactId>porelo-wire</artifactId>
         </dependency>
 
+        <!-- CredentialRegistry reads the credential file. -->
         <dependency>
             <groupId>org.yaml</groupId>
             <artifactId>snakeyaml</artifactId>
         </dependency>
 
     </dependencies>
-
-    <build>
-
-        <plugins>
-
-        </plugins>
-
-    </build>
-
-    <profiles>
-
-        <!-- Runs the tests under the native-image tracing agent, which records every FFM downcall
-             this module makes. FFM downcalls are not found by static analysis: an unregistered one
-             is a runtime failure in the shipped binary, so the registration is generated from a
-             test run rather than maintained by hand. See the ffm-check profile below. -->
-
-        <profile>
-            <id>native</id>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.graalvm.buildtools</groupId>
-                        <artifactId>native-maven-plugin</artifactId>
-                        <extensions>true</extensions>
-                        <configuration>
-                            <agent>
-                                <enabled>true</enabled>
-                            </agent>
-                        </configuration>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-
-        <!-- -Pnative,ffm-check -Dagent=true fails on an unregistered downcall; -Dporelo.ffm.update=true adds it. -->
-        <profile>
-            <id>ffm-check</id>
-            <properties>
-                <porelo.ffm.skip>false</porelo.ffm.skip>
-            </properties>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.codehaus.mojo</groupId>
-                        <artifactId>exec-maven-plugin</artifactId>
-                        <dependencies>
-                            <dependency>
-                                <groupId>org.fuin.porelo</groupId>
-                                <artifactId>porelo-ffm-check</artifactId>
-                                <version>${porelo.version}</version>
-                            </dependency>
-                        </dependencies>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-    </profiles>
 
 </project>

@@ -9,9 +9,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 
 /**
- * The hardening downcalls as an image makes them, built with porelo-core's own metadata and nobody
- * else's: {@code umask}, {@code prctl}, {@code openat} and {@code close}. A downcall the jar does
- * not register fails, and the test with it. Isolated, since the umask is the process's.
+ * The hardening downcalls as an image makes them, built with porelo-core-process's own metadata and
+ * nobody else's: {@code umask}, {@code prctl}, {@code openat} and {@code close}. A downcall the jar
+ * does not register fails, and the test with it. Isolated, since the umask is the process's.
  */
 @Isolated
 class NativeHardeningTest {

@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -52,7 +53,12 @@ class ModuleRelationsTest {
 
     private static final String PREFIX = "org.fuin.porelo";
 
-    private static final String CORE = PREFIX + ".core..";
+    private static final String CORE = PREFIX + ".core.credential..";
+
+    private static final Module CORE_MODULE = module("core", "porelo-core", "porelo-wire");
+
+    private static final Module CORE_PROCESS_MODULE =
+            module("core-process", "porelo-core-process", "porelo-wire");
 
     private static final String TEST_SUPPORT = PREFIX + ".app.testsupport..";
 
@@ -64,7 +70,7 @@ class ModuleRelationsTest {
             module(
                     "apps/app-test-support",
                     "porelo-app-test-support",
-                    "porelo-core",
+                    "porelo-core-process",
                     "porelo-runtime",
                     "porelo-shield",
                     "porelo-app-kernel",
@@ -154,6 +160,8 @@ class ModuleRelationsTest {
                                     "porelo-app-project",
                                     "porelo-app-gate",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -174,6 +182,7 @@ class ModuleRelationsTest {
                                     "porelo-app-cli",
                                     "porelo-app-base",
                                     "porelo-core",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -191,6 +200,7 @@ class ModuleRelationsTest {
                                     "porelo-app-kernel",
                                     "porelo-app-cli",
                                     "porelo-core",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -216,6 +226,8 @@ class ModuleRelationsTest {
                                     "porelo-app-model",
                                     "porelo-app-agents",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -237,6 +249,8 @@ class ModuleRelationsTest {
                                     "porelo-app-model",
                                     "porelo-app-messaging",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -252,6 +266,7 @@ class ModuleRelationsTest {
                                     "apps/app-kernel",
                                     "porelo-app-kernel",
                                     "porelo-core",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-vault",
                                     "porelo-shield",
@@ -276,6 +291,8 @@ class ModuleRelationsTest {
                                     "porelo-app-base",
                                     "porelo-app-model",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -301,6 +318,8 @@ class ModuleRelationsTest {
                                     "porelo-build-api",
                                     "porelo-ecosystem-api",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -326,6 +345,8 @@ class ModuleRelationsTest {
                                     "porelo-organization-access",
                                     "porelo-build-api",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-vault",
                                     "porelo-wire")),
                     Map.entry(
@@ -345,6 +366,8 @@ class ModuleRelationsTest {
                                     "porelo-app-task",
                                     "porelo-app-vault",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -359,7 +382,7 @@ class ModuleRelationsTest {
                                     "apps/app-signing",
                                     "porelo-app-signing",
                                     "porelo-app-kernel",
-                                    "porelo-core",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-vault")),
                     Map.entry(
@@ -380,6 +403,8 @@ class ModuleRelationsTest {
                                     "porelo-app-messaging",
                                     "porelo-app-egress",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -402,6 +427,7 @@ class ModuleRelationsTest {
                                     "porelo-app-mailbox",
                                     "porelo-app-kernel",
                                     "porelo-core",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-vault",
@@ -420,6 +446,8 @@ class ModuleRelationsTest {
                                     "porelo-app-base",
                                     "porelo-app-model",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime",
                                     "porelo-shield",
@@ -448,9 +476,18 @@ class ModuleRelationsTest {
                                     "porelo-wire")),
                     Map.entry(
                             "org.fuin.porelo.clearance..",
-                            module("clearance", "porelo-clearance", "porelo-core", "porelo-wire")),
+                            module("clearance", "porelo-clearance", "porelo-wire")),
+                    Map.entry("org.fuin.porelo.core", CORE_MODULE),
+                    Map.entry("org.fuin.porelo.core.project", CORE_MODULE),
+                    Map.entry("org.fuin.porelo.core.credential..", CORE_MODULE),
                     Map.entry(
-                            "org.fuin.porelo.core..", module("core", "porelo-core", "porelo-wire")),
+                            "org.fuin.porelo.core.project.file..",
+                            module("core-file", "porelo-core-file", "porelo-core", "porelo-wire")),
+                    Map.entry("org.fuin.porelo.core.process..", CORE_PROCESS_MODULE),
+                    Map.entry("org.fuin.porelo.core.hardening..", CORE_PROCESS_MODULE),
+                    Map.entry("org.fuin.porelo.core.net..", CORE_PROCESS_MODULE),
+                    Map.entry("org.fuin.porelo.core.config..", CORE_PROCESS_MODULE),
+                    Map.entry("org.fuin.porelo.core.feature..", CORE_PROCESS_MODULE),
                     Map.entry(
                             "org.fuin.porelo.daemon..",
                             module(
@@ -475,6 +512,8 @@ class ModuleRelationsTest {
                                     "porelo-app-vault",
                                     "porelo-clearance",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-ecosystem-api",
                                     "porelo-gate",
                                     "porelo-runtime",
@@ -505,6 +544,7 @@ class ModuleRelationsTest {
                                     "gate",
                                     "porelo-gate",
                                     "porelo-core",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-build-api")),
                     Map.entry(
@@ -517,6 +557,7 @@ class ModuleRelationsTest {
                                     "porelo-host",
                                     "porelo-build-api",
                                     "porelo-core",
+                                    "porelo-core-process",
                                     "porelo-wire")),
                     Map.entry(
                             "org.fuin.porelo.organization.access..",
@@ -524,7 +565,8 @@ class ModuleRelationsTest {
                                     "organization/access",
                                     "porelo-organization-access",
                                     "porelo-organization-api",
-                                    "porelo-core")),
+                                    "porelo-core",
+                                    "porelo-core-process")),
                     Map.entry(
                             "org.fuin.porelo.organization",
                             module("organization/api", "porelo-organization-api", "porelo-wire")),
@@ -551,16 +593,24 @@ class ModuleRelationsTest {
                                     "porelo-organization-access",
                                     "porelo-vault",
                                     "porelo-core",
+                                    "porelo-core-file",
+                                    "porelo-core-process",
                                     "porelo-wire")),
                     Map.entry(
                             "org.fuin.porelo.runtime..",
-                            module("runtime", "porelo-runtime", "porelo-core", "porelo-wire")),
+                            module(
+                                    "runtime",
+                                    "porelo-runtime",
+                                    "porelo-core",
+                                    "porelo-core-process",
+                                    "porelo-wire")),
                     Map.entry(
                             "org.fuin.porelo.shield..",
                             module(
                                     "shield",
                                     "porelo-shield",
                                     "porelo-core",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-runtime")),
                     Map.entry(
@@ -569,6 +619,7 @@ class ModuleRelationsTest {
                                     "supervisor",
                                     "porelo-supervisor",
                                     "porelo-core",
+                                    "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-vault",
                                     "porelo-gate",
@@ -576,10 +627,14 @@ class ModuleRelationsTest {
                                     "porelo-agent-api")),
                     Map.entry(
                             "org.fuin.porelo.testing..",
-                            module("testing", "porelo-testing", "porelo-core", "porelo-wire")),
+                            module(
+                                    "testing",
+                                    "porelo-testing",
+                                    "porelo-core-process",
+                                    "porelo-wire")),
                     Map.entry(
                             "org.fuin.porelo.vault..",
-                            module("vault", "porelo-vault", "porelo-core", "porelo-wire")),
+                            module("vault", "porelo-vault", "porelo-core-process", "porelo-wire")),
                     Map.entry("org.fuin.porelo.wire..", module("wire", "porelo-wire")));
 
     @Test
@@ -661,8 +716,11 @@ class ModuleRelationsTest {
                 .as("access is not part of the organization API")
                 .contains(PREFIX + ".organization.access..");
         assertThat(owner(PREFIX + ".core.project.file"))
-                .as("core's nested packages belong to the same module")
-                .contains(CORE);
+                .as("the file format is not part of the records' module")
+                .contains(PREFIX + ".core.project.file..");
+        assertThat(owner(PREFIX + ".core.project"))
+                .as("the records keep their own package")
+                .contains(PREFIX + ".core.project");
         assertThat(owner(PREFIX + ".app.xyz"))
                 .as("the app package must not swallow a new module")
                 .isEmpty();
@@ -698,12 +756,57 @@ class ModuleRelationsTest {
     void theMapEqualsEveryModulesDirectPomDependencies() throws Exception {
         final Path root = RepositoryFiles.root();
         for (final Module module : pomModules()) {
+            assertThat(
+                            text(
+                                    read(root.resolve(module.path()).resolve("pom.xml"))
+                                            .getDocumentElement(),
+                                    "artifactId",
+                                    ""))
+                    .as("artifactId of %s", module.path())
+                    .isEqualTo(module.artifact());
             assertDependencies(
                     module.path(),
                     module.dependencies(),
                     directDependencies(
                             read(root.resolve(module.path()).resolve("pom.xml")), module.path()));
         }
+    }
+
+    @Test
+    void oneModuleUnderSeveralKeysIsOneRecord() {
+        final Map<String, Set<Module>> byArtifact = new HashMap<>();
+        final Map<String, Set<Module>> byPath = new HashMap<>();
+        for (final Module module : MODULES.values()) {
+            byArtifact.computeIfAbsent(module.artifact(), any -> new HashSet<>()).add(module);
+            byPath.computeIfAbsent(module.path(), any -> new HashSet<>()).add(module);
+        }
+        assertThat(byArtifact)
+                .as("keys that name one artifact name one module")
+                .allSatisfy((artifact, modules) -> assertThat(modules).hasSize(1));
+        assertThat(byPath)
+                .as("keys that name one path name one module")
+                .allSatisfy((path, modules) -> assertThat(modules).hasSize(1));
+    }
+
+    @Test
+    void aModulesOwnPackagesUnderOtherKeysAreItsOwn() {
+        final String credential = PREFIX + ".core.credential..";
+        dependencies(credential, MODULES.get(credential), ownedBy(credential)).check(mainClasses());
+    }
+
+    @Test
+    void anotherCoreModulesPackageIsStillRefused() {
+        final String process = PREFIX + ".core.process..";
+        assertThatThrownBy(
+                        () ->
+                                dependencies(process, MODULES.get(process), ownedBy(process))
+                                        .check(
+                                                new ClassFileImporter()
+                                                        .importClasses(
+                                                                org.fuin.porelo.core.process
+                                                                        .PlantedRecordReach.class)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(PREFIX + ".core.project.Project");
     }
 
     @Test
@@ -717,7 +820,7 @@ class ModuleRelationsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"porelo-core", "porelo-runtime", "porelo-shield"})
+    @ValueSource(strings = {"porelo-core-process", "porelo-runtime", "porelo-shield"})
     void removingAHelperLibraryFromItsPomIsRefused(final String dependency) throws Exception {
         final Document pom = read(RepositoryFiles.root().resolve("apps/app-test-support/pom.xml"));
         final Element dependencies = children(pom.getDocumentElement(), "dependencies").getFirst();
@@ -966,7 +1069,7 @@ class ModuleRelationsTest {
     }
 
     private static Collection<Module> pomModules() {
-        final List<Module> modules = new ArrayList<>(MODULES.values());
+        final Set<Module> modules = new LinkedHashSet<>(MODULES.values());
         modules.add(TEST_SUPPORT_POM);
         return List.copyOf(modules);
     }
@@ -1165,6 +1268,13 @@ class ModuleRelationsTest {
             final String key, final Module module, final DescribedPredicate<JavaClass> origins) {
         final Set<String> allowed = new HashSet<>();
         allowed.add(key);
+        // A module's own packages are all its own, however many keys it is mapped under.
+        MODULES.forEach(
+                (other, owner) -> {
+                    if (owner.artifact().equals(module.artifact())) {
+                        allowed.add(other);
+                    }
+                });
         for (final Artifact dependency : module.dependencies()) {
             final List<String> packages =
                     MODULES.entrySet().stream()

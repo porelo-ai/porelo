@@ -17,9 +17,9 @@ import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 
 /**
- * The process downcalls as an image makes them, built with porelo-core's own metadata and nobody
- * else's: {@code getuid}, and {@code execvp} in a child. A downcall the jar does not register
- * fails, and the test with it.
+ * The process downcalls as an image makes them, built with porelo-core-process's own metadata and
+ * nobody else's: {@code getuid}, and {@code execvp} in a child. A downcall the jar does not
+ * register fails, and the test with it.
  *
  * <p>{@code execvp} replaces the process that makes it, so it is never made in the test's own: in
  * an image the child is the image itself, started again with the same arguments and a marker in its
