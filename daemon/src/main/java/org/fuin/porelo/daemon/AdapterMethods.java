@@ -75,7 +75,8 @@ final class AdapterMethods {
      */
     static List<Named> projects(final PoreloContext context) {
         final List<Named> read = new ArrayList<>();
-        for (final ProjectSummary summary : new ProjectInventory(context).projects()) {
+        for (final ProjectSummary summary :
+                new ProjectInventory(ProjectInventory.Parts.of(context)).projects()) {
             final String file = summary.file();
             if (file == null || summary.fileError() != null) {
                 continue;

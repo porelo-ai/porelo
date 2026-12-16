@@ -47,12 +47,40 @@ class ProjectInventoryTest {
                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
-    private ProjectInventory inventory(PoreloContext context) {
-        final ProjectInventory inventory = new ProjectInventory(context);
-        inventory.centralFiles = root.resolve("host/central");
-        inventory.centralAttributes =
-                path -> Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100640);
-        return inventory;
+    private ProjectInventory.Parts parts(PoreloContext context) {
+        final ProjectInventory.Parts real = ProjectInventory.Parts.of(context);
+        return new ProjectInventory.Parts(
+                real.paths(),
+                real.runner(),
+                real.tasks(),
+                real.writtenNames(),
+                real.projectFile(),
+                real.images(),
+                real.recipe(),
+                real.limits(),
+                real.mirror(),
+                real.hostFiles(),
+                root.resolve("host/central"),
+                path -> Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100640),
+                real.followProcesses());
+    }
+
+    private static ProjectInventory.Parts following(
+            ProjectInventory.Parts parts, org.fuin.porelo.core.process.LinuxProcesses processes) {
+        return new ProjectInventory.Parts(
+                parts.paths(),
+                parts.runner(),
+                parts.tasks(),
+                parts.writtenNames(),
+                parts.projectFile(),
+                parts.images(),
+                parts.recipe(),
+                parts.limits(),
+                parts.mirror(),
+                parts.hostFiles(),
+                parts.centralFiles(),
+                parts.centralAttributes(),
+                processes);
     }
 
     private void mirror(String name) throws IOException {
@@ -400,7 +428,7 @@ class ProjectInventoryTest {
         mirror(DefaultProject.NAME, "app");
         runner.answering("for-each-ref", "refs/porelo/incoming/app\n");
 
-        assertThat(inventory(context).projects())
+        assertThat(new ProjectInventory(parts(context)).projects())
                 .filteredOn(summary -> DefaultProject.is(summary.name()))
                 .singleElement()
                 .satisfies(
@@ -684,7 +712,7 @@ class ProjectInventoryTest {
      * everywhere and has a test of its own.
      */
     private static java.util.List<ProjectSummary> projectsOf(PoreloContext context) {
-        return new ProjectInventory(context)
+        return new ProjectInventory(ProjectInventory.Parts.of(context))
                 .projects().stream().filter(summary -> !DefaultProject.is(summary.name())).toList();
     }
 
@@ -692,7 +720,7 @@ class ProjectInventoryTest {
     void defaultIsAlwaysListedFirstGuardedAndWithoutARepositoryOfItsOwn(@TempDir final Path dir) {
         final PoreloContext context = context(dir);
 
-        assertThat(inventory(context).projects())
+        assertThat(new ProjectInventory(parts(context)).projects())
                 .first()
                 .satisfies(
                         summary -> {
@@ -734,14 +762,14 @@ class ProjectInventoryTest {
 
     @Test
     void aProjectTheHostCarriesIsListedBeforeItsFirstStart(@TempDir Path dir) throws IOException {
-        final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = hostFiles(dir, "carried");
+        ProjectInventory.Parts parts = parts(context(dir)).withHostFiles(hostFiles(dir, "carried"));
 
         final ProjectSummary row =
-                inventory.projects().stream()
-                        .filter(each -> each.name().equals("carried"))
-                        .findFirst()
-                        .orElseThrow();
+                new ProjectInventory(parts)
+                        .projects().stream()
+                                .filter(each -> each.name().equals("carried"))
+                                .findFirst()
+                                .orElseThrow();
 
         assertThat(row.carried()).isTrue();
         assertThat(row.file()).isNull();
@@ -751,24 +779,24 @@ class ProjectInventoryTest {
                 .noneMatch(line -> line.contains("git ") || line.contains("sudo"));
     }
 
-    private ProjectSummary row(final ProjectInventory inventory, final String name) {
-        return inventory.projects().stream()
-                .filter(each -> each.name().equals(name))
-                .findFirst()
-                .orElseThrow();
+    private ProjectSummary row(final ProjectInventory.Parts parts, final String name) {
+        return new ProjectInventory(parts)
+                .projects().stream()
+                        .filter(each -> each.name().equals(name))
+                        .findFirst()
+                        .orElseThrow();
     }
 
     @Test
     void aProjectTakenHereIsNoLongerCarried(@TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "taken");
+        ProjectInventory.Parts parts = parts(context).withHostFiles(hostFiles(dir, "taken"));
         PlacedFixture.record(context, "taken");
         final Path clone = context.paths().projects().organizationClone("taken");
         Files.createDirectories(clone);
         Files.writeString(clone.resolve("project.yml"), "project:\n");
 
-        final ProjectSummary row = row(inventory, "taken");
+        final ProjectSummary row = row(parts, "taken");
 
         assertThat(row.carried()).isFalse();
         assertThat(row.file()).isEqualTo(clone.resolve("project.yml").toString());
@@ -777,11 +805,11 @@ class ProjectInventoryTest {
     @Test
     void aFileOfTheSameNameWrittenHereIsNotTheCarriedProjects(@TempDir Path dir)
             throws IOException {
-        final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = hostFiles(dir, "shadowed");
+        ProjectInventory.Parts parts =
+                parts(context(dir)).withHostFiles(hostFiles(dir, "shadowed"));
         registry(dir, "shadowed", Files.writeString(dir.resolve("project.yml"), "project:\n"));
 
-        final ProjectSummary row = row(inventory, "shadowed");
+        final ProjectSummary row = row(parts, "shadowed");
 
         assertThat(row.carried()).isTrue();
         assertThat(row.file()).isNull();
@@ -858,13 +886,13 @@ class ProjectInventoryTest {
 
     @Test
     void aMachineThatIsNoHostCarriesNothing(@TempDir Path dir) throws IOException {
-        final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = dir.resolve("no-such-host/projects");
+        ProjectInventory.Parts parts =
+                parts(context(dir)).withHostFiles(dir.resolve("no-such-host/projects"));
 
-        assertThat(inventory.projects())
+        assertThat(new ProjectInventory(parts).projects())
                 .extracting(ProjectSummary::name)
                 .containsExactly(DefaultProject.NAME);
-        assertThat(inventory.projects()).noneMatch(ProjectSummary::carried);
+        assertThat(new ProjectInventory(parts).projects()).noneMatch(ProjectSummary::carried);
     }
 
     /** A project of four repositories, each but one with a copy the host's forge can keep. */
@@ -914,13 +942,11 @@ class ProjectInventoryTest {
         return found;
     }
 
-    private void central(ProjectInventory inventory, String state, String extra)
+    private void central(ProjectInventory.Parts parts, String state, String extra)
             throws IOException {
-        inventory.centralFiles = Files.createDirectories(root.resolve("host/central"));
-        inventory.centralAttributes =
-                path -> Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100640);
+        Files.createDirectories(parts.centralFiles());
         Files.writeString(
-                inventory.centralFiles.resolve("quad.json"),
+                parts.centralFiles().resolve("quad.json"),
                 """
                 {"project":"quad","read_at":"2026-11-09T10:00:00Z","state":"%s",
                  "why":"backend: waits for a central token","repositories":[]%s}
@@ -933,25 +959,28 @@ class ProjectInventoryTest {
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     void takingRowsCarryCountsOnlyWhileTheFollowIsLive(boolean counted, @TempDir Path dir)
             throws Exception {
-        final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = hostFiles(dir, "quad", "backend");
+        ProjectInventory.Parts parts =
+                parts(context(dir)).withHostFiles(hostFiles(dir, "quad", "backend"));
         central(
-                inventory,
+                parts,
                 "taking",
                 (counted ? ",\"taking_done\":1,\"taking_total\":3" : "")
                         + ",\"taking_since\":\"2026-11-09T10:01:00Z\",\"taking_pid\":123,\"taking_pid_start\":456,\"taking_boot\":\"12345678-1234-1234-1234-123456789abc\"");
         final var live = new java.util.concurrent.atomic.AtomicBoolean(true);
-        inventory.followProcesses =
-                new org.fuin.porelo.core.process.LinuxProcesses(
-                        path -> {
-                            if (path.toString().endsWith("boot_id"))
-                                return "12345678-1234-1234-1234-123456789abc";
-                            if (!live.get())
-                                throw new java.nio.file.NoSuchFileException(path.toString());
-                            return "123 (host (follow)) S " + "0 ".repeat(18) + "456 0";
-                        });
+        parts =
+                following(
+                        parts,
+                        new org.fuin.porelo.core.process.LinuxProcesses(
+                                path -> {
+                                    if (path.toString().endsWith("boot_id"))
+                                        return "12345678-1234-1234-1234-123456789abc";
+                                    if (!live.get())
+                                        throw new java.nio.file.NoSuchFileException(
+                                                path.toString());
+                                    return "123 (host (follow)) S " + "0 ".repeat(18) + "456 0";
+                                }));
         {
-            final var project = row(inventory, "quad");
+            final var project = row(parts, "quad");
             assertThat(project.asMap())
                     .as("the serialized project carries live progress")
                     .containsEntry("hostState", "taking")
@@ -978,11 +1007,11 @@ class ProjectInventoryTest {
                                             .containsEntry("carriedHere", false));
         }
         live.set(false);
-        assertThat(row(inventory, "quad").asMap())
+        assertThat(row(parts, "quad").asMap())
                 .containsEntry("hostState", "cannot-say")
                 .doesNotContainKeys("hostTakingDone", "hostTakingTotal", "hostTakingSince");
-        central(inventory, "carried", "");
-        assertThat(row(inventory, "quad").asMap())
+        central(parts, "carried", "");
+        assertThat(row(parts, "quad").asMap())
                 .containsEntry("hostState", "carried")
                 .doesNotContainKeys("hostTakingDone", "hostTakingTotal", "hostTakingSince");
     }
@@ -992,12 +1021,12 @@ class ProjectInventoryTest {
     void aPlacedWaitingProjectAndItsRepositoriesAreNotCarried(@TempDir Path dir)
             throws IOException {
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad", "backend", "web");
+        ProjectInventory.Parts parts =
+                parts(context).withHostFiles(hostFiles(dir, "quad", "backend", "web"));
         placed(context, "quad", FOUR);
-        central(inventory, "waiting-for-token", "");
+        central(parts, "waiting-for-token", "");
 
-        final var project = row(inventory, "quad");
+        final var project = row(parts, "quad");
         assertThat(project.asMap())
                 .containsEntry("hostState", "waiting-for-token")
                 .containsEntry("hostWhy", "backend: waits for a central token");
@@ -1016,10 +1045,10 @@ class ProjectInventoryTest {
     // Withholding carrying must not erase waiting rows or make a hosted project disposable.
     @Test
     void anUntakenWaitingProjectKeepsItsRows(@TempDir Path dir) throws IOException {
-        final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = hostFiles(dir, "quad", "backend", "web");
-        central(inventory, "waiting-for-token", "");
-        final var project = row(inventory, "quad");
+        ProjectInventory.Parts parts =
+                parts(context(dir)).withHostFiles(hostFiles(dir, "quad", "backend", "web"));
+        central(parts, "waiting-for-token", "");
+        final var project = row(parts, "quad");
         assertThat(project.carried()).isFalse();
         assertThat(project.repositories())
                 .hasSize(2)
@@ -1035,11 +1064,11 @@ class ProjectInventoryTest {
     @Test
     void anUnknownHostStateWithholdsCarrying(@TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad", "backend");
+        ProjectInventory.Parts parts =
+                parts(context).withHostFiles(hostFiles(dir, "quad", "backend"));
         placed(context, "quad", FOUR);
-        central(inventory, "future-state", "");
-        final var project = row(inventory, "quad");
+        central(parts, "future-state", "");
+        final var project = row(parts, "quad");
         assertThat(project.asMap()).containsEntry("hostState", "cannot-say");
         assertThat(project.asMap().get("hostWhy")).asString().contains("state", "future-state");
         assertThat(project.repositories())
@@ -1052,17 +1081,17 @@ class ProjectInventoryTest {
     @Test
     void repositoryStatusCanOnlyWithholdPlacement(@TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad", "backend");
+        ProjectInventory.Parts parts =
+                parts(context).withHostFiles(hostFiles(dir, "quad", "backend"));
         placed(context, "quad", FOUR);
         central(
-                inventory,
+                parts,
                 "carried",
                 """
                 ,"host_repositories":[{"repository":"backend","state":"waiting","why":"migration failed"},
                  {"repository":"docs","state":"taken"}]
                 """);
-        final var rows = byName(row(inventory, "quad"));
+        final var rows = byName(row(parts, "quad"));
         assertThat(rows.get("backend"))
                 .containsEntry("carriedHere", false)
                 .containsEntry("hostState", "waiting")
@@ -1075,11 +1104,11 @@ class ProjectInventoryTest {
         // A client offering a start on a repository this host does not carry sends work past the
         // host's push judge, or to nowhere.
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad", "backend", "web", "site");
+        ProjectInventory.Parts parts =
+                parts(context).withHostFiles(hostFiles(dir, "quad", "backend", "web", "site"));
         placed(context, "quad", FOUR);
 
-        final Map<String, Map<String, Object>> rows = byName(row(inventory, "quad"));
+        final Map<String, Map<String, Object>> rows = byName(row(parts, "quad"));
 
         assertThat(rows.get("backend"))
                 .as("named by the host's file, with a copy on its forge")
@@ -1103,8 +1132,8 @@ class ProjectInventoryTest {
         // Recorded while it was carried, an answer shown after the host dropped it, or off a host,
         // tells a person their work is at central through a copy nobody keeps.
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad", "backend");
+        ProjectInventory.Parts parts =
+                parts(context).withHostFiles(hostFiles(dir, "quad", "backend"));
         placed(context, "quad", FOUR);
         final UpstreamRecords records =
                 new UpstreamRecords(context.paths().projects().upstreamRecords());
@@ -1116,7 +1145,7 @@ class ProjectInventoryTest {
                     dir);
         }
 
-        final Map<String, Map<String, Object>> rows = byName(row(inventory, "quad"));
+        final Map<String, Map<String, Object>> rows = byName(row(parts, "quad"));
 
         assertThat(rows.get("backend"))
                 .as("carried here: what the host said of it")
@@ -1126,8 +1155,8 @@ class ProjectInventoryTest {
                 .as("no longer carried: nothing of central")
                 .doesNotContainKeys("central", "ahead", "aheadMeasured", "centralWhy");
 
-        inventory.hostFiles = dir.resolve("no-such-host/projects");
-        assertThat(row(inventory, "quad").repositories())
+        parts = parts.withHostFiles(dir.resolve("no-such-host/projects"));
+        assertThat(row(parts, "quad").repositories())
                 .as("off a host: nothing of central")
                 .allSatisfy(
                         each ->
@@ -1139,11 +1168,10 @@ class ProjectInventoryTest {
     @Test
     void aProjectCarriedWholeCarriesEveryRepositoryWithACopy(@TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad");
+        ProjectInventory.Parts parts = parts(context).withHostFiles(hostFiles(dir, "quad"));
         placed(context, "quad", FOUR);
 
-        final Map<String, Map<String, Object>> rows = byName(row(inventory, "quad"));
+        final Map<String, Map<String, Object>> rows = byName(row(parts, "quad"));
 
         assertThat(rows.get("docs"))
                 .as("a host file naming no repository carries the whole project")
@@ -1156,11 +1184,11 @@ class ProjectInventoryTest {
     @Test
     void offAHostNoRepositoryIsSaidToBeCarriedOrNot(@TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = dir.resolve("no-such-host/projects");
+        ProjectInventory.Parts parts =
+                parts(context).withHostFiles(dir.resolve("no-such-host/projects"));
         placed(context, "quad", FOUR);
 
-        assertThat(row(inventory, "quad").repositories())
+        assertThat(row(parts, "quad").repositories())
                 .as("a machine that is no host of the project has nothing to say of carrying")
                 .isNotEmpty()
                 .allSatisfy(each -> assertThat(each.asMap()).doesNotContainKey("carriedHere"));
@@ -1169,12 +1197,11 @@ class ProjectInventoryTest {
     @Test
     void aHostFileThatDoesNotReadSaysNothingOfCarrying(@TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad");
-        Files.writeString(inventory.hostFiles.resolve("quad.json"), "{not json");
+        ProjectInventory.Parts parts = parts(context).withHostFiles(hostFiles(dir, "quad"));
+        Files.writeString(parts.hostFiles().resolve("quad.json"), "{not json");
         placed(context, "quad", FOUR);
 
-        assertThat(row(inventory, "quad").repositories())
+        assertThat(row(parts, "quad").repositories())
                 .as("a file that does not read is no answer, neither carried nor not")
                 .isNotEmpty()
                 .allSatisfy(each -> assertThat(each.asMap()).doesNotContainKey("carriedHere"));
@@ -1184,16 +1211,15 @@ class ProjectInventoryTest {
     void aProjectWhoseHostFileIsHereIsHostedHereAndNowhereElse(@TempDir Path dir)
             throws IOException {
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad");
+        ProjectInventory.Parts parts = parts(context).withHostFiles(hostFiles(dir, "quad"));
         placed(context, "quad", FOUR);
 
-        assertThat(row(inventory, "quad").asMap())
+        assertThat(row(parts, "quad").asMap())
                 .as("the host's file for the project is here and reads")
                 .containsEntry("hostedHere", true);
 
-        inventory.hostFiles = dir.resolve("no-such-host/projects");
-        assertThat(row(inventory, "quad").asMap())
+        parts = parts.withHostFiles(dir.resolve("no-such-host/projects"));
+        assertThat(row(parts, "quad").asMap())
                 .as("no host file here: this machine is no host of the project")
                 .containsEntry("hostedHere", false);
     }
@@ -1201,12 +1227,11 @@ class ProjectInventoryTest {
     @Test
     void aHostFileThatDoesNotReadIsStillHostedHere(@TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad");
-        Files.writeString(inventory.hostFiles.resolve("quad.json"), "{not json");
+        ProjectInventory.Parts parts = parts(context).withHostFiles(hostFiles(dir, "quad"));
+        Files.writeString(parts.hostFiles().resolve("quad.json"), "{not json");
         placed(context, "quad", FOUR);
 
-        assertThat(row(inventory, "quad").asMap())
+        assertThat(row(parts, "quad").asMap())
                 .as("the file is here though it does not read, and says why beside it")
                 .containsEntry("hostedHere", true)
                 .containsKey("hostFileError");
@@ -1217,23 +1242,21 @@ class ProjectInventoryTest {
     void oneBadHostFileKeepsItsErrorAndEveryOtherProject(boolean invalidUtf8, @TempDir Path dir)
             throws IOException {
         // An interface must keep the healthy project and say why the broken one cannot answer.
-        final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = hostFiles(dir, "demo");
+        ProjectInventory.Parts parts = parts(context(dir)).withHostFiles(hostFiles(dir, "demo"));
         hostFiles(dir, "other");
         Files.writeString(
-                inventory
-                        .hostFiles
+                parts.hostFiles()
                         .resolveSibling("persons")
                         .resolve(System.getProperty("user.name") + ".json"),
                 "{\"projects\": [\"demo\", \"other\"]}");
-        final Path broken = inventory.hostFiles.resolve("demo.json");
+        final Path broken = parts.hostFiles().resolve("demo.json");
         if (invalidUtf8) {
             Files.write(broken, new byte[] {(byte) 0xc3, 0x28});
         } else {
             Files.writeString(broken, "{not json");
         }
 
-        final var projects = inventory.projects();
+        final var projects = new ProjectInventory(parts).projects();
 
         assertThat(projects)
                 .as("all known projects remain listed")
@@ -1259,16 +1282,14 @@ class ProjectInventoryTest {
     void aPersonsUnreadableProjectListHidesNoProjectOfThisMachine(@TempDir Path dir)
             throws IOException {
         // The window's whole list must not fail over the person's own file; the command says it.
-        final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = hostFiles(dir, "other");
+        ProjectInventory.Parts parts = parts(context(dir)).withHostFiles(hostFiles(dir, "other"));
         Files.writeString(
-                inventory
-                        .hostFiles
+                parts.hostFiles()
                         .resolveSibling("persons")
                         .resolve(System.getProperty("user.name") + ".json"),
                 "{\"projects\": false}");
 
-        assertThat(inventory.projects())
+        assertThat(new ProjectInventory(parts).projects())
                 .as("this machine's projects are listed; no host row is claimed")
                 .extracting(ProjectSummary::name)
                 .containsExactly("default");
@@ -1285,7 +1306,8 @@ class ProjectInventoryTest {
                 String.join(
                                 "\n",
                                 "porelo-quad-one-1\tUp 4 minutes\t\t\tquad\tguarded\tbackend\t",
-                                "porelo-quad-two-2\tExited (0) 1 hour ago\t\t\tquad\tguarded\tbackend\t",
+                                "porelo-quad-two-2\tExited (0) 1 hour ago\t\t\tquad\tguarded"
+                                        + "\tbackend\t",
                                 "porelo-quad-three-3\tUp 2 minutes\t\t\tquad\tguarded\t\t",
                                 "porelo-quad-four-4\tUp 1 minute\t\t\tquad\tguarded\tgone\t")
                         + "\n");
@@ -1297,10 +1319,10 @@ class ProjectInventoryTest {
                         "porelo-quad-four-4")) {
             task(each, "quad");
         }
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = dir.resolve("no-such-host/projects");
+        ProjectInventory.Parts parts =
+                parts(context).withHostFiles(dir.resolve("no-such-host/projects"));
 
-        final ProjectSummary project = row(inventory, "quad");
+        final ProjectSummary project = row(parts, "quad");
         final Map<String, Map<String, Object>> rows = byName(project);
 
         assertThat(rows.get("backend"))
@@ -1325,10 +1347,10 @@ class ProjectInventoryTest {
             throws IOException {
         // Before a take there is no file, so without the host's own list a host's page shows a
         // project of no repositories at all.
-        final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = hostFiles(dir, "carried", "backend", "web");
+        ProjectInventory.Parts parts =
+                parts(context(dir)).withHostFiles(hostFiles(dir, "carried", "backend", "web"));
 
-        final ProjectSummary row = row(inventory, "carried");
+        final ProjectSummary row = row(parts, "carried");
 
         assertThat(row.carried()).as("not taken here yet").isTrue();
         assertThat(row.repositories())
@@ -1353,12 +1375,12 @@ class ProjectInventoryTest {
     void aTakenProjectWhoseFileIsGoneListsNoRepository(@TempDir Path dir) throws IOException {
         // Empty says the file could not be read; the host's list in its place hides that.
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad", "backend");
+        ProjectInventory.Parts parts =
+                parts(context).withHostFiles(hostFiles(dir, "quad", "backend"));
         placed(context, "quad", FOUR);
         Files.delete(context.paths().projects().organizationClone("quad").resolve("project.yml"));
 
-        final ProjectSummary row = row(inventory, "quad");
+        final ProjectSummary row = row(parts, "quad");
 
         assertThat(row.carried()).as("taken here").isFalse();
         assertThat(row.repositories()).as("its file does not read").isEmpty();
@@ -1369,15 +1391,15 @@ class ProjectInventoryTest {
             throws IOException {
         // A record left by an earlier take is of a mirror and an answer that are gone.
         final PoreloContext context = context(dir);
-        final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "carried", "backend");
+        ProjectInventory.Parts parts =
+                parts(context).withHostFiles(hostFiles(dir, "carried", "backend"));
         final Path records = context.paths().projects().upstreamRecords();
         Files.createDirectories(records);
         Files.writeString(
                 records.resolve(UpstreamRecords.key("carried", "backend")),
                 "MEASURED\t2\t2026-11-09T10:00:00Z\t\t\t1\t2026-11-09T10:05:00Z\tahead\t\n");
 
-        assertThat(row(inventory, "carried").repositories())
+        assertThat(row(parts, "carried").repositories())
                 .as("nothing measured before a take")
                 .singleElement()
                 .satisfies(
@@ -1400,11 +1422,11 @@ class ProjectInventoryTest {
         Files.writeString(
                 records.resolve(UpstreamRecords.key("quad", "web")),
                 "MEASURED\t0\t2026-11-09T10:00:00Z\t\t\n");
-        final ProjectInventory inventory = inventory(context);
+        ProjectInventory.Parts parts = parts(context);
         // A host carrying the whole project; off one nothing of central is said.
-        inventory.hostFiles = hostFiles(dir, "quad");
+        parts = parts.withHostFiles(hostFiles(dir, "quad"));
 
-        final Map<String, Map<String, Object>> rows = byName(row(inventory, "quad"));
+        final Map<String, Map<String, Object>> rows = byName(row(parts, "quad"));
 
         assertThat(rows.get("backend"))
                 .as("the record's sixth column, with the moment it was measured")

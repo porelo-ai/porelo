@@ -230,7 +230,12 @@ class TaskResultTest {
         written(result, "done".getBytes(StandardCharsets.UTF_8));
 
         final Map<?, ?> listed =
-                (Map<?, ?>) new TaskInventory(context).tasks().getFirst().asMap().get("result");
+                (Map<?, ?>)
+                        new TaskInventory(TaskInventory.Parts.of(context))
+                                .tasks()
+                                .getFirst()
+                                .asMap()
+                                .get("result");
 
         assertThat(listed)
                 .as("the listing took it and says so")
@@ -246,7 +251,7 @@ class TaskResultTest {
         final PoreloContext context = context();
         final TaskResult result = task(context, status);
 
-        new TaskInventory(context).tasks();
+        new TaskInventory(TaskInventory.Parts.of(context)).tasks();
 
         assertThat(result.taken(TASK))
                 .as("a listing takes nothing before the runtime says the task ran: %s", status)
@@ -255,7 +260,12 @@ class TaskResultTest {
         written(result, "done".getBytes(StandardCharsets.UTF_8));
         listedAs("Exited (0) 1 second ago");
         final Map<?, ?> listed =
-                (Map<?, ?>) new TaskInventory(context).tasks().getFirst().asMap().get("result");
+                (Map<?, ?>)
+                        new TaskInventory(TaskInventory.Parts.of(context))
+                                .tasks()
+                                .getFirst()
+                                .asMap()
+                                .get("result");
 
         assertThat(listed)
                 .as("its end hands the file")
@@ -267,13 +277,13 @@ class TaskResultTest {
         // Rewriting each missing result on every listing makes an idle task keep writing to disk.
         final PoreloContext context = context();
         final TaskResult result = task(context, false);
-        new TaskInventory(context).tasks();
+        new TaskInventory(TaskInventory.Parts.of(context)).tasks();
         final Path record = context.paths().tasks().result(TASK).resolve("taken.json");
         Files.setLastModifiedTime(record, FileTime.fromMillis(1_000));
         final FileTime before = Files.getLastModifiedTime(record);
 
-        new TaskInventory(context).tasks();
-        new TaskInventory(context).tasks();
+        new TaskInventory(TaskInventory.Parts.of(context)).tasks();
+        new TaskInventory(TaskInventory.Parts.of(context)).tasks();
 
         assertThat(result.taken(TASK))
                 .as("missing stays provisional without changing the answer")

@@ -44,7 +44,7 @@ final class TaskLogMethods {
         replies.last(
                 Map.of(
                         "logs",
-                        new TaskInventory(context)
+                        new TaskInventory(TaskInventory.Parts.of(context))
                                 .logs(request.task()).stream()
                                         .map(TaskInventory.Log::asMap)
                                         .toList()));

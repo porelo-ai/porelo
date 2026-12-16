@@ -78,7 +78,8 @@ class TaskDisplayTest {
                                 "a1b2c3d4e5f6"));
         LegacyTaskFixture.record(context, "porelo-uc-fix", "uc", "a1b2c3d4e5f6");
         LegacyTaskFixture.record(context, "porelo-uc-pi", "uc", "a1b2c3d4e5f6");
-        final List<TaskInventory.Task> tasks = new TaskInventory(context).tasks();
+        final List<TaskInventory.Task> tasks =
+                new TaskInventory(TaskInventory.Parts.of(context)).tasks();
 
         final Map<String, Map<String, Object>> rows = new java.util.HashMap<>();
         tasks.forEach(task -> rows.put(task.name(), task.asMap()));

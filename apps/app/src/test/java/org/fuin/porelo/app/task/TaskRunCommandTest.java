@@ -5785,7 +5785,7 @@ public class TaskRunCommandTest {
         runner.answering(
                 "ps",
                 "porelo-uc_shell\tExited (0) 1 minute ago\t1788500000\t0\tuc\tguarded\tuc\t\t\n");
-        final TaskInventory inventory = new TaskInventory(context, null);
+        final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context), null);
         assertThat(inventory.rows(inventory.tasks()))
                 .singleElement()
                 .satisfies(row -> assertThat(row).containsEntry("callerKey", "offer-17"));
@@ -5836,7 +5836,7 @@ public class TaskRunCommandTest {
             }
         }
         runner.answering("ps", "porelo-uc_shell\tCreated\t1788500000\t0\tuc\tguarded\tuc\t\t\n");
-        final TaskInventory inventory = new TaskInventory(context, null);
+        final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context), null);
         assertThat(inventory.rows(inventory.tasks()))
                 .singleElement()
                 .satisfies(row -> assertThat(row).containsEntry("callerKey", "offer-17"));
@@ -5911,7 +5911,7 @@ public class TaskRunCommandTest {
         runner.answering(
                 "ps",
                 container + "\tExited (0) 1 minute ago\t1788500000\t0\tuc\tguarded\tuc\t\t\n");
-        final TaskInventory inventory = new TaskInventory(context, null);
+        final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context), null);
         assertThat(inventory.rows(inventory.tasks()))
                 .singleElement()
                 .satisfies(row -> assertThat(row).containsEntry("callerKey", "offer-17"));
@@ -5958,7 +5958,7 @@ public class TaskRunCommandTest {
                             .orElseThrow();
         }
         runner.answering("ps", container + "\tUp 4 minutes\t1788500000\t0\tuc\tguarded\tuc\t\t\n");
-        final TaskInventory inventory = new TaskInventory(context, null);
+        final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context), null);
         final java.util.Map<String, Object> row = inventory.rows(inventory.tasks()).getFirst();
         final java.util.Map<String, Object> record =
                 new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH).getFirst();

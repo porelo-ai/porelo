@@ -68,7 +68,7 @@ class BuildsWiringTest {
                         new PrintWriter(error));
 
         final Map<String, Object> task =
-                new TaskInventory(context, null).tasks().getFirst().asMap();
+                new TaskInventory(TaskInventory.Parts.of(context), null).tasks().getFirst().asMap();
         @SuppressWarnings("unchecked")
         final Map<String, Object> missing = (Map<String, Object>) task.get("buildsCredential");
         assertThat(missing)
@@ -101,7 +101,11 @@ class BuildsWiringTest {
         assertThat(task.get("buildProblem").toString())
                 .contains("build: read-status", "host-forge@https://forge.example/", "person");
         store(context, credential, "fixture-forge-token");
-        assertThat(new TaskInventory(context, null).tasks().getFirst().asMap())
+        assertThat(
+                        new TaskInventory(TaskInventory.Parts.of(context), null)
+                                .tasks()
+                                .getFirst()
+                                .asMap())
                 .as("storing the credential does not start a reader for an already running task")
                 .containsEntry("buildsCredential", task.get("buildsCredential"));
     }
@@ -280,7 +284,11 @@ class BuildsWiringTest {
                                     : null,
                             new PrintWriter(new StringWriter()),
                             new PrintWriter(new StringWriter()));
-            assertThat(new TaskInventory(context, null).tasks().getFirst().asMap())
+            assertThat(
+                            new TaskInventory(TaskInventory.Parts.of(context), null)
+                                    .tasks()
+                                    .getFirst()
+                                    .asMap())
                     .as("no missing token may be invented for this task")
                     .doesNotContainKey("buildsCredential");
         } finally {
@@ -340,7 +348,11 @@ class BuildsWiringTest {
                         "porelo-demo-fix",
                         "host-forge",
                         "the builds credential is unavailable; run porelo host forge-token");
-        assertThat(new TaskInventory(context, null).tasks().getFirst().asMap())
+        assertThat(
+                        new TaskInventory(TaskInventory.Parts.of(context), null)
+                                .tasks()
+                                .getFirst()
+                                .asMap())
                 .doesNotContainKey("buildsCredential");
     }
 

@@ -81,9 +81,9 @@ public final class HandIns {
      */
     private static final Map<String, Object> LOCKS = new ConcurrentHashMap<>();
 
-    private final TaskPaths paths;
+    private final java.util.function.Supplier<TaskPaths> paths;
 
-    private final Runner runner;
+    private final java.util.function.Supplier<Runner> runner;
 
     private final Clock clock;
 
@@ -239,9 +239,41 @@ public final class HandIns {
      * @param clock The time a record line carries.
      */
     public HandIns(final TaskPaths paths, final Runner runner, final Clock clock) {
-        this.paths = paths;
-        this.runner = runner;
-        this.clock = clock;
+        this(new Parts(() -> paths, () -> runner, clock, (container, detail) -> {}));
+    }
+
+    /** The state paths, file commands and event writer used by hand-ins. */
+    public record Parts(
+            java.util.function.Supplier<TaskPaths> paths,
+            java.util.function.Supplier<Runner> runner,
+            Clock clock,
+            java.util.function.BiConsumer<String, String> events) {
+
+        /** Requires each dependency at the composition boundary without reading it. */
+        public Parts {
+            java.util.Objects.requireNonNull(paths, "paths");
+            java.util.Objects.requireNonNull(runner, "runner");
+            java.util.Objects.requireNonNull(clock, "clock");
+            java.util.Objects.requireNonNull(events, "events");
+        }
+
+        /** Composes hand-ins with the account's event log. */
+        public static Parts of(final PoreloContext context) {
+            return new Parts(
+                    () -> context.paths().tasks(),
+                    () -> rooted(context.commands()),
+                    Clock.systemUTC(),
+                    (container, detail) ->
+                            EventLog.record(context, EventLog.HAND_IN, "", container, detail));
+        }
+    }
+
+    /** Creates hand-ins from explicit dependencies. */
+    public HandIns(final Parts parts) {
+        this.paths = parts.paths();
+        this.runner = parts.runner();
+        this.clock = parts.clock();
+        this.events = parts.events();
     }
 
     /**
@@ -251,14 +283,11 @@ public final class HandIns {
      * @return Hand-ins for it.
      */
     public static HandIns of(final PoreloContext context) {
-        final HandIns handIns =
-                new HandIns(context.paths().tasks(), rooted(context.commands()), Clock.systemUTC());
-        handIns.events = context;
-        return handIns;
+        return new HandIns(Parts.of(context));
     }
 
-    /** The machine whose event log each hand-in goes to as well; none for one made apart. */
-    private @org.jspecify.annotations.Nullable PoreloContext events;
+    /** Records the file's hash in the account's event log when composed with one. */
+    private final java.util.function.BiConsumer<String, String> events;
 
     /**
      * Takes one part of a file for a running task.
@@ -519,7 +548,7 @@ public final class HandIns {
      * @return The deliveries, oldest first.
      */
     public List<Delivered> deliveredForPush(final String project, final String push) {
-        final String container = ReviewText.container(paths.paths(), project, push);
+        final String container = ReviewText.container(paths.get().paths(), project, push);
         return container == null ? List.of() : delivered(container);
     }
 
@@ -673,7 +702,7 @@ public final class HandIns {
             final @Nullable Path stdin,
             final String failure)
             throws IOException {
-        if (runner.run(container, command, stdin) != 0) {
+        if (runner.get().run(container, command, stdin) != 0) {
             throw new IOException(failure);
         }
     }
@@ -699,15 +728,10 @@ public final class HandIns {
         if (!blobs.isEmpty()) {
             line.put("blobs", blobs);
         }
-        if (events != null) {
-            // What a task holds that it did not bring: the hash, never the content.
-            EventLog.record(
-                    events,
-                    EventLog.HAND_IN,
-                    "",
-                    container,
-                    event + " " + file.name() + " sha256 " + file.sha256() + " by " + file.by());
-        }
+        // What a task holds that it did not bring: the hash, never the content.
+        events.accept(
+                container,
+                event + " " + file.name() + " sha256 " + file.sha256() + " by " + file.by());
         if (!Files.exists(record)) {
             Files.createFile(
                     record,
@@ -720,7 +744,7 @@ public final class HandIns {
 
     /** The record, in the state directory like the clearance journal, so it outlives the task. */
     private Path recordOf(final String container) {
-        return paths.paths().xdg().state().resolve("hand-ins").resolve(container + ".jsonl");
+        return paths.get().paths().xdg().state().resolve("hand-ins").resolve(container + ".jsonl");
     }
 
     /**
@@ -728,11 +752,11 @@ public final class HandIns {
      * part.
      */
     private Path staging(final String container) {
-        return paths.containerState(container).resolveSibling("hand-in").resolve(container);
+        return paths.get().containerState(container).resolveSibling("hand-in").resolve(container);
     }
 
     private String run(final String container) {
-        return runOf(paths, container);
+        return runOf(paths.get(), container);
     }
 
     /**
@@ -753,7 +777,7 @@ public final class HandIns {
 
     private long limit(final String container) {
         for (final Path state :
-                List.of(paths.containerState(container), paths.taskRecord(container))) {
+                List.of(paths.get().containerState(container), paths.get().taskRecord(container))) {
             final Path file = state.resolve(LIMIT_FILE);
             try {
                 if (Files.isRegularFile(file)) {

@@ -597,7 +597,7 @@ class ClearingTest {
                 "ps",
                 container + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t" + UNLISTED_ID + "\tshell\n");
         stopping.answering("for-each-ref", "");
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .as("the task list does not show it")
                 .isEmpty();
 

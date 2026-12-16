@@ -56,7 +56,7 @@ final class ProjectMethods {
     static List<Map<String, Object>> projectRows(final PoreloContext context) {
         final org.fuin.porelo.app.organization.ProjectHosts hosts =
                 org.fuin.porelo.app.organization.ProjectHosts.read(context);
-        return new ProjectInventory(context)
+        return new ProjectInventory(ProjectInventory.Parts.of(context))
                 .projects().stream().map(summary -> projectRow(context, summary, hosts)).toList();
     }
 

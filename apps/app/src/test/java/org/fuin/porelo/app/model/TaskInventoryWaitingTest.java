@@ -178,7 +178,7 @@ class TaskInventoryWaitingTest {
     }
 
     private TaskInventory inventory() {
-        return new TaskInventory(context, null);
+        return new TaskInventory(TaskInventory.Parts.of(context), null);
     }
 
     @ParameterizedTest

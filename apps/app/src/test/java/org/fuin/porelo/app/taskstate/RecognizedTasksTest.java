@@ -49,7 +49,7 @@ class RecognizedTasksTest {
                 "porelo-p-real\tUp 1 minute\t\t\tp\tguarded\t\t\ta1b2c3d4e5f6\n"
                         + "porelo-p-forged\tUp 1 minute\t\t\tp\tguarded\t\t\t0f0f0f0f0f0f\n");
 
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .extracting(TaskInventory.Task::name)
                 .containsExactly("porelo-p-real");
         assertThat(new AgentWake(context).wake("porelo-p-forged")).isFalse();
@@ -120,7 +120,7 @@ class RecognizedTasksTest {
                 "ps",
                 "porelo-p-new\tCreated\t-62135596800\t-62135596800\tp\tguarded\t\t\ta1b2c3d4e5f6\n");
 
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .extracting(TaskInventory.Task::name)
                 .containsExactly("porelo-p-new");
         assertThat(new TaskControl(context).remove("porelo-p-new", false, true).outcome())

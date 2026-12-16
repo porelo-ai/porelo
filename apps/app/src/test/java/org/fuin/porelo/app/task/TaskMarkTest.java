@@ -73,7 +73,7 @@ class TaskMarkTest {
     }
 
     private TaskInventory.Task only(final PoreloContext context) {
-        return new TaskInventory(context).tasks().getFirst();
+        return new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst();
     }
 
     private String listed(final PoreloContext context) {

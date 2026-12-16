@@ -111,9 +111,17 @@ public final class GateSupport {
      * @return Path to the bare mirror, which need not exist yet.
      */
     public static Path mirror(PoreloContext context, String project, @Nullable String repository) {
+        return mirror(context.paths(), project, repository);
+    }
+
+    /** Returns a repository's mirror using the paths supplied by its reader. */
+    public static Path mirror(
+            org.fuin.porelo.app.kernel.PoreloPaths paths,
+            String project,
+            @Nullable String repository) {
         // The machine the command was given, never this process's own: a command that asked for the
         // real account here wrote mirrors there from every test that gave it another.
-        final Path mirrors = context.paths().xdg().data().resolve("mirrors");
+        final Path mirrors = paths.xdg().data().resolve("mirrors");
         return repository == null || repository.equals(project)
                 ? mirrors.resolve(project + ".git")
                 : mirrors.resolve(project).resolve(repository + ".git");
@@ -346,7 +354,8 @@ public final class GateSupport {
         final TaskIdentity identity = TaskHistory.forPush(context, project.name(), task);
         if (identity == null) return OwnRepository.unnamed(project);
         final String container = identity.container();
-        for (final TaskInventory.Task each : new TaskInventory(context).tasks()) {
+        for (final TaskInventory.Task each :
+                new TaskInventory(TaskInventory.Parts.of(context)).tasks()) {
             if (container.equals(each.name()) && each.repository() != null) {
                 final Repository worked = project.repository(each.repository());
                 if (worked != null) {

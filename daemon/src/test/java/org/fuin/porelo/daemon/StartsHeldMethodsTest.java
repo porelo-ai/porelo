@@ -62,7 +62,8 @@ class StartsHeldMethodsTest {
                 kept, "{\"boot\": \"66666666-7777-8888-9999-000000000000\", \"initStart\": 1}");
 
         final Map<String, Object> held =
-                TaskLifecycleMethods.list(context, new TaskInventory(context));
+                TaskLifecycleMethods.list(
+                        context, new TaskInventory(TaskInventory.Parts.of(context)));
 
         assertThat(held).containsKey("restartedAt");
         assertThat(held.get("startsHeld"))
@@ -94,7 +95,10 @@ class StartsHeldMethodsTest {
         TaskLifecycleMethods.handleLiftStartsHold(context, "restart", id, replies, Callers.PERSON);
 
         assertThat(sent).containsExactly(Map.of("listed", List.of()));
-        assertThat(TaskLifecycleMethods.list(context, new TaskInventory(context)).get("startsHeld"))
+        assertThat(
+                        TaskLifecycleMethods.list(
+                                        context, new TaskInventory(TaskInventory.Parts.of(context)))
+                                .get("startsHeld"))
                 .as("an empty list is none")
                 .isEqualTo(List.of());
     }

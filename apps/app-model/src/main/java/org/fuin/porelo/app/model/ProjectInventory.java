@@ -4,7 +4,17 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.LinuxProcesses;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,23 +40,82 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ProjectInventory {
 
-    private final PoreloContext context;
+    /** The readers and paths used by a project listing. */
+    public record Parts(
+            java.util.function.Supplier<PoreloPaths> paths,
+            CommandRunner runner,
+            Supplier<List<TaskInventory.Task>> tasks,
+            Supplier<List<String>> writtenNames,
+            Function<String, @Nullable Path> projectFile,
+            Supplier<Set<String>> images,
+            Function<String, Optional<String>> recipe,
+            Supplier<LimitFactors> limits,
+            BiFunction<String, @Nullable String, Path> mirror,
+            Path hostFiles,
+            Path centralFiles,
+            RootOwnedFile.Attributes centralAttributes,
+            LinuxProcesses followProcesses) {
+
+        /** Requires each dependency at the composition boundary without reading it. */
+        public Parts {
+            java.util.Objects.requireNonNull(paths, "paths");
+            java.util.Objects.requireNonNull(runner, "runner");
+            java.util.Objects.requireNonNull(tasks, "tasks");
+            java.util.Objects.requireNonNull(writtenNames, "writtenNames");
+            java.util.Objects.requireNonNull(projectFile, "projectFile");
+            java.util.Objects.requireNonNull(images, "images");
+            java.util.Objects.requireNonNull(recipe, "recipe");
+            java.util.Objects.requireNonNull(limits, "limits");
+            java.util.Objects.requireNonNull(mirror, "mirror");
+            java.util.Objects.requireNonNull(hostFiles, "hostFiles");
+            java.util.Objects.requireNonNull(centralFiles, "centralFiles");
+            java.util.Objects.requireNonNull(centralAttributes, "centralAttributes");
+            java.util.Objects.requireNonNull(followProcesses, "followProcesses");
+        }
+
+        /** Reads the machine's parts without listing projects or asking the runtime. */
+        public static Parts of(final PoreloContext context) {
+            final java.util.function.Supplier<PoreloPaths> paths = context::paths;
+            final ProjectSource.Parts source = ProjectSource.Parts.of(context);
+            return new Parts(
+                    paths,
+                    context.runner(),
+                    () -> new TaskInventory(TaskInventory.Parts.of(context)).tasks(),
+                    () -> ProjectSource.writtenNames(source.paths().get()),
+                    name -> ProjectSource.resolve(source, name).file(),
+                    () -> context.images().list(),
+                    image -> context.images().recipe(image),
+                    context::limits,
+                    (project, repository) -> GateSupport.mirror(paths.get(), project, repository),
+                    OrganizationProjects.HOST_FILES,
+                    HostCentral.DIRECTORY,
+                    HostCentral.ATTRIBUTES,
+                    new LinuxProcesses());
+        }
+
+        /** Copies these readers with another directory for the host's project files. */
+        public Parts withHostFiles(final Path files) {
+            return new Parts(
+                    paths,
+                    runner,
+                    tasks,
+                    writtenNames,
+                    projectFile,
+                    images,
+                    recipe,
+                    limits,
+                    mirror,
+                    files,
+                    centralFiles,
+                    centralAttributes,
+                    followProcesses);
+        }
+    }
+
+    private final Parts parts;
 
     /** The projects' last uses, mirrors and pending pushes. */
     private final ProjectUsage usage;
-
-    /** Where a host's files are; another place only in a test. */
-    Path hostFiles = OrganizationProjects.HOST_FILES;
-
-    /** Where the host publishes its follow state; another place only in a test. */
-    Path centralFiles = HostCentral.DIRECTORY;
-
-    /** Reads root ownership and mode; another reader only in a test. */
-    org.fuin.porelo.wire.RootOwnedFile.Attributes centralAttributes = HostCentral.ATTRIBUTES;
-
-    /** Reads the follow process identity; another reader only in a test. */
-    org.fuin.porelo.core.process.LinuxProcesses followProcesses =
-            new org.fuin.porelo.core.process.LinuxProcesses();
 
     /**
      * Constructor with the context to read from.
@@ -54,8 +123,13 @@ public final class ProjectInventory {
      * @param context Where the paths and the runtime come from.
      */
     public ProjectInventory(PoreloContext context) {
-        this.context = context;
-        this.usage = new ProjectUsage(context);
+        this(Parts.of(context));
+    }
+
+    /** Creates a listing from the supplied readers and paths. */
+    public ProjectInventory(final Parts parts) {
+        this.parts = parts;
+        this.usage = new ProjectUsage(parts.paths(), parts.runner());
     }
 
     /**
@@ -66,9 +140,7 @@ public final class ProjectInventory {
      * @param hostFiles Where a host's files are.
      */
     public ProjectInventory(PoreloContext context, Path hostFiles) {
-        this.context = context;
-        this.usage = new ProjectUsage(context);
-        this.hostFiles = hostFiles;
+        this(Parts.of(context).withHostFiles(hostFiles));
     }
 
     /**
@@ -82,7 +154,7 @@ public final class ProjectInventory {
      * @return The projects, empty when none has ever run a task or used the gate.
      */
     public List<ProjectSummary> projects() {
-        final ProjectRows.Gathered rows = new ProjectRows(context, usage, hostFiles).gather();
+        final ProjectRows.Gathered rows = new ProjectRows(parts, usage).gather();
         final OrganizationProjects organization = rows.organization();
         final Map<String, ProjectSummary> found = rows.found();
         final java.util.Set<String> untaken = rows.untaken();
@@ -91,12 +163,12 @@ public final class ProjectInventory {
 
         // Asked once for every project rather than once per project: 'podman image exists' is a
         // subprocess, and this list is re-read after every task start and every approval.
-        final java.util.Set<String> images = context.images().list();
+        final java.util.Set<String> images = parts.images().get();
         // Read, never measured: measuring reaches the network, and this list is re-read after every
         // task start and every approval. What is read here was measured on a timer and carries the
         // moment it was taken.
         final UpstreamRecords upstream =
-                new UpstreamRecords(context.paths().projects().upstreamRecords());
+                new UpstreamRecords(parts.paths().get().projects().upstreamRecords());
         final Map<String, Instant> used = usage.lastUses();
         return found.values().stream()
                 .sorted(java.util.Comparator.comparing(ProjectSummary::name))
@@ -111,9 +183,9 @@ public final class ProjectInventory {
                                     host == null
                                             ? null
                                             : new HostCentral(
-                                                            centralFiles,
-                                                            centralAttributes,
-                                                            followProcesses)
+                                                            parts.centralFiles(),
+                                                            parts.centralAttributes(),
+                                                            parts.followProcesses())
                                                     .status(summary.name());
                             // The class of the file in force, which a new task starts with; a
                             // task's only where no file is read.
@@ -122,7 +194,7 @@ public final class ProjectInventory {
                                     .prepared(
                                             built,
                                             readiness(
-                                                    context,
+                                                    parts,
                                                     summary.name(),
                                                     summary.file() == null
                                                             ? null
@@ -200,7 +272,7 @@ public final class ProjectInventory {
                 // one.
                 continue;
             }
-            final Path mirror = GateSupport.mirror(context, project, repository);
+            final Path mirror = parts.mirror().apply(project.name(), repository.name());
             final int[] counted = counts.getOrDefault(repository.name(), new int[2]);
             found.add(
                     new ProjectRepositorySummary(
@@ -325,10 +397,21 @@ public final class ProjectInventory {
             return Readiness.ABSENT;
         }
         if (file == null) {
+            return Readiness.UNKNOWN;
+        }
+        return readiness(Parts.of(context), name, file, true);
+    }
+
+    private static Readiness readiness(
+            Parts parts, String name, java.nio.file.@Nullable Path file, boolean exists) {
+        if (!exists) {
+            return Readiness.ABSENT;
+        }
+        if (file == null) {
             // The image is there and the file that would say whether it is current is not.
             return Readiness.UNKNOWN;
         }
-        final java.util.Optional<String> recorded = context.images().recipe("porelo/" + name);
+        final java.util.Optional<String> recorded = parts.recipe().apply("porelo/" + name);
         if (recorded.isEmpty()) {
             return Readiness.UNKNOWN;
         }
@@ -338,7 +421,7 @@ public final class ProjectInventory {
             return recorded.get()
                             .equals(
                                     org.fuin.porelo.runtime.Containerfile.fingerprint(
-                                            project, context.limits()))
+                                            project, parts.limits().get()))
                     ? Readiness.READY
                     : Readiness.STALE;
         } catch (RuntimeException ex) {

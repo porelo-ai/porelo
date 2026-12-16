@@ -45,7 +45,7 @@ class RestartReturnsRulesTest {
         assertThat(started).containsExactly(UNATTENDED);
         final RestartReturns.Standing waiting =
                 new RestartReturns(context)
-                        .standings(new TaskInventory(context).tasks())
+                        .standings(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                         .get(UNATTENDED);
         assertThat(waiting.state()).isEqualTo(RestartReturns.State.WAITING);
         assertThat(waiting.why()).isEqualTo("the vault is locked at the start");
@@ -64,7 +64,8 @@ class RestartReturnsRulesTest {
         assertThat(started).as("it was tried again once the refusal cleared").hasSize(2);
         assertThat(
                         new RestartReturns(context)
-                                .standings(new TaskInventory(context).tasks())
+                                .standings(
+                                        new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                                 .get(UNATTENDED)
                                 .state())
                 .isEqualTo(RestartReturns.State.BACK);

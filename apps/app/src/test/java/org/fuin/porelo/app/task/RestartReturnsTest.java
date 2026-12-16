@@ -82,7 +82,8 @@ class RestartReturnsTest {
                 .as("the driven one waits for its person")
                 .containsExactly(UNATTENDED);
         final Map<String, RestartReturns.Standing> standings =
-                new RestartReturns(context).standings(new TaskInventory(context).tasks());
+                new RestartReturns(context)
+                        .standings(new TaskInventory(TaskInventory.Parts.of(context)).tasks());
         assertThat(standings.get(UNATTENDED).state()).isEqualTo(RestartReturns.State.BACK);
         assertThat(standings.get(UNATTENDED).resumedAt()).isNotNull();
         assertThat(standings.get(DRIVEN).state()).isEqualTo(RestartReturns.State.PERSON);
@@ -107,7 +108,8 @@ class RestartReturnsTest {
         final PoreloContext context = restarted(dir);
 
         final Map<String, RestartReturns.Standing> standings =
-                new RestartReturns(context).standings(new TaskInventory(context).tasks());
+                new RestartReturns(context)
+                        .standings(new TaskInventory(TaskInventory.Parts.of(context)).tasks());
 
         assertThat(standings.get(UNATTENDED).state()).isEqualTo(RestartReturns.State.HELD);
         assertThat(standings.get(DRIVEN).state()).isEqualTo(RestartReturns.State.PERSON);
@@ -187,7 +189,8 @@ class RestartReturnsTest {
         assertThat(starts.started).containsExactly(UNATTENDED);
         assertThat(
                         new RestartReturns(context)
-                                .standings(new TaskInventory(context).tasks())
+                                .standings(
+                                        new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                                 .get(UNATTENDED))
                 .isEqualTo(
                         new RestartReturns.Standing(
@@ -209,7 +212,7 @@ class RestartReturnsTest {
         assertThat(starts.started).isEmpty();
         final RestartReturns.Standing standing =
                 new RestartReturns(context)
-                        .standings(new TaskInventory(context).tasks())
+                        .standings(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                         .get(UNATTENDED);
         assertThat(standing.state()).isEqualTo(RestartReturns.State.NOT_BACK);
         assertThat(standing.why()).contains("certificate ended at 2026-01-01T00:00:00Z");
@@ -354,7 +357,7 @@ class RestartReturnsTest {
         assertThat(starts.started).as("it is not started a second time").isEmpty();
         final RestartReturns.Standing standing =
                 new RestartReturns(context)
-                        .standings(new TaskInventory(context).tasks())
+                        .standings(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                         .get(UNATTENDED);
         assertThat(standing).isNotNull();
         assertThat(standing.state()).isEqualTo(RestartReturns.State.BACK);
@@ -382,7 +385,8 @@ class RestartReturnsTest {
         Files.delete(context.paths().tasks().workRecord(UNATTENDED));
         assertThat(
                         new RestartReturns(context)
-                                .standings(new TaskInventory(context).tasks())
+                                .standings(
+                                        new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                                 .get(UNATTENDED)
                                 .state())
                 .as("before Go on it reads as it will after")
@@ -393,7 +397,7 @@ class RestartReturnsTest {
 
         final RestartReturns.Standing standing =
                 new RestartReturns(context)
-                        .standings(new TaskInventory(context).tasks())
+                        .standings(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                         .get(UNATTENDED);
         assertThat(standing.state()).isEqualTo(RestartReturns.State.NOT_BACK);
         assertThat(standing.why()).contains("nothing recorded its run");
@@ -431,7 +435,7 @@ class RestartReturnsTest {
         assertThat(starts.started).as("the vault is locked").isEmpty();
         final RestartReturns.Standing waiting =
                 new RestartReturns(context)
-                        .standings(new TaskInventory(context).tasks())
+                        .standings(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                         .get(UNATTENDED);
         assertThat(waiting.state()).isEqualTo(RestartReturns.State.WAITING);
         assertThat(waiting.why()).contains("vault");

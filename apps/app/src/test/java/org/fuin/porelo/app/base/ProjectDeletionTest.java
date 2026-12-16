@@ -247,7 +247,7 @@ class ProjectDeletionTest {
         Files.delete(project("left"));
         runner.answering("for-each-ref", "");
 
-        assertThat(new ProjectInventory(context).projects())
+        assertThat(new ProjectInventory(ProjectInventory.Parts.of(context)).projects())
                 .as("the machine still lists it")
                 .extracting(ProjectSummary::name)
                 .contains("left");

@@ -71,7 +71,8 @@ class TaskInventoryEndedTest {
                         new org.fuin.porelo.runtime.Podman(runner),
                         Clock.fixed(NOW, ZoneOffset.UTC),
                         (agent, lines) -> new AgentEnd(finished, error, AgentEnd.AGENT, null));
-        final TaskInventory inventory = new TaskInventory(context, null, ending);
+        final TaskInventory inventory =
+                new TaskInventory(TaskInventory.Parts.of(context), null, ending);
         final Map<String, Object> task = inventory.tasks().getFirst().asMap();
         if (finished) {
             assertThat(task)

@@ -33,6 +33,11 @@ class ProjectUsageTest {
                 arguments -> 0);
     }
 
+    private ProjectUsage usage() {
+        final PoreloContext context = context();
+        return new ProjectUsage(context.paths(), context.runner());
+    }
+
     @Test
     void theLatestUseOfEachProjectIsKeptWhateverOrderTheyComeIn() {
         final Map<String, Instant> used = new LinkedHashMap<>();
@@ -71,12 +76,12 @@ class ProjectUsageTest {
 
     @Test
     void noTaskRecordsMeanNoUse() {
-        assertThat(new ProjectUsage(context()).lastUses()).isEmpty();
+        assertThat(usage().lastUses()).isEmpty();
     }
 
     @Test
     void theMirroredNamesAreTheBareMirrorsSorted() throws Exception {
-        final ProjectUsage usage = new ProjectUsage(context());
+        final ProjectUsage usage = usage();
         Files.createDirectories(usage.mirrorOf("web"));
         Files.createDirectories(usage.mirrorOf("uc"));
         final Path mirrors = usage.mirrorOf("uc").getParent();
@@ -89,7 +94,7 @@ class ProjectUsageTest {
 
     @Test
     void aProjectWithoutMirrorsHasNothingPending() {
-        final ProjectUsage usage = new ProjectUsage(context());
+        final ProjectUsage usage = usage();
 
         assertThat(usage.pendingIn("uc")).isZero();
         assertThat(usage.pendingInMirror(usage.mirrorOf("uc"))).isZero();

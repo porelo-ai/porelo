@@ -57,7 +57,13 @@ public final class TaskSession {
      * @return The id, or empty when none is recorded.
      */
     public Optional<String> recorded(String container) {
-        final Path file = file(container);
+        return recorded(context.paths().tasks(), container);
+    }
+
+    /** Reads a recorded session using only the task paths supplied by an activity reader. */
+    public static Optional<String> recorded(
+            final org.fuin.porelo.app.kernel.TaskPaths paths, final String container) {
+        final Path file = paths.sessionRecord(container);
         try {
             if (!Files.isRegularFile(file)) {
                 return Optional.empty();
@@ -139,7 +145,13 @@ public final class TaskSession {
      * @return {@code true} when it did; {@code false} for a fresh one or none recorded.
      */
     public boolean continued(String container) {
-        final Path file = startFile(container);
+        return continued(context.paths().tasks(), container);
+    }
+
+    /** Reads whether a start continued a session using only the supplied task paths. */
+    public static boolean continued(
+            final org.fuin.porelo.app.kernel.TaskPaths paths, final String container) {
+        final Path file = paths.containerState(container).resolve(CONTINUED);
         try {
             return Files.isRegularFile(file)
                     && SessionIds.isId(Files.readString(file, StandardCharsets.UTF_8).strip());

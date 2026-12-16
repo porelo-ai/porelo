@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskCertificates;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -82,7 +83,7 @@ public final class TaskState {
      */
     public static final String GATE_TOKEN = "PORELO_GATE_TOKEN";
 
-    private final PoreloContext context;
+    private final java.util.function.Supplier<PoreloPaths> paths;
 
     /**
      * Constructor.
@@ -90,7 +91,17 @@ public final class TaskState {
      * @param context Where the paths come from.
      */
     public TaskState(PoreloContext context) {
-        this.context = context;
+        this(context::paths);
+    }
+
+    /** Creates a state reader from the paths used by its inventory. */
+    public TaskState(final PoreloPaths paths) {
+        this(() -> paths);
+    }
+
+    /** Creates a state reader without resolving the account paths until they are read. */
+    public TaskState(final java.util.function.Supplier<PoreloPaths> paths) {
+        this.paths = java.util.Objects.requireNonNull(paths, "paths");
     }
 
     /**
@@ -117,8 +128,8 @@ public final class TaskState {
             throws IOException {
         for (final Path state :
                 List.of(
-                        context.paths().tasks().containerState(container),
-                        context.paths().tasks().taskRecord(container))) {
+                        paths.get().tasks().containerState(container),
+                        paths.get().tasks().taskRecord(container))) {
             if (Files.isDirectory(state)) {
                 certifiedUntil(state, until);
             }
@@ -149,8 +160,8 @@ public final class TaskState {
     public @org.jspecify.annotations.Nullable String certificateEnd(final String container) {
         for (final Path state :
                 List.of(
-                        context.paths().tasks().containerState(container),
-                        context.paths().tasks().taskRecord(container))) {
+                        paths.get().tasks().containerState(container),
+                        paths.get().tasks().taskRecord(container))) {
             final String until = certifiedUntil(state);
             if (!until.isEmpty()) {
                 return java.time.Instant.parse(until).isBefore(java.time.Instant.now())
@@ -168,11 +179,11 @@ public final class TaskState {
      * @param container The task's container.
      */
     public void save(String container) {
-        final Path runtime = context.paths().tasks().containerState(container);
+        final Path runtime = paths.get().tasks().containerState(container);
         if (!Files.isDirectory(runtime)) {
             return;
         }
-        final Path durable = context.paths().tasks().taskRecord(container);
+        final Path durable = paths.get().tasks().taskRecord(container);
         try {
             createPrivate(durable);
             for (final String name : DURABLE) {
@@ -212,7 +223,7 @@ public final class TaskState {
      * @return true when there is a description or a resume record to bring it back from
      */
     public boolean saved(String container) {
-        final Path durable = context.paths().tasks().taskRecord(container);
+        final Path durable = paths.get().tasks().taskRecord(container);
         return Files.isRegularFile(durable.resolve("task.json"))
                 || Files.isRegularFile(durable.resolve(TaskHelpers.FILE));
     }
@@ -225,14 +236,13 @@ public final class TaskState {
      * @throws IOException If it cannot be made or filled.
      */
     public Path restore(String container) throws IOException {
-        if (!(TaskIdentities.retained(context.paths(), container)
-                        instanceof TaskIdentities.Found found)
-                || !TaskReservations.matches(context.paths(), found.identity())) {
+        if (!(TaskIdentities.retained(paths.get(), container) instanceof TaskIdentities.Found found)
+                || !TaskReservations.matches(paths.get(), found.identity())) {
             throw new IOException(
                     "The task's identity cannot be verified; no runtime files were restored");
         }
-        final Path runtime = context.paths().tasks().containerState(container);
-        final Path durable = context.paths().tasks().taskRecord(container);
+        final Path runtime = paths.get().tasks().containerState(container);
+        final Path durable = paths.get().tasks().taskRecord(container);
         createPrivate(runtime);
         for (final String name : DURABLE) {
             final Path from = durable.resolve(name);
@@ -254,7 +264,7 @@ public final class TaskState {
      * @param container The task's container.
      */
     public void forget(String container) {
-        final Path durable = context.paths().tasks().taskRecord(container);
+        final Path durable = paths.get().tasks().taskRecord(container);
         if (!Files.isDirectory(durable)) {
             return;
         }

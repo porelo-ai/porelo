@@ -508,7 +508,9 @@ class UpstreamWatchTest {
         watch(dir, true);
         answering(withBackend("{\"repository\":\"backend\",\"state\":\"up-to-date\"}"));
         final ProjectInventory inventory =
-                new ProjectInventory(context(dir), dir.resolve("host/projects"));
+                new ProjectInventory(
+                        ProjectInventory.Parts.of(context(dir))
+                                .withHostFiles(dir.resolve("host/projects")));
 
         inventory.projects();
 

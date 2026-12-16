@@ -119,7 +119,9 @@ class TaskDoneMethodsTest {
                         ((List<?>)
                                         TaskLifecycleMethods.list(
                                                         new org.fuin.porelo.app.model.TaskInventory(
-                                                                context))
+                                                                org.fuin.porelo.app.model
+                                                                        .TaskInventory.Parts.of(
+                                                                        context)))
                                                 .get("tasks"))
                                 .getFirst();
         assertThat(task.get("state")).isEqualTo("done");
@@ -199,7 +201,9 @@ class TaskDoneMethodsTest {
                         ((List<?>)
                                         TaskLifecycleMethods.list(
                                                         new org.fuin.porelo.app.model.TaskInventory(
-                                                                context))
+                                                                org.fuin.porelo.app.model
+                                                                        .TaskInventory.Parts.of(
+                                                                        context)))
                                                 .get("tasks"))
                                 .getFirst();
         assertThat((Map<?, ?>) task.get("ended"))

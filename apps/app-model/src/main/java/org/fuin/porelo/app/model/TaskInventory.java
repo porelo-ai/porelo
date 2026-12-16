@@ -5,8 +5,14 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -16,6 +22,7 @@ import org.fuin.porelo.app.taskstate.TaskReports;
 import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
@@ -1173,7 +1180,66 @@ public final class TaskInventory {
             "the machine's restart interrupted its run; it stays stopped with its"
                     + " session kept, and its next start continues it";
 
-    private final PoreloContext context;
+    /** Reads claims whose containers have been removed outside Porelo. */
+    @FunctionalInterface
+    public interface GoneTasks {
+        /** Returns each missing container's recorded owner. */
+        Map<String, TaskReservations.Owner> read() throws java.io.IOException;
+    }
+
+    /** The paths and readers used by a task listing, independent of its composition. */
+    public record Parts(
+            java.util.function.Supplier<PoreloPaths> paths,
+            CommandRunner runner,
+            Supplier<List<ContainerSummary>> tasks,
+            Supplier<List<String>> containers,
+            GoneTasks gone,
+            BooleanSupplier vaultLocked,
+            Predicate<String> saved,
+            Function<String, HandIns.Summary> handIns,
+            Function<ContainerSummary, TaskIdentities.Result> identities,
+            Function<String, @Nullable Path> projectFile,
+            BiFunction<String, @Nullable String, Path> mirror) {
+
+        /** Requires each dependency at the composition boundary without reading it. */
+        public Parts {
+            java.util.Objects.requireNonNull(paths, "paths");
+            java.util.Objects.requireNonNull(runner, "runner");
+            java.util.Objects.requireNonNull(tasks, "tasks");
+            java.util.Objects.requireNonNull(containers, "containers");
+            java.util.Objects.requireNonNull(gone, "gone");
+            java.util.Objects.requireNonNull(vaultLocked, "vaultLocked");
+            java.util.Objects.requireNonNull(saved, "saved");
+            java.util.Objects.requireNonNull(handIns, "handIns");
+            java.util.Objects.requireNonNull(identities, "identities");
+            java.util.Objects.requireNonNull(projectFile, "projectFile");
+            java.util.Objects.requireNonNull(mirror, "mirror");
+        }
+
+        /** Composes a listing's dependencies without reading the runtime or opening a vault. */
+        public static Parts of(final PoreloContext context) {
+            final java.util.function.Supplier<PoreloPaths> paths = context::paths;
+            final ProjectSource.Parts source = ProjectSource.Parts.of(context);
+            final TaskState state = new TaskState(paths);
+            return new Parts(
+                    paths,
+                    context.runner(),
+                    () -> context.containers().poreloTasks(),
+                    () -> context.containers().poreloContainers(),
+                    () -> new TaskReservations(context).goneTasks(),
+                    () ->
+                            new org.fuin.porelo.vault.VaultFile(paths.get().vault().vaultFile())
+                                            .exists()
+                                    && context.opener().isEmpty(),
+                    state::saved,
+                    container -> new HandIns(HandIns.Parts.of(context)).summary(container),
+                    summary -> new TaskIdentities(context).read(summary),
+                    project -> ProjectSource.resolve(source, project).file(),
+                    (project, repository) -> GateSupport.mirror(paths.get(), project, repository));
+        }
+    }
+
+    private final Parts parts;
 
     private final StartStepFile startSteps =
             new StartStepFile(new java.io.PrintWriter(System.err, true));
@@ -1198,7 +1264,12 @@ public final class TaskInventory {
      * @param context Where podman and the paths come from.
      */
     public TaskInventory(PoreloContext context) {
-        this(context, null);
+        this(Parts.of(context));
+    }
+
+    /** Creates a listing that derives no agent state from the supplied readers. */
+    public TaskInventory(final Parts parts) {
+        this(parts, null, null);
     }
 
     /**
@@ -1212,8 +1283,8 @@ public final class TaskInventory {
      */
     public static TaskInventory deriving(PoreloContext context) {
         return new TaskInventory(
-                context,
-                new AgentWaiting(context, java.time.Clock.systemUTC()),
+                Parts.of(context),
+                new AgentWaiting(AgentWaiting.Parts.of(context), java.time.Clock.systemUTC()),
                 AgentEnding.of(context));
     }
 
@@ -1227,8 +1298,9 @@ public final class TaskInventory {
      */
     public static TaskInventory derivingOnce(PoreloContext context) {
         return new TaskInventory(
-                context,
-                AgentWaiting.lookingTwice(context, java.time.Clock.systemUTC()),
+                Parts.of(context),
+                AgentWaiting.lookingTwice(
+                        AgentWaiting.Parts.of(context), java.time.Clock.systemUTC()),
                 AgentEnding.of(context));
     }
 
@@ -1240,7 +1312,12 @@ public final class TaskInventory {
      *     nothing.
      */
     public TaskInventory(PoreloContext context, @Nullable AgentWaiting agentWaiting) {
-        this(context, agentWaiting, null);
+        this(Parts.of(context), agentWaiting, null);
+    }
+
+    /** Creates a listing with the supplied reader of whether an agent waits for a person. */
+    public TaskInventory(final Parts parts, final @Nullable AgentWaiting agentWaiting) {
+        this(parts, agentWaiting, null);
     }
 
     /**
@@ -1255,7 +1332,15 @@ public final class TaskInventory {
             PoreloContext context,
             @Nullable AgentWaiting agentWaiting,
             @Nullable AgentEnding ending) {
-        this.context = context;
+        this(Parts.of(context), agentWaiting, ending);
+    }
+
+    /** Creates a listing with explicit readers of agent waiting and run endings. */
+    public TaskInventory(
+            final Parts parts,
+            final @Nullable AgentWaiting agentWaiting,
+            final @Nullable AgentEnding ending) {
+        this.parts = parts;
         this.agentWaiting = agentWaiting;
         this.ending = ending;
     }
@@ -1290,7 +1375,7 @@ public final class TaskInventory {
     public List<String> unrecognized(final List<Task> listed) {
         final java.util.Set<String> names =
                 listed.stream().map(Task::name).collect(java.util.stream.Collectors.toSet());
-        return context.containers().poreloContainers().stream()
+        return parts.containers().get().stream()
                 .map(name -> name.split("\t", 2)[0])
                 .filter(org.fuin.porelo.runtime.ContainerName::isTask)
                 .filter(name -> !names.contains(name))
@@ -1315,15 +1400,14 @@ public final class TaskInventory {
      */
     public List<Gone> gone() {
         try {
-            return new TaskReservations(context)
-                    .goneTasks().entrySet().stream()
-                            .map(
-                                    entry ->
-                                            new Gone(
-                                                    entry.getKey(),
-                                                    entry.getValue().project(),
-                                                    entry.getValue().task()))
-                            .toList();
+            return parts.gone().read().entrySet().stream()
+                    .map(
+                            entry ->
+                                    new Gone(
+                                            entry.getKey(),
+                                            entry.getValue().project(),
+                                            entry.getValue().task()))
+                    .toList();
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException(
                     "Cannot read the task records: " + ex.getMessage(), ex);
@@ -1382,8 +1466,8 @@ public final class TaskInventory {
      */
     public List<Map<String, Object>> rows(
             List<Task> tasks, java.util.function.Consumer<String> unreadable) {
-        final TaskReports reports = new TaskReports(context.paths());
-        final HoldJournal holds = new HoldJournal(context.paths().gate().reviewHolds());
+        final TaskReports reports = new TaskReports(parts.paths().get());
+        final HoldJournal holds = new HoldJournal(parts.paths().get().gate().reviewHolds());
         return tasks.stream()
                 .map(task -> row(task, reports.last(task.name()), holds, unreadable))
                 .toList();
@@ -1435,7 +1519,9 @@ public final class TaskInventory {
         final String within = String.valueOf(row.getOrDefault("task", ""));
         final String project = task.project();
         row.put("landed", landed(project, task.repository(), within));
-        row.put("minutes", RunLimit.minutes(context.paths().tasks().containerState(task.name())));
+        row.put(
+                "minutes",
+                RunLimit.minutes(parts.paths().get().tasks().containerState(task.name())));
         row.put("callerKey", callerKey(task.name()));
         final String recordUpdatedAt = recordUpdatedAt(task.name());
         if (recordUpdatedAt != null) {
@@ -1467,7 +1553,7 @@ public final class TaskInventory {
      * @return The time, or {@code null} without a record and for one that cannot be read.
      */
     private @Nullable String recordUpdatedAt(final String container) {
-        final Path file = context.paths().tasks().workRecord(container);
+        final Path file = parts.paths().get().tasks().workRecord(container);
         try {
             final var found =
                     Files.readAttributes(
@@ -1535,14 +1621,14 @@ public final class TaskInventory {
      * @return The key, or {@code ""} when its start was given none.
      */
     String callerKey(final String container) {
-        final Path runtime = context.paths().tasks().containerState(container);
+        final Path runtime = parts.paths().get().tasks().containerState(container);
         // A runtime directory that holds neither says nothing of the key: made again after a
         // reboot before its records were put back, it answered "none" for a keyed task.
         final Path state =
                 Files.isRegularFile(runtime.resolve(org.fuin.porelo.wire.TaskProfile.FILE))
                                 || Files.isRegularFile(runtime.resolve(CALLER_KEY_FILE))
                         ? runtime
-                        : context.paths().tasks().taskRecord(container);
+                        : parts.paths().get().tasks().taskRecord(container);
         final org.fuin.porelo.wire.TaskProfile profile =
                 org.fuin.porelo.wire.TaskProfile.readFrom(state);
         if (profile != null) {
@@ -1567,11 +1653,11 @@ public final class TaskInventory {
     private org.fuin.porelo.gate.review.TaskParts parts(final String container) {
         try {
             final org.fuin.porelo.gate.review.TaskParts running =
-                    RunPlace.partsIn(context.paths().tasks().containerState(container));
+                    RunPlace.partsIn(parts.paths().get().tasks().containerState(container));
             final org.fuin.porelo.gate.review.TaskParts kept =
                     running != null
                             ? running
-                            : RunPlace.partsIn(context.paths().tasks().taskRecord(container));
+                            : RunPlace.partsIn(parts.paths().get().tasks().taskRecord(container));
             return kept != null ? kept : org.fuin.porelo.gate.review.TaskParts.unrecorded();
         } catch (IllegalStateException ex) {
             return org.fuin.porelo.gate.review.TaskParts.unrecorded();
@@ -1587,10 +1673,10 @@ public final class TaskInventory {
      */
     private @Nullable RunPlace runPlace(final String container) {
         final RunPlace running =
-                RunPlace.readFrom(context.paths().tasks().containerState(container));
+                RunPlace.readFrom(parts.paths().get().tasks().containerState(container));
         return running != null
                 ? running
-                : RunPlace.readFrom(context.paths().tasks().taskRecord(container));
+                : RunPlace.readFrom(parts.paths().get().tasks().taskRecord(container));
     }
 
     /**
@@ -1607,7 +1693,7 @@ public final class TaskInventory {
         if (project == null || task.isEmpty()) {
             return List.of();
         }
-        return GitGate.landedIn(GateSupport.mirror(context, project, repository), task).stream()
+        return GitGate.landedIn(parts.mirror().apply(project, repository), task).stream()
                 .map(landed -> landed(task, landed))
                 .toList();
     }
@@ -1635,7 +1721,7 @@ public final class TaskInventory {
         // task: this list is read on every change, and a git call per task would make it cost what
         // a listing must not.
         final Map<WaitingMirror, java.util.Set<String>> waiting = new java.util.HashMap<>();
-        final List<ContainerSummary> summaries = context.containers().poreloTasks();
+        final List<ContainerSummary> summaries = parts.tasks().get();
         if (agentWaiting != null) {
             // The screens first, several at once; describing each task then reads what was read.
             agentWaiting.readScreens(
@@ -1645,7 +1731,8 @@ public final class TaskInventory {
                                     summary -> {
                                         final org.fuin.porelo.wire.TaskProfile profile =
                                                 org.fuin.porelo.wire.TaskProfile.readFrom(
-                                                        context.paths()
+                                                        parts.paths()
+                                                                .get()
                                                                 .tasks()
                                                                 .containerState(summary.name()));
                                         return new AgentWaiting.Wanted(
@@ -1684,7 +1771,7 @@ public final class TaskInventory {
         }
         return cache.computeIfAbsent(
                 new WaitingMirror(
-                        GateSupport.mirror(context, project, repository),
+                        parts.mirror().apply(project, repository),
                         "online".equalsIgnoreCase(securityClass)
                                 ? GateMode.ONLINE
                                 : GateMode.GATEKEEPING),
@@ -1695,7 +1782,7 @@ public final class TaskInventory {
                     }
                     try {
                         return java.util.Set.copyOf(
-                                new GitGate(context.runner(), mirror, key.mode(), null).pending());
+                                new GitGate(parts.runner(), mirror, key.mode(), null).pending());
                     } catch (RuntimeException ex) {
                         // A directory that is not a repository, or a git that would not run.
                         // Neither is worth failing a listing for, and a task that cannot be asked
@@ -1734,14 +1821,14 @@ public final class TaskInventory {
      */
     private boolean needsLockedVault(String container) {
         final boolean needsTokens =
-                TaskHelpers.readFrom(context.paths().tasks().taskRecord(container))
+                TaskHelpers.readFrom(parts.paths().get().tasks().taskRecord(container))
                         .helpers()
                         .stream()
                         .anyMatch(
                                 helper ->
                                         "gate".equals(helper.name())
                                                 || "vault".equals(helper.name()));
-        return needsTokens && context.vault().exists() && context.opener().isEmpty();
+        return needsTokens && parts.vaultLocked().getAsBoolean();
     }
 
     private Task describe(
@@ -1755,16 +1842,18 @@ public final class TaskInventory {
                 summary.securityClass() != null
                         ? summary.securityClass()
                         : sidecar == null ? null : sidecar.securityClass();
-        final Path state = context.paths().tasks().containerState(summary.name());
+        final Path state = parts.paths().get().tasks().containerState(summary.name());
         // The saved copy when a restart emptied the runtime directory: which agent and mode are
         // still true of it.
         final boolean restartTookIt =
                 !summary.running()
                         && !Files.isDirectory(state)
-                        && new TaskState(context).saved(summary.name());
+                        && parts.saved().test(summary.name());
         final org.fuin.porelo.wire.TaskProfile profile =
                 org.fuin.porelo.wire.TaskProfile.readFrom(
-                        restartTookIt ? context.paths().tasks().taskRecord(summary.name()) : state);
+                        restartTookIt
+                                ? parts.paths().get().tasks().taskRecord(summary.name())
+                                : state);
         final java.time.Instant lastWrote = lastWrote(state);
         final boolean waitingAtGate =
                 waitingAtGate(waitingCache, project, summary.repository(), securityClass, profile);
@@ -1801,7 +1890,7 @@ public final class TaskInventory {
                 ended != null && summary.running()
                         ? Activity.ENDED
                         : activityOf(summary, lastWrote, waitingFor, derived.turn());
-        final TaskDone.Declared declared = new TaskDone(context.paths()).read(summary.name());
+        final TaskDone.Declared declared = new TaskDone(parts.paths().get()).read(summary.name());
         final Activity activity =
                 (observed == Activity.DEAD || observed == Activity.IDLE)
                                 && declared != null
@@ -1872,16 +1961,16 @@ public final class TaskInventory {
                 .credentials(
                         credentialsGiven(
                                 restartTookIt
-                                        ? context.paths().tasks().taskRecord(summary.name())
+                                        ? parts.paths().get().tasks().taskRecord(summary.name())
                                         : state))
                 .grants(
                         grantsGiven(
                                 restartTookIt
-                                        ? context.paths().tasks().taskRecord(summary.name())
+                                        ? parts.paths().get().tasks().taskRecord(summary.name())
                                         : state))
                 .provider(profile == null ? null : profile.provider())
                 .agentEnded(ended)
-                .handIns(HandIns.of(context).summary(summary.name()))
+                .handIns(parts.handIns().apply(summary.name()))
                 .builds(
                         buildsOf(
                                 summary.name(),
@@ -1895,7 +1984,7 @@ public final class TaskInventory {
                 .parameters(
                         parametersGiven(
                                 restartTookIt
-                                        ? context.paths().tasks().taskRecord(summary.name())
+                                        ? parts.paths().get().tasks().taskRecord(summary.name())
                                         : state))
                 .phase(startSteps.phase(state))
                 .lastWrote(lastWrote == null ? "" : lastWrote.toString())
@@ -1904,13 +1993,16 @@ public final class TaskInventory {
                 .certified(
                         java.nio.file.Files.isRegularFile(
                                 (restartTookIt
-                                                ? context.paths().tasks().taskRecord(summary.name())
+                                                ? parts.paths()
+                                                        .get()
+                                                        .tasks()
+                                                        .taskRecord(summary.name())
                                                 : state)
                                         .resolve(TaskState.CERTIFIERS)))
                 .certifiedUntil(
                         TaskState.certifiedUntil(
                                 (restartTookIt
-                                        ? context.paths().tasks().taskRecord(summary.name())
+                                        ? parts.paths().get().tasks().taskRecord(summary.name())
                                         : state)))
                 .model(profile == null || profile.model() == null ? "" : profile.model())
                 .modelLabel(
@@ -1921,7 +2013,7 @@ public final class TaskInventory {
                 .ended(ended(declared, ended))
                 .result(resultOf(summary.name(), ended != null || stoppedAfterRunning(summary)))
                 // What it reads is there from before its container until its removal.
-                .readOnly(new TaskRepositories(context.paths(), summary.name()).exists())
+                .readOnly(new TaskRepositories(parts.paths().get(), summary.name()).exists())
                 .effort(profile == null ? null : profile.effort())
                 .build();
     }
@@ -1949,7 +2041,7 @@ public final class TaskInventory {
      * @return What was taken, or {@code null}.
      */
     private TaskResult.@Nullable Taken resultOf(final String container, final boolean over) {
-        final TaskResult result = new TaskResult(context.paths());
+        final TaskResult result = new TaskResult(parts.paths().get());
         if (!over) {
             return result.taken(container);
         }
@@ -1974,7 +2066,7 @@ public final class TaskInventory {
 
     /** A legacy project's label scopes its display name even when no id authorizes an action. */
     private String logicalTask(ContainerSummary summary) {
-        final TaskIdentities.Result result = new TaskIdentities(context).read(summary);
+        final TaskIdentities.Result result = parts.identities().apply(summary);
         if (result instanceof TaskIdentities.Found found) {
             return found.identity().task();
         }
@@ -2000,7 +2092,7 @@ public final class TaskInventory {
             final @Nullable String project,
             final @Nullable String securityClass,
             final boolean running) {
-        final TaskBuilds.View view = new TaskBuilds(context.paths().tasks()).view(container);
+        final TaskBuilds.View view = new TaskBuilds(parts.paths().get().tasks()).view(container);
         // Only for online tasks: the project file is read for them alone, and only they can follow
         // a build.
         if (!"online".equalsIgnoreCase(String.valueOf(securityClass))
@@ -2020,7 +2112,8 @@ public final class TaskInventory {
                             view.pullRequestProblem());
         }
         final java.nio.file.Path pid =
-                context.paths()
+                parts.paths()
+                        .get()
                         .tasks()
                         .containerState(container)
                         .resolve(TaskBuilds.HELPER + ".pid");
@@ -2046,7 +2139,7 @@ public final class TaskInventory {
             return null;
         }
         try {
-            final java.nio.file.Path file = ProjectSource.resolve(context, project).file();
+            final java.nio.file.Path file = parts.projectFile().apply(project);
             return file == null
                     ? null
                     : org.fuin.porelo.core.project.file.ProjectReader.read(file).builds();
@@ -2240,7 +2333,7 @@ public final class TaskInventory {
 
     /** Counts waiting files without entering the container or creating a mailbox. */
     private int inboxWaiting(String container) {
-        final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
+        final Mailbox mailbox = new Mailbox(parts.paths().get().messaging().mailbox(container));
         final Path inbox = mailbox.inboxNew();
         if (!Files.isDirectory(inbox)) {
             return 0;
@@ -2259,7 +2352,7 @@ public final class TaskInventory {
     private @Nullable Sidecar sidecarOf(String container) {
         try {
             final Path file =
-                    context.paths().tasks().containerState(container).resolve("sidecar.json");
+                    parts.paths().get().tasks().containerState(container).resolve("sidecar.json");
             return Files.isRegularFile(file) ? Sidecar.readFrom(file) : null;
         } catch (java.io.IOException | RuntimeException ex) {
             // A task whose sidecar cannot be read is still worth listing, just with less detail.
@@ -2334,7 +2427,7 @@ public final class TaskInventory {
     }
 
     public List<Log> logs(String container) {
-        final Path state = context.paths().tasks().containerState(container);
+        final Path state = parts.paths().get().tasks().containerState(container);
         if (!org.fuin.porelo.runtime.ContainerName.isTask(container) || !Files.isDirectory(state)) {
             return List.of();
         }
@@ -2400,7 +2493,7 @@ public final class TaskInventory {
 
     /** Counts the helper processes a task's state directory records as alive. */
     private long helpersOf(String container) {
-        final Path state = context.paths().tasks().containerState(container);
+        final Path state = parts.paths().get().tasks().containerState(container);
         if (!Files.isDirectory(state)) {
             return 0;
         }

@@ -9,8 +9,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.wire.Json;
@@ -27,15 +28,18 @@ final class ProjectUsage {
     /** Suffix of a mirror directory, which is a bare repository. */
     private static final String MIRROR_SUFFIX = ".git";
 
-    private final PoreloContext context;
+    private final java.util.function.Supplier<PoreloPaths> paths;
+    private final CommandRunner runner;
 
-    /**
-     * Constructor with the context to read from.
-     *
-     * @param context Where the paths and the command runner come from.
-     */
-    ProjectUsage(final PoreloContext context) {
-        this.context = context;
+    /** Creates a reader from the paths and command runner used by its inventory. */
+    ProjectUsage(final PoreloPaths paths, final CommandRunner runner) {
+        this(() -> paths, runner);
+    }
+
+    /** Creates a use reader without resolving the account paths during composition. */
+    ProjectUsage(final java.util.function.Supplier<PoreloPaths> paths, final CommandRunner runner) {
+        this.paths = java.util.Objects.requireNonNull(paths, "paths");
+        this.runner = java.util.Objects.requireNonNull(runner, "runner");
     }
 
     /**
@@ -46,7 +50,7 @@ final class ProjectUsage {
      */
     Map<String, Instant> lastUses() {
         final Map<String, Instant> used = new LinkedHashMap<>();
-        final Path tasks = context.paths().tasks().taskRecord("");
+        final Path tasks = paths.get().tasks().taskRecord("");
         if (!Files.isDirectory(tasks)) {
             return used;
         }
@@ -64,10 +68,7 @@ final class ProjectUsage {
                     recordUse(used, project, profile.startedAt());
                 }
                 final Path record =
-                        new Mailbox(
-                                        context.paths()
-                                                .messaging()
-                                                .mailbox(state.getFileName().toString()))
+                        new Mailbox(paths.get().messaging().mailbox(state.getFileName().toString()))
                                 .record()
                                 .resolve("log.jsonl");
                 try (Stream<String> lines = Files.lines(record)) {
@@ -130,9 +131,7 @@ final class ProjectUsage {
             return 0;
         }
         try {
-            return new GitGate(context.runner(), mirror, GateMode.GATEKEEPING, null)
-                    .pending()
-                    .size();
+            return new GitGate(runner, mirror, GateMode.GATEKEEPING, null).pending().size();
         } catch (RuntimeException ex) {
             return 0;
         }
@@ -145,7 +144,7 @@ final class ProjectUsage {
      * @return The bare mirror's directory.
      */
     Path mirrorOf(String name) {
-        return context.paths().xdg().data().resolve("mirrors").resolve(name + MIRROR_SUFFIX);
+        return paths.get().xdg().data().resolve("mirrors").resolve(name + MIRROR_SUFFIX);
     }
 
     /**
@@ -154,7 +153,7 @@ final class ProjectUsage {
      * @return Their names, sorted; empty when the directory is not there or cannot be read.
      */
     List<String> mirroredNames() {
-        final Path mirrors = context.paths().xdg().data().resolve("mirrors");
+        final Path mirrors = paths.get().xdg().data().resolve("mirrors");
         if (!Files.isDirectory(mirrors)) {
             return List.of();
         }
@@ -200,10 +199,7 @@ final class ProjectUsage {
         int waiting = 0;
         for (final Path mirror : mirrorsOf(name)) {
             try {
-                waiting +=
-                        new GitGate(context.runner(), mirror, GateMode.GATEKEEPING, null)
-                                .pending()
-                                .size();
+                waiting += new GitGate(runner, mirror, GateMode.GATEKEEPING, null).pending().size();
             } catch (RuntimeException ex) {
                 // A directory that is not a repository, or a git that would not run. Neither is
                 // worth failing a listing for, and neither is worth losing the other mirrors over.
@@ -224,7 +220,7 @@ final class ProjectUsage {
      * @return Existing bare mirrors, in a fixed order.
      */
     private List<Path> mirrorsOf(String name) {
-        final Path mirrors = context.paths().xdg().data().resolve("mirrors");
+        final Path mirrors = paths.get().xdg().data().resolve("mirrors");
         final List<Path> found = new java.util.ArrayList<>();
         final Path own = mirrorOf(name);
         if (Files.isDirectory(own)) {

@@ -337,10 +337,10 @@ class TaskStateTest {
                                         "x-123",
                                         "porelo-web-app_x-123",
                                         OTHER_ID)));
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .extracting(TaskInventory.Task::shortName)
                 .containsExactly("app-x-123", "x-123");
-        assertThat(new TaskInventory(context).tasks().getLast().asMap())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks().getLast().asMap())
                 .containsEntry("task", "x-123")
                 .containsEntry("name", "porelo-web-app_x-123");
     }
@@ -400,7 +400,7 @@ class TaskStateTest {
                 .isEmpty();
         assertThat(context.paths().tasks().containerState(name)).doesNotExist();
         assertThat(context.containers().loginContainers("agent")).doesNotContainKey(name);
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .singleElement()
                 .satisfies(
                         task -> {

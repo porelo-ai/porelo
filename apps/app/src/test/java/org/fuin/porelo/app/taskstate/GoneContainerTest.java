@@ -185,7 +185,7 @@ class GoneContainerTest {
         final PoreloContext context = context(runner);
         ranAndRemovedOutside(context, runner);
 
-        assertThat(new TaskInventory(context).gone())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).gone())
                 .as("its name stays taken, so the list names it with what clears it")
                 .containsExactly(new TaskInventory.Gone(CONTAINER, "p", "c"));
     }
@@ -197,7 +197,7 @@ class GoneContainerTest {
         final Path runtime = ranAndRemovedOutside(context, runner);
         Files.createSymbolicLink(runtime.resolve(Sidecar.RECORDED_ID), dir.resolve("elsewhere"));
 
-        assertThat(new TaskInventory(context).gone())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).gone())
                 .as("one untrusted record neither breaks the list nor counts as gone")
                 .isEmpty();
         assertThat(new TaskReservations(context).goneId(CONTAINER))
@@ -215,7 +215,7 @@ class GoneContainerTest {
         Files.setPosixFilePermissions(
                 record, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
         try {
-            assertThat(new TaskInventory(context).gone())
+            assertThat(new TaskInventory(TaskInventory.Parts.of(context)).gone())
                     .as("one unreadable record neither breaks the list nor counts as gone")
                     .isEmpty();
         } finally {

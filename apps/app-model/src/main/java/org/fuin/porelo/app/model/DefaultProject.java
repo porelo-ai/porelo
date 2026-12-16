@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
@@ -188,7 +189,33 @@ public final class DefaultProject {
         }
     }
 
-    private final PoreloContext context;
+    /** The local record and the actions used when a repository is removed or proposed. */
+    public record Parts(
+            java.util.function.Supplier<PoreloPaths> paths,
+            java.util.function.BiFunction<
+                            org.fuin.porelo.core.project.Project, String, List<LeftDeployKeys.Key>>
+                    forgetKeys,
+            java.util.function.Predicate<Entry> configured) {
+
+        /** Requires each dependency at the composition boundary without reading it. */
+        public Parts {
+            java.util.Objects.requireNonNull(paths, "paths");
+            java.util.Objects.requireNonNull(forgetKeys, "forgetKeys");
+            java.util.Objects.requireNonNull(configured, "configured");
+        }
+
+        /** Composes the built-in project's dependencies for a machine. */
+        public static Parts of(final PoreloContext context) {
+            return new Parts(
+                    context::paths,
+                    (project, repository) -> LeftDeployKeys.forget(context, project, repository),
+                    entry ->
+                            !RepositoryOwnSettings.ownFiles(context, entry).isEmpty()
+                                    || WorkOrigin.placedNaming(context, entry.upstream()) != null);
+        }
+    }
+
+    private final Parts parts;
 
     /**
      * Constructor.
@@ -196,7 +223,12 @@ public final class DefaultProject {
      * @param context This machine.
      */
     public DefaultProject(final PoreloContext context) {
-        this.context = context;
+        this(Parts.of(context));
+    }
+
+    /** Creates the built-in project from its record and repository actions. */
+    public DefaultProject(final Parts parts) {
+        this.parts = parts;
     }
 
     /**
@@ -407,10 +439,8 @@ public final class DefaultProject {
         }
         // While the repository is still in the file the key is found by.
         final List<LeftDeployKeys.Key> forgotten =
-                LeftDeployKeys.forget(
-                        context,
-                        org.fuin.porelo.core.project.file.ProjectReader.read(file()),
-                        name);
+                parts.forgetKeys()
+                        .apply(org.fuin.porelo.core.project.file.ProjectReader.read(file()), name);
         entries.removeIf(entry -> entry.name().equals(name));
         write(entries);
         return forgotten;
@@ -519,7 +549,7 @@ public final class DefaultProject {
     }
 
     private Path record() {
-        return context.paths().xdg().state().resolve(NAME).resolve("repositories.json");
+        return parts.paths().get().xdg().state().resolve(NAME).resolve("repositories.json");
     }
 
     private void write(final List<Entry> entries) {
@@ -589,10 +619,7 @@ public final class DefaultProject {
      * @return Its state, worked out now.
      */
     public Proposal proposal(final Entry entry) {
-        if (!RepositoryOwnSettings.ownFiles(context, entry).isEmpty()) {
-            return Proposal.CONFIGURED;
-        }
-        if (WorkOrigin.placedNaming(context, entry.upstream()) != null) {
+        if (parts.configured().test(entry)) {
             return Proposal.CONFIGURED;
         }
         return entry.proposal();

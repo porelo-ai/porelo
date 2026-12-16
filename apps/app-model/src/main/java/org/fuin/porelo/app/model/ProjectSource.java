@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProjectRegistry;
 import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -20,6 +21,24 @@ import org.jspecify.annotations.Nullable;
  * three answers to one question is how a machine comes to run something nobody chose.
  */
 public final class ProjectSource {
+
+    /** The paths and built-in file used when resolving a project's recorded source. */
+    public record Parts(
+            java.util.function.Supplier<PoreloPaths> paths,
+            java.util.function.Supplier<Path> defaultFile) {
+
+        /** Requires each dependency at the composition boundary without reading it. */
+        public Parts {
+            java.util.Objects.requireNonNull(paths, "paths");
+            java.util.Objects.requireNonNull(defaultFile, "defaultFile");
+        }
+
+        /** Composes the source readers for a machine. */
+        public static Parts of(final PoreloContext context) {
+            final DefaultProject defaults = new DefaultProject(DefaultProject.Parts.of(context));
+            return new Parts(context::paths, defaults::file);
+        }
+    }
 
     private ProjectSource() {
         throw new UnsupportedOperationException("Utility class");
@@ -67,16 +86,32 @@ public final class ProjectSource {
      * @return What was found.
      */
     public static Found resolve(final PoreloContext context, final String name) {
+        return resolve(Parts.of(context), name);
+    }
+
+    /** Resolves a name using only the supplied source readers. */
+    public static Found resolve(final Parts parts, final String name) {
         if (DefaultProject.is(name)) {
             // Before anything else: the name is reserved, so nothing placed or recorded may
             // answer for it.
-            return new Found(Outcome.BUILT_IN, new DefaultProject(context).file(), "");
+            return new Found(Outcome.BUILT_IN, parts.defaultFile().get(), "");
         }
         try {
-            final OrganizationProjects.Placed placed = OrganizationProjects.of(context).find(name);
+            final OrganizationProjects.Placed placed =
+                    new OrganizationProjects(
+                                    parts.paths().get().projects().organizationProjects(),
+                                    parts.paths()
+                                            .get()
+                                            .hostDirectory()
+                                            .resolve("organization/projects"))
+                            .find(name);
             if (placed != null) {
                 final Path file =
-                        context.paths().projects().organizationClone(name).resolve("project.yml");
+                        parts.paths()
+                                .get()
+                                .projects()
+                                .organizationClone(name)
+                                .resolve("project.yml");
                 if (Files.isRegularFile(file)) {
                     return new Found(Outcome.ORGANIZATION, file, placed.revision());
                 }
@@ -87,12 +122,14 @@ public final class ProjectSource {
             // that would answer the question the wrong way round, quietly.
             return new Found(Outcome.UNKNOWN, null, "");
         }
-        final Path written = written(context, name);
+        final Path written = written(parts.paths().get(), name);
         if (written != null) {
             return new Found(Outcome.RECORDED, written, "");
         }
         final String recorded =
-                new ProjectRegistry(context.paths().projects().projectRegistry()).all().get(name);
+                new ProjectRegistry(parts.paths().get().projects().projectRegistry())
+                        .all()
+                        .get(name);
         if (recorded != null && Files.isRegularFile(Path.of(recorded))) {
             return new Found(Outcome.RECORDED, Path.of(recorded), "");
         }
@@ -107,10 +144,14 @@ public final class ProjectSource {
      * @return The file, or {@code null} when none is there.
      */
     private static @Nullable Path written(final PoreloContext context, final String name) {
+        return written(context.paths(), name);
+    }
+
+    private static @Nullable Path written(final PoreloPaths paths, final String name) {
         if (!name.matches(org.fuin.porelo.core.project.Project.NAME_PATTERN)) {
             return null;
         }
-        final Path file = context.paths().projects().defaultProjectFile(name);
+        final Path file = paths.projects().defaultProjectFile(name);
         return Files.isRegularFile(file) ? file : null;
     }
 
@@ -137,13 +178,18 @@ public final class ProjectSource {
      * @return Their names, sorted.
      */
     public static java.util.List<String> writtenNames(final PoreloContext context) {
-        final Path root = context.paths().xdg().config().resolve("projects");
+        return writtenNames(context.paths());
+    }
+
+    /** Lists locally written projects using the supplied paths. */
+    public static java.util.List<String> writtenNames(final PoreloPaths paths) {
+        final Path root = paths.xdg().config().resolve("projects");
         if (!Files.isDirectory(root)) {
             return java.util.List.of();
         }
         try (java.util.stream.Stream<Path> places = Files.list(root)) {
             return places.map(place -> place.getFileName().toString())
-                    .filter(name -> written(context, name) != null)
+                    .filter(name -> written(paths, name) != null)
                     .sorted()
                     .toList();
         } catch (final IOException ex) {

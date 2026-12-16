@@ -90,7 +90,7 @@ class TaskListingScreensTest {
                         "asker.yaml");
         final TaskInventory inventory =
                 new TaskInventory(
-                        context,
+                        TaskInventory.Parts.of(context),
                         new AgentWaiting(
                                 context,
                                 java.time.Clock.systemUTC(),

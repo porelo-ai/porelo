@@ -140,7 +140,7 @@ class TaskCallerKeyTest {
     }
 
     private List<Map<String, Object>> rows() {
-        final TaskInventory inventory = new TaskInventory(context, null);
+        final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context), null);
         return inventory.rows(inventory.tasks());
     }
 

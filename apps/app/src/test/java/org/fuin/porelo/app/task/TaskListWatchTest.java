@@ -99,7 +99,7 @@ class TaskListWatchTest {
     private VarlinkServer daemon(final PoreloContext context) throws IOException {
         final Path socket = context.paths().daemonSocket();
         Files.createDirectories(socket.getParent());
-        final TaskInventory inventory = new TaskInventory(context);
+        final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context));
         final VarlinkServer daemon =
                 new VarlinkServer(socket, TasksContract.INTERFACE)
                         .method(

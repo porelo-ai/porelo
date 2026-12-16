@@ -241,7 +241,7 @@ class TaskLabelTest {
         runner.answering("ps", "porelo-uc-shell-1\tUp 4 minutes\n");
         new TaskControl(context).label("porelo-uc-shell-1", "schema migration");
 
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .singleElement()
                 .satisfies(
                         t -> {
@@ -262,7 +262,7 @@ class TaskLabelTest {
         task(dir, "porelo-uc-shell-1");
         runner.answering("ps", "porelo-uc-shell-1\tUp 4 minutes\n");
 
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .singleElement()
                 .satisfies(t -> assertThat(t.asMap()).containsEntry("label", ""));
     }
@@ -298,7 +298,7 @@ class TaskLabelTest {
         runner.answering("ps", "porelo-uc-shell-1\tUp 4 minutes\n");
         runner.answering("for-each-ref", "refs/porelo/incoming/shell\n");
 
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .singleElement()
                 .satisfies(t -> assertThat(t.asMap()).containsEntry("waiting", 1));
     }
@@ -331,7 +331,7 @@ class TaskLabelTest {
         runner.answering("ps", "porelo-uc-shell-1\tUp 4 minutes\n");
         runner.answering("for-each-ref", "refs/porelo/incoming/somebody-else\n");
 
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .singleElement()
                 .satisfies(t -> assertThat(t.asMap()).containsEntry("waiting", 0));
     }
@@ -367,7 +367,7 @@ class TaskLabelTest {
         runner.answering("ps", "porelo-uc-shell-1\tUp 4 minutes\n");
         runner.answering("for-each-ref", "refs/porelo/incoming/shell\n");
 
-        assertThat(new TaskInventory(context).tasks())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
                 .singleElement()
                 .satisfies(t -> assertThat(t.asMap()).containsEntry("waiting", 0));
     }
@@ -408,7 +408,7 @@ class TaskLabelTest {
                         + "porelo-uc-b-2\tUp 4 minutes\nporelo-uc-c-3\tUp 4 minutes\n");
         runner.answering("for-each-ref", "refs/porelo/incoming/porelo-uc-a-1\n");
 
-        assertThat(new TaskInventory(context).tasks()).hasSize(3);
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks()).hasSize(3);
         assertThat(runner.lines().stream().filter(line -> line.contains("for-each-ref")))
                 .hasSize(1);
     }

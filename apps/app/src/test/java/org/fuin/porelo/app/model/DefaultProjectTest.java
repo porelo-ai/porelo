@@ -184,7 +184,7 @@ class DefaultProjectTest {
                 .singleElement()
                 .asString()
                 .contains("no other project");
-        assertThat(new ProjectInventory(context).projects())
+        assertThat(new ProjectInventory(ProjectInventory.Parts.of(context)).projects())
                 .anySatisfy(
                         summary -> {
                             assertThat(summary.name()).isEqualTo(DefaultProject.NAME);
@@ -697,7 +697,7 @@ class DefaultProjectTest {
         recorded(sectionWriting());
         final PoreloContext context = context();
 
-        assertThat(new ProjectInventory(context).projects())
+        assertThat(new ProjectInventory(ProjectInventory.Parts.of(context)).projects())
                 .as("the machine's projects are still listed")
                 .anySatisfy(project -> assertThat(project.name()).isEqualTo(DefaultProject.NAME));
         assertThat(new DefaultProject(context).entries()).hasSize(1);

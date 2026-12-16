@@ -71,7 +71,7 @@ class TaskDoneTest {
     }
 
     private TaskInventory.Task only(PoreloContext context) {
-        return new TaskInventory(context).tasks().getFirst();
+        return new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst();
     }
 
     @Test
@@ -277,7 +277,11 @@ class TaskDoneTest {
                         java.time.Clock.systemUTC(),
                         (agent, lines) ->
                                 new org.fuin.porelo.agent.api.AgentEnd(true, "", "agent", null));
-        assertThat(new TaskInventory(context, null, ending).tasks().getFirst().activity())
+        assertThat(
+                        new TaskInventory(TaskInventory.Parts.of(context), null, ending)
+                                .tasks()
+                                .getFirst()
+                                .activity())
                 .isEqualTo(TaskInventory.Activity.ENDED);
         Files.delete(log);
         assertThat(only(context).activity()).isEqualTo(TaskInventory.Activity.UNKNOWN);

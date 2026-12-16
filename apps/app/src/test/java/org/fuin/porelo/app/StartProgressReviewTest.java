@@ -331,7 +331,7 @@ class StartProgressReviewTest {
         try {
             final StartSteps steps = new StartSteps(event -> {});
             steps.recordIn(state);
-            final TaskInventory inventory = new TaskInventory(context);
+            final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context));
             failure =
                     catchThrowable(
                             () -> {
@@ -400,7 +400,7 @@ class StartProgressReviewTest {
             record.put("startedAt", java.time.Instant.EPOCH.toString());
         }
         Files.writeString(state.resolve("start-step.json"), Json.write(record));
-        assertThat(new TaskInventory(context).tasks().getFirst().phase())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst().phase())
                 .as("only an unfinished step owned by the same live process may claim a phase")
                 .isEqualTo(owner.equals("live") ? "Preparing the image" : "");
     }
@@ -446,7 +446,7 @@ class StartProgressReviewTest {
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-p-work"));
         Files.writeString(state.resolve("start-step.json"), Json.write(progressRecord("WAITING")));
-        assertThat(new TaskInventory(context).tasks().getFirst().phase())
+        assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst().phase())
                 .as("a waiting phase must name the dependency that holds the start")
                 .isEqualTo("Preparing the image - waiting on podman build");
     }

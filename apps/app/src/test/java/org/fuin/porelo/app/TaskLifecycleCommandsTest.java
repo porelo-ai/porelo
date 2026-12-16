@@ -975,7 +975,7 @@ class TaskLifecycleCommandsTest {
         Files.writeString(state.resolve("gate.log"), "a line\n");
 
         final java.util.List<TaskInventory.Log> logs =
-                new TaskInventory(context).logs("porelo-uc-shell-1");
+                new TaskInventory(TaskInventory.Parts.of(context)).logs("porelo-uc-shell-1");
 
         assertThat(logs)
                 .filteredOn(log -> log.name().equals("events.jsonl"))
@@ -1009,7 +1009,11 @@ class TaskLifecycleCommandsTest {
         tasks("porelo-uc-shell-1\tUp 4 minutes\t1700000000\t0\t\t\n");
         Files.writeString(stateOf("porelo-uc-shell-1").resolve("gate.log"), "a line\n");
 
-        assertThat(new TaskInventory(context).logs("porelo-uc-shell-1").getFirst().asMap())
+        assertThat(
+                        new TaskInventory(TaskInventory.Parts.of(context))
+                                .logs("porelo-uc-shell-1")
+                                .getFirst()
+                                .asMap())
                 .doesNotContainKey("what");
     }
 

@@ -192,7 +192,11 @@ class TaskReportMethodsTest {
 
     private static Map<?, ?> row(final PoreloContext context, final String task) {
         return row(
-                (List<?>) TaskLifecycleMethods.list(new TaskInventory(context)).get("tasks"), task);
+                (List<?>)
+                        TaskLifecycleMethods.list(
+                                        new TaskInventory(TaskInventory.Parts.of(context)))
+                                .get("tasks"),
+                task);
     }
 
     private static void refused(final Throwable thrown, final String error) {

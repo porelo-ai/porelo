@@ -135,7 +135,8 @@ public final class AgentEnding {
 
     private record Seen(long size, java.time.Instant written, @Nullable Ended ended) {}
 
-    private final org.fuin.porelo.runtime.container.TaskCommands commands;
+    private final java.util.function.Supplier<org.fuin.porelo.runtime.container.TaskCommands>
+            commands;
 
     private final Clock clock;
 
@@ -170,10 +171,40 @@ public final class AgentEnding {
             Clock clock,
             Reader reader,
             Function<String, Waiting.@Nullable LastMessage> declared) {
-        this.commands = podman.commands();
-        this.clock = clock;
-        this.reader = reader;
-        this.declared = declared;
+        this(new Parts(podman::commands, clock, reader, declared));
+    }
+
+    /** The command and agent readers used to describe how a run ended. */
+    public record Parts(
+            java.util.function.Supplier<org.fuin.porelo.runtime.container.TaskCommands> commands,
+            Clock clock,
+            Reader reader,
+            Function<String, Waiting.@Nullable LastMessage> declared) {
+
+        /** Requires each dependency at the composition boundary without reading it. */
+        public Parts {
+            java.util.Objects.requireNonNull(commands, "commands");
+            java.util.Objects.requireNonNull(clock, "clock");
+            java.util.Objects.requireNonNull(reader, "reader");
+            java.util.Objects.requireNonNull(declared, "declared");
+        }
+
+        /** Composes the machine's readers of run endings and last messages. */
+        public static Parts of(final PoreloContext context) {
+            return new Parts(
+                    context::commands,
+                    Clock.systemUTC(),
+                    (agent, fromEnd) -> readEnd(context, agent, fromEnd),
+                    agent -> lastMessage(context, agent));
+        }
+    }
+
+    /** Creates an ending reader from explicit dependencies. */
+    public AgentEnding(final Parts parts) {
+        this.commands = parts.commands();
+        this.clock = parts.clock();
+        this.reader = parts.reader();
+        this.declared = parts.declared();
     }
 
     /**
@@ -183,35 +214,35 @@ public final class AgentEnding {
      * @return The reading.
      */
     public static AgentEnding of(PoreloContext context) {
-        return new AgentEnding(
-                context.runtime(),
-                Clock.systemUTC(),
-                (agent, fromEnd) -> {
-                    try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
-                        final org.fuin.porelo.agent.api.InstalledAgent installed =
-                                agents.find(agent).orElse(null);
-                        if (installed == null) {
-                            return null;
-                        }
-                        return lastEnd(installed::ended, fromEnd);
-                    } catch (RuntimeException ex) {
-                        // An agent that cannot be asked, or leaves out the function ended, says
-                        // nothing about its end.
-                        return null;
-                    }
-                },
-                agent -> {
-                    try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
-                        final org.fuin.porelo.agent.api.InstalledAgent installed =
-                                agents.find(agent).orElse(null);
-                        final Waiting waiting =
-                                installed == null ? null : installed.definition().waiting();
-                        return waiting == null ? null : waiting.lastMessage();
-                    } catch (RuntimeException ex) {
-                        // An agent that will not describe itself declares no last message.
-                        return null;
-                    }
-                });
+        return new AgentEnding(Parts.of(context));
+    }
+
+    private static @Nullable AgentEnd readEnd(
+            PoreloContext context, String agent, List<String> fromEnd) {
+        try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
+            final org.fuin.porelo.agent.api.InstalledAgent installed =
+                    agents.find(agent).orElse(null);
+            if (installed == null) {
+                return null;
+            }
+            return lastEnd(installed::ended, fromEnd);
+        } catch (RuntimeException ex) {
+            // An agent that cannot be asked, or leaves out the function ended, says
+            // nothing about its end.
+            return null;
+        }
+    }
+
+    private static Waiting.@Nullable LastMessage lastMessage(PoreloContext context, String agent) {
+        try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
+            final org.fuin.porelo.agent.api.InstalledAgent installed =
+                    agents.find(agent).orElse(null);
+            final Waiting waiting = installed == null ? null : installed.definition().waiting();
+            return waiting == null ? null : waiting.lastMessage();
+        } catch (RuntimeException ex) {
+            // An agent that will not describe itself declares no last message.
+            return null;
+        }
     }
 
     /**
@@ -325,7 +356,7 @@ public final class AgentEnding {
     private int unpushed(String container, boolean running, Path state) {
         // A stopped task is not asked: what it held was written down when it stopped.
         final UnhandedWork.Held held =
-                running ? UnhandedWork.ask(commands, container) : UnhandedWork.read(state);
+                running ? UnhandedWork.ask(commands.get(), container) : UnhandedWork.read(state);
         return held.readable() ? held.changedFiles() + held.unpushedCommits() : 0;
     }
 

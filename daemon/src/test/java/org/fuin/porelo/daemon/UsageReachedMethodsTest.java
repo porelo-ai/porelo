@@ -27,7 +27,8 @@ class UsageReachedMethodsTest {
         final PoreloContext context = context();
 
         final Map<String, Object> listed =
-                TaskLifecycleMethods.list(context, new TaskInventory(context));
+                TaskLifecycleMethods.list(
+                        context, new TaskInventory(TaskInventory.Parts.of(context)));
 
         assertThat(listed.get("usageReached"))
                 .as("empty, not absent, where no record was ever written")
@@ -47,7 +48,8 @@ class UsageReachedMethodsTest {
                         now.plusSeconds(600).toString());
 
         final Map<String, Object> listed =
-                TaskLifecycleMethods.list(context, new TaskInventory(context));
+                TaskLifecycleMethods.list(
+                        context, new TaskInventory(TaskInventory.Parts.of(context)));
 
         assertThat(listed.get("usageReached"))
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
@@ -72,7 +74,8 @@ class UsageReachedMethodsTest {
         Files.writeString(limits, "not a directory");
 
         final Map<String, Object> listed =
-                TaskLifecycleMethods.list(context, new TaskInventory(context));
+                TaskLifecycleMethods.list(
+                        context, new TaskInventory(TaskInventory.Parts.of(context)));
 
         assertThat(listed).doesNotContainKey("usageReached").containsKey("deputy");
     }
@@ -85,7 +88,7 @@ class UsageReachedMethodsTest {
 
         TaskLifecycleMethods.handleWatch(
                 context,
-                new TaskInventory(context),
+                new TaskInventory(TaskInventory.Parts.of(context)),
                 new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
                     @Override
                     public void more(final Map<String, Object> reply) {

@@ -171,7 +171,9 @@ class RestartPassesTest {
             assertThat(starts).as("the sweep brought it back").hasValue(1);
             assertThat(
                             new RestartReturns(context)
-                                    .standings(new TaskInventory(context).tasks())
+                                    .standings(
+                                            new TaskInventory(TaskInventory.Parts.of(context))
+                                                    .tasks())
                                     .get(NIGHT)
                                     .state())
                     .isEqualTo(RestartReturns.State.BACK);
@@ -212,14 +214,19 @@ class RestartPassesTest {
                     () ->
                             assertThat(
                                             new RestartReturns(person)
-                                                    .standings(new TaskInventory(person).tasks())
+                                                    .standings(
+                                                            new TaskInventory(
+                                                                            TaskInventory.Parts.of(
+                                                                                    person))
+                                                                    .tasks())
                                                     .get(NIGHT)
                                                     .state())
                                     .isEqualTo(RestartReturns.State.NOT_BACK));
             Thread.sleep(300);
             assertThat(
                             new RestartReturns(task)
-                                    .standings(new TaskInventory(task).tasks())
+                                    .standings(
+                                            new TaskInventory(TaskInventory.Parts.of(task)).tasks())
                                     .get(NIGHT)
                                     .state())
                     .as("a task's socket made no pass")
@@ -276,7 +283,7 @@ class RestartPassesTest {
     }
 
     private static TaskInventory.Task night(final PoreloContext context) {
-        return new TaskInventory(context)
+        return new TaskInventory(TaskInventory.Parts.of(context))
                 .tasks().stream()
                         .filter(task -> NIGHT.equals(task.name()))
                         .findFirst()

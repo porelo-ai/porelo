@@ -5,7 +5,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProjectRegistry;
 import org.jspecify.annotations.Nullable;
 
@@ -33,21 +32,13 @@ final class ProjectRows {
             Map<String, OrganizationProjects.HostRead> hosted,
             Map<String, Map<String, int[]>> perRepository) {}
 
-    private final PoreloContext context;
+    private final ProjectInventory.Parts parts;
     private final ProjectUsage usage;
-    private final Path hostFiles;
 
-    /**
-     * Constructor with what the rows are read from.
-     *
-     * @param context The machine.
-     * @param usage The projects' mirrors and their pending pushes.
-     * @param hostFiles Where a host's files are.
-     */
-    ProjectRows(final PoreloContext context, final ProjectUsage usage, final Path hostFiles) {
-        this.context = context;
+    /** Creates a gatherer with the same readers as the inventory that fills its rows. */
+    ProjectRows(final ProjectInventory.Parts parts, final ProjectUsage usage) {
+        this.parts = parts;
         this.usage = usage;
-        this.hostFiles = hostFiles;
     }
 
     /**
@@ -69,8 +60,9 @@ final class ProjectRows {
 
         final Map<String, String> files =
                 new LinkedHashMap<>(
-                        new ProjectRegistry(context.paths().projects().projectRegistry()).all());
-        ProjectSource.writtenNames(context).forEach(name -> files.putIfAbsent(name, ""));
+                        new ProjectRegistry(parts.paths().get().projects().projectRegistry())
+                                .all());
+        parts.writtenNames().get().forEach(name -> files.putIfAbsent(name, ""));
         final Map<String, ProjectSummary> found = new LinkedHashMap<>();
 
         // Always there, even with no repository in it: it is where work goes that no placed
@@ -134,7 +126,7 @@ final class ProjectRows {
                             .build());
         }
         final Map<String, Map<String, int[]>> perRepository = new java.util.HashMap<>();
-        for (final TaskInventory.Task task : new TaskInventory(context).tasks()) {
+        for (final TaskInventory.Task task : parts.tasks().get()) {
             if (task.project() == null) {
                 continue;
             }
@@ -204,7 +196,7 @@ final class ProjectRows {
     /** This account's projects, with the host's files read from where this inventory reads them. */
     private OrganizationProjects organization() {
         return new OrganizationProjects(
-                context.paths().projects().organizationProjects(), hostFiles);
+                parts.paths().get().projects().organizationProjects(), parts.hostFiles());
     }
 
     /**
@@ -239,7 +231,7 @@ final class ProjectRows {
      */
     @Nullable
     private String fileOf(final String name) {
-        final Path file = ProjectSource.resolve(context, name).file();
+        final Path file = parts.projectFile().apply(name);
         return file == null ? null : file.toString();
     }
 }

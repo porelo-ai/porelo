@@ -35,7 +35,8 @@ public final class Shown {
     public static String tasks(final PoreloContext context) {
         return names(
                 "the tasks here",
-                new TaskInventory(context).tasks().stream().map(TaskInventory.Task::name).toList(),
+                new TaskInventory(TaskInventory.Parts.of(context))
+                        .tasks().stream().map(TaskInventory.Task::name).toList(),
                 "there is no task here");
     }
 }

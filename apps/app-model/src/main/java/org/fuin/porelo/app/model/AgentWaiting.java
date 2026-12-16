@@ -229,11 +229,40 @@ public final class AgentWaiting {
 
     private record LogRead(long size, Instant modified, String lastMessage) {}
 
-    private final PoreloContext context;
+    /** The state, screen and declaration readers used to derive an agent's activity. */
+    public record Parts(
+            java.util.function.Supplier<org.fuin.porelo.app.kernel.PoreloPaths> paths,
+            java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits,
+            java.util.function.Function<String, @Nullable String> shown,
+            java.util.function.Supplier<Map<String, Optional<AgentDefinition>>> installed) {
+
+        /** Requires each dependency at the composition boundary without reading it. */
+        public Parts {
+            java.util.Objects.requireNonNull(paths, "paths");
+            java.util.Objects.requireNonNull(limits, "limits");
+            java.util.Objects.requireNonNull(shown, "shown");
+            java.util.Objects.requireNonNull(installed, "installed");
+        }
+
+        /** Composes the machine's screen and declaration readers. */
+        public static Parts of(final PoreloContext context) {
+            return new Parts(
+                    context::paths,
+                    context::limits,
+                    container -> context.sessions().shown(container),
+                    () -> AgentWaiting.installed(context));
+        }
+
+        /** Copies these readers with another source of installed declarations. */
+        Parts withInstalled(
+                java.util.function.Supplier<Map<String, Optional<AgentDefinition>>> declarations) {
+            return new Parts(paths, limits, shown, declarations);
+        }
+    }
+
+    private final Parts parts;
 
     private final Clock clock;
-
-    private final java.util.function.Supplier<Map<String, Optional<AgentDefinition>>> installed;
 
     private volatile @Nullable Declarations declarations;
 
@@ -258,7 +287,12 @@ public final class AgentWaiting {
      * @param clock What "now" is.
      */
     AgentWaiting(PoreloContext context, Clock clock) {
-        this(context, clock, () -> installed(context), null);
+        this(Parts.of(context), clock);
+    }
+
+    /** Creates an activity reader from the supplied state, screen and declaration readers. */
+    public AgentWaiting(final Parts parts, final Clock clock) {
+        this(parts, clock, null);
     }
 
     /**
@@ -270,7 +304,12 @@ public final class AgentWaiting {
      * @return The reader.
      */
     static AgentWaiting lookingTwice(PoreloContext context, Clock clock) {
-        return new AgentWaiting(context, clock, () -> installed(context), SLEEPS);
+        return lookingTwice(Parts.of(context), clock);
+    }
+
+    /** Creates an activity reader that looks twice at a screen first seen at rest. */
+    public static AgentWaiting lookingTwice(final Parts parts, final Clock clock) {
+        return new AgentWaiting(parts, clock, SLEEPS);
     }
 
     /**
@@ -303,9 +342,12 @@ public final class AgentWaiting {
             Clock clock,
             java.util.function.Supplier<Map<String, Optional<AgentDefinition>>> installed,
             @Nullable Pause secondLook) {
-        this.context = context;
+        this(Parts.of(context).withInstalled(installed), clock, secondLook);
+    }
+
+    private AgentWaiting(final Parts parts, final Clock clock, final @Nullable Pause secondLook) {
+        this.parts = parts;
         this.clock = clock;
-        this.installed = installed;
         this.secondLook = secondLook;
     }
 
@@ -343,8 +385,8 @@ public final class AgentWaiting {
                 last,
                 Asked.CANNOT_SAY,
                 "",
-                new TaskSession(context).recorded(container).orElse(""),
-                new TaskSession(context).continued(container),
+                TaskSession.recorded(parts.paths().get().tasks(), container).orElse(""),
+                TaskSession.continued(parts.paths().get().tasks(), container),
                 turn(screen, declared, atRest));
     }
 
@@ -375,7 +417,7 @@ public final class AgentWaiting {
         final Instant looked = screen.looked();
         return since != null
                 && looked != null
-                && !since.plus(context.limits().polling(Rest.LOOK)).isAfter(looked);
+                && !since.plus(parts.limits().get().polling(Rest.LOOK)).isAfter(looked);
     }
 
     /** How many screens {@link #readScreens} reads at once. */
@@ -428,7 +470,10 @@ public final class AgentWaiting {
                                         task.mode(),
                                         definition == null ? null : definition.waiting(),
                                         definition == null ? null : definition.atRest(),
-                                        context.paths().tasks().containerState(task.container())));
+                                        parts.paths()
+                                                .get()
+                                                .tasks()
+                                                .containerState(task.container())));
             }
         }
     }
@@ -457,14 +502,15 @@ public final class AgentWaiting {
                     kept == null || !java.util.Objects.equals(kept.identity(), identity)
                             ? null
                             : kept;
-            if (before != null && before.at().plus(context.limits().polling(SCREEN)).isAfter(now)) {
+            if (before != null
+                    && before.at().plus(parts.limits().get().polling(SCREEN)).isAfter(now)) {
                 return before;
             }
             Captured read = look(container, declared, atRest, before, identity, state);
             if (secondLook != null
                     && read.restingSince() != null
                     && !restHeld(read)
-                    && secondLook.waits(context.limits().polling(Rest.LOOK))) {
+                    && secondLook.waits(parts.limits().get().polling(Rest.LOOK))) {
                 // Rest seen, with no earlier look to hold it against: look again, as the wake
                 // does, rather than say rest of what may be a gap between two tool calls.
                 read = look(container, declared, atRest, read, identity, state);
@@ -530,12 +576,12 @@ public final class AgentWaiting {
     /** Reads the screen: what the task wrote, or else a capture in the container, given a limit. */
     private Shown shown(final String container, final Path state) {
         // What the task wrote, when its writer answers: a file, not a process in the container.
-        final String written = ScreenFile.read(state, clock, context.limits());
+        final String written = ScreenFile.read(state, clock, parts.limits().get());
         if (written != null) {
             return new Shown(written.isEmpty() ? null : written, false);
         }
         final java.util.concurrent.FutureTask<@Nullable String> capture =
-                new java.util.concurrent.FutureTask<>(() -> context.sessions().shown(container));
+                new java.util.concurrent.FutureTask<>(() -> parts.shown().apply(container));
         // A platform thread of its own, so a capture that hangs is given up, and interrupted,
         // which ends its process.
         Thread.ofPlatform().daemon().name("porelo-capture-" + container).start(capture);
@@ -543,7 +589,7 @@ public final class AgentWaiting {
         try {
             drawn =
                     capture.get(
-                            context.limits().machines(CAPTURE).toMillis(),
+                            parts.limits().get().machines(CAPTURE).toMillis(),
                             java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException ex) {
             capture.cancel(true);
@@ -608,8 +654,8 @@ public final class AgentWaiting {
         Declarations known = declarations;
         final Instant now = clock.instant();
         if (known == null
-                || !known.read().plus(context.limits().polling(DECLARATIONS)).isAfter(now)) {
-            final Map<String, Optional<AgentDefinition>> byAgent = installed.get();
+                || !known.read().plus(parts.limits().get().polling(DECLARATIONS)).isAfter(now)) {
+            final Map<String, Optional<AgentDefinition>> byAgent = parts.installed().get();
             known = new Declarations(now, byAgent);
             declarations = known;
         }

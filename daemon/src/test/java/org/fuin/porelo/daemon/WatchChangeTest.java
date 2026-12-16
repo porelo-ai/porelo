@@ -77,10 +77,10 @@ class WatchChangeTest {
         final var first = Instant.parse("2026-10-01T10:00:00Z");
         final var second = first.plusSeconds(1);
         Files.setLastModifiedTime(log, FileTime.from(first));
-        final var before = new TaskInventory(context).tasks().getFirst();
+        final var before = new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst();
         Files.writeString(log, "second\n");
         Files.setLastModifiedTime(log, FileTime.from(second));
-        final var after = new TaskInventory(context).tasks().getFirst();
+        final var after = new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst();
 
         assertThat(after.asMap().get("lastWrote"))
                 .as("the reply carries the new timestamp even when it does not trigger Watch")
@@ -92,7 +92,7 @@ class WatchChangeTest {
                 .as("a log timestamp alone must not resend the list")
                 .isEqualTo(WireRows.withoutAge(before));
         Files.setLastModifiedTime(log, FileTime.from(Instant.now().plusSeconds(3600)));
-        final var working = new TaskInventory(context).tasks().getFirst();
+        final var working = new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst();
         assertThat(working.activity())
                 .as("fresh output changes quiet to working")
                 .isEqualTo(TaskInventory.Activity.WORKING);
@@ -105,11 +105,11 @@ class WatchChangeTest {
     void aNewMessageChangesTheList(@TempDir Path dir) throws IOException {
         // An interface must learn that a task has messages waiting without polling another call.
         final var context = context(dir);
-        final var before = new TaskInventory(context).tasks().getFirst();
+        final var before = new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst();
         final var mailbox = new Mailbox(context.paths().messaging().mailbox("porelo-uc-shell-2"));
         mailbox.create();
         Files.writeString(mailbox.inboxNew().resolve("one.json"), "{}");
-        final var after = new TaskInventory(context).tasks().getFirst();
+        final var after = new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst();
 
         assertThat(WireRows.withoutAge(after))
                 .as("a new inbox message must resend the list")
@@ -192,7 +192,7 @@ class WatchChangeTest {
     @Test
     void aRecordWrittenAfterTheRowChangedChangesTheRowAgain(@TempDir Path dir) throws IOException {
         final var context = context(dir);
-        final var inventory = new TaskInventory(context);
+        final var inventory = new TaskInventory(TaskInventory.Parts.of(context));
         final var task = inventory.tasks().getFirst();
         assertThat(inventory.row(task)).as("no record").doesNotContainKey("recordUpdatedAt");
         final var records = new org.fuin.porelo.app.task.TaskRunRecords(context);

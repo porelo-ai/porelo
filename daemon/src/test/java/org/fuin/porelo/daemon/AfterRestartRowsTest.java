@@ -54,7 +54,8 @@ class AfterRestartRowsTest {
                 kept, "{\"boot\": \"66666666-7777-8888-9999-000000000000\", \"initStart\": 1}");
 
         final Map<String, Object> answer =
-                TaskLifecycleMethods.list(context, new TaskInventory(context));
+                TaskLifecycleMethods.list(
+                        context, new TaskInventory(TaskInventory.Parts.of(context)));
 
         assertThat(rows(answer))
                 .filteredOn(row -> INTERRUPTED.equals(row.get("name")))
@@ -77,7 +78,8 @@ class AfterRestartRowsTest {
         interrupted(context);
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
-        TaskLifecycleMethods.handleWatch(context, new TaskInventory(context), replies(sent, false));
+        TaskLifecycleMethods.handleWatch(
+                context, new TaskInventory(TaskInventory.Parts.of(context)), replies(sent, false));
 
         assertThat(sent).hasSize(1);
         assertThat(rows(sent.getFirst()))
@@ -92,7 +94,8 @@ class AfterRestartRowsTest {
         interrupted(context);
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
-        TaskLifecycleMethods.handleWatch(context, new TaskInventory(context), replies(sent, true));
+        TaskLifecycleMethods.handleWatch(
+                context, new TaskInventory(TaskInventory.Parts.of(context)), replies(sent, true));
 
         assertThat(sent).isNotEmpty();
         assertThat(rows(sent.getFirst()))

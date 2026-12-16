@@ -95,7 +95,10 @@ class EndedAnswerMethodsTest {
                 (Map<?, ?>)
                         ((List<?>)
                                         TaskLifecycleMethods.list(
-                                                        new TaskInventory(context, null, ending))
+                                                        new TaskInventory(
+                                                                TaskInventory.Parts.of(context),
+                                                                null,
+                                                                ending))
                                                 .get("tasks"))
                                 .getFirst();
 

@@ -65,7 +65,7 @@ class TaskBuildsHelperTest {
     }
 
     private TaskBuilds.View view(final PoreloContext context) {
-        return new TaskInventory(context)
+        return new TaskInventory(TaskInventory.Parts.of(context))
                 .tasks().stream()
                         .filter(task -> task.name().equals(TASK))
                         .findFirst()

@@ -34,7 +34,9 @@ class ProjectRowsTest {
     }
 
     private ProjectRows.Gathered gather(final PoreloContext context) {
-        return new ProjectRows(context, new ProjectUsage(context), dir.resolve("host/files"))
+        return new ProjectRows(
+                        ProjectInventory.Parts.of(context).withHostFiles(dir.resolve("host/files")),
+                        new ProjectUsage(context.paths(), context.runner()))
                 .gather();
     }
 

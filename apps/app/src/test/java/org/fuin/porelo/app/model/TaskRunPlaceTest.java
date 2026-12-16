@@ -312,7 +312,7 @@ class TaskRunPlaceTest {
                 context.paths().gate().reviewHolds().resolve(TASK).resolve("holds"), "not json\n");
         final List<String> said = new java.util.ArrayList<>();
 
-        final TaskInventory inventory = new TaskInventory(context, null);
+        final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context), null);
         final List<Map<String, Object>> rows = inventory.rows(inventory.tasks(), said::add);
 
         assertThat(rows).as("both tasks listed").hasSize(2);
@@ -365,7 +365,7 @@ class TaskRunPlaceTest {
         Files.createSymbolicLink(store, elsewhere);
         final List<String> said = new java.util.ArrayList<>();
 
-        final TaskInventory inventory = new TaskInventory(context, null);
+        final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context), null);
         final List<Map<String, Object>> rows = inventory.rows(inventory.tasks(), said::add);
 
         assertThat(rows).as("both tasks listed").hasSize(2);
@@ -472,7 +472,7 @@ class TaskRunPlaceTest {
     }
 
     private List<Map<String, Object>> rows() {
-        final TaskInventory inventory = new TaskInventory(context, null);
+        final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context), null);
         return inventory.rows(inventory.tasks());
     }
 

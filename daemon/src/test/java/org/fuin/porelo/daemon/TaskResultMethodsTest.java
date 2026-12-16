@@ -90,7 +90,9 @@ class TaskResultMethodsTest {
                         ((List<?>)
                                         TaskLifecycleMethods.list(
                                                         new org.fuin.porelo.app.model.TaskInventory(
-                                                                context))
+                                                                org.fuin.porelo.app.model
+                                                                        .TaskInventory.Parts.of(
+                                                                        context)))
                                                 .get("tasks"))
                                 .getFirst();
         assertThat(listed.get("result"))

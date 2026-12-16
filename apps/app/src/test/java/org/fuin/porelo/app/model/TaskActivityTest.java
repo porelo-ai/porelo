@@ -67,7 +67,7 @@ class TaskActivityTest {
     }
 
     private TaskInventory.Task only(PoreloContext context) {
-        return new TaskInventory(context).tasks().getFirst();
+        return new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst();
     }
 
     @Test
@@ -127,7 +127,8 @@ class TaskActivityTest {
                         java.time.Clock.fixed(wrote.plusSeconds(120), java.time.ZoneOffset.UTC),
                         (agent, lines) ->
                                 new org.fuin.porelo.agent.api.AgentEnd(true, "", "agent", null));
-        final TaskInventory inventory = new TaskInventory(context, null, ending);
+        final TaskInventory inventory =
+                new TaskInventory(TaskInventory.Parts.of(context), null, ending);
         final TaskInventory.Task ended = inventory.tasks().getFirst();
 
         assertThat(ended.activity())
@@ -494,7 +495,7 @@ class TaskActivityTest {
 
     private TaskInventory deriving(final PoreloContext context, final MovingClock clock) {
         return new TaskInventory(
-                context,
+                TaskInventory.Parts.of(context),
                 new AgentWaiting(
                         context,
                         clock,
@@ -560,7 +561,7 @@ class TaskActivityTest {
         final java.util.List<java.time.Duration> paused = new java.util.ArrayList<>();
         final TaskInventory inventory =
                 new TaskInventory(
-                        context,
+                        TaskInventory.Parts.of(context),
                         new AgentWaiting(
                                 context,
                                 clock,
@@ -591,7 +592,7 @@ class TaskActivityTest {
         final MovingClock clock = new MovingClock();
         final TaskInventory inventory =
                 new TaskInventory(
-                        context,
+                        TaskInventory.Parts.of(context),
                         new AgentWaiting(
                                 context,
                                 clock,
@@ -650,7 +651,7 @@ class TaskActivityTest {
         final MovingClock clock = new MovingClock();
         final TaskInventory inventory =
                 new TaskInventory(
-                        context,
+                        TaskInventory.Parts.of(context),
                         new AgentWaiting(
                                 context,
                                 clock,
@@ -728,7 +729,9 @@ class TaskActivityTest {
                                 "resting",
                                 java.util.Optional.of(RESTING));
         final TaskInventory inventory =
-                new TaskInventory(context, new AgentWaiting(context, clock, () -> installed));
+                new TaskInventory(
+                        TaskInventory.Parts.of(context),
+                        new AgentWaiting(context, clock, () -> installed));
         final String asking = "Trust this folder? [y/N]\nAre you there? Waiting for your answer.\n";
         draws(state, clock, asking);
         inventory.tasks();
@@ -838,7 +841,7 @@ class TaskActivityTest {
                         "silent.yaml");
         final TaskInventory inventory =
                 new TaskInventory(
-                        context,
+                        TaskInventory.Parts.of(context),
                         new AgentWaiting(
                                 context,
                                 clock,
