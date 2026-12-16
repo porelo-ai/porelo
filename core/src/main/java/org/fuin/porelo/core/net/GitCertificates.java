@@ -13,6 +13,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.net.GitTrustRefused.Reason;
 import org.fuin.porelo.wire.Directories;
 
 /**
@@ -69,23 +70,35 @@ public record GitCertificates(XdgPaths paths, List<Path> systemBundles) {
         if (!appliesTo(url) || Files.notExists(account)) {
             return Map.of();
         }
-        final List<Certificate> added = TrustedCertificates.read(account);
+        final List<Certificate> added = read(account, Reason.ACCOUNT_CERTIFICATES_UNREADABLE);
         final Path system =
                 systemBundles.stream()
                         .filter(Files::isRegularFile)
                         .findFirst()
                         .orElseThrow(
                                 () ->
-                                        new IllegalStateException(
+                                        new GitTrustRefused(
+                                                Reason.NO_SYSTEM_BUNDLE,
                                                 "cannot add the certificates in "
                                                         + account
                                                         + ": no system CA bundle found; looked for "
-                                                        + systemBundles));
-        final List<Certificate> combined = new ArrayList<>(TrustedCertificates.read(system));
+                                                        + systemBundles,
+                                                null));
+        final List<Certificate> combined =
+                new ArrayList<>(read(system, Reason.SYSTEM_BUNDLE_UNREADABLE));
         combined.addAll(added);
         final Path bundle = paths.gitCaCertificates();
         write(bundle, pem(combined));
         return Map.of("GIT_SSL_CAINFO", bundle.toString());
+    }
+
+    /** Reads certificates, naming the refusal by what the file is for. */
+    private static List<Certificate> read(final Path file, final Reason reason) {
+        try {
+            return TrustedCertificates.read(file);
+        } catch (IllegalStateException ex) {
+            throw new GitTrustRefused(reason, String.valueOf(ex.getMessage()), ex);
+        }
     }
 
     private static String pem(final List<Certificate> certificates) {
@@ -98,7 +111,8 @@ public record GitCertificates(XdgPaths paths, List<Path> systemBundles) {
                         .append("\n-----END CERTIFICATE-----\n");
             }
         } catch (CertificateEncodingException ex) {
-            throw new IllegalStateException("cannot encode the git CA bundle", ex);
+            throw new GitTrustRefused(
+                    Reason.BUNDLE_NOT_WRITTEN, "cannot encode the git CA bundle", ex);
         }
         return content.toString();
     }
@@ -127,9 +141,14 @@ public record GitCertificates(XdgPaths paths, List<Path> systemBundles) {
             } finally {
                 Files.deleteIfExists(temporary);
             }
-        } catch (IOException ex) {
-            throw new IllegalStateException(
-                    "cannot write the git CA bundle " + bundle + ": " + ex.getMessage(), ex);
+        } catch (IOException | RuntimeException ex) {
+            throw new GitTrustRefused(
+                    Reason.BUNDLE_NOT_WRITTEN,
+                    "cannot write the git CA bundle "
+                            + bundle
+                            + ": "
+                            + String.valueOf(ex.getMessage()),
+                    ex);
         }
     }
 }

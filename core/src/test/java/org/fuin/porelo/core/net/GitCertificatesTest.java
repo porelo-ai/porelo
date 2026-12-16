@@ -104,7 +104,11 @@ class GitCertificatesTest {
                                 new GitCertificates(paths, candidates)
                                         .environment("https://forge.example/r.git"))
                 .as("an account-only bundle would strand public forges")
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOfSatisfying(
+                        GitTrustRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .isEqualTo(GitTrustRefused.Reason.NO_SYSTEM_BUNDLE))
                 .hasMessageContaining("no system CA bundle")
                 .hasMessageContaining(candidates.get(0).toString())
                 .hasMessageContaining(candidates.get(1).toString());
@@ -138,9 +142,55 @@ class GitCertificatesTest {
         Files.writeString(TrustedCertificates.file(paths), content);
         assertThatThrownBy(() -> trust(paths).environment("https://forge.example/r.git"))
                 .as("an authority meant to be trusted must never be silently ignored")
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOfSatisfying(
+                        GitTrustRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .isEqualTo(
+                                                GitTrustRefused.Reason
+                                                        .ACCOUNT_CERTIFICATES_UNREADABLE))
                 .hasMessageContaining(TrustedCertificates.file(paths).toString());
         assertThat(paths.gitCaCertificates()).as("invalid trust never reaches git").doesNotExist();
+    }
+
+    @Test
+    void anUnreadableSystemBundleIsNamedApartFromTheAccountsFile(@TempDir Path dir)
+            throws Exception {
+        final XdgPaths paths = account(dir);
+        final Path system = Files.writeString(dir.resolve("system.pem"), "not a certificate");
+        assertThatThrownBy(
+                        () ->
+                                new GitCertificates(paths, List.of(system))
+                                        .environment("https://forge.example/r.git"))
+                .isInstanceOfSatisfying(
+                        GitTrustRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .as("the person must look at the system, not the account")
+                                        .isEqualTo(
+                                                GitTrustRefused.Reason.SYSTEM_BUNDLE_UNREADABLE));
+        assertThat(paths.gitCaCertificates()).doesNotExist();
+    }
+
+    @Test
+    void aStateDirectoryThatCannotBeWrittenRefusesTheBundle(@TempDir Path dir) throws Exception {
+        final XdgPaths paths = account(dir);
+        Files.createDirectories(paths.state());
+        Files.setPosixFilePermissions(paths.state(), PosixFilePermissions.fromString("r-x------"));
+        try {
+            org.junit.jupiter.api.Assumptions.assumeFalse(
+                    Files.isWritable(paths.state()), "this account writes past the mode bits");
+            assertThatThrownBy(() -> trust(paths).environment("https://forge.example/r.git"))
+                    .isInstanceOfSatisfying(
+                            GitTrustRefused.class,
+                            refused ->
+                                    assertThat(refused.reason())
+                                            .isEqualTo(GitTrustRefused.Reason.BUNDLE_NOT_WRITTEN));
+            assertThat(paths.gitCaCertificates()).doesNotExist();
+        } finally {
+            Files.setPosixFilePermissions(
+                    paths.state(), PosixFilePermissions.fromString("rwx------"));
+        }
     }
 
     @ParameterizedTest

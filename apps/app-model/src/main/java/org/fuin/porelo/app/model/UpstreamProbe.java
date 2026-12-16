@@ -276,6 +276,8 @@ public final class UpstreamProbe {
                                                     bounded(
                                                             lease.environment(),
                                                             context.limits())));
+        } catch (final org.fuin.porelo.core.net.GitTrustRefused ex) {
+            return trust(context, url, ex.reason());
         } catch (final RuntimeException ex) {
             return new Answer(
                     Cause.UNREADABLE,
@@ -290,6 +292,53 @@ public final class UpstreamProbe {
             return null;
         }
         return answer(context, url, asked.standardError() + "\n" + asked.standardOutput());
+    }
+
+    /**
+     * Says which part of the account's TLS trust could not be set up, in fixed words and with the
+     * file this account owns for that part, recomputed here: a lending can throw the refusal too,
+     * so nothing it carries but its reason is shown.
+     */
+    private static Answer trust(
+            final PoreloContext context,
+            final String url,
+            final org.fuin.porelo.core.net.GitTrustRefused.Reason reason) {
+        final org.fuin.porelo.core.config.XdgPaths xdg = context.paths().xdg();
+        final String what =
+                switch (reason) {
+                    case NO_SYSTEM_BUNDLE ->
+                            "no system CA bundle; looked for "
+                                    + String.join(
+                                            ", ",
+                                            org.fuin.porelo.core.net.GitCertificates.SYSTEM_BUNDLES
+                                                    .stream()
+                                                    .map(UpstreamProbe::shown)
+                                                    .toList())
+                                    + ". Install the distribution's CA certificates package";
+                    case SYSTEM_BUNDLE_UNREADABLE ->
+                            "the system CA bundle cannot be read as certificates: "
+                                    + org.fuin.porelo.core.net.GitCertificates.SYSTEM_BUNDLES
+                                            .stream()
+                                            .filter(Files::isRegularFile)
+                                            .findFirst()
+                                            .map(UpstreamProbe::shown)
+                                            .orElse("none is there now")
+                                    + ". Reinstall the distribution's CA certificates package";
+                    case ACCOUNT_CERTIFICATES_UNREADABLE ->
+                            "the certificates this account adds, in "
+                                    + shown(org.fuin.porelo.core.net.TrustedCertificates.file(xdg))
+                                    + ", cannot be read as certificates. Put the authority's"
+                                    + " PEM certificate there, or remove the file";
+                    case BUNDLE_NOT_WRITTEN ->
+                            "the CA bundle for git, "
+                                    + shown(xdg.gitCaCertificates())
+                                    + ", cannot be made. Check that this account can write its"
+                                    + " state directory";
+                };
+        return new Answer(
+                Cause.UNREADABLE,
+                "the upstream check for " + url + " could not set up TLS trust: " + what + ".",
+                "");
     }
 
     /**

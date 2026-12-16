@@ -266,6 +266,80 @@ class UpstreamProbeTest {
                 .doesNotContain("private-value-from-lease");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(
+            org.fuin.porelo.core.net.GitTrustRefused.Reason.class)
+    void aTrustFailureIsNamedByItsReasonAndTheFileThisAccountOwnsForIt(
+            final org.fuin.porelo.core.net.GitTrustRefused.Reason reason, @TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final XdgPaths xdg = context.paths().xdg();
+        final UpstreamProbe.Answer answer =
+                UpstreamProbe.probe(
+                        context,
+                        url -> {
+                            throw new org.fuin.porelo.core.net.GitTrustRefused(
+                                    reason, "private-value-from-lease", null);
+                        },
+                        UPSTREAM);
+        final String expected =
+                switch (reason) {
+                    case NO_SYSTEM_BUNDLE ->
+                            "no system CA bundle; looked for "
+                                    + String.join(
+                                            ", ",
+                                            org.fuin.porelo.core.net.GitCertificates.SYSTEM_BUNDLES
+                                                    .stream()
+                                                    .map(Path::toString)
+                                                    .toList());
+                    case SYSTEM_BUNDLE_UNREADABLE ->
+                            "the system CA bundle cannot be read as certificates: "
+                                    + org.fuin.porelo.core.net.GitCertificates.SYSTEM_BUNDLES
+                                            .stream()
+                                            .filter(Files::isRegularFile)
+                                            .findFirst()
+                                            .map(Path::toString)
+                                            .orElse("none is there now")
+                                    + ". Reinstall the distribution's CA certificates package";
+                    case ACCOUNT_CERTIFICATES_UNREADABLE ->
+                            "the certificates this account adds, in "
+                                    + org.fuin.porelo.core.net.TrustedCertificates.file(xdg)
+                                    + ", cannot be read as certificates. Put the authority's"
+                                    + " PEM certificate there, or remove the file";
+                    case BUNDLE_NOT_WRITTEN ->
+                            "the CA bundle for git, "
+                                    + xdg.gitCaCertificates()
+                                    + ", cannot be made. Check that this account can write its"
+                                    + " state directory";
+                };
+
+        assertThat(answer.detail())
+                .as("the person reads what failed and where, as Porelo words it")
+                .contains("could not set up TLS trust: " + expected)
+                .doesNotContain(
+                        "private-value-from-lease", "GitTrustRefused", "credential declaration");
+        assertThat(answer.fix()).as("no fix line is built from a path").doesNotContain("/");
+    }
+
+    @Test
+    void aTrustRefusalForgedByALendingShowsNoTextItCarries(@TempDir final Path dir) {
+        final UpstreamProbe.Answer answer =
+                UpstreamProbe.probe(
+                        context(dir),
+                        url -> {
+                            throw new org.fuin.porelo.core.net.GitTrustRefused(
+                                    org.fuin.porelo.core.net.GitTrustRefused.Reason
+                                            .ACCOUNT_CERTIFICATES_UNREADABLE,
+                                    "private-value-from-lease",
+                                    new IllegalStateException("private-value-from-lease"));
+                        },
+                        UPSTREAM);
+
+        assertThat(answer.asMap().toString())
+                .as("a lending can pick a reason, never the words or the path shown")
+                .doesNotContain("private-value-from-lease");
+    }
+
     @Test
     void unrecognizedToolOutputCannotExposeACredential(@TempDir final Path dir) {
         for (final String said :
