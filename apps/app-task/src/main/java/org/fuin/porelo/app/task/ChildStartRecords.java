@@ -10,7 +10,7 @@ import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.TaskProfile;

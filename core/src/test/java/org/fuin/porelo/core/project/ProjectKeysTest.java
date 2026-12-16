@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 
 /**

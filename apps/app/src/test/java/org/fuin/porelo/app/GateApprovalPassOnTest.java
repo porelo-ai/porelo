@@ -16,7 +16,7 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
 import org.jspecify.annotations.Nullable;

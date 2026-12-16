@@ -1,16 +1,22 @@
-package org.fuin.porelo.core.project;
+package org.fuin.porelo.core.project.file;
 
 import java.util.List;
+import org.fuin.porelo.core.project.Builds;
+import org.fuin.porelo.core.project.Limits;
+import org.fuin.porelo.core.project.Mail;
+import org.fuin.porelo.core.project.McpEndpoint;
+import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.ProjectKey;
 
 /**
  * Every key a project file may hold, described for an editor a person new to Porelo can fill.
  *
- * <p>Which keys there are is the file model's to say ({@link
- * org.fuin.porelo.core.project.file.ProjectFileReader#sections()}), and a test holds the two to the
- * same set. Two places are open by design: the names under {@code credentials} and {@code
- * repositories} are the project's own, and what is under {@code mail.transports.<scheme>} is the
- * transport's, handed to it as it is written - the transport refuses what it does not know. A block
- * under {@code extensions} is likewise its ecosystem adapter's.
+ * <p>Which keys there are is the file model's to say ({@link ProjectFileReader#sections()}), and a
+ * test holds the two to the same set. Two places are open by design: the names under {@code
+ * credentials} and {@code repositories} are the project's own, and what is under {@code
+ * mail.transports.<scheme>} is the transport's, handed to it as it is written - the transport
+ * refuses what it does not know. A block under {@code extensions} is likewise its ecosystem
+ * adapter's.
  */
 final class ProjectSchema {
 

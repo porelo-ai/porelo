@@ -9,8 +9,8 @@ import java.util.Set;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 
 /** Tests {@link ToolSettingsSettling} alone, over a hand-built input and fake ports. */

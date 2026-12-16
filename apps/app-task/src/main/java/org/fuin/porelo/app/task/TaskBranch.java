@@ -41,7 +41,8 @@ public final class TaskBranch {
             return null;
         }
         try {
-            final Project project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
+            final Project project =
+                    org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
             return settle(
                             project,
                             GateSupport.repository(project, repository).name(),
@@ -98,7 +99,7 @@ public final class TaskBranch {
             final PoreloContext context, final java.nio.file.Path projectFile, final String task) {
         final Project project;
         try {
-            project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
+            project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
         } catch (RuntimeException ex) {
             // Refused by the launch, in its own words.
             return null;

@@ -10,8 +10,8 @@ import java.util.Map;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 

@@ -19,7 +19,7 @@ import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.ImageLayers;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.testing.FakeCommandRunner;

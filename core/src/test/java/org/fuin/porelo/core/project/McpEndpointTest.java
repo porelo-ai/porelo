@@ -7,6 +7,7 @@ import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 
 /** Tests for the {@code mcp} section of a project file, which allows a task an MCP endpoint. */

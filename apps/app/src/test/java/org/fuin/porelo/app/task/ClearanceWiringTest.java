@@ -17,7 +17,7 @@ import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.testing.FakeCommandRunner;

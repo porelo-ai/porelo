@@ -342,7 +342,7 @@ class MessageReleaseTest {
                                 arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         new java.io.StringReader(
                                 "project:\n  name: \"p\"\n  security_class: \"guarded\"\n"
                                         + "image:\n  from: \"ubuntu:24.04\"\n"),

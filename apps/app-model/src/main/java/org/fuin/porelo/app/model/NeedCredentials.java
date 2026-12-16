@@ -228,10 +228,13 @@ public final class NeedCredentials {
      * there too, and only adapters naming the host can make it ambiguous.
      */
     private Credential.Instance instanceOf(final String url) {
-        final AddressInstance.Found found = AddressInstance.of(descriptions(), url);
+        final AddressInstance.Found found = AddressInstance.of(hosting(descriptions()), url);
         if (found.ambiguous()
                 && !AddressInstance.of(
-                                descriptions().stream().map(NeedCredentials::namingHosts).toList(),
+                                hosting(
+                                        descriptions().stream()
+                                                .map(NeedCredentials::namingHosts)
+                                                .toList()),
                                 url)
                         .ambiguous()) {
             return Credential.Instance.at("git", url);
@@ -259,6 +262,13 @@ public final class NeedCredentials {
             describedRows = descriptionsSource.get();
         }
         return describedRows;
+    }
+
+    /** Each adapter's git address forms, as AddressInstance reads them. */
+    private static List<AddressInstance.Hosting> hosting(final List<AdapterDescription> described) {
+        return described.stream()
+                .map(each -> new AddressInstance.Hosting(each.adapter(), each.gitAddresses()))
+                .toList();
     }
 
     /** The forge adapters' describes, which an address's instance is looked for among. */
@@ -608,9 +618,12 @@ public final class NeedCredentials {
                 descriptions().stream().filter(each -> each.service("review").isPresent()).toList();
         final AddressInstance.Found found =
                 AddressInstance.of(
-                        anyHost
-                                ? reviews
-                                : reviews.stream().map(NeedCredentials::namingHosts).toList(),
+                        hosting(
+                                anyHost
+                                        ? reviews
+                                        : reviews.stream()
+                                                .map(NeedCredentials::namingHosts)
+                                                .toList()),
                         address);
         if (found.ambiguous()) {
             throw new CredentialRefusal(
@@ -626,7 +639,7 @@ public final class NeedCredentials {
                     java.util.Objects.requireNonNull(found.address()),
                     null);
         }
-        final List<String> could = AddressInstance.of(reviews, address).candidates();
+        final List<String> could = AddressInstance.of(hosting(reviews), address).candidates();
         throw new CredentialRefusal(
                 "INSTANCE_UNKNOWN",
                 "no installed adapter describes a review service "

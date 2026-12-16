@@ -568,7 +568,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = context(dir, true);
         final String projectName = projectFile(dir, MINIMAL);
         final var project =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         ProjectSource.require(context, projectName));
         final String container = TaskRunner.of(context).containerName(project, "shell");
         final TaskReservations reservations = new TaskReservations(context);
@@ -2422,7 +2422,7 @@ public class TaskRunCommandTest {
                 RepositoryOwnSettings.of(
                                 context,
                                 file,
-                                org.fuin.porelo.core.project.ProjectReader.read(file)
+                                org.fuin.porelo.core.project.file.ProjectReader.read(file)
                                         .repository("shop"))
                         .hash();
         assertThat(RepositoryOwnSettings.allowIfUnchanged(context, "shop", hash)).isTrue();
@@ -8345,7 +8345,8 @@ public class TaskRunCommandTest {
             final String container =
                     TaskRunner.of(context)
                             .containerName(
-                                    org.fuin.porelo.core.project.ProjectReader.read(projectFile),
+                                    org.fuin.porelo.core.project.file.ProjectReader.read(
+                                            projectFile),
                                     "shell");
             final String other = "f".repeat(64);
             try (var made = new TaskReservations(context).start("uc", "shell", container)) {
@@ -11468,7 +11469,7 @@ public class TaskRunCommandTest {
         final String file = unallowedRepositoryImage(dir, "image:\n  run: \"RUN echo one\"\n");
         final PoreloContext context = context(dir, true);
         final var project =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         ProjectSource.resolve(context, file).file());
         String shown = "";
         try {
@@ -11541,7 +11542,7 @@ public class TaskRunCommandTest {
                         "image settings not allowed on this machine yet; a start asks first");
 
         final Path projectFile = ProjectSource.resolve(context, file).file();
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
         final StartCheck.Result asked =
                 StartCheck.withSettings(
                         context,
@@ -11643,7 +11644,7 @@ public class TaskRunCommandTest {
                 .asString()
                 .contains("+ image.run[1] = RUN echo upstream-line");
         assertThat(code == 0).as("%s%s", out, err).isEqualTo(started);
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
         assertThat(
                         new RepositoryAllowance(context, project.name())
                                 .notAllowed(
@@ -11728,7 +11729,7 @@ public class TaskRunCommandTest {
             final Path projectFile,
             final String repository,
             final String... texts) {
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
         final List<org.fuin.porelo.core.project.file.RepositorySettings.Asked> asked =
                 new ArrayList<>();
         for (final String text : texts) {
@@ -11738,11 +11739,12 @@ public class TaskRunCommandTest {
                                 project,
                                 null,
                                 List.of(
-                                        org.fuin.porelo.core.project.RepositoryImageReader.read(
-                                                text,
-                                                "porelo.yml",
-                                                org.fuin.porelo.core.project.SnippetFiles.beside(
-                                                        projectFile))),
+                                        org.fuin.porelo.core.project.file.RepositoryImageReader
+                                                .read(
+                                                        text,
+                                                        "porelo.yml",
+                                                        org.fuin.porelo.core.project.SnippetFiles
+                                                                .beside(projectFile))),
                                 new java.util.LinkedHashMap<>()));
             } catch (org.fuin.porelo.core.project.ProjectException ex) {
                 // A file the start refuses is refused before anything is allowed.
@@ -11893,7 +11895,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = repositoryImageContext(dir);
         final String file = changedSignedSettings(context, dir);
         final Path projectFile = dir.resolve("project.yml");
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
         final var launch =
                 new TaskLaunch(
                         context,
@@ -11945,7 +11947,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = repositoryImageContext(dir);
         final String file = changedSignedSettings(context, dir);
         final Path projectFile = dir.resolve("project.yml");
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
         final var before =
                 RepositoryOwnSettings.ofOrganization(
                         context, projectFile, project.name(), project.repository("uc"));
@@ -11980,7 +11982,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = repositoryImageContext(dir);
         final String file = changedSignedSettings(context, dir);
         final Path projectFile = dir.resolve("project.yml");
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
         final String current =
                 RepositoryOwnSettings.ofOrganization(
                                 context, projectFile, "uc", project.repository("uc"))
@@ -13135,8 +13137,10 @@ public class TaskRunCommandTest {
         final Path mirror =
                 GateSupport.mirror(
                         prepared,
-                        org.fuin.porelo.core.project.ProjectReader.read(dir.resolve("project.yml")),
-                        org.fuin.porelo.core.project.ProjectReader.read(dir.resolve("project.yml"))
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
+                                dir.resolve("project.yml")),
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
+                                        dir.resolve("project.yml"))
                                 .ownRepository());
         real.runOrFail(
                 org.fuin.porelo.core.process.Command.of(
@@ -13782,7 +13786,7 @@ public class TaskRunCommandTest {
         git(upstream, "add", "Backend.java");
         git(upstream, "commit", "-q", "-m", "initial");
         final var project =
-                org.fuin.porelo.core.project.ProjectReader.read(dir.resolve("project.yml"));
+                org.fuin.porelo.core.project.file.ProjectReader.read(dir.resolve("project.yml"));
         final Path mirror =
                 GateSupport.mirror(context, project, GateSupport.repository(project, "backend"));
         Files.createDirectories(mirror.getParent());
@@ -14111,7 +14115,7 @@ public class TaskRunCommandTest {
                 "-m",
                 "initial");
         final var project =
-                org.fuin.porelo.core.project.ProjectReader.read(dir.resolve("project.yml"));
+                org.fuin.porelo.core.project.file.ProjectReader.read(dir.resolve("project.yml"));
         final Path mirror = GateSupport.mirror(context, project, project.ownRepository());
         Files.createDirectories(mirror.getParent());
         git(dir, "clone", "-q", "--bare", upstream.toString(), mirror.toString());
@@ -16535,7 +16539,7 @@ public class TaskRunCommandTest {
                                 "  security_class: \"guarded\"\n  upstream: \"file://%s\""
                                         .formatted(upstream)));
         final var project =
-                org.fuin.porelo.core.project.ProjectReader.read(dir.resolve("project.yml"));
+                org.fuin.porelo.core.project.file.ProjectReader.read(dir.resolve("project.yml"));
         final var own = project.ownRepository();
         final org.fuin.porelo.gate.GitGate gate =
                 GateSupport.gate(context, project, own, null, null);
@@ -16686,7 +16690,7 @@ public class TaskRunCommandTest {
         git(upstream, "add", "deploy/key");
         git(upstream, "commit", "-q", "-m", "a key");
         final var read =
-                org.fuin.porelo.core.project.ProjectReader.read(dir.resolve("project.yml"));
+                org.fuin.porelo.core.project.file.ProjectReader.read(dir.resolve("project.yml"));
         final Path mirror = GateSupport.mirror(context, read, read.ownRepository());
         Files.createDirectories(mirror.getParent());
         git(dir, "clone", "-q", "--bare", upstream.toString(), mirror.toString());

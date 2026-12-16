@@ -183,7 +183,7 @@ class RepositorySettingsSignatureTest {
                                 "",
                                 org.fuin.porelo.core.project.ModelDefault.REPOSITORY));
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.core.project.ProjectReader.read(dir.resolve("project.yml"));
+                org.fuin.porelo.core.project.file.ProjectReader.read(dir.resolve("project.yml"));
         assertThat(ImageChoice.of(context, project, project.repository("web")).baseImage())
                 .as("the image is read from the same file, its other settings left to the merge")
                 .isEqualTo("web-base");
@@ -201,7 +201,8 @@ class RepositorySettingsSignatureTest {
                 context,
                 projectFile,
                 "uc",
-                org.fuin.porelo.core.project.ProjectReader.read(projectFile).repository("web"));
+                org.fuin.porelo.core.project.file.ProjectReader.read(projectFile)
+                        .repository("web"));
     }
 
     /** A key of its own, made for this test alone. */

@@ -408,7 +408,9 @@ public final class DefaultProject {
         // While the repository is still in the file the key is found by.
         final List<LeftDeployKeys.Key> forgotten =
                 LeftDeployKeys.forget(
-                        context, org.fuin.porelo.core.project.ProjectReader.read(file()), name);
+                        context,
+                        org.fuin.porelo.core.project.file.ProjectReader.read(file()),
+                        name);
         entries.removeIf(entry -> entry.name().equals(name));
         write(entries);
         return forgotten;

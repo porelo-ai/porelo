@@ -275,7 +275,7 @@ class OrganizationProjectsHostTest {
 
     /** Four rows: three with a central address, one without, which no forge keeps a copy of. */
     private static org.fuin.porelo.core.project.Project project() {
-        return org.fuin.porelo.core.project.ProjectReader.read(
+        return org.fuin.porelo.core.project.file.ProjectReader.read(
                         new java.io.StringReader(
                                 """
                                 project:

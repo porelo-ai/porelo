@@ -15,9 +15,9 @@ import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.ServiceInstance;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -174,7 +174,15 @@ final class AdapterMethods {
         // A project naming no instance has the one whose adapter hosts git at each upstream; an
         // upstream no adapter, or two, cover names none here.
         for (final String upstream : upstreams(project.project())) {
-            final AddressInstance.Found found = AddressInstance.of(described, upstream);
+            final AddressInstance.Found found =
+                    AddressInstance.of(
+                            described.stream()
+                                    .map(
+                                            each ->
+                                                    new AddressInstance.Hosting(
+                                                            each.adapter(), each.gitAddresses()))
+                                    .toList(),
+                            upstream);
             // Git is fetched and pushed by Porelo's own git at the instance found; any other
             // service only where that instance's adapter describes it.
             if (found.found()

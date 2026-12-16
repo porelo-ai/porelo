@@ -659,10 +659,10 @@ final class ProjectMethods {
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies) throws java.io.IOException {
         replies.last(
                 Map.of(
-                        "sections", org.fuin.porelo.core.project.ProjectReader.schema(),
-                        "open", org.fuin.porelo.core.project.ProjectReader.openSections(),
+                        "sections", org.fuin.porelo.core.project.file.ProjectReader.schema(),
+                        "open", org.fuin.porelo.core.project.file.ProjectReader.openSections(),
                         "keys",
-                                org.fuin.porelo.core.project.ProjectReader.keys().stream()
+                                org.fuin.porelo.core.project.file.ProjectReader.keys().stream()
                                         .map(org.fuin.porelo.core.project.ProjectKey::asMap)
                                         .toList()));
     }

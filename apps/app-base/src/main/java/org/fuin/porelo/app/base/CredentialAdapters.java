@@ -62,7 +62,12 @@ public final class CredentialAdapters {
         }
         if (!description.gitAddresses().isEmpty()
                 && org.fuin.porelo.core.project.AddressInstance.of(
-                                        List.of(description), credential.instance().address())
+                                        List.of(
+                                                new org.fuin.porelo.core.project.AddressInstance
+                                                        .Hosting(
+                                                        description.adapter(),
+                                                        description.gitAddresses())),
+                                        credential.instance().address())
                                 .adapter()
                         == null) {
             // The describe names the instances it hosts, so a record for another address is not

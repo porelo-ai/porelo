@@ -6,8 +6,8 @@ import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.shield.EgressSetException;
 import org.junit.jupiter.api.Test;
 

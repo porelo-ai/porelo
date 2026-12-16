@@ -343,7 +343,7 @@ public final class ProjectTaking {
                     name + " is not started: its project.yml names another project");
         }
         final Project project =
-                org.fuin.porelo.core.project.ProjectReader.read(clone.resolve("project.yml"));
+                org.fuin.porelo.core.project.file.ProjectReader.read(clone.resolve("project.yml"));
         for (final String scheme : project.mail().conversations()) {
             try {
                 ProjectMembers.settings(context, project, scheme);

@@ -30,7 +30,7 @@ import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.testsupport.TransportLogin;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.junit.jupiter.api.Assumptions;

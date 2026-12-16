@@ -492,7 +492,7 @@ class StartCredentialEffectsTest {
         Files.writeString(checkout.resolve("porelo.yml"), "credentials: {builds: elsewhere}\n");
         final DefaultProject defaults = new DefaultProject(context);
         defaults.add("https://repo.example.org/shop.git", "shop", checkout.toString());
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(defaults.file());
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(defaults.file());
         final var own =
                 RepositoryOwnSettings.of(context, defaults.file(), project.repository("shop"));
         assertThat(own).as("the repository contributes its declared credential").isNotNull();

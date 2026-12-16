@@ -18,7 +18,7 @@ import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RepositorySettingsSignature;
 import org.fuin.porelo.core.process.Command;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;

@@ -16,7 +16,7 @@ import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.Conversations;
 import org.fuin.porelo.app.messaging.MessageDispatch;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.varlink.VarlinkClient;

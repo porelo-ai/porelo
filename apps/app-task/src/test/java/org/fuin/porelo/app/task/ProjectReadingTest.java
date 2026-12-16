@@ -12,7 +12,7 @@ import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 
 /** Tests {@link ProjectReading} alone, over hand-built requests and fake ports. */

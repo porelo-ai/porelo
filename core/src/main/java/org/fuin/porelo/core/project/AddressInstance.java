@@ -5,7 +5,6 @@ import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,6 +22,25 @@ import org.jspecify.annotations.Nullable;
  * port covers nothing, since it would declare every listener anywhere an instance.
  */
 public final class AddressInstance {
+
+    /**
+     * The address forms under which one adapter's instances host git, as its describe names them.
+     *
+     * @param adapter The adapter's name.
+     * @param gitAddresses Its git address forms, such as {@code https://<host>/}.
+     */
+    public record Hosting(String adapter, List<String> gitAddresses) {
+
+        /**
+         * Constructor that keeps a copy of the forms.
+         *
+         * @param adapter The adapter's name.
+         * @param gitAddresses Its git address forms.
+         */
+        public Hosting {
+            gitAddresses = List.copyOf(gitAddresses);
+        }
+    }
 
     /** The part of a git address form that stands for an instance's own host. */
     public static final String ANY_HOST = "<host>";
@@ -77,12 +95,12 @@ public final class AddressInstance {
     /**
      * Finds the instance a repository's address belongs to.
      *
-     * @param adapters Every adapter's describe, Porelo's built-in git among them or not.
+     * @param adapters Every adapter's hosting of git, Porelo's built-in git among them or not.
      * @param repository The repository's address: {@code https://...}, {@code ssh://...} or {@code
      *     user@host:path}.
      * @return What was found.
      */
-    public static Found of(final List<AdapterDescription> adapters, final String repository) {
+    public static Found of(final List<Hosting> adapters, final String repository) {
         final @Nullable URI uri = normalized(repository);
         if (uri == null || uri.getHost() == null) {
             return new Found(null, null, null, List.of());
@@ -91,7 +109,7 @@ public final class AddressInstance {
         final String path = uri.getRawPath() == null ? "" : uri.getRawPath();
         final List<Match> named = new ArrayList<>();
         final List<Match> any = new ArrayList<>();
-        for (final AdapterDescription adapter : adapters) {
+        for (final Hosting adapter : adapters) {
             for (final String form : adapter.gitAddresses()) {
                 final @Nullable Match match = match(adapter.adapter(), form, uri, host, path);
                 if (match != null) {

@@ -132,7 +132,7 @@ final class TaskLifecycleMethods {
         if (file != null) {
             try {
                 listed =
-                        org.fuin.porelo.core.project.ProjectReader.endpoint(
+                        org.fuin.porelo.core.project.file.ProjectReader.endpoint(
                                         org.fuin.porelo.app.model.ProjectSource.require(
                                                 context, project))
                                 .map(org.fuin.porelo.core.project.McpEndpoint::signed)
@@ -243,7 +243,7 @@ final class TaskLifecycleMethods {
         final int most;
         try {
             most =
-                    org.fuin.porelo.core.project.ProjectReader.read(
+                    org.fuin.porelo.core.project.file.ProjectReader.read(
                                     org.fuin.porelo.app.model.ProjectSource.require(
                                             context, project))
                             .limits()
@@ -373,7 +373,7 @@ final class TaskLifecycleMethods {
         final org.fuin.porelo.core.project.Limits limits;
         try {
             limits =
-                    org.fuin.porelo.core.project.ProjectReader.read(
+                    org.fuin.porelo.core.project.file.ProjectReader.read(
                                     org.fuin.porelo.app.model.ProjectSource.require(
                                             context, project))
                             .limits();

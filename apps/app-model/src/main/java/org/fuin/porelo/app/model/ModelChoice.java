@@ -8,8 +8,8 @@ import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ModelDefault;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -1170,7 +1170,7 @@ class OrgReadingCommandsTest {
                 new ProjectFile.Read(
                         ProjectFile.READ,
                         "b".repeat(40),
-                        org.fuin.porelo.core.project.ProjectReader.read(
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
                                 new java.io.StringReader(
                                         LOCAL_PROJECT.replace("mine", "demo")
                                                 + "\nrepositories:\n  app:\n    upstream: git@forge.example:acme/app.git\n"),
@@ -1207,7 +1207,7 @@ class OrgReadingCommandsTest {
                 new ProjectFile.Read(
                         ProjectFile.READ,
                         "b".repeat(40),
-                        org.fuin.porelo.core.project.ProjectReader.read(
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
                                 new java.io.StringReader(
                                         LOCAL_PROJECT
                                                         .replace("mine", "demo")
@@ -1271,7 +1271,7 @@ class OrgReadingCommandsTest {
                 new ProjectFile.Read(
                         ProjectFile.READ,
                         "b".repeat(40),
-                        org.fuin.porelo.core.project.ProjectReader.read(
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
                                 new java.io.StringReader(
                                         LOCAL_PROJECT.replace("mine", "demo")
                                                 + "\nrepositories:\n  app:\n    upstream:"
@@ -1303,7 +1303,7 @@ class OrgReadingCommandsTest {
                 new ProjectFile.Read(
                         ProjectFile.READ,
                         "b".repeat(40),
-                        org.fuin.porelo.core.project.ProjectReader.read(
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
                                 new java.io.StringReader(
                                         LOCAL_PROJECT.replace("mine", "demo")
                                                 + "\nrepositories:\n  app:\n    upstream:"
@@ -1555,7 +1555,7 @@ class OrgReadingCommandsTest {
                 new ProjectFile.Read(
                         ProjectFile.READ,
                         "b".repeat(40),
-                        org.fuin.porelo.core.project.ProjectReader.read(
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
                                 new java.io.StringReader(LOCAL_PROJECT.replace("mine", "demo")),
                                 "test"),
                         null);

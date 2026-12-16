@@ -335,7 +335,7 @@ class ProjectTakingTest {
         taking().taken("demo");
 
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         ProjectSource.resolve(context, "demo").file());
         final List<String> certifiers = ProjectMembers.certifiers(context, "demo");
         assertThat(certifiers).containsExactly(machine.key("michael"));

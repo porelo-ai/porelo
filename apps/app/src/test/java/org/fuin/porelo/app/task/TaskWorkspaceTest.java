@@ -779,7 +779,7 @@ class TaskWorkspaceTest {
             throws IOException {
         final Path mirror = seededMirror(root, "main");
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         new java.io.StringReader(
                                 """
                                 project:
@@ -815,7 +815,7 @@ class TaskWorkspaceTest {
         final Path mirror = seededMirror(root, "main");
         final Path workspace = Files.createDirectories(root.resolve("workspace"));
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         new java.io.StringReader(
                                 """
                                 project:

@@ -23,8 +23,8 @@ import org.fuin.porelo.app.task.FirstStart.Outcome;
 import org.fuin.porelo.app.task.FirstStart.Reason;
 import org.fuin.porelo.app.task.FirstStart.Refused;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -177,7 +177,7 @@ final class FirstStartDraft {
                 org.fuin.porelo.core.project.SnippetFiles.beside(file);
         final boolean[] fromFile = {false};
         final String snippet =
-                org.fuin.porelo.core.project.RepositoryImageReader.readBesideSettings(
+                org.fuin.porelo.core.project.file.RepositoryImageReader.readBesideSettings(
                                 text,
                                 OVERRIDE_FILE,
                                 (named, origin) -> {

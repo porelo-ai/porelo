@@ -1,9 +1,8 @@
-package org.fuin.porelo.core.project;
+package org.fuin.porelo.core.project.file;
 
 import java.io.StringReader;
-import org.fuin.porelo.core.project.file.Image;
-import org.fuin.porelo.core.project.file.RepositoryFile;
-import org.fuin.porelo.core.project.file.RepositoryFileReader;
+import org.fuin.porelo.core.project.ImageSource;
+import org.fuin.porelo.core.project.SnippetFiles;
 
 /**
  * Reads a repository's {@code porelo.yml} or {@code .porelo.yml} as one source of a task's image.
@@ -26,7 +25,8 @@ public final class RepositoryImageReader {
      * @param origin Which file it is, as the start names it.
      * @param files Where its {@code run_file} is read from.
      * @return What it says.
-     * @throws ProjectException If it is not YAML or anything in it is wrong.
+     * @throws org.fuin.porelo.core.project.ProjectException If it is not YAML or anything in it is
+     *     wrong.
      */
     public static ImageSource read(String text, String origin, SnippetFiles files) {
         return image(
@@ -41,8 +41,8 @@ public final class RepositoryImageReader {
      * @param origin Which file it is, as the start names it.
      * @param files Where its {@code run_file} is read from.
      * @return What it says of the image.
-     * @throws ProjectException If it is not YAML, holds a key no project file does, or its image is
-     *     wrong.
+     * @throws org.fuin.porelo.core.project.ProjectException If it is not YAML, holds a key no
+     *     project file does, or its image is wrong.
      */
     public static ImageSource readBesideSettings(String text, String origin, SnippetFiles files) {
         return image(

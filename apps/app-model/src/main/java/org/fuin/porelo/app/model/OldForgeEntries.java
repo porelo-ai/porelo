@@ -434,7 +434,15 @@ public final class OldForgeEntries {
         if (named.indexOf('@') >= 0) {
             throw new CredentialException("an address with a user part names no host");
         }
-        final AddressInstance.Found found = AddressInstance.of(described, address + "x");
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        described.stream()
+                                .map(
+                                        each ->
+                                                new AddressInstance.Hosting(
+                                                        each.adapter(), each.gitAddresses()))
+                                .toList(),
+                        address + "x");
         if (found.ambiguous()) {
             throw new CredentialException(
                     "adapters " + String.join(", ", found.candidates()) + " host git there");

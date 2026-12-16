@@ -3,7 +3,7 @@ package org.fuin.porelo.app.task;
 import java.nio.file.Path;
 import java.util.OptionalInt;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 
 /**
  * The run length of a person's start: its own value wins, and the project file's {@code

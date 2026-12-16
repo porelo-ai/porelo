@@ -334,7 +334,7 @@ public final class ProjectInventory {
         }
         try {
             final org.fuin.porelo.core.project.Project project =
-                    org.fuin.porelo.core.project.ProjectReader.read(file);
+                    org.fuin.porelo.core.project.file.ProjectReader.read(file);
             return recorded.get()
                             .equals(
                                     org.fuin.porelo.runtime.Containerfile.fingerprint(
@@ -356,7 +356,7 @@ public final class ProjectInventory {
             return null;
         }
         try {
-            return org.fuin.porelo.core.project.ProjectReader.read(java.nio.file.Path.of(file))
+            return org.fuin.porelo.core.project.file.ProjectReader.read(java.nio.file.Path.of(file))
                     .securityClass()
                     .name()
                     .toLowerCase(java.util.Locale.ROOT);

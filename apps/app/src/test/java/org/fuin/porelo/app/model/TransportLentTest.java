@@ -981,7 +981,7 @@ class TransportLentTest {
         // told, and the transport goes without it.
         final Map<String, Object> settings = Map.of("homeserver", "https://Chat.EXAMPLE:8448/base");
         final org.fuin.porelo.core.project.Project read =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         new java.io.StringReader(
                                 """
                         project:
@@ -1011,7 +1011,7 @@ class TransportLentTest {
             throws Exception {
         // Named, a person stored a token for a listener the transport never sends it to.
         final org.fuin.porelo.core.project.Project read =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         new java.io.StringReader(
                                 """
                         project:
@@ -1040,7 +1040,7 @@ class TransportLentTest {
         // Shown one way and looked for another, a person holds the token under the name they were
         // told, and the transport goes without it.
         final org.fuin.porelo.core.project.Project read =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         new java.io.StringReader(
                                 """
                         project:

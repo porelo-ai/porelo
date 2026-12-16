@@ -177,7 +177,7 @@ public final class ForgeServices {
                     "the installed forge adapters could not be listed: " + ex.getMessage(),
                     null);
         }
-        final AddressInstance.Found found = AddressInstance.of(described, repository);
+        final AddressInstance.Found found = AddressInstance.of(hosting(described), repository);
         if (!found.found()) {
             return Optional.empty();
         }
@@ -212,13 +212,22 @@ public final class ForgeServices {
         }
     }
 
+    /** Each adapter's git address forms, as AddressInstance reads them. */
+    private static List<AddressInstance.Hosting> hosting(
+            final List<org.fuin.porelo.wire.adapter.AdapterDescription> described) {
+        return described.stream()
+                .map(each -> new AddressInstance.Hosting(each.adapter(), each.gitAddresses()))
+                .toList();
+    }
+
     /** Whether the describe the adapter gave at its start still covers the repository as chosen. */
     private static boolean covers(
             final org.fuin.porelo.wire.adapter.AdapterDescription description,
             final String repository,
             final String name,
             final String api) {
-        final AddressInstance.Found again = AddressInstance.of(List.of(description), repository);
+        final AddressInstance.Found again =
+                AddressInstance.of(hosting(List.of(description)), repository);
         return again.found() && name.equals(again.adapter()) && api.equals(again.address());
     }
 

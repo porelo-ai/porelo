@@ -228,7 +228,7 @@ final class MessagingMethods {
 
         final org.fuin.porelo.app.mailbox.Mailbox mailbox = mailboxOf(context, request.task());
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         projectFile(request.project(), context));
         final org.fuin.porelo.app.messaging.Moderation moderation =
                 org.fuin.porelo.app.messaging.Moderation.of(context, project);
@@ -468,7 +468,7 @@ final class MessagingMethods {
 
         // Per project, for every task of it: 'task' is no longer needed and is ignored.
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         projectFile(request.project(), context));
         final org.fuin.porelo.app.messaging.Moderation.Change change =
                 org.fuin.porelo.app.messaging.Moderation.of(context, project)

@@ -12,7 +12,7 @@ import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

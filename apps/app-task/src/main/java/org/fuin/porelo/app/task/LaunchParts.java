@@ -12,7 +12,7 @@ import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 
 /**
  * The ports the start's request check and project read need.

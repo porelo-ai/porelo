@@ -198,7 +198,7 @@ class TransportFeatureTest {
     }
 
     private org.fuin.porelo.core.project.Project project() {
-        return org.fuin.porelo.core.project.ProjectReader.read(
+        return org.fuin.porelo.core.project.file.ProjectReader.read(
                 new java.io.StringReader(
                         """
                         project:

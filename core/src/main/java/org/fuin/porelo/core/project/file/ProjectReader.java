@@ -1,4 +1,4 @@
-package org.fuin.porelo.core.project;
+package org.fuin.porelo.core.project.file;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -11,12 +11,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
-import org.fuin.porelo.core.project.file.BuildSources;
-import org.fuin.porelo.core.project.file.Image;
-import org.fuin.porelo.core.project.file.ProjectFile;
-import org.fuin.porelo.core.project.file.ProjectFileReader;
-import org.fuin.porelo.core.project.file.ProjectInfo;
-import org.fuin.porelo.core.project.file.RepositoryEntry;
+import org.fuin.porelo.core.project.BranchScheme;
+import org.fuin.porelo.core.project.Builds;
+import org.fuin.porelo.core.project.CommitTrailers;
+import org.fuin.porelo.core.project.Egress;
+import org.fuin.porelo.core.project.Limits;
+import org.fuin.porelo.core.project.Mail;
+import org.fuin.porelo.core.project.McpEndpoint;
+import org.fuin.porelo.core.project.ModelDefault;
+import org.fuin.porelo.core.project.Parameter;
+import org.fuin.porelo.core.project.Parameters;
+import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.ProjectKey;
+import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.core.project.ServiceInstance;
+import org.fuin.porelo.core.project.SnippetFiles;
+import org.fuin.porelo.core.project.ToolRepository;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -124,14 +136,13 @@ public final class ProjectReader {
      * @throws ProjectException If the file cannot be read or is not usable.
      */
     public static java.util.OptionalInt namedMinutes(final Path file) {
-        final org.fuin.porelo.core.project.file.Mcp mcp = ProjectFileReader.read(file).mcp();
+        final Mcp mcp = ProjectFileReader.read(file).mcp();
         final Integer minutes = mcp == null ? null : mcp.minutes();
         return minutes == null ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(minutes);
     }
 
-    private static @Nullable McpEndpoint endpoint(
-            final org.fuin.porelo.core.project.file.ProjectFile file) {
-        final org.fuin.porelo.core.project.file.Mcp mcp = file.mcp();
+    private static @Nullable McpEndpoint endpoint(final ProjectFile file) {
+        final Mcp mcp = file.mcp();
         final List<String> signed = file.signed() == null ? List.of() : file.signed();
         if (mcp == null) {
             // A file that only lists services to sign for gives the endpoint that method alone.
@@ -237,13 +248,13 @@ public final class ProjectReader {
      */
     public record WithRepository(
             Project project,
-            List<org.fuin.porelo.core.project.file.RepositorySettings.Asked> asked,
+            List<RepositorySettings.Asked> asked,
             java.util.Map<String, String> sources,
-            List<org.fuin.porelo.core.project.file.RepositorySettings.Removal> removed) {}
+            List<RepositorySettings.Removal> removed) {}
 
     /**
      * Reads a project file on this machine and adds the files of a repository to it, each as {@link
-     * org.fuin.porelo.core.project.file.RepositorySettings} merges them.
+     * RepositorySettings} merges them.
      *
      * @param reader Source of the project's YAML.
      * @param origin Name used in error messages.
@@ -256,10 +267,9 @@ public final class ProjectReader {
             final Reader reader,
             final String origin,
             final SnippetFiles snippets,
-            final List<org.fuin.porelo.core.project.file.RepositorySettings.Layer> layers) {
-        final org.fuin.porelo.core.project.file.RepositorySettings.Read read =
-                org.fuin.porelo.core.project.file.RepositorySettings.read(
-                        reader, origin, snippets, layers);
+            final List<RepositorySettings.Layer> layers) {
+        final RepositorySettings.Read read =
+                RepositorySettings.read(reader, origin, snippets, layers);
         // A file on this machine, as read(Path) reads it: placed where this machine reaches it.
         return new WithRepository(
                 placement.apply(
@@ -323,8 +333,7 @@ public final class ProjectReader {
                 .build();
     }
 
-    private static @Nullable ServiceInstance instance(
-            org.fuin.porelo.core.project.file.@Nullable ServiceAt at) {
+    private static @Nullable ServiceInstance instance(@Nullable ServiceAt at) {
         // The file's check refused one without both; a checked file gives both.
         if (at == null || at.adapter() == null || at.address() == null) {
             return null;
@@ -417,8 +426,7 @@ public final class ProjectReader {
     }
 
     /** Where the project's own values come from in a merge's sources. */
-    private static final String PROJECT_SOURCE =
-            org.fuin.porelo.core.project.file.RepositorySettings.PROJECT;
+    private static final String PROJECT_SOURCE = RepositorySettings.PROJECT;
 
     private static Limits limits(org.fuin.porelo.core.project.file.@Nullable Limits limits) {
         if (limits == null) {

@@ -13,7 +13,7 @@ import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.ModelChoice;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 
 /**
  * Checks a draft {@code project.yml} against this machine, before a person commits it.

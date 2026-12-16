@@ -110,7 +110,7 @@ class AnotherTasksPushCheckTest {
         final String container =
                 TaskRunner.of(context)
                         .containerName(
-                                org.fuin.porelo.core.project.ProjectReader.read(projectFile),
+                                org.fuin.porelo.core.project.file.ProjectReader.read(projectFile),
                                 task,
                                 null);
         final Path runtime = context.paths().tasks().containerState(container);

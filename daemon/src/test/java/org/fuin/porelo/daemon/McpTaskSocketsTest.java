@@ -2175,7 +2175,7 @@ class McpTaskSocketsTest {
         // before the call is read, so a malformed one is told the same.
         context(HEAD + SECTION);
         final var endpoint =
-                org.fuin.porelo.core.project.ProjectReader.endpoint(dir.resolve("project.yml"))
+                org.fuin.porelo.core.project.file.ProjectReader.endpoint(dir.resolve("project.yml"))
                         .orElseThrow();
 
         final Map<String, Object> malformed = start("alpha", null, 30);
@@ -3598,7 +3598,7 @@ class McpTaskSocketsTest {
                     final Map<String, Object> answer = new java.util.LinkedHashMap<>();
                     try {
                         final org.fuin.porelo.core.project.McpEndpoint endpoint =
-                                org.fuin.porelo.core.project.ProjectReader.endpoint(
+                                org.fuin.porelo.core.project.file.ProjectReader.endpoint(
                                                 dir.resolve("project.yml"))
                                         .orElseThrow();
                         sockets.start(

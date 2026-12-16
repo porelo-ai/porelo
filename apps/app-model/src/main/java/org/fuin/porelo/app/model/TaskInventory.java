@@ -2049,7 +2049,7 @@ public final class TaskInventory {
             final java.nio.file.Path file = ProjectSource.resolve(context, project).file();
             return file == null
                     ? null
-                    : org.fuin.porelo.core.project.ProjectReader.read(file).builds();
+                    : org.fuin.porelo.core.project.file.ProjectReader.read(file).builds();
         } catch (RuntimeException ex) {
             return null;
         }

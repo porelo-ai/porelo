@@ -205,7 +205,7 @@ class FirstStartTest {
     /** The written file reads as repository settings and has nothing left to allow. */
     private void assertReadyWithOwnSettings() {
         final Path file = new DefaultProject(context).file();
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(file);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(file);
         final var found = RepositoryOwnSettings.of(context, file, project.repository("shop"));
         assertThat(found).isNotNull();
         assertThat(found.project().egress().domains()).contains("repo.example.org");
@@ -240,7 +240,7 @@ class FirstStartTest {
         assertThat(atTerminal("n").project()).isEqualTo("default");
         assertThat(questions).isEmpty();
         final Path file = new DefaultProject(context).file();
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(file);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(file);
         assertThat(
                         RepositoryOwnSettings.of(context, file, project.repository("shop"))
                                 .toAllow(context, "shop"))
@@ -257,7 +257,7 @@ class FirstStartTest {
         assertThat(questions).as("the first start asks nothing of a file already there").isEmpty();
 
         final Path file = new DefaultProject(context).file();
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(file);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(file);
         assertThat(
                         RepositoryOwnSettings.of(context, file, project.repository("shop"))
                                 .toAllow(context, "shop"))
@@ -292,7 +292,7 @@ class FirstStartTest {
         assertThat(firstStart().confirm(checkout, firstStart().look(checkout).hash()))
                 .isEqualTo("default");
         final Path file = new DefaultProject(context).file();
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(file);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(file);
         final var found = RepositoryOwnSettings.of(context, file, project.repository("shop"));
         assertThat(found.asked())
                 .extracting(RepositorySettingsText::line)
@@ -1061,7 +1061,7 @@ class FirstStartTest {
         Files.writeString(checkout.resolve("image.inc"), "RUN echo edited\n");
 
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.core.project.ProjectReader.read(
+                org.fuin.porelo.core.project.file.ProjectReader.read(
                         ProjectSource.require(context, "strangers"));
         final ImageChoice choice =
                 ImageChoice.preview(context, project, project.workRepositories().getFirst())
@@ -1109,7 +1109,9 @@ class FirstStartTest {
         final Path started = ProjectSource.require(context, "strangers");
         assertThat(started).isEqualTo(copy());
         assertThat(Files.readString(started)).isEqualTo(WITH_SNIPPET);
-        assertThat(org.fuin.porelo.core.project.ProjectReader.read(started).imageSnippetLines())
+        assertThat(
+                        org.fuin.porelo.core.project.file.ProjectReader.read(started)
+                                .imageSnippetLines())
                 .contains("RUN echo approved");
     }
 
@@ -2044,7 +2046,7 @@ class FirstStartTest {
     /** What the start in 'default' takes from the checkout's own settings, as it is started. */
     private org.fuin.porelo.core.project.Project startedProject() {
         final Path file = new DefaultProject(context).file();
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(file);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(file);
         final var found = RepositoryOwnSettings.of(context, file, project.repository("shop"));
         assertThat(found).isNotNull();
         assertThat(found.toAllow(context, "shop")).as("the yes allowed all of it").isEmpty();

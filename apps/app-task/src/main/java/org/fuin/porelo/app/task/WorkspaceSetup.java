@@ -540,7 +540,8 @@ final class WorkspaceSetup {
             return null;
         }
         try {
-            return org.fuin.porelo.core.project.ProjectReader.read(local.resolve("project.yml"))
+            return org.fuin.porelo.core.project.file.ProjectReader.read(
+                                    local.resolve("project.yml"))
                             .name()
                             .equals(project)
                     ? local

@@ -9,7 +9,7 @@ import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 

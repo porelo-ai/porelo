@@ -3,16 +3,15 @@ package org.fuin.porelo.core.project;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.Test;
 
 class AddressInstanceTest {
 
-    private static AdapterDescription adapter(final String name, final String... forms) {
-        return new AdapterDescription(name, List.of(), List.of(forms));
+    private static AddressInstance.Hosting adapter(final String name, final String... forms) {
+        return new AddressInstance.Hosting(name, List.of(forms));
     }
 
-    private static final List<AdapterDescription> ADAPTERS =
+    private static final List<AddressInstance.Hosting> ADAPTERS =
             List.of(
                     adapter("forge-b", "https://named.forge.example/"),
                     adapter("forge-a", "https://<host>/"),
@@ -83,7 +82,7 @@ class AddressInstanceTest {
                 .isFalse();
     }
 
-    private static final List<AdapterDescription> LOOPBACK =
+    private static final List<AddressInstance.Hosting> LOOPBACK =
             List.of(
                     adapter(
                             "loopback-forge",
@@ -143,7 +142,7 @@ class AddressInstanceTest {
 
     @Test
     void anyPortStandsOnlyRightAfterTheHost() {
-        final List<AdapterDescription> misplaced =
+        final List<AddressInstance.Hosting> misplaced =
                 List.of(
                         adapter("in-path", "http://127.0.0.1/x:<port>/"),
                         adapter("twice", "http://127.0.0.1:<port>/x:<port>/"));

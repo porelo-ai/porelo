@@ -15,8 +15,8 @@ import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
 

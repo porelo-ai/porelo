@@ -17,7 +17,7 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;

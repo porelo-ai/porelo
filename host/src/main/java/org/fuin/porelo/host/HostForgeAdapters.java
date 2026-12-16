@@ -172,7 +172,14 @@ final class HostForgeAdapters {
                     descriptions.add(description);
             }
             final AddressInstance.Found chosen =
-                    AddressInstance.of(descriptions, access.api() + "/o/r");
+                    AddressInstance.of(
+                            descriptions.stream()
+                                    .map(
+                                            each ->
+                                                    new AddressInstance.Hosting(
+                                                            each.adapter(), each.gitAddresses()))
+                                    .toList(),
+                            access.api() + "/o/r");
             if (!chosen.found()) {
                 throw new HostRefusal(
                         69,

@@ -827,7 +827,7 @@ class InterfaceDescriptionTest {
                 org.fuin.porelo.app.model.RepositoryOwnSettings.of(
                                 context,
                                 file,
-                                org.fuin.porelo.core.project.ProjectReader.read(file)
+                                org.fuin.porelo.core.project.file.ProjectReader.read(file)
                                         .repository("shop"))
                         .hash();
         try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {

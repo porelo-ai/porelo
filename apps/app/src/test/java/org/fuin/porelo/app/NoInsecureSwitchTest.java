@@ -8,7 +8,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import org.fuin.porelo.app.testsupport.NoAccount;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 

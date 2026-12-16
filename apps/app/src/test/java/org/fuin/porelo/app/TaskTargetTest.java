@@ -99,7 +99,7 @@ class TaskTargetTest {
         Files.writeString(
                 project,
                 "project:\n  name: default\n  short: changed\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n");
-        assertThat(org.fuin.porelo.core.project.ProjectReader.read(project).shortName())
+        assertThat(org.fuin.porelo.core.project.file.ProjectReader.read(project).shortName())
                 .as("the project now names another spelling")
                 .isEqualTo("changed");
         assertThat(new TaskIdentities(context).lookup("work", "default"))

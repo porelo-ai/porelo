@@ -186,7 +186,8 @@ public record ProjectSummary(
         if (file != null) {
             try {
                 credentials =
-                        org.fuin.porelo.core.project.ProjectReader.read(java.nio.file.Path.of(file))
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
+                                        java.nio.file.Path.of(file))
                                 .credentials();
             } catch (RuntimeException ex) {
                 credentials = Map.of();

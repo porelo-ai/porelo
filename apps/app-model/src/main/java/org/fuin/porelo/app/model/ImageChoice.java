@@ -12,10 +12,10 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ImageSource;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.RepositoryImageReader;
 import org.fuin.porelo.core.project.SnippetFiles;
+import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.core.project.file.RepositoryImageReader;
 import org.fuin.porelo.core.project.file.RepositorySettings.Asked;
 import org.jspecify.annotations.Nullable;
 

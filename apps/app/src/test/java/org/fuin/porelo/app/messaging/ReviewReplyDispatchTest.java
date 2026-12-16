@@ -17,7 +17,7 @@ import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;

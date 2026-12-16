@@ -181,7 +181,7 @@ final class TaskRequestMapper {
         }
         try {
             return org.fuin.porelo.app.model.GateSupport.repository(
-                            org.fuin.porelo.core.project.ProjectReader.read(projectFile),
+                            org.fuin.porelo.core.project.file.ProjectReader.read(projectFile),
                             repository)
                     .name();
         } catch (final RuntimeException ex) {

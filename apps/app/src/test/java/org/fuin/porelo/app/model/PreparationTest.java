@@ -59,7 +59,7 @@ class PreparationTest {
 
     /** Writes the person's local override for the repository {@code backend}, and returns it. */
     private Path override(Path dir, Path file, String image) throws Exception {
-        final var project = org.fuin.porelo.core.project.ProjectReader.read(file);
+        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(file);
         final Path override =
                 ImageChoice.override(context(dir), project, project.repository("backend"));
         Files.createDirectories(override.getParent());

@@ -308,7 +308,7 @@ public final class MachineReadiness {
             final org.fuin.porelo.core.project.Project project;
             try {
                 project =
-                        org.fuin.porelo.core.project.ProjectReader.read(
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
                                 java.nio.file.Path.of(file));
             } catch (final RuntimeException ex) {
                 unread.add(summary.name());

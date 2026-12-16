@@ -11,7 +11,7 @@ import org.fuin.porelo.agent.api.ProviderDirectory;
 import org.fuin.porelo.agent.api.ProviderRoute;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;

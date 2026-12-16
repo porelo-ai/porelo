@@ -16,7 +16,7 @@ import org.fuin.porelo.app.messaging.DismissMachineRequest;
 import org.fuin.porelo.app.messaging.RemoveMessageMemberRequest;
 import org.fuin.porelo.app.messaging.SetUpMessagesRequest;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkException;

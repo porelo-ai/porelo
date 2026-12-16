@@ -1301,7 +1301,7 @@ class StartCheckTest {
                 .isEqualTo(READY);
 
         final org.fuin.porelo.core.project.Project read =
-                org.fuin.porelo.core.project.ProjectReader.read(project);
+                org.fuin.porelo.core.project.file.ProjectReader.read(project);
         Files.createDirectories(
                 GateSupport.mirror(context, read, read.repository("backend")).resolve("objects"));
         final int asked = runner.invocations().size();

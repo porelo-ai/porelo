@@ -11,8 +11,8 @@ import org.fuin.porelo.app.agents.AgentChoice;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.TaskMode;
 import org.jspecify.annotations.Nullable;
 

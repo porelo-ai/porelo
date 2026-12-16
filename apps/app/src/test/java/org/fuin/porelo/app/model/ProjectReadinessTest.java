@@ -55,7 +55,7 @@ class ProjectReadinessTest {
     /** What the image would record for a project built from this base image. */
     private String recipeOf(Path file) {
         return org.fuin.porelo.runtime.Containerfile.fingerprint(
-                org.fuin.porelo.core.project.ProjectReader.read(file));
+                org.fuin.porelo.core.project.file.ProjectReader.read(file));
     }
 
     @Test

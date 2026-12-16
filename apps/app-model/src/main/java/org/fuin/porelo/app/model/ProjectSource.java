@@ -118,7 +118,8 @@ public final class ProjectSource {
     private static void refuseAnotherName(final Path file, final String name) {
         final String declared;
         try (java.io.Reader reader = Files.newBufferedReader(file)) {
-            declared = org.fuin.porelo.core.project.ProjectReader.name(reader, file.toString());
+            declared =
+                    org.fuin.porelo.core.project.file.ProjectReader.name(reader, file.toString());
         } catch (final IOException ex) {
             throw new org.fuin.porelo.core.project.ProjectException(
                     "cannot read " + file + ": " + ex.getMessage());

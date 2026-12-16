@@ -219,7 +219,7 @@ public final class McpWiring {
         try {
             final Path file = ProjectSource.require(context, project);
             final Optional<org.fuin.porelo.core.project.McpEndpoint> endpoint =
-                    org.fuin.porelo.core.project.ProjectReader.endpoint(file);
+                    org.fuin.porelo.core.project.file.ProjectReader.endpoint(file);
             if (endpoint.isEmpty()) {
                 return null;
             }
@@ -228,7 +228,7 @@ public final class McpWiring {
             return new TaskGuideText.Endpoint(
                     container,
                     EndpointRights.carried(parts, endpoint.get().methods()),
-                    org.fuin.porelo.core.project.ProjectReader.read(file).limits().reports());
+                    org.fuin.porelo.core.project.file.ProjectReader.read(file).limits().reports());
         } catch (RuntimeException ex) {
             // The start reads the file itself and says what is wrong with it.
             return null;
@@ -238,7 +238,7 @@ public final class McpWiring {
     /** Whether the project's file allows its tasks an endpoint; a file that cannot be read, not. */
     private static boolean allowsOne(PoreloContext context, String project) {
         try {
-            return org.fuin.porelo.core.project.ProjectReader.endpoint(
+            return org.fuin.porelo.core.project.file.ProjectReader.endpoint(
                             ProjectSource.require(context, project))
                     .isPresent();
         } catch (RuntimeException ex) {
