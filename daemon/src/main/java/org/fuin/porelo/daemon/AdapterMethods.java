@@ -17,7 +17,6 @@ import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.ServiceInstance;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -82,7 +81,7 @@ final class AdapterMethods {
                 continue;
             }
             try {
-                read.add(new Named(summary.name(), ProjectReader.read(Path.of(file))));
+                read.add(new Named(summary.name(), context.projectReader().read(Path.of(file))));
             } catch (RuntimeException ex) {
                 // Projects already names a file that does not read; it names no instance here.
             }

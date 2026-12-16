@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -565,8 +566,8 @@ class ProjectSummaryTest {
         final ProjectSummary elsewhere = full.hostedHere(false);
         assertThat(elsewhere.hostedHere()).isFalse();
         assertThat(elsewhere.hostedHere(true)).as("nothing else changed").isEqualTo(full);
-        assertThat(full.asMap()).containsEntry("hostedHere", true);
-        assertThat(elsewhere.asMap()).containsEntry("hostedHere", false);
+        assertThat(full.asMap(ProjectReader.plain())).containsEntry("hostedHere", true);
+        assertThat(elsewhere.asMap(ProjectReader.plain())).containsEntry("hostedHere", false);
     }
 
     @Test
@@ -671,7 +672,7 @@ class ProjectSummaryTest {
 
     @Test
     void theWireRowHasItsKeysInTheirOrderWithEveryAbsentTextEmpty() {
-        final Map<String, Object> row = bare(null).asMap();
+        final Map<String, Object> row = bare(null).asMap(ProjectReader.plain());
 
         assertThat(row.keySet())
                 .as("the keys a client reads, in the order they are written")
@@ -708,7 +709,7 @@ class ProjectSummaryTest {
 
     @Test
     void theHostKeysAreWrittenOnlyWhereTheyAreKnown() {
-        final Map<String, Object> row = full().asMap();
+        final Map<String, Object> row = full().asMap(ProjectReader.plain());
 
         assertThat(row)
                 .containsEntry("hostState", "taking")
@@ -717,7 +718,7 @@ class ProjectSummaryTest {
                 .containsEntry("hostTakingTotal", 5)
                 .containsEntry("hostTakingSince", "2026-01-01T00:00:01Z")
                 .containsEntry("hostFileError", "bad host file");
-        assertThat(bare(null).asMap())
+        assertThat(bare(null).asMap(ProjectReader.plain()))
                 .doesNotContainKeys(
                         "hostState",
                         "hostWhy",
@@ -739,7 +740,7 @@ class ProjectSummaryTest {
                 credentials: {forge: elsewhere}
                 """);
 
-        assertThat(bare(file.toString()).asMap())
+        assertThat(bare(file.toString()).asMap(ProjectReader.plain()))
                 .containsEntry("file", file.toString())
                 .containsEntry("credentials", Map.of("forge", "elsewhere"));
     }
@@ -748,8 +749,9 @@ class ProjectSummaryTest {
     void aFileThatDoesNotReadHasNoCredentials(@TempDir final Path dir) throws java.io.IOException {
         final Path file = Files.writeString(dir.resolve("project.yml"), "project: [not a map\n");
 
-        assertThat(bare(file.toString()).asMap()).containsEntry("credentials", Map.of());
-        assertThat(bare(dir.resolve("gone.yml").toString()).asMap())
+        assertThat(bare(file.toString()).asMap(ProjectReader.plain()))
+                .containsEntry("credentials", Map.of());
+        assertThat(bare(dir.resolve("gone.yml").toString()).asMap(ProjectReader.plain()))
                 .as("a file that is not there")
                 .containsEntry("credentials", Map.of());
     }

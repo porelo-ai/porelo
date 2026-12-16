@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -825,10 +826,7 @@ class InterfaceDescriptionTest {
         final Path file = fallback.file();
         final String hash =
                 org.fuin.porelo.app.model.RepositoryOwnSettings.of(
-                                context,
-                                file,
-                                org.fuin.porelo.core.project.file.ProjectReader.read(file)
-                                        .repository("shop"))
+                                context, file, ProjectReader.plain().read(file).repository("shop"))
                         .hash();
         try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);

@@ -92,7 +92,7 @@ class ProjectInventoryPartsTest {
                                     recipes.incrementAndGet();
                                     return Optional.of(
                                             Containerfile.fingerprint(
-                                                    ProjectReader.read(file), limits));
+                                                    ProjectReader.plain().read(file), limits));
                                 },
                                 () -> {
                                     limitsRead.incrementAndGet();
@@ -107,7 +107,8 @@ class ProjectInventoryPartsTest {
                                 dir.resolve("host/projects"),
                                 dir.resolve("host/central"),
                                 path -> Map.of("uid", 0, "mode", 0040755),
-                                new LinuxProcesses()));
+                                new LinuxProcesses(),
+                                ProjectReader::plain));
 
         final List<ProjectSummary> projects = inventory.projects();
 
@@ -195,13 +196,14 @@ class ProjectInventoryPartsTest {
                                     return path.toString().endsWith("boot_id")
                                             ? "12345678-1234-1234-1234-123456789abc"
                                             : "123 (host (follow)) S " + "0 ".repeat(18) + "456 0";
-                                }));
+                                }),
+                        ProjectReader::plain);
 
         final List<ProjectSummary> projects =
                 new ProjectInventory(parts.withHostFiles(host)).projects();
 
         assertThat(projects).extracting(ProjectSummary::name).containsExactly("default", "demo");
-        assertThat(projects.get(1).asMap())
+        assertThat(projects.get(1).asMap(ProjectReader.plain()))
                 .containsEntry("hostedHere", true)
                 .containsEntry("hostState", "taking")
                 .containsEntry("hostTakingDone", 1)

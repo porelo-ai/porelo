@@ -27,6 +27,7 @@ import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -157,7 +158,8 @@ class TaskInventoryPartsTest {
                                 (project, repository) -> {
                                     mirrors.incrementAndGet();
                                     return mirror;
-                                }),
+                                },
+                                ProjectReader::plain),
                         waiting,
                         ending);
 
@@ -224,7 +226,8 @@ class TaskInventoryPartsTest {
                                                         "recorded")),
                                 project -> null,
                                 (project, repository) ->
-                                        dir.resolve("mirrors").resolve(project + ".git")));
+                                        dir.resolve("mirrors").resolve(project + ".git"),
+                                ProjectReader::plain));
 
         final List<TaskInventory.Task> tasks = inventory.tasks();
 

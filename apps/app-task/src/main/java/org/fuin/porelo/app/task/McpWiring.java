@@ -228,7 +228,7 @@ public final class McpWiring {
             return new TaskGuideText.Endpoint(
                     container,
                     EndpointRights.carried(parts, endpoint.get().methods()),
-                    org.fuin.porelo.core.project.file.ProjectReader.read(file).limits().reports());
+                    context.projectReader().read(file).limits().reports());
         } catch (RuntimeException ex) {
             // The start reads the file itself and says what is wrong with it.
             return null;

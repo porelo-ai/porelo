@@ -121,7 +121,7 @@ class MessageWatchLoopsTest {
             assertThat(
                             new TaskConversations(context)
                                     .enroll(
-                                            ProjectReader.read(dir.resolve("project.yml")),
+                                            ProjectReader.plain().read(dir.resolve("project.yml")),
                                             container))
                     .as("taken into the project's conversation")
                     .isNull();

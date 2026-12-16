@@ -19,6 +19,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Kept;
 import org.fuin.porelo.gate.review.LineAnchor;
@@ -385,7 +386,8 @@ class GateRejectThreadsTest {
         Files.createDirectories(dir.resolve("data/porelo/projects"));
         Files.writeString(dir.resolve("data/porelo/projects/uc"), file + "\n");
         final PoreloContext context = context();
-        final Project project = org.fuin.porelo.app.model.GateSupport.project(file);
+        final Project project =
+                org.fuin.porelo.app.model.GateSupport.project(ProjectReader.plain(), file);
         final Path mirror =
                 org.fuin.porelo.app.model.GateSupport.gate(
                                 context,

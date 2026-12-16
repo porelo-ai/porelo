@@ -19,6 +19,7 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.CommentReading;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgeInstance;
@@ -402,10 +403,7 @@ class RunPlacesTest {
     private void pushedBy(final String task) throws IOException {
         final String container =
                 TaskRunner.of(context)
-                        .containerName(
-                                org.fuin.porelo.core.project.file.ProjectReader.read(projectFile),
-                                task,
-                                null);
+                        .containerName(ProjectReader.plain().read(projectFile), task, null);
         final Path runtime = context.paths().tasks().containerState(container);
         final Path durable = context.paths().tasks().taskRecord(container);
         org.fuin.porelo.wire.Sidecar.recordId(durable, "fedcba9876543210");
@@ -428,10 +426,7 @@ class RunPlacesTest {
     private void recordedAt(final String repository, final boolean listed) throws IOException {
         final String container =
                 TaskRunner.of(context)
-                        .containerName(
-                                org.fuin.porelo.core.project.file.ProjectReader.read(projectFile),
-                                "fix",
-                                null);
+                        .containerName(ProjectReader.plain().read(projectFile), "fix", null);
         final Path runtime = context.paths().tasks().containerState(container);
         final Path durable = context.paths().tasks().taskRecord(container);
         org.fuin.porelo.wire.Sidecar.recordId(durable, "0123456789abcdef");
@@ -970,10 +965,7 @@ class RunPlacesTest {
     private void running(final String task) {
         final String container =
                 TaskRunner.of(context)
-                        .containerName(
-                                org.fuin.porelo.core.project.file.ProjectReader.read(projectFile),
-                                task,
-                                null);
+                        .containerName(ProjectReader.plain().read(projectFile), task, null);
         runner.answering(
                 "ps", container + "\tUp 4 minutes\t1788500000\t0\tdemo\tguarded\tdemo\t\t\n");
     }

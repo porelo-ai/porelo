@@ -17,7 +17,6 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
@@ -226,13 +225,13 @@ public final class ProjectApprovals {
         }
     }
 
-    private static @Nullable Repository repository(final Path file, final String upstream) {
+    private @Nullable Repository repository(final Path file, final String upstream) {
         if (!Files.isRegularFile(file)) {
             return null;
         }
         final Project project;
         try {
-            project = ProjectReader.read(file);
+            project = context.projectReader().read(file);
         } catch (ProjectException ex) {
             return null;
         }

@@ -43,6 +43,15 @@ class InventoryConstructionTest {
     }
 
     @Test
+    void messageWatchCompositionDoesNotReadGuardedParts() {
+        assertThatCode(
+                        () ->
+                                org.fuin.porelo.app.messaging.MessageWatch.Parts.of(
+                                        PoreloContext.UNSET))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void taskStateCompositionDoesNotReadGuardedPaths() {
         assertThatCode(() -> new TaskState(PoreloContext.UNSET)).doesNotThrowAnyException();
     }

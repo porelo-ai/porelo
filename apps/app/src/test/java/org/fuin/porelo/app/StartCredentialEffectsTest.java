@@ -29,6 +29,7 @@ import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.AgentSignInRuns;
 import org.fuin.porelo.app.vault.AuthorizationsNeeded;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.TaskMode;
@@ -492,7 +493,7 @@ class StartCredentialEffectsTest {
         Files.writeString(checkout.resolve("porelo.yml"), "credentials: {builds: elsewhere}\n");
         final DefaultProject defaults = new DefaultProject(context);
         defaults.add("https://repo.example.org/shop.git", "shop", checkout.toString());
-        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(defaults.file());
+        final var project = ProjectReader.plain().read(defaults.file());
         final var own =
                 RepositoryOwnSettings.of(context, defaults.file(), project.repository("shop"));
         assertThat(own).as("the repository contributes its declared credential").isNotNull();

@@ -7,6 +7,7 @@ import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,6 +42,7 @@ class SharedVaultEntriesTest {
                                 root.withAccount(AccountConfig.DEFAULT),
                                 root.withLimits(LimitFactors.DEFAULT),
                                 root.withRuntimes(root.runtimes()),
+                                root.withProjectReader(ProjectReader.plain()),
                                 root.withEnforcement(root.enforcements()),
                                 root.withHostVault(new HostVaultOwner()),
                                 root.readingAccount().recognizingTasks()))

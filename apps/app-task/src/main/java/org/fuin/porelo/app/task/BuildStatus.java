@@ -33,7 +33,6 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.LocalRepository;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
@@ -167,7 +166,7 @@ public record BuildStatus(
         }
         final Project project;
         try {
-            project = ProjectReader.read(ProjectSource.require(context, name));
+            project = context.projectReader().read(ProjectSource.require(context, name));
         } catch (ProjectException ex) {
             throw new Refused(
                     Reason.UNKNOWN_PROJECT,

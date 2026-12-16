@@ -616,7 +616,7 @@ class ImageChoiceTest {
         final Path checkout = Files.createDirectories(dir.resolve("work"));
         Files.writeString(checkout.resolve("porelo.yml"), "image:\n  run: \"RUN echo one\"\n");
         new DefaultProject(context).add(checkout.toString(), "work", checkout.toString());
-        final Project project = ProjectReader.read(new DefaultProject(context).file());
+        final Project project = ProjectReader.plain().read(new DefaultProject(context).file());
         final var work = project.repository("work");
 
         assertThatThrownBy(() -> ImageChoice.of(context, project, work))

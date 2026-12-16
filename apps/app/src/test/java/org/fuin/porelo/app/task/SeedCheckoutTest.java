@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -42,9 +43,10 @@ class SeedCheckoutTest {
                         Files.createDirectories(dir.resolve("own")),
                         "project:\n  name: \"uc\"\n  security_class: \"guarded\"\nimage:\n  from: \"ubuntu:24.04\"\n");
 
-        assertThat(WorkspaceSetup.ownCheckout("uc", dotfiles)).isNull();
-        assertThat(WorkspaceSetup.ownCheckout("uc", other)).isNull();
-        assertThat(WorkspaceSetup.ownCheckout("uc", own)).isEqualTo(own.toRealPath());
+        assertThat(WorkspaceSetup.ownCheckout(ProjectReader.plain(), "uc", dotfiles)).isNull();
+        assertThat(WorkspaceSetup.ownCheckout(ProjectReader.plain(), "uc", other)).isNull();
+        assertThat(WorkspaceSetup.ownCheckout(ProjectReader.plain(), "uc", own))
+                .isEqualTo(own.toRealPath());
     }
 
     @Test
@@ -58,6 +60,7 @@ class SeedCheckoutTest {
 
         assertThat(
                         WorkspaceSetup.ownCheckout(
+                                ProjectReader.plain(),
                                 "uc",
                                 link.resolve("project.yml")
                                         .toAbsolutePath()

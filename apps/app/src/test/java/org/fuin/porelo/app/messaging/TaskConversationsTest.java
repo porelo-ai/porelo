@@ -111,7 +111,7 @@ class TaskConversationsTest {
                       address: "chat:"
                       trust: "external"
                 """);
-        final Project demo = ProjectReader.read(file);
+        final Project demo = ProjectReader.plain().read(file);
         final List<StartStep> events = new ArrayList<>();
 
         final String refused =
@@ -260,7 +260,7 @@ class TaskConversationsTest {
                       address: "room:"
                       trust: "vouched"
                 """);
-        final Project read = ProjectReader.read(file);
+        final Project read = ProjectReader.plain().read(file);
         assertThat(read.mail().conversations()).as("the file names a room").isNotEmpty();
         return read;
     }
@@ -280,7 +280,7 @@ class TaskConversationsTest {
                     room:
                       address: "room:"
                 """);
-        final Project named = ProjectReader.read(file);
+        final Project named = ProjectReader.plain().read(file);
         assertThat(named.mail().conversations()).as("the file does name a room").isNotEmpty();
         return named;
     }

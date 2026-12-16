@@ -41,7 +41,7 @@ class CentralFreshnessTest {
                     upstream: "https://upstream.example/pi.git"
                     central: "https://central.example/pi.git"
                 """);
-        project = ProjectReader.read(file);
+        project = ProjectReader.plain().read(file);
         host =
                 new OrganizationProjects.Placed(
                         "demo",
@@ -113,7 +113,7 @@ class CentralFreshnessTest {
                 dir.resolve("params.yml"),
                 Files.readString(dir.resolve("demo.yml"))
                         + "parameters:\n  kind:\n    default: feature\n");
-        project = ProjectReader.read(dir.resolve("params.yml"));
+        project = ProjectReader.plain().read(dir.resolve("params.yml"));
         follows = 0;
 
         final String with = refusal(state, 0);

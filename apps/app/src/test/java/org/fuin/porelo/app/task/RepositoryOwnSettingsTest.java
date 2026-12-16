@@ -148,7 +148,9 @@ class RepositoryOwnSettingsTest {
                         "image.env.TOOL_HOME = /opt/tool");
         final RepositoryOwnSettings.Found found =
                 RepositoryOwnSettings.of(
-                        context, projectFile, ProjectReader.read(projectFile).repository("shop"));
+                        context,
+                        projectFile,
+                        ProjectReader.plain().read(projectFile).repository("shop"));
         assertThat(found.sources())
                 .containsEntry("image.run[3]", checkout().resolve(".porelo.yml").toString());
 
@@ -169,7 +171,8 @@ class RepositoryOwnSettingsTest {
                 Files.readString(projectFile)
                         .replaceFirst(
                                 "(?m)^(  from: .*)$", "$1\n  run: \"RUN echo project-line\""));
-        final org.fuin.porelo.core.project.Project project = ProjectReader.read(projectFile);
+        final org.fuin.porelo.core.project.Project project =
+                ProjectReader.plain().read(projectFile);
         assertThat(project.imageSnippet())
                 .as("the default project names lines of its own")
                 .isEqualTo("RUN echo project-line");
@@ -225,7 +228,8 @@ class RepositoryOwnSettingsTest {
         final Path projectFile =
                 shop(context, "image:\n  env:\n    KEEP: \"1\"\n    DROP: \"2\"\n");
         Files.writeString(checkout().resolve(".porelo.yml"), "image:\n  env:\n    DROP: null\n");
-        final org.fuin.porelo.core.project.Project project = ProjectReader.read(projectFile);
+        final org.fuin.porelo.core.project.Project project =
+                ProjectReader.plain().read(projectFile);
 
         assertThat(
                         RepositoryOwnSettings.of(context, projectFile, project.repository("shop"))
@@ -245,7 +249,9 @@ class RepositoryOwnSettingsTest {
 
         final RepositoryOwnSettings.Found found =
                 RepositoryOwnSettings.of(
-                        context, projectFile, ProjectReader.read(projectFile).repository("shop"));
+                        context,
+                        projectFile,
+                        ProjectReader.plain().read(projectFile).repository("shop"));
 
         assertThat(found).isNotNull();
         assertThat(found.project().egress().domains()).contains("build.example.org");
@@ -263,7 +269,7 @@ class RepositoryOwnSettingsTest {
                                 RepositoryOwnSettings.of(
                                         context,
                                         projectFile,
-                                        ProjectReader.read(projectFile).repository("shop")))
+                                        ProjectReader.plain().read(projectFile).repository("shop")))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("'project.name'");
         assertThat(StartCheck.withSettings(context, READY, projectFile, "shop").outcome())
@@ -308,7 +314,8 @@ class RepositoryOwnSettingsTest {
                         "image:\n  from: \"ubuntu:24.04\"\n  env:\n    KEEP: \"1\"\n"
                                 + "    DROP: \"2\"\n    NEVER: null\n");
         Files.writeString(checkout().resolve(".porelo.yml"), "image:\n  env:\n    DROP: null\n");
-        final org.fuin.porelo.core.project.Project project = ProjectReader.read(projectFile);
+        final org.fuin.porelo.core.project.Project project =
+                ProjectReader.plain().read(projectFile);
         allow(context, projectFile, project);
 
         assertThat(ImageChoice.preview(context, project, project.repository("shop")).choice().env())
@@ -329,7 +336,8 @@ class RepositoryOwnSettingsTest {
         final PoreloContext context = context();
         final Path projectFile =
                 shop(context, "providers:\n  provider-a:\n    model: \"model-c\"\n");
-        final org.fuin.porelo.core.project.Project project = ProjectReader.read(projectFile);
+        final org.fuin.porelo.core.project.Project project =
+                ProjectReader.plain().read(projectFile);
 
         assertThat(
                         ModelChoice.withRepository(

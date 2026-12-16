@@ -61,11 +61,12 @@ public final class GateSupport {
     /**
      * Reads a project file.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @param projectFile The file.
      * @return The project.
      */
-    public static Project project(Path projectFile) {
-        return ProjectReader.read(projectFile);
+    public static Project project(ProjectReader projectReader, Path projectFile) {
+        return projectReader.read(projectFile);
     }
 
     /**
@@ -77,7 +78,7 @@ public final class GateSupport {
      * @throws org.fuin.porelo.core.project.ProjectException If there is no such project.
      */
     public static Project byName(PoreloContext context, String name) {
-        return ProjectReader.read(ProjectSource.require(context, name));
+        return context.projectReader().read(ProjectSource.require(context, name));
     }
 
     static Path mirror(PoreloContext context, Project project) {

@@ -342,8 +342,7 @@ public final class ProjectTaking {
                     OrganizationQuestions.Refused.REFUSED_STATE,
                     name + " is not started: its project.yml names another project");
         }
-        final Project project =
-                org.fuin.porelo.core.project.file.ProjectReader.read(clone.resolve("project.yml"));
+        final Project project = context.projectReader().read(clone.resolve("project.yml"));
         for (final String scheme : project.mail().conversations()) {
             try {
                 ProjectMembers.settings(context, project, scheme);

@@ -39,11 +39,31 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ProjectReader {
 
-    private ProjectReader() {
-        throw new UnsupportedOperationException("Utility class");
+    private final UnaryOperator<Project> placement;
+
+    private ProjectReader(final UnaryOperator<Project> placement) {
+        this.placement = Objects.requireNonNull(placement, "placement");
     }
 
-    private static volatile UnaryOperator<Project> placement = UnaryOperator.identity();
+    /**
+     * Returns a reader that keeps every address as the project file declares it.
+     *
+     * @return The reader.
+     */
+    public static ProjectReader plain() {
+        return new ProjectReader(UnaryOperator.identity());
+    }
+
+    /**
+     * Returns a reader that places a project's repositories where its caller reaches them. Reads
+     * from text for a signature check remain unplaced.
+     *
+     * @param placement What the caller makes of a project as its file declares it.
+     * @return The reader.
+     */
+    public static ProjectReader placing(final UnaryOperator<Project> placement) {
+        return new ProjectReader(placement);
+    }
 
     /**
      * Reads a project definition from a file.
@@ -52,18 +72,8 @@ public final class ProjectReader {
      * @return The project.
      * @throws ProjectException If the file cannot be read or does not describe a usable project.
      */
-    public static Project read(Path file) {
+    public Project read(Path file) {
         return placement.apply(fromFile(file));
-    }
-
-    /**
-     * Says where this machine reaches a project's repositories, for every read of a file here. A
-     * file judged for its signature is read from text and never comes through this.
-     *
-     * @param placed What this machine makes of a project as its file says it.
-     */
-    public static void placedBy(final UnaryOperator<Project> placed) {
-        placement = placed;
     }
 
     private static Project fromFile(Path file) {
@@ -263,7 +273,7 @@ public final class ProjectReader {
      * @return The project, and what the files ask of the machine.
      * @throws ProjectException If what they make does not describe a usable project.
      */
-    public static WithRepository read(
+    public WithRepository read(
             final Reader reader,
             final String origin,
             final SnippetFiles snippets,

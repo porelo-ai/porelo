@@ -69,7 +69,8 @@ final class GateMethods {
             final @org.jspecify.annotations.Nullable String against,
             final String commit) {
         final org.fuin.porelo.core.project.Project project =
-                GateSupport.project(projectFile(request.project(), context));
+                GateSupport.project(
+                        context.projectReader(), projectFile(request.project(), context));
         final List<String> command =
                 new java.util.ArrayList<>(
                         List.of(
@@ -153,6 +154,7 @@ final class GateMethods {
                                 org.fuin.porelo.app.model.TaskBase.reviewAgainst(
                                         context,
                                         GateSupport.project(
+                                                context.projectReader(),
                                                 projectFile(request.project(), context)),
                                         name,
                                         gate))
@@ -169,7 +171,9 @@ final class GateMethods {
     /** Where CI definitions sit for the project of a call: its adapters' and its own. */
     private static List<String> ciPaths(final String project, final PoreloContext context) {
         return org.fuin.porelo.app.base.ForgeFactsView.reused(context)
-                .ciPaths(GateSupport.project(projectFile(project, context)).reviews());
+                .ciPaths(
+                        GateSupport.project(context.projectReader(), projectFile(project, context))
+                                .reviews());
     }
 
     /** Takes pending work through a bundling and says its refusals as the interface's errors. */
@@ -238,7 +242,10 @@ final class GateMethods {
                 org.fuin.porelo.app.DeliveredOrigins.of(
                         org.fuin.porelo.app.model.HandIns.of(context)
                                 .deliveredForPush(
-                                        GateSupport.project(projectFile(project, context)).name(),
+                                        GateSupport.project(
+                                                        context.projectReader(),
+                                                        projectFile(project, context))
+                                                .name(),
                                         reading.name()),
                         reading.gate()
                                 .blobs(
@@ -697,7 +704,10 @@ final class GateMethods {
         final ReviewText.Instruction asked =
                 ReviewText.instruction(
                         context.paths(),
-                        GateSupport.project(projectFile(request.project(), context)).name(),
+                        GateSupport.project(
+                                        context.projectReader(),
+                                        projectFile(request.project(), context))
+                                .name(),
                         name);
         if (asked.found()) {
             reply.put("asked", asked.prompt() == null ? "" : asked.prompt());
@@ -705,7 +715,10 @@ final class GateMethods {
         final String arrival =
                 org.fuin.porelo.app.gate.ArrivalVerdicts.of(
                         context,
-                        GateSupport.project(projectFile(request.project(), context)).name(),
+                        GateSupport.project(
+                                        context.projectReader(),
+                                        projectFile(request.project(), context))
+                                .name(),
                         name,
                         head.commit());
         if (arrival != null) {
@@ -856,7 +869,8 @@ final class GateMethods {
         final String name = request.name();
         // The repository the gate was opened for: the review's threads belong to its push.
         final org.fuin.porelo.core.project.Project project =
-                GateSupport.project(projectFile(request.project(), context));
+                GateSupport.project(
+                        context.projectReader(), projectFile(request.project(), context));
         final org.fuin.porelo.app.gate.GateRejecting.Answer answer =
                 org.fuin.porelo.app.gate.GateRejecting.of(context, store, writer)
                         .reject(
@@ -1405,7 +1419,8 @@ final class GateMethods {
     static String approvalBranch(
             final org.fuin.porelo.app.gate.ApproveRequest request, final PoreloContext context) {
         final org.fuin.porelo.core.project.Project project =
-                GateSupport.project(projectFile(request.project(), context));
+                GateSupport.project(
+                        context.projectReader(), projectFile(request.project(), context));
         try {
             return org.fuin.porelo.app.gate.ApprovalBranch.of(
                     context,

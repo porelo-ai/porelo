@@ -120,7 +120,7 @@ public final class BackupRestore {
         final Path mirror;
         try {
             final org.fuin.porelo.core.project.Project read =
-                    GateSupport.project(Path.of(summary.file()));
+                    GateSupport.project(context.projectReader(), Path.of(summary.file()));
             final org.fuin.porelo.core.project.Repository chosen =
                     GateSupport.repository(read, repository);
             // Built from the context rather than through GateSupport, which derives its paths from

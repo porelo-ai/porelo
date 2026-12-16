@@ -18,7 +18,6 @@ import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.StartRules;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestRef;
@@ -420,7 +419,7 @@ public final class RunPlaceCheck {
         final Project project;
         final RunPlace own;
         try {
-            project = ProjectReader.read(projectFile);
+            project = context.projectReader().read(projectFile);
             own = new RunPlace(parts, RunPlace.otherThanOwn(project.name(), repository), task);
         } catch (RuntimeException ex) {
             // A project, a name or a repository that does not read is refused by the launch, in its
@@ -549,9 +548,9 @@ public final class RunPlaceCheck {
      * Refuses a pull request at no repository of the task's project, before any token is lent for
      * it.
      */
-    private static Project readProject(final Path file) {
+    private Project readProject(final Path file) {
         try {
-            return ProjectReader.read(file);
+            return context.projectReader().read(file);
         } catch (RuntimeException ex) {
             throw new Refused(
                     unreadable(
@@ -669,7 +668,7 @@ public final class RunPlaceCheck {
         final Project project;
         final @Nullable String ownRepository;
         try {
-            project = ProjectReader.read(projectFile);
+            project = context.projectReader().read(projectFile);
             ownRepository = RunPlace.otherThanOwn(project.name(), repository);
         } catch (RuntimeException ex) {
             if (name.equals(task)) {

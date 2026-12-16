@@ -13,6 +13,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -45,7 +46,7 @@ class GateApprovingTest {
                     upstream: "%s"
                 """
                         .formatted(dir.resolve("backend.git")));
-        final Project project = GateSupport.project(file);
+        final Project project = GateSupport.project(ProjectReader.plain(), file);
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->

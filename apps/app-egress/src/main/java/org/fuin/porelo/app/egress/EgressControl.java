@@ -186,7 +186,7 @@ public final class EgressControl {
      */
     public Map<String, String> reachable(
             Path projectFile, @Nullable String repository, @Nullable String agentName) {
-        final Project read = ProjectReader.read(projectFile);
+        final Project read = context.projectReader().read(projectFile);
         // What a task may reach is the project's, whichever repository; in 'default' with what the
         // repository's own files add, each named by the file that gave it.
         final org.fuin.porelo.core.project.Repository chosen =
@@ -225,7 +225,7 @@ public final class EgressControl {
      */
     public Map<String, String> refusals(
             Path projectFile, @Nullable String repository, @Nullable String agentName) {
-        final Project read = ProjectReader.read(projectFile);
+        final Project read = context.projectReader().read(projectFile);
         final org.fuin.porelo.core.project.Repository chosen =
                 GateSupport.repository(read, repository);
         final RepositoryOwnSettings.Found own = own(projectFile, read, chosen);
@@ -246,7 +246,7 @@ public final class EgressControl {
      *     outside the default project.
      */
     public List<Map<String, Object>> removed(Path projectFile, @Nullable String repository) {
-        final Project read = ProjectReader.read(projectFile);
+        final Project read = context.projectReader().read(projectFile);
         final RepositoryOwnSettings.Found own =
                 own(projectFile, read, GateSupport.repository(read, repository));
         if (own == null) {
@@ -342,7 +342,7 @@ public final class EgressControl {
         final Project project;
         final ProjectFile file;
         try {
-            project = ProjectReader.read(projectFile);
+            project = context.projectReader().read(projectFile);
             file = ProjectFileReader.read(projectFile);
         } catch (ProjectException ex) {
             return Effect.refused(Outcome.UNREADABLE, CliErrors.reason(ex));

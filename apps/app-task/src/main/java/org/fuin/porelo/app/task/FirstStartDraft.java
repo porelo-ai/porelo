@@ -24,7 +24,6 @@ import org.fuin.porelo.app.task.FirstStart.Reason;
 import org.fuin.porelo.app.task.FirstStart.Refused;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -88,7 +87,7 @@ final class FirstStartDraft {
             final Path projectFile = fallback.file();
             final Repository repository =
                     Objects.requireNonNull(
-                            ProjectReader.read(projectFile).repository(entry.name()),
+                            context.projectReader().read(projectFile).repository(entry.name()),
                             "the default project holds the checkout just added");
             final RepositoryOwnSettings.Found found =
                     Objects.requireNonNull(

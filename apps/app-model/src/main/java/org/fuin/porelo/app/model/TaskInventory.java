@@ -24,6 +24,7 @@ import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.review.HoldJournal;
@@ -1199,7 +1200,8 @@ public final class TaskInventory {
             Function<String, HandIns.Summary> handIns,
             Function<ContainerSummary, TaskIdentities.Result> identities,
             Function<String, @Nullable Path> projectFile,
-            BiFunction<String, @Nullable String, Path> mirror) {
+            BiFunction<String, @Nullable String, Path> mirror,
+            Supplier<ProjectReader> projectReader) {
 
         /** Requires each dependency at the composition boundary without reading it. */
         public Parts {
@@ -1214,6 +1216,7 @@ public final class TaskInventory {
             java.util.Objects.requireNonNull(identities, "identities");
             java.util.Objects.requireNonNull(projectFile, "projectFile");
             java.util.Objects.requireNonNull(mirror, "mirror");
+            java.util.Objects.requireNonNull(projectReader, "projectReader");
         }
 
         /** Composes a listing's dependencies without reading the runtime or opening a vault. */
@@ -1235,7 +1238,8 @@ public final class TaskInventory {
                     container -> new HandIns(HandIns.Parts.of(context)).summary(container),
                     summary -> new TaskIdentities(context).read(summary),
                     project -> ProjectSource.resolve(source, project).file(),
-                    (project, repository) -> GateSupport.mirror(paths.get(), project, repository));
+                    (project, repository) -> GateSupport.mirror(paths.get(), project, repository),
+                    context::projectReader);
         }
     }
 
@@ -2140,9 +2144,7 @@ public final class TaskInventory {
         }
         try {
             final java.nio.file.Path file = parts.projectFile().apply(project);
-            return file == null
-                    ? null
-                    : org.fuin.porelo.core.project.file.ProjectReader.read(file).builds();
+            return file == null ? null : parts.projectReader().get().read(file).builds();
         } catch (RuntimeException ex) {
             return null;
         }

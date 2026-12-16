@@ -179,7 +179,7 @@ class StartProgressReviewTest {
                         () ->
                                 new TaskConversations(context)
                                         .enroll(
-                                                ProjectReader.read(projectFile(true)),
+                                                ProjectReader.plain().read(projectFile(true)),
                                                 "porelo-p-work",
                                                 null,
                                                 new StartSteps(events::add)));

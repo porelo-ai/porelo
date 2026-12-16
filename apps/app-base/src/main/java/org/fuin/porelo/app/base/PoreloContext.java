@@ -10,6 +10,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.HookInstaller;
 import org.fuin.porelo.runtime.container.RuntimeFactory;
 import org.jspecify.annotations.Nullable;
@@ -42,12 +43,14 @@ import org.jspecify.annotations.Nullable;
  * @param vaultSession What this process knows about opening its vaults: made with the context,
  *     handed on by every copy of it, shared with no context built apart.
  * @param runtimes Builds the container runtime this context hands out: the program's composition
- *     for {@link #real(OpenedVault, RuntimeFactory)}, {@link RuntimeFactory#NONE} for a context a
- *     test builds unless it hands one, so such a context refuses its first container act.
+ *     for {@link #real(OpenedVault, RuntimeFactory, ProjectReader)}, {@link RuntimeFactory#NONE}
+ *     for a context a test builds unless it hands one, so such a context refuses its first
+ *     container act.
  * @param enforcements Builds the enforcement of the tasks' network blocks for this context: the
  *     nftables one for every context unless a test hands its own.
  * @param vaultEntries What this process holds of the vault decrypted: made with the context, handed
  *     on by every copy of it, shared with no context built apart.
+ * @param projectReader Reads project files with this context's placement, kept by every copy.
  */
 public record PoreloContext(
         CommandRunner runner,
@@ -64,7 +67,43 @@ public record PoreloContext(
         RuntimeFactory runtimes,
         java.util.function.Function<PoreloContext, org.fuin.porelo.shield.EgressEnforcement>
                 enforcements,
-        VaultEntries vaultEntries) {
+        VaultEntries vaultEntries,
+        ProjectReader projectReader) {
+
+    /** Creates a context that reads project files without placement. */
+    public PoreloContext(
+            CommandRunner runner,
+            PoreloPaths paths,
+            java.util.function.ToIntFunction<List<String>> exec,
+            java.util.function.UnaryOperator<String> environment,
+            boolean recognizesTasks,
+            VaultPrompt prompt,
+            StandardInput input,
+            java.util.function.Supplier<String> machineName,
+            HostVaultAccess hostVault,
+            java.util.function.Supplier<AccountConfig> accountSettings,
+            VaultSession vaultSession,
+            RuntimeFactory runtimes,
+            java.util.function.Function<PoreloContext, org.fuin.porelo.shield.EgressEnforcement>
+                    enforcements,
+            VaultEntries vaultEntries) {
+        this(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                vaultSession,
+                runtimes,
+                enforcements,
+                vaultEntries,
+                ProjectReader.plain());
+    }
 
     /** Creates a context with a cache of decrypted entries of its own. */
     public PoreloContext(
@@ -356,7 +395,8 @@ public record PoreloContext(
                 vaultSession,
                 runtimes,
                 enforcements,
-                vaultEntries);
+                vaultEntries,
+                projectReader);
     }
 
     /**
@@ -381,7 +421,8 @@ public record PoreloContext(
                 vaultSession,
                 factory,
                 enforcements,
-                vaultEntries);
+                vaultEntries,
+                projectReader);
     }
 
     /**
@@ -409,7 +450,33 @@ public record PoreloContext(
                 vaultSession,
                 runtimes,
                 building,
-                vaultEntries);
+                vaultEntries,
+                projectReader);
+    }
+
+    /**
+     * Returns this context reading project files with the given reader.
+     *
+     * @param reader The reader, including its placement.
+     * @return The context.
+     */
+    public PoreloContext withProjectReader(final ProjectReader reader) {
+        return new PoreloContext(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                vaultSession,
+                runtimes,
+                enforcements,
+                vaultEntries,
+                reader);
     }
 
     /** The host vault access following the account's factors when needed. */
@@ -678,7 +745,7 @@ public record PoreloContext(
      * @return Context talking to the real machine, whose session runs nothing at an opening.
      */
     public static PoreloContext real() {
-        return real(new VaultSession(), RuntimeFactory.NONE);
+        return real(new VaultSession(), RuntimeFactory.NONE, ProjectReader.plain());
     }
 
     /**
@@ -686,13 +753,20 @@ public record PoreloContext(
      *
      * @param hook What runs when this context or a copy of it first opens a vault.
      * @param runtimes The program's composition, which builds the container runtime.
+     * @param projectReader The program's reader, including the host's placement.
      * @return Context talking to the real machine.
      */
-    public static PoreloContext real(final OpenedVault hook, final RuntimeFactory runtimes) {
-        return real(VaultSession.opening(hook), runtimes);
+    public static PoreloContext real(
+            final OpenedVault hook,
+            final RuntimeFactory runtimes,
+            final ProjectReader projectReader) {
+        return real(VaultSession.opening(hook), runtimes, projectReader);
     }
 
-    private static PoreloContext real(final VaultSession session, final RuntimeFactory runtimes) {
+    private static PoreloContext real(
+            final VaultSession session,
+            final RuntimeFactory runtimes,
+            final ProjectReader projectReader) {
         if (org.fuin.porelo.core.config.RealAccount.refused()) {
             return UNSET;
         }
@@ -710,6 +784,7 @@ public record PoreloContext(
                         () -> AccountConfig.DEFAULT,
                         session,
                         runtimes)
+                .withProjectReader(projectReader)
                 .readingAccount();
     }
 
@@ -766,6 +841,19 @@ public record PoreloContext(
             throw RefusedContext.refusal("its paths");
         }
         return paths;
+    }
+
+    /**
+     * Returns the project reader this context was handed.
+     *
+     * @return The reader.
+     */
+    @Override
+    public ProjectReader projectReader() {
+        if (projectReader == RefusedContext.PROJECT_READER) {
+            throw RefusedContext.refusal("its project reader");
+        }
+        return projectReader;
     }
 
     /**

@@ -131,16 +131,17 @@ public final class RepositoryOwnSettings {
             layers.add(new RepositorySettings.Layer(source, text(file)));
         }
         final ProjectReader.WithRepository read =
-                ProjectReader.read(
-                        new StringReader(text(projectFile)),
-                        projectFile.toString(),
-                        SnippetFiles.beside(projectFile),
-                        layers);
+                context.projectReader()
+                        .read(
+                                new StringReader(text(projectFile)),
+                                projectFile.toString(),
+                                SnippetFiles.beside(projectFile),
+                                layers);
         final List<Asked> asked = new ArrayList<>(read.asked());
         final Map<String, String> sources = new LinkedHashMap<>(read.sources());
         asked.addAll(
                 image(
-                        ProjectReader.read(projectFile),
+                        context.projectReader().read(projectFile),
                         read.project().imageEnv().keySet(),
                         ownImages(files),
                         sources));
@@ -317,18 +318,19 @@ public final class RepositoryOwnSettings {
             return null;
         }
         final ProjectReader.WithRepository read =
-                ProjectReader.read(
-                        new StringReader(text(projectFile)),
-                        projectFile.toString(),
-                        SnippetFiles.beside(projectFile),
-                        List.of(
-                                new RepositorySettings.Layer(
-                                        ImageChoice.FILE
-                                                + " at "
-                                                + found.ref()
-                                                + " of "
-                                                + repository.name(),
-                                        text)));
+                context.projectReader()
+                        .read(
+                                new StringReader(text(projectFile)),
+                                projectFile.toString(),
+                                SnippetFiles.beside(projectFile),
+                                List.of(
+                                        new RepositorySettings.Layer(
+                                                ImageChoice.FILE
+                                                        + " at "
+                                                        + found.ref()
+                                                        + " of "
+                                                        + repository.name(),
+                                                text)));
         return new Found(
                 read.project(),
                 read.asked(),
@@ -362,7 +364,7 @@ public final class RepositoryOwnSettings {
     public static boolean allowIfUnchanged(
             final PoreloContext context, final String repository, final String hash) {
         final Path file = new DefaultProject(context).file();
-        final Repository chosen = ProjectReader.read(file).repository(repository);
+        final Repository chosen = context.projectReader().read(file).repository(repository);
         if (chosen == null) {
             return false;
         }

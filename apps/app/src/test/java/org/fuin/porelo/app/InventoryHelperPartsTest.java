@@ -40,12 +40,13 @@ class InventoryHelperPartsTest {
                                 entry -> {
                                     proposals.incrementAndGet();
                                     return true;
-                                }));
+                                },
+                                ProjectReader::plain));
         final var entry = project.add("https://forge.example/app.git", "app", "");
 
         assertThat(project.entries()).containsExactly(entry);
         assertThat(project.proposal(entry)).isEqualTo(DefaultProject.Proposal.CONFIGURED);
-        assertThat(ProjectReader.read(project.file()).allRepositories())
+        assertThat(ProjectReader.plain().read(project.file()).allRepositories())
                 .extracting(repository -> repository.name())
                 .contains("app");
         assertThat(project.remove("app")).isEmpty();

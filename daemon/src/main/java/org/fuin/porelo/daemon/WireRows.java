@@ -197,7 +197,7 @@ final class WireRows {
             PoreloContext context,
             ProjectSummary summary,
             org.fuin.porelo.app.organization.ProjectHosts hosts) {
-        final Map<String, Object> row = summary.asMap();
+        final Map<String, Object> row = summary.asMap(context.projectReader());
         // Left out where this machine cannot say, never "" for unknown.
         final String host = hosts.of(summary.name());
         if (host != null) {

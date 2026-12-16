@@ -121,7 +121,8 @@ public final class UpstreamWatch implements AutoCloseable {
                     // project's distance was never one number once it had a second repository, and
                     // reporting the first one's as the project's would be reporting a number that
                     // is right about one repository and shown against all of them.
-                    final Project project = GateSupport.project(Path.of(summary.file()));
+                    final Project project =
+                            GateSupport.project(context.projectReader(), Path.of(summary.file()));
                     records.putMeasured(
                             UpstreamRecords.key(summary.name(), repository.name()),
                             UpstreamDistance.measure(
@@ -159,7 +160,7 @@ public final class UpstreamWatch implements AutoCloseable {
             if (host == null) {
                 return;
             }
-            project = GateSupport.project(Path.of(file));
+            project = GateSupport.project(context.projectReader(), Path.of(file));
         } catch (final java.io.IOException | RuntimeException ex) {
             return;
         }

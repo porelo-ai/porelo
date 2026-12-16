@@ -8,7 +8,6 @@ import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -88,7 +87,7 @@ public final class CheckoutProject {
                     || Files.size(file) > ProjectApprovals.MOST_BYTES) {
                 return null;
             }
-            name = ProjectReader.read(file).name();
+            name = context.projectReader().read(file).name();
         } catch (IOException | RuntimeException ex) {
             return null;
         }
@@ -101,7 +100,7 @@ public final class CheckoutProject {
         }
         final Project approved;
         try {
-            approved = ProjectReader.read(copy);
+            approved = context.projectReader().read(copy);
         } catch (RuntimeException ex) {
             return null;
         }

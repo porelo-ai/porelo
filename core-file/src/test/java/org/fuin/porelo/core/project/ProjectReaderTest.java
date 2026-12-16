@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.StringReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Tests for {@link ProjectReader}. */
 class ProjectReaderTest {
@@ -24,6 +27,68 @@ class ProjectReaderTest {
 
     private static Project read(String yaml) {
         return ProjectReader.read(new StringReader(yaml), "test.yml");
+    }
+
+    @Test
+    void fileReadersKeepTheirOwnPlacement(@TempDir final Path dir) throws Exception {
+        final Path file = Files.writeString(dir.resolve("project.yml"), MINIMAL);
+        final ProjectReader plain = ProjectReader.plain();
+        final ProjectReader placed =
+                ProjectReader.placing(project -> project.toBuilder().name("placed").build());
+
+        assertThat(placed.read(file).name()).isEqualTo("placed");
+        assertThat(plain.read(file).name()).isEqualTo("uc");
+        assertThat(placed.read(file).name()).isEqualTo("placed");
+    }
+
+    @Test
+    void layeredReadersKeepTheirOwnPlacement(@TempDir final Path dir) throws Exception {
+        final Path file = Files.writeString(dir.resolve("project.yml"), MINIMAL);
+        final ProjectReader plain = ProjectReader.plain();
+        final ProjectReader placed =
+                ProjectReader.placing(project -> project.toBuilder().name("placed").build());
+
+        try (var source = Files.newBufferedReader(file)) {
+            assertThat(
+                            placed.read(
+                                            source,
+                                            file.toString(),
+                                            SnippetFiles.beside(file),
+                                            java.util.List.of())
+                                    .project()
+                                    .name())
+                    .isEqualTo("placed");
+        }
+        try (var source = Files.newBufferedReader(file)) {
+            assertThat(
+                            plain.read(
+                                            source,
+                                            file.toString(),
+                                            SnippetFiles.beside(file),
+                                            java.util.List.of())
+                                    .project()
+                                    .name())
+                    .isEqualTo("uc");
+        }
+    }
+
+    @Test
+    void textReadsKeepTheDeclaredProjectWhenAPlacingReaderExists(@TempDir final Path dir)
+            throws Exception {
+        final Path file = Files.writeString(dir.resolve("project.yml"), MINIMAL);
+        final ProjectReader placed =
+                ProjectReader.placing(project -> project.toBuilder().name("placed").build());
+
+        assertThat(placed.read(file).name()).isEqualTo("placed");
+        assertThat(ProjectReader.read(new StringReader(MINIMAL), "project.yml").name())
+                .isEqualTo("uc");
+        assertThat(
+                        ProjectReader.read(
+                                        new StringReader(MINIMAL),
+                                        "project.yml",
+                                        SnippetFiles.beside(file))
+                                .name())
+                .isEqualTo("uc");
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -690,7 +755,8 @@ class ProjectReaderTest {
                     MINIMAL.replace(
                             "from: \"ubuntu:24.04\"",
                             "from: \"ubuntu:24.04\"\n  run_file: \"" + named + "\""));
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> ProjectReader.read(file))
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> ProjectReader.plain().read(file))
                     .as(named)
                     .isInstanceOf(ProjectException.class)
                     .hasMessageContaining("run_file");
@@ -700,7 +766,7 @@ class ProjectReaderTest {
                 MINIMAL.replace(
                         "from: \"ubuntu:24.04\"",
                         "from: \"ubuntu:24.04\"\n  run_file: \"snippet.txt\""));
-        assertThat(ProjectReader.read(file).imageSnippet()).isEqualTo("RUN echo inside");
+        assertThat(ProjectReader.plain().read(file).imageSnippet()).isEqualTo("RUN echo inside");
     }
 
     private static Project reviewed(final String project, final String repository) {

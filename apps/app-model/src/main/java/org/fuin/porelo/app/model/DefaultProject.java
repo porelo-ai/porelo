@@ -13,6 +13,7 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
@@ -195,13 +196,15 @@ public final class DefaultProject {
             java.util.function.BiFunction<
                             org.fuin.porelo.core.project.Project, String, List<LeftDeployKeys.Key>>
                     forgetKeys,
-            java.util.function.Predicate<Entry> configured) {
+            java.util.function.Predicate<Entry> configured,
+            java.util.function.Supplier<ProjectReader> projectReader) {
 
         /** Requires each dependency at the composition boundary without reading it. */
         public Parts {
             java.util.Objects.requireNonNull(paths, "paths");
             java.util.Objects.requireNonNull(forgetKeys, "forgetKeys");
             java.util.Objects.requireNonNull(configured, "configured");
+            java.util.Objects.requireNonNull(projectReader, "projectReader");
         }
 
         /** Composes the built-in project's dependencies for a machine. */
@@ -211,7 +214,8 @@ public final class DefaultProject {
                     (project, repository) -> LeftDeployKeys.forget(context, project, repository),
                     entry ->
                             !RepositoryOwnSettings.ownFiles(context, entry).isEmpty()
-                                    || WorkOrigin.placedNaming(context, entry.upstream()) != null);
+                                    || WorkOrigin.placedNaming(context, entry.upstream()) != null,
+                    context::projectReader);
         }
     }
 
@@ -439,8 +443,7 @@ public final class DefaultProject {
         }
         // While the repository is still in the file the key is found by.
         final List<LeftDeployKeys.Key> forgotten =
-                parts.forgetKeys()
-                        .apply(org.fuin.porelo.core.project.file.ProjectReader.read(file()), name);
+                parts.forgetKeys().apply(parts.projectReader().get().read(file()), name);
         entries.removeIf(entry -> entry.name().equals(name));
         write(entries);
         return forgotten;

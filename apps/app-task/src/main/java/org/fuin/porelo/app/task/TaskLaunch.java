@@ -891,7 +891,7 @@ public final class TaskLaunch {
             final org.fuin.porelo.core.project.Repository repository,
             final StartNotices notices) {
         final org.fuin.porelo.wire.TaskProfile earlier =
-                keptProfile(startContainer(ProjectReader.read(projectFile)));
+                keptProfile(startContainer(context.projectReader().read(projectFile)));
         if (earlier == null || earlier.settingsHash() == null || earlier.settingsHash().isEmpty()) {
             return;
         }
@@ -5282,7 +5282,7 @@ public final class TaskLaunch {
 
     private Project project(PrintWriter out, PrintWriter err) {
         // A key this Porelo does not know is refused by the reader, with its line.
-        return ProjectReader.read(request.projectFile());
+        return context.projectReader().read(request.projectFile());
     }
 
     /**
@@ -5856,7 +5856,7 @@ public final class TaskLaunch {
         final Project project;
         final org.fuin.porelo.core.project.Repository repository;
         try {
-            project = ProjectReader.read(request.projectFile());
+            project = context.projectReader().read(request.projectFile());
             repository = chosenRepository(project);
         } catch (ProjectException ex) {
             return java.util.Optional.empty();

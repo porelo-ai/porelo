@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -54,8 +55,7 @@ class ProjectReadinessTest {
 
     /** What the image would record for a project built from this base image. */
     private String recipeOf(Path file) {
-        return org.fuin.porelo.runtime.Containerfile.fingerprint(
-                org.fuin.porelo.core.project.file.ProjectReader.read(file));
+        return org.fuin.porelo.runtime.Containerfile.fingerprint(ProjectReader.plain().read(file));
     }
 
     @Test

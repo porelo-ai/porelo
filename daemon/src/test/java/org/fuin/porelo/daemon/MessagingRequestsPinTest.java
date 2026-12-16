@@ -1036,7 +1036,7 @@ class MessagingRequestsPinTest {
                         + "mail:\n  peers:\n    reviewer:\n      address: \"local:peer\"\n"
                         + "      trust: vouched\n      per_day: 7\n      mode: prompt\n");
         Files.writeString(registry.resolve(WRITING), writing + "\n");
-        Conversations.join(made, ProjectReader.read(talking), "alice", false);
+        Conversations.join(made, ProjectReader.plain().read(talking), "alice", false);
         new Mailbox(made.paths().messaging().mailbox(TASK)).create();
         new Mailbox(made.paths().messaging().mailbox("porelo-q-t")).create();
         return made;

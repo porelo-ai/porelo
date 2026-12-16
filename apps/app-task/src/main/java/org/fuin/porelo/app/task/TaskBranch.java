@@ -9,6 +9,7 @@ import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,6 +24,7 @@ public final class TaskBranch {
      * Returns the branch a new task's start settles, as its launch settles it: the branch its
      * builds are read from and its pull request is opened from.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @param projectFile The start's project file.
      * @param repository The repository by its key or full name, or {@code null} when none is named.
      * @param task The task's name.
@@ -32,6 +34,7 @@ public final class TaskBranch {
      *     the launch then says why.
      */
     public static @Nullable String of(
+            final ProjectReader projectReader,
             final java.nio.file.Path projectFile,
             final @Nullable String repository,
             final String task,
@@ -41,8 +44,7 @@ public final class TaskBranch {
             return null;
         }
         try {
-            final Project project =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+            final Project project = projectReader.read(projectFile);
             return settle(
                             project,
                             GateSupport.repository(project, repository).name(),
@@ -99,7 +101,7 @@ public final class TaskBranch {
             final PoreloContext context, final java.nio.file.Path projectFile, final String task) {
         final Project project;
         try {
-            project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+            project = context.projectReader().read(projectFile);
         } catch (RuntimeException ex) {
             // Refused by the launch, in its own words.
             return null;

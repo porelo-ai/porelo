@@ -649,7 +649,8 @@ public final class PoreloDaemon {
      */
     static java.util.Set<String> alreadyUpstream(
             org.fuin.porelo.app.gate.GateNaming named, PoreloContext context) {
-        final Project project = GateSupport.project(projectFile(named.project(), context));
+        final Project project =
+                GateSupport.project(context.projectReader(), projectFile(named.project(), context));
         return GateSupport.alreadyUpstream(
                 context, project, GateSupport.repository(project, named.repositoryName()));
     }
@@ -675,7 +676,8 @@ public final class PoreloDaemon {
 
     /** Builds the gate a call names, making nothing: its mirror may not be there. */
     static GitGate opened(org.fuin.porelo.app.gate.GateNaming named, PoreloContext context) {
-        final Project project = GateSupport.project(projectFile(named.project(), context));
+        final Project project =
+                GateSupport.project(context.projectReader(), projectFile(named.project(), context));
         // Judged once the project is known: a call naming none is told that.
         final String upstream;
         try {
@@ -1024,7 +1026,6 @@ public final class PoreloDaemon {
         } catch (final RuntimeException ex) {
             exitWith(70, ex);
         }
-        org.fuin.porelo.app.model.HostForgeAddress.install();
         final Integer answered = answer(args, System.out, System.err);
         if (answered != null) {
             System.exit(answered);
@@ -1052,7 +1053,9 @@ public final class PoreloDaemon {
                 checkedContext(
                         PoreloContext.real(
                                 org.fuin.porelo.app.model.OldForgeEntries.hook(),
-                                org.fuin.porelo.app.Composition.RUNTIMES));
+                                org.fuin.porelo.app.Composition.RUNTIMES,
+                                org.fuin.porelo.core.project.file.ProjectReader.placing(
+                                        new org.fuin.porelo.app.model.HostForgeAddress()::placed)));
         // Who the person's socket answers, named once: a daemon that cannot name it stops here.
         final org.fuin.porelo.wire.varlink.Caller.Owner caller =
                 ownerOrExit(context.paths().daemonSocket());

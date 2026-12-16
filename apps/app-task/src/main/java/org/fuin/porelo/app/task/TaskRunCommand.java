@@ -36,7 +36,6 @@ import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -1676,7 +1675,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     !allRepositories
                             && spec.commandLine().getParseResult().hasMatchedPositional(0)
                             && !spec.commandLine().getParseResult().hasMatchedOption("--repository")
-                            && reads(ProjectReader.read(projectFile));
+                            && reads(context.projectReader().read(projectFile));
             if (bringsBackAReader) {
                 repository = null;
             }
@@ -1690,7 +1689,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 // Asked here, before the task is named, so an unnamed task is named after the
                 // repository chosen.
                 final org.fuin.porelo.core.project.Project chosenFrom =
-                        ProjectReader.read(projectFile);
+                        context.projectReader().read(projectFile);
                 if (!chosenFrom.workRepositoryNames().isEmpty()) {
                     repository =
                             repositoryChosen(
@@ -1708,7 +1707,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 }
             }
             if (repository != null && !repository.isBlank()) {
-                final org.fuin.porelo.core.project.Project named = ProjectReader.read(projectFile);
+                final org.fuin.porelo.core.project.Project named =
+                        context.projectReader().read(projectFile);
                 try {
                     repository = GateSupport.repository(named, repository).name();
                 } catch (final ProjectException ex) {
@@ -1784,7 +1784,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         final TaskBase base;
         final org.fuin.porelo.core.project.Project read;
         try {
-            read = ProjectReader.read(projectFile);
+            read = context.projectReader().read(projectFile);
         } catch (final ProjectException ex) {
             // Its parameters are read from the caller's shell before the start, which needs them.
             return refused(err, StartRefusal.PROJECT_REFUSED, ex.getMessage());
@@ -1871,6 +1871,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                     recorded != null && recorded.branch() != null
                                             ? recorded.branch()
                                             : TaskBranch.of(
+                                                    context.projectReader(),
                                                     projectFile,
                                                     placeRepository,
                                                     task,

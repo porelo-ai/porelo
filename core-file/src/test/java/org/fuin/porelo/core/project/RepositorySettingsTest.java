@@ -102,15 +102,16 @@ class RepositorySettingsTest {
                 Files.createDirectories(dir.resolve("shop")).resolve("own.run"), "RUN own-line\n");
 
         final WithRepository read =
-                ProjectReader.read(
-                        new StringReader(Files.readString(project)),
-                        project.toString(),
-                        SnippetFiles.beside(project),
-                        List.of(
-                                new RepositorySettings.Layer(
-                                        "porelo.yml of shop",
-                                        "image:\n  run_file: \"own.run\"\n"
-                                                + "limits:\n  memory: \"8g\"\n")));
+                ProjectReader.plain()
+                        .read(
+                                new StringReader(Files.readString(project)),
+                                project.toString(),
+                                SnippetFiles.beside(project),
+                                List.of(
+                                        new RepositorySettings.Layer(
+                                                "porelo.yml of shop",
+                                                "image:\n  run_file: \"own.run\"\n"
+                                                        + "limits:\n  memory: \"8g\"\n")));
 
         assertThat(read.project().imageSnippet())
                 .as("the image choice joins the repository's lines after these")
@@ -132,10 +133,11 @@ class RepositorySettingsTest {
     }
 
     private static WithRepository read(final String repository) {
-        return ProjectReader.read(
-                new StringReader(PROJECT),
-                "project.yml",
-                SnippetFiles.beside(Path.of("project.yml")),
-                List.of(new RepositorySettings.Layer("porelo.yml of shop", repository)));
+        return ProjectReader.plain()
+                .read(
+                        new StringReader(PROJECT),
+                        "project.yml",
+                        SnippetFiles.beside(Path.of("project.yml")),
+                        List.of(new RepositorySettings.Layer("porelo.yml of shop", repository)));
     }
 }

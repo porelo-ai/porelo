@@ -204,9 +204,7 @@ public final class Conversations {
         }
         final Project project;
         try {
-            project =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(
-                            java.nio.file.Path.of(file));
+            project = context.projectReader().read(java.nio.file.Path.of(file));
         } catch (RuntimeException ignored) {
             return unreadable(
                     context,

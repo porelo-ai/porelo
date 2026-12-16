@@ -11,6 +11,7 @@ import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -511,6 +512,7 @@ final class WorkspaceSetup {
                 file == null
                         ? null
                         : ownCheckout(
+                                context.projectReader(),
                                 project.name(),
                                 file.toAbsolutePath().normalize().resolveSibling("."));
         if (local == null) {
@@ -527,12 +529,13 @@ final class WorkspaceSetup {
      * <p>Any checkout it ran in was taken: through the daemon that is its home, and a home kept in
      * git gave the agent's mirror its whole history.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @param project The project's name.
      * @param here Where the command runs.
      * @return The checkout's top level, or {@code null} when it is not the project's own.
      */
     static java.nio.file.@org.jspecify.annotations.Nullable Path ownCheckout(
-            String project, java.nio.file.Path here) {
+            final ProjectReader projectReader, String project, java.nio.file.Path here) {
         final java.nio.file.Path local =
                 org.fuin.porelo.gate.LocalRepository.topLevel(
                         new org.fuin.porelo.core.process.ProcessCommandRunner(), here);
@@ -540,10 +543,7 @@ final class WorkspaceSetup {
             return null;
         }
         try {
-            return org.fuin.porelo.core.project.file.ProjectReader.read(
-                                    local.resolve("project.yml"))
-                            .name()
-                            .equals(project)
+            return projectReader.read(local.resolve("project.yml")).name().equals(project)
                     ? local
                     : null;
         } catch (final RuntimeException ex) {

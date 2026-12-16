@@ -243,9 +243,8 @@ final class TaskLifecycleMethods {
         final int most;
         try {
             most =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(
-                                    org.fuin.porelo.app.model.ProjectSource.require(
-                                            context, project))
+                    context.projectReader()
+                            .read(org.fuin.porelo.app.model.ProjectSource.require(context, project))
                             .limits()
                             .reports();
         } catch (org.fuin.porelo.core.project.ProjectException ex) {
@@ -373,9 +372,8 @@ final class TaskLifecycleMethods {
         final org.fuin.porelo.core.project.Limits limits;
         try {
             limits =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(
-                                    org.fuin.porelo.app.model.ProjectSource.require(
-                                            context, project))
+                    context.projectReader()
+                            .read(org.fuin.porelo.app.model.ProjectSource.require(context, project))
                             .limits();
         } catch (org.fuin.porelo.core.project.ProjectException ex) {
             // Without the reason: it names where the file lies and the machine's other projects.

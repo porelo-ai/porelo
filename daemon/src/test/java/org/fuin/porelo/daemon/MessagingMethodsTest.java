@@ -63,7 +63,9 @@ class MessagingMethodsTest {
         assertThat(reply)
                 .as("the wire carries the complete removal outcome")
                 .containsExactlyInAnyOrderEntriesOf(Map.of("user", user, "kept", kept, "why", why));
-        assertThat(Conversations.members(context, ProjectReader.read(dir.resolve("project.yml"))))
+        assertThat(
+                        Conversations.members(
+                                context, ProjectReader.plain().read(dir.resolve("project.yml"))))
                 .as("the membership used by the daemon listing observes removal")
                 .isEmpty();
         assertThat(runner.only(" part ").arguments())
@@ -359,7 +361,9 @@ class MessagingMethodsTest {
                                     .as("the transport's own words")
                                     .contains("cannot remove this account");
                         });
-        assertThat(Conversations.members(context, ProjectReader.read(dir.resolve("project.yml"))))
+        assertThat(
+                        Conversations.members(
+                                context, ProjectReader.plain().read(dir.resolve("project.yml"))))
                 .as("the member remains after a failed part")
                 .hasSize(1);
     }
@@ -571,7 +575,7 @@ class MessagingMethodsTest {
         Files.writeString(
                 context.paths().projects().projectRegistry().resolve("p"), project + "\n");
         if (joined) {
-            Conversations.join(context, ProjectReader.read(project), "alice", false);
+            Conversations.join(context, ProjectReader.plain().read(project), "alice", false);
         }
         return context;
     }

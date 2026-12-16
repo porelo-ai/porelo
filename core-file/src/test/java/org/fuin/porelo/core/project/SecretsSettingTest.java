@@ -49,18 +49,25 @@ class SecretsSettingTest {
         // The repository is what the agent pushes to: it would otherwise turn the refusal off.
         assertThatThrownBy(
                         () ->
-                                ProjectReader.read(
-                                        new StringReader(
-                                                "project:\n  name: \"p\"\n  security_class:"
-                                                        + " \"guarded\"\n  secrets: \"refuse\"\n"
-                                                        + "image:\n  from: \"ubuntu:24.04\"\n"
-                                                        + "repositories:\n  shop: {}\n"),
-                                        "project.yml",
-                                        SnippetFiles.beside(Path.of("project.yml")),
-                                        List.of(
-                                                new RepositorySettings.Layer(
-                                                        "porelo.yml of shop",
-                                                        "project:\n  secrets: \"warn\"\n"))))
+                                ProjectReader.plain()
+                                        .read(
+                                                new StringReader(
+                                                        "project:\n"
+                                                                + "  name: \"p\"\n"
+                                                                + "  security_class: \"guarded\"\n"
+                                                                + "  secrets: \"refuse\"\n"
+                                                                + "image:\n"
+                                                                + "  from: \"ubuntu:24.04\"\n"
+                                                                + "repositories:\n"
+                                                                + "  shop: {}\n"),
+                                                "project.yml",
+                                                SnippetFiles.beside(Path.of("project.yml")),
+                                                List.of(
+                                                        new RepositorySettings.Layer(
+                                                                "porelo.yml of shop",
+                                                                "project:\n"
+                                                                        + "  secrets:"
+                                                                        + " \"warn\"\n"))))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("'project.secrets' is the project's to say");
     }

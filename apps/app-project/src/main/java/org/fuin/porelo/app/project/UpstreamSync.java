@@ -139,7 +139,8 @@ public final class UpstreamSync {
                             + " the gate, so there is no mirror to measure");
         }
         try {
-            final Project read = GateSupport.project(Path.of(summary.file()));
+            final Project read =
+                    GateSupport.project(context.projectReader(), Path.of(summary.file()));
             final UpstreamDistance.Distance distance =
                     UpstreamDistance.measure(
                             context.runner(),

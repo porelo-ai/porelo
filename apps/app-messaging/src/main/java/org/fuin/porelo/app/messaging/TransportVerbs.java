@@ -15,7 +15,6 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.SecurityClass;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.SystemProgram;
 import org.jspecify.annotations.Nullable;
@@ -142,7 +141,8 @@ final class TransportVerbs implements CommandRunner {
     /** Sending uses the same project restriction as polling and lifecycle calls. */
     static boolean offline(final PoreloContext context, final String project) {
         final @Nullable Path file = ProjectSource.resolve(context, project).file();
-        return file == null || ProjectReader.read(file).securityClass() == SecurityClass.OFFLINE;
+        return file == null
+                || context.projectReader().read(file).securityClass() == SecurityClass.OFFLINE;
     }
 
     /** Reads the saved conversation and the project's current security class. */

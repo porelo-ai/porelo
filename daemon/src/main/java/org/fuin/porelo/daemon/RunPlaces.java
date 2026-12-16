@@ -12,6 +12,7 @@ import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.task.StartAsks;
 import org.fuin.porelo.app.task.StartPlace;
 import org.fuin.porelo.app.task.TaskBranch;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
@@ -145,7 +146,12 @@ final class RunPlaces {
                         final TaskBranch.@Nullable Recorded found = recorded.get();
                         return found != null && found.branch() != null
                                 ? found.branch()
-                                : branch(parameters, projectFile, task, placeRepository);
+                                : branch(
+                                        context.projectReader(),
+                                        parameters,
+                                        projectFile,
+                                        task,
+                                        placeRepository);
                     },
                     () -> {
                         final TaskBranch.@Nullable Recorded found = recorded.get();
@@ -215,13 +221,19 @@ final class RunPlaces {
 
     /** The task's branch as the launch settles it from the same call, or null when it does not. */
     private static @Nullable String branch(
+            final ProjectReader projectReader,
             final StartAsks parameters,
             final Path projectFile,
             final String task,
             final @Nullable String repository) {
         try {
             return TaskBranch.of(
-                    projectFile, repository, task, parameters.values(), parameters.branchAsked());
+                    projectReader,
+                    projectFile,
+                    repository,
+                    task,
+                    parameters.values(),
+                    parameters.branchAsked());
         } catch (RuntimeException ex) {
             // Values the launch refuses are refused by it, in its own words.
             return null;

@@ -16,6 +16,7 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -71,7 +72,8 @@ class BackupRestoreTest {
 
     /** The gate this machine's context would use - never the real one. */
     private org.fuin.porelo.gate.GitGate gateFor(Path dir, Path file) {
-        final org.fuin.porelo.core.project.Project read = GateSupport.project(file);
+        final org.fuin.porelo.core.project.Project read =
+                GateSupport.project(ProjectReader.plain(), file);
         return new org.fuin.porelo.gate.GitGate(
                 runner,
                 context(dir).paths().xdg().data().resolve("mirrors").resolve(read.name() + ".git"),

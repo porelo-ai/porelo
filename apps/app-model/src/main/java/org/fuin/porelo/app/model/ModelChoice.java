@@ -9,7 +9,6 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ModelDefault;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -123,7 +122,7 @@ public final class ModelChoice {
             final PoreloContext context,
             final Path projectFile,
             final @Nullable String repository) {
-        final Project read = ProjectReader.read(projectFile);
+        final Project read = context.projectReader().read(projectFile);
         final Project project =
                 repository == null || repository.isBlank()
                         ? read

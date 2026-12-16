@@ -11,6 +11,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
 import org.fuin.porelo.ecosystem.api.EcosystemMain;
@@ -238,7 +239,7 @@ class FirstStartMethodsTest {
                             .isEqualTo(asked.get("file"));
                     assertThat(checkout.resolve("project.yml")).doesNotExist();
                     final Path file = new org.fuin.porelo.app.model.DefaultProject(context).file();
-                    final var project = org.fuin.porelo.core.project.file.ProjectReader.read(file);
+                    final var project = ProjectReader.plain().read(file);
                     final var found =
                             org.fuin.porelo.app.model.RepositoryOwnSettings.of(
                                     context, file, project.repository("shop"));

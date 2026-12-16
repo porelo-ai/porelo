@@ -132,7 +132,7 @@ final class TaskStartMethods {
                 asked,
                 projectFile,
                 TaskRequestMapper.taskName(asked, TaskRequestMapper.unnamed(asked, context)),
-                TaskRequestMapper.repositoryKey(projectFile, asked));
+                TaskRequestMapper.repositoryKey(context.projectReader(), projectFile, asked));
     }
 
     /** Answers {@code Prepare}. */

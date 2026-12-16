@@ -13,7 +13,6 @@ import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.access.CommitSigning;
@@ -257,7 +256,7 @@ public class ProjectShowCommand extends OrgReading {
     private Map<String, @Nullable Object> local(final String file, final PoreloContext machine) {
         final Project read;
         try {
-            read = ProjectReader.read(Path.of(file));
+            read = machine.projectReader().read(Path.of(file));
         } catch (RuntimeException ex) {
             // What the reader says quotes the file, and the file is this person's own.
             throw new Refused(

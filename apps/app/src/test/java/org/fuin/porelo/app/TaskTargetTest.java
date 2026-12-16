@@ -16,6 +16,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -98,8 +99,13 @@ class TaskTargetTest {
         final Path project = dir.resolve("changed.yml");
         Files.writeString(
                 project,
-                "project:\n  name: default\n  short: changed\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n");
-        assertThat(org.fuin.porelo.core.project.file.ProjectReader.read(project).shortName())
+                "project:\n"
+                        + "  name: default\n"
+                        + "  short: changed\n"
+                        + "  security_class: guarded\n"
+                        + "image:\n"
+                        + "  from: ubuntu:24.04\n");
+        assertThat(ProjectReader.plain().read(project).shortName())
                 .as("the project now names another spelling")
                 .isEqualTo("changed");
         assertThat(new TaskIdentities(context).lookup("work", "default"))

@@ -31,6 +31,7 @@ import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
@@ -335,8 +336,7 @@ class ProjectTakingTest {
         taking().taken("demo");
 
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.core.project.file.ProjectReader.read(
-                        ProjectSource.resolve(context, "demo").file());
+                ProjectReader.plain().read(ProjectSource.resolve(context, "demo").file());
         final List<String> certifiers = ProjectMembers.certifiers(context, "demo");
         assertThat(certifiers).containsExactly(machine.key("michael"));
         assertThat(TaskCertifying.certifiers(context, project))

@@ -15,6 +15,7 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -1300,8 +1301,7 @@ class StartCheckTest {
                 .as("https, read the same way")
                 .isEqualTo(READY);
 
-        final org.fuin.porelo.core.project.Project read =
-                org.fuin.porelo.core.project.file.ProjectReader.read(project);
+        final org.fuin.porelo.core.project.Project read = ProjectReader.plain().read(project);
         Files.createDirectories(
                 GateSupport.mirror(context, read, read.repository("backend")).resolve("objects"));
         final int asked = runner.invocations().size();

@@ -10,7 +10,6 @@ import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.ProjectException;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.TaskProfile;
@@ -114,7 +113,7 @@ public final class ChildStartRecords implements ChildStartAdmission.Records, Tas
         try {
             return TaskRunner.of(context)
                     .containerName(
-                            ProjectReader.read(ProjectSource.require(context, project)),
+                            context.projectReader().read(ProjectSource.require(context, project)),
                             name,
                             shortName);
         } catch (ProjectException | IllegalArgumentException unreadable) {

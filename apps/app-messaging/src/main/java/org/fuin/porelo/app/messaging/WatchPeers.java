@@ -124,7 +124,10 @@ final class WatchPeers {
                 continue;
             }
             try {
-                return parts.moderation().apply(GateSupport.project(Path.of(summary.file())));
+                return parts.moderation()
+                        .apply(
+                                GateSupport.project(
+                                        parts.projectReader().get(), Path.of(summary.file())));
             } catch (final RuntimeException ex) {
                 break;
             }
@@ -151,7 +154,10 @@ final class WatchPeers {
             }
             try {
                 return parts.signers()
-                        .apply(container, GateSupport.project(Path.of(summary.file())));
+                        .apply(
+                                container,
+                                GateSupport.project(
+                                        parts.projectReader().get(), Path.of(summary.file())));
             } catch (final RuntimeException ex) {
                 break;
             }
@@ -205,7 +211,8 @@ final class WatchPeers {
                 continue;
             }
             try {
-                final Project project = GateSupport.project(Path.of(summary.file()));
+                final Project project =
+                        GateSupport.project(parts.projectReader().get(), Path.of(summary.file()));
                 return withSiblings(project, container);
             } catch (final RuntimeException ex) {
                 return Mail.none();

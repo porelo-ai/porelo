@@ -13,6 +13,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.LinuxProcesses;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
@@ -54,7 +55,8 @@ public final class ProjectInventory {
             Path hostFiles,
             Path centralFiles,
             RootOwnedFile.Attributes centralAttributes,
-            LinuxProcesses followProcesses) {
+            LinuxProcesses followProcesses,
+            Supplier<ProjectReader> projectReader) {
 
         /** Requires each dependency at the composition boundary without reading it. */
         public Parts {
@@ -71,6 +73,7 @@ public final class ProjectInventory {
             java.util.Objects.requireNonNull(centralFiles, "centralFiles");
             java.util.Objects.requireNonNull(centralAttributes, "centralAttributes");
             java.util.Objects.requireNonNull(followProcesses, "followProcesses");
+            java.util.Objects.requireNonNull(projectReader, "projectReader");
         }
 
         /** Reads the machine's parts without listing projects or asking the runtime. */
@@ -90,7 +93,8 @@ public final class ProjectInventory {
                     OrganizationProjects.HOST_FILES,
                     HostCentral.DIRECTORY,
                     HostCentral.ATTRIBUTES,
-                    new LinuxProcesses());
+                    new LinuxProcesses(),
+                    context::projectReader);
         }
 
         /** Copies these readers with another directory for the host's project files. */
@@ -108,7 +112,8 @@ public final class ProjectInventory {
                     files,
                     centralFiles,
                     centralAttributes,
-                    followProcesses);
+                    followProcesses,
+                    projectReader);
         }
     }
 
@@ -226,12 +231,13 @@ public final class ProjectInventory {
             org.fuin.porelo.core.project.@Nullable Project project, @Nullable String error) {}
 
     /** Reads a project file once, so the reader's message is kept rather than dropped. */
-    private static ProjectRead readProject(final @Nullable String file) {
+    private ProjectRead readProject(final @Nullable String file) {
         if (file == null) {
             return new ProjectRead(null, null);
         }
         try {
-            return new ProjectRead(GateSupport.project(java.nio.file.Path.of(file)), null);
+            return new ProjectRead(
+                    parts.projectReader().get().read(java.nio.file.Path.of(file)), null);
         } catch (final RuntimeException ex) {
             final String message = ex.getMessage();
             return new ProjectRead(
@@ -417,7 +423,7 @@ public final class ProjectInventory {
         }
         try {
             final org.fuin.porelo.core.project.Project project =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(file);
+                    parts.projectReader().get().read(file);
             return recorded.get()
                             .equals(
                                     org.fuin.porelo.runtime.Containerfile.fingerprint(
@@ -434,12 +440,14 @@ public final class ProjectInventory {
      * A project file's class as the listing spells it; {@code null} when there is no file or it
      * cannot be read.
      */
-    private static @Nullable String classOf(final @Nullable String file) {
+    private @Nullable String classOf(final @Nullable String file) {
         if (file == null) {
             return null;
         }
         try {
-            return org.fuin.porelo.core.project.file.ProjectReader.read(java.nio.file.Path.of(file))
+            return parts.projectReader()
+                    .get()
+                    .read(java.nio.file.Path.of(file))
                     .securityClass()
                     .name()
                     .toLowerCase(java.util.Locale.ROOT);

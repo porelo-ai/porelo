@@ -3,6 +3,7 @@ package org.fuin.porelo.app.model;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -141,10 +142,11 @@ public record ProjectSummary(
     /**
      * Returns this project as plain values, for a caller that has to put it on a wire.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @return The project, with {@code null} replaced by an empty string so the map is
      *     representable in every encoding a client might use.
      */
-    public Map<String, Object> asMap() {
+    public Map<String, Object> asMap(final ProjectReader projectReader) {
         final Map<String, Object> map = new LinkedHashMap<>();
         map.put("name", name);
         map.put("lastUsed", lastUsed);
@@ -185,10 +187,7 @@ public record ProjectSummary(
         Map<String, String> credentials = Map.of();
         if (file != null) {
             try {
-                credentials =
-                        org.fuin.porelo.core.project.file.ProjectReader.read(
-                                        java.nio.file.Path.of(file))
-                                .credentials();
+                credentials = projectReader.read(java.nio.file.Path.of(file)).credentials();
             } catch (RuntimeException ex) {
                 credentials = Map.of();
             }

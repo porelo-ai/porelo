@@ -46,7 +46,7 @@ class BuildsWiringTest {
                 image:
                   from: ubuntu:24.04
                 """);
-        final var project = ProjectReader.read(projectFile);
+        final var project = ProjectReader.plain().read(projectFile);
         final StringWriter error = new StringWriter();
         new BuildsWiring(
                         context,
@@ -174,7 +174,7 @@ class BuildsWiringTest {
                 image:
                   from: ubuntu:24.04
                 """);
-        final var project = ProjectReader.read(projectFile);
+        final var project = ProjectReader.plain().read(projectFile);
         final String previous = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, helper.toString());
         try {
@@ -257,7 +257,7 @@ class BuildsWiringTest {
                 image:
                   from: ubuntu:24.04
                 """);
-        final var project = ProjectReader.read(projectFile);
+        final var project = ProjectReader.plain().read(projectFile);
         if (onHost) {
             store(context, "host-builds", "fixture-forge-token");
             assertThat(context.openerAsking(false, new PrintWriter(System.err))).isPresent();
@@ -302,10 +302,11 @@ class BuildsWiringTest {
         // tells the agent at each push that no build of it is reported.
         final PoreloContext context = context();
         final var project =
-                ProjectReader.read(
-                        Files.writeString(
-                                dir.resolve("project.yml"),
-                                """
+                ProjectReader.plain()
+                        .read(
+                                Files.writeString(
+                                        dir.resolve("project.yml"),
+                                        """
                                 project:
                                   name: demo
                                   security_class: online

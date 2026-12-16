@@ -162,7 +162,7 @@ class ProjectSignRepositoryFileTest {
                 machine.context(),
                 projectFile,
                 "demo",
-                ProjectReader.read(projectFile).repository("web"));
+                ProjectReader.plain().read(projectFile).repository("web"));
     }
 
     private int sign(final String base, final String id) {

@@ -15,6 +15,7 @@ import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.MessageRecord;
 import org.fuin.porelo.app.project.Prune;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.Test;
@@ -62,7 +63,8 @@ class ProjectInventoryTest {
                 real.hostFiles(),
                 root.resolve("host/central"),
                 path -> Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100640),
-                real.followProcesses());
+                real.followProcesses(),
+                real.projectReader());
     }
 
     private static ProjectInventory.Parts following(
@@ -80,7 +82,29 @@ class ProjectInventoryTest {
                 parts.hostFiles(),
                 parts.centralFiles(),
                 parts.centralAttributes(),
-                processes);
+                processes,
+                parts.projectReader());
+    }
+
+    @Test
+    void theFixtureKeepsTheContextsProjectPlacement(@TempDir Path dir) throws IOException {
+        final PoreloContext context =
+                context(dir)
+                        .withProjectReader(
+                                ProjectReader.placing(
+                                        project -> project.toBuilder().name("placed").build()));
+        final Path file =
+                Files.writeString(
+                        dir.resolve("project.yml"),
+                        """
+                project:
+                  name: demo
+                  security_class: guarded
+                image:
+                  from: base
+                """);
+
+        assertThat(parts(context).projectReader().get().read(file).name()).isEqualTo("placed");
     }
 
     private void mirror(String name) throws IOException {
@@ -174,7 +198,9 @@ class ProjectInventoryTest {
         mirror("uc");
         recordedTask(context, "porelo-first", "uc", "2026-10-01T10:00:00Z");
 
-        assertThat(projectsOf(context).stream().map(ProjectSummary::asMap))
+        assertThat(
+                        projectsOf(context).stream()
+                                .map(project -> project.asMap(ProjectReader.plain())))
                 .filteredOn(project -> "uc".equals(project.get("name")))
                 .singleElement()
                 .satisfies(
@@ -189,7 +215,7 @@ class ProjectInventoryTest {
                 .filter(one -> one.name().equals(project))
                 .findFirst()
                 .orElseThrow()
-                .asMap()
+                .asMap(ProjectReader.plain())
                 .get("lastUsed");
     }
 
@@ -287,9 +313,10 @@ class ProjectInventoryTest {
                 .singleElement()
                 .satisfies(
                         project -> {
-                            assertThat(project.asMap())
+                            assertThat(project.asMap(ProjectReader.plain()))
                                     .containsEntry("behindReason", "NEVER_CHECKED");
-                            assertThat(project.asMap()).containsEntry("behindMeasured", "");
+                            assertThat(project.asMap(ProjectReader.plain()))
+                                    .containsEntry("behindMeasured", "");
                         });
     }
 
@@ -313,7 +340,7 @@ class ProjectInventoryTest {
                 .singleElement()
                 .satisfies(
                         project ->
-                                assertThat(project.asMap())
+                                assertThat(project.asMap(ProjectReader.plain()))
                                         .containsEntry("behind", 3)
                                         .containsEntry("behindMeasured", "2026-09-07T17:44:30Z")
                                         .containsEntry("behindReason", "MEASURED"));
@@ -773,7 +800,9 @@ class ProjectInventoryTest {
 
         assertThat(row.carried()).isTrue();
         assertThat(row.file()).isNull();
-        assertThat(row.asMap()).containsEntry("carried", true).containsEntry("file", "");
+        assertThat(row.asMap(ProjectReader.plain()))
+                .containsEntry("carried", true)
+                .containsEntry("file", "");
         // A list never takes: taking fetches, and on a host replaces the person's forge token.
         assertThat(runner.lines())
                 .noneMatch(line -> line.contains("git ") || line.contains("sudo"));
@@ -981,7 +1010,7 @@ class ProjectInventoryTest {
                                 }));
         {
             final var project = row(parts, "quad");
-            assertThat(project.asMap())
+            assertThat(project.asMap(ProjectReader.plain()))
                     .as("the serialized project carries live progress")
                     .containsEntry("hostState", "taking")
                     .containsEntry("hostTakingSince", "2026-11-09T10:01:00Z")
@@ -994,11 +1023,12 @@ class ProjectInventoryTest {
                             "hostTakingPidStart",
                             "hostTakingBoot");
             if (counted)
-                assertThat(project.asMap())
+                assertThat(project.asMap(ProjectReader.plain()))
                         .containsEntry("hostTakingDone", 1)
                         .containsEntry("hostTakingTotal", 3);
             else
-                assertThat(project.asMap()).doesNotContainKeys("hostTakingDone", "hostTakingTotal");
+                assertThat(project.asMap(ProjectReader.plain()))
+                        .doesNotContainKeys("hostTakingDone", "hostTakingTotal");
             assertThat(project.repositories())
                     .allSatisfy(
                             repository ->
@@ -1007,11 +1037,11 @@ class ProjectInventoryTest {
                                             .containsEntry("carriedHere", false));
         }
         live.set(false);
-        assertThat(row(parts, "quad").asMap())
+        assertThat(row(parts, "quad").asMap(ProjectReader.plain()))
                 .containsEntry("hostState", "cannot-say")
                 .doesNotContainKeys("hostTakingDone", "hostTakingTotal", "hostTakingSince");
         central(parts, "carried", "");
-        assertThat(row(parts, "quad").asMap())
+        assertThat(row(parts, "quad").asMap(ProjectReader.plain()))
                 .containsEntry("hostState", "carried")
                 .doesNotContainKeys("hostTakingDone", "hostTakingTotal", "hostTakingSince");
     }
@@ -1027,7 +1057,7 @@ class ProjectInventoryTest {
         central(parts, "waiting-for-token", "");
 
         final var project = row(parts, "quad");
-        assertThat(project.asMap())
+        assertThat(project.asMap(ProjectReader.plain()))
                 .containsEntry("hostState", "waiting-for-token")
                 .containsEntry("hostWhy", "backend: waits for a central token");
         assertThat(project.repositories())
@@ -1069,8 +1099,10 @@ class ProjectInventoryTest {
         placed(context, "quad", FOUR);
         central(parts, "future-state", "");
         final var project = row(parts, "quad");
-        assertThat(project.asMap()).containsEntry("hostState", "cannot-say");
-        assertThat(project.asMap().get("hostWhy")).asString().contains("state", "future-state");
+        assertThat(project.asMap(ProjectReader.plain())).containsEntry("hostState", "cannot-say");
+        assertThat(project.asMap(ProjectReader.plain()).get("hostWhy"))
+                .asString()
+                .contains("state", "future-state");
         assertThat(project.repositories())
                 .allSatisfy(
                         repository ->
@@ -1214,12 +1246,12 @@ class ProjectInventoryTest {
         ProjectInventory.Parts parts = parts(context).withHostFiles(hostFiles(dir, "quad"));
         placed(context, "quad", FOUR);
 
-        assertThat(row(parts, "quad").asMap())
+        assertThat(row(parts, "quad").asMap(ProjectReader.plain()))
                 .as("the host's file for the project is here and reads")
                 .containsEntry("hostedHere", true);
 
         parts = parts.withHostFiles(dir.resolve("no-such-host/projects"));
-        assertThat(row(parts, "quad").asMap())
+        assertThat(row(parts, "quad").asMap(ProjectReader.plain()))
                 .as("no host file here: this machine is no host of the project")
                 .containsEntry("hostedHere", false);
     }
@@ -1231,7 +1263,7 @@ class ProjectInventoryTest {
         Files.writeString(parts.hostFiles().resolve("quad.json"), "{not json");
         placed(context, "quad", FOUR);
 
-        assertThat(row(parts, "quad").asMap())
+        assertThat(row(parts, "quad").asMap(ProjectReader.plain()))
                 .as("the file is here though it does not read, and says why beside it")
                 .containsEntry("hostedHere", true)
                 .containsKey("hostFileError");
@@ -1263,17 +1295,17 @@ class ProjectInventoryTest {
                 .extracting(ProjectSummary::name)
                 .containsExactly("default", "demo", "other");
         final var bad = projects.get(1);
-        assertThat(bad.asMap().get("hostFileError"))
+        assertThat(bad.asMap(ProjectReader.plain()).get("hostFileError"))
                 .as("the wire row identifies the file and failure")
                 .asString()
                 .contains(broken.toString(), "does not read");
         assertThat(bad.carried()).as("a failed read cannot authorize carrying").isFalse();
         final var good = projects.get(2);
         assertThat(good.carried()).as("the healthy project is carried as usual").isTrue();
-        assertThat(good.asMap())
+        assertThat(good.asMap(ProjectReader.plain()))
                 .as("a healthy host file has no error")
                 .doesNotContainKey("hostFileError");
-        assertThat(projects.getFirst().asMap())
+        assertThat(projects.getFirst().asMap(ProjectReader.plain()))
                 .as("off a host the error is absent")
                 .doesNotContainKey("hostFileError");
     }

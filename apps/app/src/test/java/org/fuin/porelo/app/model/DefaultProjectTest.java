@@ -67,7 +67,7 @@ class DefaultProjectTest {
                                         ""))
                 .as("a chosen name can be the repository's real name")
                 .doesNotThrowAnyException();
-        assertThat(ProjectReader.read(project.file()).repositoryNames())
+        assertThat(ProjectReader.plain().read(project.file()).repositoryNames())
                 .as("the chosen name remains usable through the generated project file")
                 .contains("porelo-ai.github.io");
     }
@@ -153,7 +153,7 @@ class DefaultProjectTest {
         final Path file = project.file();
         Files.writeString(file, Files.readString(file).replace("guarded", "online"));
 
-        final Project read = ProjectReader.read(project.file());
+        final Project read = ProjectReader.plain().read(project.file());
 
         assertThat(read.name()).isEqualTo(DefaultProject.NAME);
         assertThat(read.securityClass()).isEqualTo(SecurityClass.GUARDED);
@@ -448,7 +448,8 @@ class DefaultProjectTest {
                 .contains(checkout + ", and approved work goes back there");
         assertThat(
                         java.util.Objects.requireNonNull(
-                                        ProjectReader.read(project.file())
+                                        ProjectReader.plain()
+                                                .read(project.file())
                                                 .repository(choice.repository()),
                                         "the repository the start chose")
                                 .upstream())
@@ -656,7 +657,7 @@ class DefaultProjectTest {
 
     @Test
     void itHasNoConversationAndNobodyToReach() {
-        final Project project = ProjectReader.read(new DefaultProject(context()).file());
+        final Project project = ProjectReader.plain().read(new DefaultProject(context()).file());
 
         assertThat(project.mail().conversations())
                 .as("no room, whatever this machine has")
@@ -684,7 +685,7 @@ class DefaultProjectTest {
         recorded(sectionWriting());
 
         final Path file = new DefaultProject(context()).file();
-        final Project project = ProjectReader.read(file);
+        final Project project = ProjectReader.plain().read(file);
 
         assertThat(project.mail().conversations()).isEmpty();
         assertThat(project.mail().peers()).isEmpty();
@@ -759,7 +760,7 @@ class DefaultProjectTest {
         recordedTwo("app", "https://example.org/r.git\"\nmail:\n  peers: {}");
         final PoreloContext context = context();
 
-        final Project project = ProjectReader.read(new DefaultProject(context).file());
+        final Project project = ProjectReader.plain().read(new DefaultProject(context).file());
 
         assertThat(project.repositoryNames()).containsExactly(DefaultProject.NAME, "good");
         assertThat(project.mail().conversations()).isEmpty();
@@ -788,7 +789,10 @@ class DefaultProjectTest {
     void anUpstreamReadAsAnOptionIsLeftOutToo() throws Exception {
         recordedTwo("app", "--upload-pack=x");
 
-        assertThat(ProjectReader.read(new DefaultProject(context()).file()).repositoryNames())
+        assertThat(
+                        ProjectReader.plain()
+                                .read(new DefaultProject(context()).file())
+                                .repositoryNames())
                 .containsExactly(DefaultProject.NAME, "good");
     }
 
@@ -804,7 +808,7 @@ class DefaultProjectTest {
                                         "name", "app", "upstream", "https://b.example/b.git"))));
         final DefaultProject project = new DefaultProject(context());
 
-        assertThat(ProjectReader.read(project.file()).repositoryNames())
+        assertThat(ProjectReader.plain().read(project.file()).repositoryNames())
                 .containsExactly(DefaultProject.NAME, "app");
         assertThat(project.withUpstream("https://b.example/b.git"))
                 .as("the one left out is not found, or its name would stand for the other's work")
@@ -823,7 +827,7 @@ class DefaultProjectTest {
         final DefaultProject.Entry added = project.add("https://example.org/repo.git", "repo", "");
 
         assertThat(added.name()).isEqualTo("repo");
-        assertThat(ProjectReader.read(project.file()).repositoryNames())
+        assertThat(ProjectReader.plain().read(project.file()).repositoryNames())
                 .containsExactlyInAnyOrder(DefaultProject.NAME, "repo", "good");
         assertThat(project.withUpstream("https://example.org/repo.git")).isEqualTo(added);
     }
@@ -844,7 +848,7 @@ class DefaultProjectTest {
                     room:
                       address: "chat:"
                 """);
-        final Project named = ProjectReader.read(file);
+        final Project named = ProjectReader.plain().read(file);
         assertThat(named.mail().conversations()).as("the file does name a room").isNotEmpty();
         final Path mark = dir.resolve("asked");
         final Path adapter =

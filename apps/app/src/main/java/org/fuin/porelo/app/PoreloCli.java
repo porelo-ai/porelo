@@ -253,12 +253,17 @@ public class PoreloCli implements Callable<Integer> {
             System.exit(refused);
             return;
         }
-        HostForgeAddress.install();
         final Started started;
         try {
             // The first opening of a vault in this process moves what an older Porelo kept in it.
             started =
-                    started(args, PoreloContext.real(OldForgeEntries.hook(), Composition.RUNTIMES));
+                    started(
+                            args,
+                            PoreloContext.real(
+                                    OldForgeEntries.hook(),
+                                    Composition.RUNTIMES,
+                                    org.fuin.porelo.core.project.file.ProjectReader.placing(
+                                            new HostForgeAddress()::placed)));
         } catch (final IllegalArgumentException ex) {
             System.err.println("porelo: " + ex.getMessage());
             System.exit(64);

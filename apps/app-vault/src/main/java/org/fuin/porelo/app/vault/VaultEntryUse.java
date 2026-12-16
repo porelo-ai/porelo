@@ -173,7 +173,7 @@ public final class VaultEntryUse {
                 final java.nio.file.Path file = ProjectSource.resolve(context, project).file();
                 if (file != null) {
                     final org.fuin.porelo.core.project.Project read =
-                            org.fuin.porelo.core.project.file.ProjectReader.read(file);
+                            context.projectReader().read(file);
                     read.credentials()
                             .forEach(
                                     (entry, destination) ->

@@ -490,6 +490,7 @@ public final class TaskConversations {
         }
         try {
             return GateSupport.project(
+                    context.projectReader(),
                     java.nio.file.Path.of(
                             java.util.Objects.requireNonNull(
                                     summary.get().file(), "filtered for a file above")));

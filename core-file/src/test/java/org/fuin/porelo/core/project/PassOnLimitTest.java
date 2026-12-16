@@ -62,13 +62,15 @@ class PassOnLimitTest {
     @Test
     void aRepositorysOwnLimitReplacesTheProjects() {
         final ProjectReader.WithRepository read =
-                ProjectReader.read(
-                        new StringReader(HEAD + "limits:\n  pass_on: \"90s\"\n"),
-                        "project.yml",
-                        SnippetFiles.beside(Path.of("project.yml")),
-                        List.of(
-                                new RepositorySettings.Layer(
-                                        "porelo.yml of shop", "limits:\n  pass_on: \"5m\"\n")));
+                ProjectReader.plain()
+                        .read(
+                                new StringReader(HEAD + "limits:\n  pass_on: \"90s\"\n"),
+                                "project.yml",
+                                SnippetFiles.beside(Path.of("project.yml")),
+                                List.of(
+                                        new RepositorySettings.Layer(
+                                                "porelo.yml of shop",
+                                                "limits:\n  pass_on: \"5m\"\n")));
 
         assertThat(read.project().limits().passOn()).isEqualTo(Duration.ofMinutes(5));
     }

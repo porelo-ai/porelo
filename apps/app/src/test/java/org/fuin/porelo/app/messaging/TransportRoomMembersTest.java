@@ -616,7 +616,7 @@ class TransportRoomMembersTest {
     }
 
     private Project project() {
-        return ProjectReader.read(dir.resolve("project.yml"));
+        return ProjectReader.plain().read(dir.resolve("project.yml"));
     }
 
     private PoreloContext context() throws Exception {

@@ -17,6 +17,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
@@ -78,7 +79,8 @@ class GateRequestsPinTest {
         Files.createDirectories(dir.resolve("data/porelo/projects"));
         Files.writeString(dir.resolve("data/porelo/projects/uc"), file + "\n");
         context = context();
-        final Project project = org.fuin.porelo.app.model.GateSupport.project(file);
+        final Project project =
+                org.fuin.porelo.app.model.GateSupport.project(ProjectReader.plain(), file);
         mirror =
                 org.fuin.porelo.app.model.GateSupport.gate(
                                 context,

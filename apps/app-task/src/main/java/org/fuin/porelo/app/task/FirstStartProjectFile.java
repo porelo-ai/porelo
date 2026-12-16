@@ -123,7 +123,7 @@ final class FirstStartProjectFile {
     Answer ofFile(final Path file, final String origin, final Path top) {
         final StagedProject staged;
         try {
-            staged = StagedProject.read(projects(), file);
+            staged = StagedProject.read(context.projectReader(), projects(), file);
         } catch (StagedProject.Unreadable ex) {
             return refused(
                     file, new Refused(Reason.FILE_UNREADABLE, String.valueOf(ex.getMessage())));
@@ -166,7 +166,7 @@ final class FirstStartProjectFile {
                                     + " is no text, so no start could find that project by it;"
                                     + " write it as a name, in quotes if it is only digits"));
         }
-        final Project project = staged.project();
+        final Project project = staged.project(context.projectReader());
         final String repository = CheckoutProject.repositoryOf(project, origin, top);
         final String upstream = CheckoutProject.upstream(origin, top);
         if (holdsTheCopy(project.name(), staged, upstream)) {

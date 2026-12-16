@@ -28,11 +28,6 @@ public final class HostForgeAddress {
 
     private final Path hostFiles;
 
-    /** Has every project read in this process reached as this machine reaches it. */
-    public static void install() {
-        org.fuin.porelo.core.project.file.ProjectReader.placedBy(new HostForgeAddress()::placed);
-    }
-
     /** Constructor for this machine. */
     public HostForgeAddress() {
         this(HostForgeSettings.FILE);

@@ -25,9 +25,13 @@ class HostForgeAddressTest {
     private HostForgeAddress host;
 
     private static Project project(final String central) {
-        return ProjectReader.read(
-                new StringReader(
-                        """
+        return project(central, ProjectReader.plain());
+    }
+
+    private static Project project(final String central, final ProjectReader reader) {
+        return reader.read(
+                        new StringReader(
+                                """
                         project:
                           name: demo
                           security_class: guarded
@@ -37,12 +41,15 @@ class HostForgeAddressTest {
                           first:
                             upstream: "git@central.example:acme/first.git"
                         """
-                                + central
-                                + """
+                                        + central
+                                        + """
                           second:
                             upstream: "git@central.example:acme/second.git"
                         """),
-                "project.yml");
+                        "project.yml",
+                        org.fuin.porelo.core.project.SnippetFiles.beside(Path.of("project.yml")),
+                        java.util.List.of())
+                .project();
     }
 
     @BeforeEach
@@ -63,7 +70,8 @@ class HostForgeAddressTest {
                 "https://central.example/acme/first.git/"
             })
     void aRowWithACentralIsReachedOnTheHostsForge(final String central) {
-        final Project placed = host.placed(project("    central: \"" + central + "\"\n"));
+        final Project placed =
+                project("    central: \"" + central + "\"\n", ProjectReader.placing(host::placed));
 
         assertThat(placed.repository("first").upstream()).isEqualTo(LOCAL);
         assertThat(placed.repository("first").central()).isEqualTo(central);

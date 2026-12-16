@@ -15,7 +15,6 @@ import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -309,7 +308,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
                     "this machine holds no judged project file: start the project first",
                     null);
         }
-        final Project read = ProjectReader.read(file);
+        final Project read = machine.projectReader().read(file);
         final Repository named = read.repository(repository);
         if (named == null || named.upstream() == null) {
             throw new Refused(

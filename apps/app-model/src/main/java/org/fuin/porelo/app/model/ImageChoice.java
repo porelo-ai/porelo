@@ -14,7 +14,6 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SnippetFiles;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.core.project.file.RepositoryImageReader;
 import org.fuin.porelo.core.project.file.RepositorySettings.Asked;
 import org.jspecify.annotations.Nullable;
@@ -354,7 +353,7 @@ public record ImageChoice(
                 allowance.notAllowed(
                         repository.name(),
                         RepositoryOwnSettings.image(
-                                ProjectReader.read(projectFile),
+                                context.projectReader().read(projectFile),
                                 own == null ? null : own.project().imageEnv().keySet(),
                                 built,
                                 new LinkedHashMap<>()))) {
@@ -394,7 +393,7 @@ public record ImageChoice(
         if (file == null) {
             return false;
         }
-        final Project project = ProjectReader.read(file);
+        final Project project = context.projectReader().read(file);
         return allowIfUnchanged(
                 context, project, GateSupport.repository(project, repository), hash);
     }

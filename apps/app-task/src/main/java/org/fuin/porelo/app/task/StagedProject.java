@@ -77,13 +77,16 @@ final class StagedProject {
     /**
      * Reads a checkout's project file and each file it names, once.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @param projects The directory of projects' places.
      * @param file The checkout's project file.
      * @return The copy.
      * @throws IOException When the copy cannot be written.
      * @throws Unreadable When a file is a link, lies outside, is too large or does not read.
      */
-    static StagedProject read(final Path projects, final Path file) throws IOException, Unreadable {
+    static StagedProject read(
+            final ProjectReader projectReader, final Path projects, final Path file)
+            throws IOException, Unreadable {
         final byte[] bytes = once(file);
         if (bytes == null) {
             throw new Unreadable(
@@ -102,7 +105,7 @@ final class StagedProject {
                         new StringReader(new String(bytes, StandardCharsets.UTF_8)),
                         FILE_NAME,
                         (name, origin) -> stageNamed(base, place, name, named));
-                ProjectReader.read(place.resolve(FILE_NAME));
+                projectReader.read(place.resolve(FILE_NAME));
             } catch (ProjectException ex) {
                 throw new Unreadable(
                         "project.yml does not read as a project file: "
@@ -212,10 +215,11 @@ final class StagedProject {
     /**
      * Returns the project the copy describes.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @return It.
      */
-    Project project() {
-        return ProjectReader.read(place.resolve(FILE_NAME));
+    Project project(final ProjectReader projectReader) {
+        return projectReader.read(place.resolve(FILE_NAME));
     }
 
     /**

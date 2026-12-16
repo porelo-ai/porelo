@@ -75,6 +75,7 @@ class RealAccountRefusedTest {
         final List<ThrowingCallable> uses =
                 List.of(
                         real::paths,
+                        real::projectReader,
                         real::vault,
                         real::credentials,
                         real::opener,
@@ -112,6 +113,10 @@ class RealAccountRefusedTest {
         assertThatThrownBy(() -> PoreloContext.real().recognizingTasks().vault())
                 .as("a wither keeps the refusal")
                 .isInstanceOf(RealAccount.Refused.class);
+        assertThatThrownBy(() -> PoreloContext.real().recognizingTasks().projectReader())
+                .as("a copy keeps the project reader's refusal")
+                .isInstanceOf(RealAccount.Refused.class)
+                .hasMessageContaining("its project reader");
         assertThatThrownBy(() -> PoreloContext.real().asking(VaultPrompt.NOBODY).opener())
                 .as("a wither keeps the refusal")
                 .isInstanceOf(RealAccount.Refused.class);

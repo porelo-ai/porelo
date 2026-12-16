@@ -20,6 +20,7 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.Right;
@@ -109,10 +110,7 @@ class AnotherTasksPushCheckTest {
     private void pushedBy(final String task, final String id) throws IOException {
         final String container =
                 TaskRunner.of(context)
-                        .containerName(
-                                org.fuin.porelo.core.project.file.ProjectReader.read(projectFile),
-                                task,
-                                null);
+                        .containerName(ProjectReader.plain().read(projectFile), task, null);
         final Path runtime = context.paths().tasks().containerState(container);
         final Path durable = context.paths().tasks().taskRecord(container);
         org.fuin.porelo.wire.Sidecar.recordId(durable, id);

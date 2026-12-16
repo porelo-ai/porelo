@@ -32,11 +32,12 @@ class ProviderModelsTest {
 
     private static ProjectReader.WithRepository withRepository(
             final String project, final String repository) {
-        return ProjectReader.read(
-                new StringReader(HEAD + project),
-                "project.yml",
-                SnippetFiles.beside(Path.of("project.yml")),
-                List.of(new RepositorySettings.Layer("porelo.yml of shop", repository)));
+        return ProjectReader.plain()
+                .read(
+                        new StringReader(HEAD + project),
+                        "project.yml",
+                        SnippetFiles.beside(Path.of("project.yml")),
+                        List.of(new RepositorySettings.Layer("porelo.yml of shop", repository)));
     }
 
     @org.junit.jupiter.api.Test

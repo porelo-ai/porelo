@@ -98,7 +98,7 @@ class TaskBringBackTest {
         return new LaunchParts(
                 Optional::empty,
                 () -> (peer, text) -> Optional.empty(),
-                ProjectReader::read,
+                ProjectReader.plain()::read,
                 name -> new ProjectSource.Found(ProjectSource.Outcome.UNKNOWN, null, ""),
                 (task, project) -> {
                     throw new AssertionError("a plain name asks nothing");

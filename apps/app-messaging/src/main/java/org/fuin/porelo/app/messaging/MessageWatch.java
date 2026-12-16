@@ -22,6 +22,7 @@ import org.fuin.porelo.app.model.TrustMark;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -181,7 +182,8 @@ public final class MessageWatch implements AutoCloseable {
             java.util.function.Supplier<String> vaultWait,
             Wake wake,
             java.util.function.Supplier<java.util.Optional<java.util.Set<String>>> forgeTokens,
-            Settings settings) {
+            Settings settings,
+            java.util.function.Supplier<ProjectReader> projectReader) {
 
         /** Requires every reader and action at the composition boundary. */
         public Parts {
@@ -208,6 +210,7 @@ public final class MessageWatch implements AutoCloseable {
             java.util.Objects.requireNonNull(wake, "wake");
             java.util.Objects.requireNonNull(forgeTokens, "forgeTokens");
             java.util.Objects.requireNonNull(settings, "settings");
+            java.util.Objects.requireNonNull(projectReader, "projectReader");
         }
 
         /**
@@ -247,7 +250,8 @@ public final class MessageWatch implements AutoCloseable {
                     () -> new org.fuin.porelo.app.model.TaskSecrets(context).withForgeToken(),
                     (project, scheme) ->
                             org.fuin.porelo.app.model.ProjectMembers.settings(
-                                    context, project, scheme));
+                                    context, project, scheme),
+                    context::projectReader);
         }
 
         /** Supplies the current vault state while retaining the same readers and cache. */
@@ -275,7 +279,8 @@ public final class MessageWatch implements AutoCloseable {
                     vaultWait,
                     wake,
                     forgeTokens,
-                    settings);
+                    settings,
+                    projectReader);
         }
     }
 
@@ -1329,7 +1334,7 @@ public final class MessageWatch implements AutoCloseable {
     private @Nullable Project projectNamed(final String name) {
         for (final ProjectSummary summary : watchPeers.projects()) {
             if (summary.file() != null && summary.name().equals(name)) {
-                return GateSupport.project(Path.of(summary.file()));
+                return GateSupport.project(parts.projectReader().get(), Path.of(summary.file()));
             }
         }
         return null;

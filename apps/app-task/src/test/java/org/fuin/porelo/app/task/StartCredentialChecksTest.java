@@ -116,7 +116,7 @@ class StartCredentialChecksTest {
     }
 
     private Project project() {
-        return ProjectReader.read(projectFile);
+        return ProjectReader.plain().read(projectFile);
     }
 
     @Test
@@ -173,7 +173,7 @@ class StartCredentialChecksTest {
                 project: {name: p, security_class: guarded}
                 image: {from: 'ubuntu:24.04'}
                 """);
-        final Project plain = ProjectReader.read(bare);
+        final Project plain = ProjectReader.plain().read(bare);
 
         final StartCredentialChecks.Verdict verdict =
                 checks().recordedCredentialsRefusal(

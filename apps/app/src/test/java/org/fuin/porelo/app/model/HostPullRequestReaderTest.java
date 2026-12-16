@@ -90,7 +90,7 @@ class HostPullRequestReaderTest {
         // The host's published carry state: the project carried, its repositories not named.
         hostStatus(
                 "{\"project\":\"demo\",\"read_at\":\"2026-11-09T10:00:00Z\",\"repositories\":[]}");
-        project = ProjectReader.read(file);
+        project = ProjectReader.plain().read(file);
         final Path mirror = GateSupport.mirror(context, project);
         Files.createDirectories(mirror);
         git(mirror, "init", "--bare");
@@ -1235,7 +1235,7 @@ class HostPullRequestReaderTest {
                                 List.of(),
                                 "repositories",
                                 List.of(carried.split(",")))));
-        return ProjectReader.read(file);
+        return ProjectReader.plain().read(file);
     }
 
     private void hostStatus(String content) throws Exception {
@@ -1281,7 +1281,7 @@ class HostPullRequestReaderTest {
                         + "\"state\":\"carried\",\"host_repositories\":["
                         + rows
                         + "]}");
-        final Project nineteen = ProjectReader.read(file);
+        final Project nineteen = ProjectReader.plain().read(file);
         final List<String> asked = new java.util.ArrayList<>();
         final var reader =
                 reader(

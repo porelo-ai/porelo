@@ -2,7 +2,6 @@ package org.fuin.porelo.app.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.app.task.TaskLaunch;
@@ -15,10 +14,8 @@ import org.junit.jupiter.api.io.TempDir;
 /** An online task's push on a host goes to the copy its forge holds, named after central. */
 class HostPushRepositoryTest {
 
-    private static final Project PORELO =
-            ProjectReader.read(
-                    new StringReader(
-                            """
+    private static final String PORELO =
+            """
                             project:
                               name: porelo
                               security_class: online
@@ -34,8 +31,7 @@ class HostPushRepositoryTest {
                                 central: "git@github.com:porelo-ai/porelo-host.git"
                               site:
                                 central: "git@github.com:porelo-ai/porelo-ai.github.io.git"
-                            """),
-                    "project.yml");
+                            """;
 
     private static Repository row(final Project project, final String name) {
         return project.repositories().stream()
@@ -48,7 +44,8 @@ class HostPushRepositoryTest {
     void theRepositoryPartIsCentralsLastPartNotTheRowsName(@TempDir final Path dir)
             throws Exception {
         final Path conf = Files.writeString(dir.resolve("forge.conf"), "git_port=3001\n");
-        final Project placed = new HostForgeAddress(conf).placed(PORELO);
+        final Path file = Files.writeString(dir.resolve("project.yml"), PORELO);
+        final Project placed = ProjectReader.placing(new HostForgeAddress(conf)::placed).read(file);
 
         assertThat(TaskLaunch.hostPushRepository(placed, row(placed, "core")))
                 .isEqualTo("porelo/porelo");

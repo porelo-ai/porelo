@@ -5,6 +5,7 @@ import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.RealAccount;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 
 /**
  * Builds {@link PoreloContext#UNSET}: every command's context until it is given one, and the real
@@ -17,6 +18,9 @@ final class RefusedContext {
      * finds nothing real either.
      */
     static final PoreloPaths PATHS = paths();
+
+    /** The reader sentinel refused by the context before any project file can be read. */
+    static final ProjectReader PROJECT_READER = ProjectReader.plain();
 
     private RefusedContext() {}
 
@@ -37,58 +41,61 @@ final class RefusedContext {
      * @return The context.
      */
     static PoreloContext context(final boolean recognizesTasks) {
-        return new PoreloContext(
-                command -> {
-                    throw refusal("its runner, for " + command.arguments().getFirst());
-                },
-                PATHS,
-                arguments -> {
-                    throw refusal("its terminal");
-                },
-                name -> {
-                    throw refusal("its environment, for " + name);
-                },
-                recognizesTasks,
-                prompt -> {
-                    throw refusal("its passphrase prompt");
-                },
-                new StandardInput(
-                        new java.io.InputStream() {
+        final PoreloContext context =
+                new PoreloContext(
+                        command -> {
+                            throw refusal("its runner, for " + command.arguments().getFirst());
+                        },
+                        PATHS,
+                        arguments -> {
+                            throw refusal("its terminal");
+                        },
+                        name -> {
+                            throw refusal("its environment, for " + name);
+                        },
+                        recognizesTasks,
+                        prompt -> {
+                            throw refusal("its passphrase prompt");
+                        },
+                        new StandardInput(
+                                new java.io.InputStream() {
+                                    @Override
+                                    public int read() {
+                                        throw refusal("its standard input");
+                                    }
+                                },
+                                false),
+                        () -> {
+                            throw refusal("its machine name");
+                        },
+                        new HostVaultAccess() {
                             @Override
-                            public int read() {
-                                throw refusal("its standard input");
+                            public void keep(final byte[] share) {
+                                throw refusal("its host vault");
+                            }
+
+                            @Override
+                            public boolean isOpen() {
+                                throw refusal("its host vault");
+                            }
+
+                            @Override
+                            public byte[] share() {
+                                throw refusal("its host vault");
+                            }
+
+                            @Override
+                            public boolean forget() {
+                                throw refusal("its host vault");
                             }
                         },
-                        false),
-                () -> {
-                    throw refusal("its machine name");
-                },
-                new HostVaultAccess() {
-                    @Override
-                    public void keep(final byte[] share) {
-                        throw refusal("its host vault");
-                    }
-
-                    @Override
-                    public boolean isOpen() {
-                        throw refusal("its host vault");
-                    }
-
-                    @Override
-                    public byte[] share() {
-                        throw refusal("its host vault");
-                    }
-
-                    @Override
-                    public boolean forget() {
-                        throw refusal("its host vault");
-                    }
-                },
-                // Its limits and settings too: a default read here would be the account's own
-                // in silence, where everything else refuses.
-                () -> {
-                    throw refusal("its account settings");
-                });
+                        // Its limits and settings too: a default read here would be the account's
+                        // own
+                        // in silence, where everything else refuses.
+                        () -> {
+                            throw refusal("its account settings");
+                        });
+        return context.withProjectReader(PROJECT_READER);
     }
 
     /**

@@ -11,6 +11,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.Preparation;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.ImageSettings;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,7 @@ class PreparationTest {
 
     /** Writes the person's local override for the repository {@code backend}, and returns it. */
     private Path override(Path dir, Path file, String image) throws Exception {
-        final var project = org.fuin.porelo.core.project.file.ProjectReader.read(file);
+        final var project = ProjectReader.plain().read(file);
         final Path override =
                 ImageChoice.override(context(dir), project, project.repository("backend"));
         Files.createDirectories(override.getParent());

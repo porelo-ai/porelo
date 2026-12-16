@@ -521,7 +521,7 @@ class UpstreamProbeTest {
                     upstream: "/srv/git/local.git"
                 """
                         .formatted(securityClass, UPSTREAM));
-        return ProjectReader.read(file);
+        return ProjectReader.plain().read(file);
     }
 
     private void forgeSays(final String said) {

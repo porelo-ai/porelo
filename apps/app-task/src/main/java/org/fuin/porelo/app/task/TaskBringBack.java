@@ -16,7 +16,6 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
 
@@ -167,7 +166,7 @@ final class TaskBringBack {
         }
         final Project project;
         try {
-            project = ProjectReader.read(request.projectFile());
+            project = context.projectReader().read(request.projectFile());
         } catch (RuntimeException ex) {
             // Not this method's refusal to make: the launch reads the same file and says what is
             // wrong with it far better than a guess here would.

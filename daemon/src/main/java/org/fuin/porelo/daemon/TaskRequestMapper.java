@@ -9,6 +9,7 @@ import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.StartAsks;
 import org.fuin.porelo.app.task.StartRequest;
 import org.fuin.porelo.app.task.TaskLaunch;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -33,7 +34,10 @@ final class TaskRequestMapper {
             return null;
         }
         final String repository =
-                key(projectFile(asked.projectNamed(), context), asked.repositoryNamed());
+                key(
+                        context.projectReader(),
+                        projectFile(asked.projectNamed(), context),
+                        asked.repositoryNamed());
         if (asked.everyRepository() && repository.isEmpty()) {
             return org.fuin.porelo.app.task.TaskNames.choose(
                     context, asked.projectNamed(), TaskLaunch.ALL_REPOSITORIES_TASK);
@@ -77,7 +81,7 @@ final class TaskRequestMapper {
                 caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own ? own.task() : null;
         final String task = asked.named();
         final Path projectFile = projectFile(asked.projectNamed(), context);
-        final String repository = repositoryKey(projectFile, asked);
+        final String repository = repositoryKey(context.projectReader(), projectFile, asked);
         final @Nullable String prompt = asked.promptGiven();
         return LaunchRequest.builder()
                 .task(taskName(asked, unnamed))
@@ -162,12 +166,14 @@ final class TaskRequestMapper {
     /**
      * Returns the repository a start names, by its key, as Start and CanStart both read it.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @param projectFile The start's project file.
      * @param asked What the call asks.
      * @return The key, or {@code null} when the start names none.
      */
-    static @Nullable String repositoryKey(Path projectFile, StartAsks asked) {
-        final String repository = key(projectFile, asked.repositoryNamed());
+    static @Nullable String repositoryKey(
+            ProjectReader projectReader, Path projectFile, StartAsks asked) {
+        final String repository = key(projectReader, projectFile, asked.repositoryNamed());
         return repository.isEmpty() ? null : repository;
     }
 
@@ -175,14 +181,14 @@ final class TaskRequestMapper {
      * Returns the key of the repository a start names, by key or by full name, so an unnamed task
      * is named as CanStart names it. A name the project lacks is kept, for the start to refuse.
      */
-    static String key(final Path projectFile, final String repository) {
+    static String key(
+            final ProjectReader projectReader, final Path projectFile, final String repository) {
         if (repository.isEmpty()) {
             return repository;
         }
         try {
             return org.fuin.porelo.app.model.GateSupport.repository(
-                            org.fuin.porelo.core.project.file.ProjectReader.read(projectFile),
-                            repository)
+                            projectReader.read(projectFile), repository)
                     .name();
         } catch (final RuntimeException ex) {
             return repository;

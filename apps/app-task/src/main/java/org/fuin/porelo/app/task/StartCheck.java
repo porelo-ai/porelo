@@ -31,6 +31,7 @@ import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.CredentialChoice;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -137,7 +138,10 @@ public final class StartCheck {
         // Its settings are its own repository's, as Start takes them: asked with none named, the
         // signature and the image this machine has not allowed were never asked about.
         return withSettings(
-                context, ungated, request.projectFile(), ownRepositoryName(request.projectFile()));
+                context,
+                ungated,
+                request.projectFile(),
+                ownRepositoryName(context.projectReader(), request.projectFile()));
     }
 
     /** Settles a start on its one repository read only, as Start settles it. */
@@ -193,7 +197,7 @@ public final class StartCheck {
                 && taskName != null) {
             org.fuin.porelo.core.project.Project project = null;
             try {
-                project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+                project = context.projectReader().read(projectFile);
             } catch (org.fuin.porelo.core.project.ProjectException ex) {
                 // The file's own check below reports why it cannot be read.
             }
@@ -209,7 +213,8 @@ public final class StartCheck {
 
         // One repository for its agent, as Start settles it.
         final org.fuin.porelo.core.project.Repository settled =
-                settledRepository(projectFile, repository, needsRepository);
+                settledRepository(
+                        context.projectReader(), projectFile, repository, needsRepository);
         final Result checked =
                 checkEverythingElse(
                         context,
@@ -219,7 +224,8 @@ public final class StartCheck {
                         providerName,
                         credentialType,
                         settled);
-        final Result valued = withParameters(checked, projectFile, parameters);
+        final Result valued =
+                withParameters(context.projectReader(), checked, projectFile, parameters);
         final Result rest =
                 needsRepository
                         ? withBranch(
@@ -249,7 +255,7 @@ public final class StartCheck {
                                 withHost(context, chosen, projectFile, repository),
                                 projectFile,
                                 repository)
-                        : withoutAGate(chosen, projectFile, repository);
+                        : withoutAGate(context.projectReader(), chosen, projectFile, repository);
         final boolean onHost;
         try {
             onHost = new HostPerson(context).present();
@@ -784,14 +790,13 @@ public final class StartCheck {
     /**
      * Returns the name of the project's own repository, or {@code null} without a readable file.
      */
-    private static @Nullable String ownRepositoryName(@Nullable Path projectFile) {
+    private static @Nullable String ownRepositoryName(
+            final ProjectReader projectReader, @Nullable Path projectFile) {
         if (projectFile == null) {
             return null;
         }
         try {
-            return org.fuin.porelo.core.project.file.ProjectReader.read(projectFile)
-                    .ownRepository()
-                    .name();
+            return projectReader.read(projectFile).ownRepository().name();
         } catch (RuntimeException ex) {
             return null;
         }
@@ -850,7 +855,7 @@ public final class StartCheck {
         }
         final org.fuin.porelo.core.project.Builds builds;
         try {
-            final var project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+            final var project = context.projectReader().read(projectFile);
             builds = BuildsWiring.hostBuilds(project, onHost, projects);
         } catch (java.io.IOException | RuntimeException ex) {
             return refused(Outcome.NO_PROJECT_FILE, String.valueOf(ex.getMessage()));
@@ -898,13 +903,17 @@ public final class StartCheck {
      * Returns the answer for a start without a gate: refused when the project declares host
      * services, as Start refuses it, so the two cannot disagree.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @param rest What everything else answered.
      * @param projectFile The project file, or {@code null}.
      * @param repository Which repository the task is for, or {@code null}.
      * @return The answer.
      */
     static Result withoutAGate(
-            Result rest, @Nullable Path projectFile, @Nullable String repository) {
+            final ProjectReader projectReader,
+            Result rest,
+            @Nullable Path projectFile,
+            @Nullable String repository) {
         // In every outcome but a file that is not there, as a refused value is: no agent, or a
         // credential missing, would be fixed for nothing while this still stands.
         // The daemon's Start refuses an undeclared destination before it opens the launch.
@@ -918,7 +927,7 @@ public final class StartCheck {
         }
         final org.fuin.porelo.core.project.Project project;
         try {
-            project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+            project = projectReader.read(projectFile);
         } catch (RuntimeException ex) {
             return rest;
         }
@@ -954,12 +963,14 @@ public final class StartCheck {
      * Returns the answer with the start's values settled against the project's declarations: in
      * every mode, since a value nothing allows must never reach a task.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @param rest What everything else answered.
      * @param projectFile The project file, or {@code null}.
      * @param parameters The values handed in.
      * @return The answer.
      */
     static Result withParameters(
+            final ProjectReader projectReader,
             Result rest,
             @Nullable Path projectFile,
             Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters) {
@@ -970,8 +981,7 @@ public final class StartCheck {
         }
         final org.fuin.porelo.core.project.Parameters declared;
         try {
-            declared =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(projectFile).parameters();
+            declared = projectReader.read(projectFile).parameters();
         } catch (RuntimeException ex) {
             // A file that cannot be read is the other checks' to say, not a refused value.
             return rest;
@@ -1022,7 +1032,7 @@ public final class StartCheck {
         final org.fuin.porelo.core.project.Repository chosen;
         final Map<String, org.fuin.porelo.core.project.Parameters.Given> values;
         try {
-            project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+            project = context.projectReader().read(projectFile);
             chosen = GateSupport.repository(project, repository);
             values = project.parameters().resolve(parameters);
         } catch (RuntimeException ex) {
@@ -1136,10 +1146,7 @@ public final class StartCheck {
         final java.util.Set<String> named = new java.util.LinkedHashSet<>();
         if (projectFile != null) {
             try {
-                named.addAll(
-                        org.fuin.porelo.core.project.file.ProjectReader.read(projectFile)
-                                .credentials()
-                                .keySet());
+                named.addAll(context.projectReader().read(projectFile).credentials().keySet());
             } catch (RuntimeException ex) {
                 // An unreadable project file is answered elsewhere.
             }
@@ -1238,9 +1245,7 @@ public final class StartCheck {
         Map<String, String> declared = Map.of();
         if (projectFile != null) {
             try {
-                declared =
-                        org.fuin.porelo.core.project.file.ProjectReader.read(projectFile)
-                                .credentials();
+                declared = context.projectReader().read(projectFile).credentials();
             } catch (RuntimeException ex) {
                 declared = Map.of();
             }
@@ -1381,7 +1386,7 @@ public final class StartCheck {
         final UpstreamProbe.Finding finding;
         try {
             final org.fuin.porelo.core.project.Project project =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+                    context.projectReader().read(projectFile);
             final org.fuin.porelo.core.project.Repository chosen =
                     GateSupport.repository(project, repository);
             // With a mirror there the start goes on from it whatever the upstream says, so the
@@ -1405,7 +1410,8 @@ public final class StartCheck {
                     case UNREACHABLE -> Outcome.UPSTREAM_UNREACHABLE;
                     case UNREADABLE -> Outcome.UPSTREAM_UNREADABLE;
                 };
-        final String upstream = String.valueOf(projectUpstream(projectFile, repository));
+        final String upstream =
+                String.valueOf(projectUpstream(context.projectReader(), projectFile, repository));
         return new Result(
                 outcome,
                 rest.agent(),
@@ -1429,12 +1435,10 @@ public final class StartCheck {
         return sentence.endsWith(".") ? sentence : sentence + ".";
     }
 
-    private static @Nullable String projectUpstream(Path projectFile, String repository) {
+    private static @Nullable String projectUpstream(
+            final ProjectReader projectReader, Path projectFile, String repository) {
         try {
-            return GateSupport.repository(
-                            org.fuin.porelo.core.project.file.ProjectReader.read(projectFile),
-                            repository)
-                    .upstream();
+            return GateSupport.repository(projectReader.read(projectFile), repository).upstream();
         } catch (RuntimeException ex) {
             return null;
         }
@@ -1479,7 +1483,7 @@ public final class StartCheck {
         final String upstream;
         try {
             final org.fuin.porelo.core.project.Project project =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+                    context.projectReader().read(projectFile);
             upstream = GateSupport.repository(project, repository).upstream();
         } catch (RuntimeException ex) {
             return null;
@@ -1537,7 +1541,7 @@ public final class StartCheck {
         }
         final org.fuin.porelo.core.project.Project project;
         try {
-            project = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+            project = context.projectReader().read(projectFile);
         } catch (RuntimeException ex) {
             // A file that is there and cannot be read is Start's to report, as it is for the task
             // name. Not this check's to turn into an outcome.
@@ -1608,7 +1612,7 @@ public final class StartCheck {
         final String repositoryName;
         try {
             final org.fuin.porelo.core.project.Project project =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+                    context.projectReader().read(projectFile);
             final org.fuin.porelo.core.project.Repository chosen =
                     repository == null || repository.isBlank()
                             ? null
@@ -1732,13 +1736,14 @@ public final class StartCheck {
      *     other checks' to say.
      */
     private static org.fuin.porelo.core.project.@Nullable Repository namedRepository(
-            @Nullable Path projectFile, @Nullable String repository) {
+            final ProjectReader projectReader,
+            @Nullable Path projectFile,
+            @Nullable String repository) {
         if (projectFile == null || repository == null || repository.isBlank()) {
             return null;
         }
         try {
-            final org.fuin.porelo.core.project.Project project =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+            final org.fuin.porelo.core.project.Project project = projectReader.read(projectFile);
             final org.fuin.porelo.core.project.Repository chosen =
                     GateSupport.repository(project, repository);
             return OwnRepository.refused(project, chosen.name()) ? null : chosen;
@@ -1757,19 +1762,21 @@ public final class StartCheck {
      *     null} when there is none to take, which the other checks say.
      */
     private static org.fuin.porelo.core.project.@Nullable Repository settledRepository(
-            @Nullable Path projectFile, @Nullable String repository, boolean needsRepository) {
+            final ProjectReader projectReader,
+            @Nullable Path projectFile,
+            @Nullable String repository,
+            boolean needsRepository) {
         if (projectFile == null) {
             return null;
         }
         if (repository != null && !repository.isBlank()) {
-            return namedRepository(projectFile, repository);
+            return namedRepository(projectReader, projectFile, repository);
         }
         if (needsRepository) {
             return null;
         }
         try {
-            return org.fuin.porelo.core.project.file.ProjectReader.read(projectFile)
-                    .ownRepository();
+            return projectReader.read(projectFile).ownRepository();
         } catch (RuntimeException ex) {
             return null;
         }
@@ -1778,17 +1785,16 @@ public final class StartCheck {
     /**
      * Says why the agent cannot hold the task to the project file's number of subagents.
      *
+     * @param projectReader The reader, including the caller's placement.
      * @param agent The task's agent.
      * @param projectFile The project file.
      * @return Start's refusal, or {@code null} when the agent can enforce it.
      */
-    private static @Nullable String subagentsRefused(InstalledAgent agent, Path projectFile) {
+    private static @Nullable String subagentsRefused(
+            final ProjectReader projectReader, InstalledAgent agent, Path projectFile) {
         final int asked;
         try {
-            asked =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(projectFile)
-                            .limits()
-                            .subagents();
+            asked = projectReader.read(projectFile).limits().subagents();
         } catch (RuntimeException ex) {
             // A file that cannot be read is the other checks' to say.
             return null;
@@ -1829,9 +1835,7 @@ public final class StartCheck {
             String projectName = "";
             if (projectFile != null) {
                 try {
-                    projectName =
-                            org.fuin.porelo.core.project.file.ProjectReader.read(projectFile)
-                                    .name();
+                    projectName = context.projectReader().read(projectFile).name();
                 } catch (RuntimeException ex) {
                     projectName = "";
                 }
@@ -1901,7 +1905,7 @@ public final class StartCheck {
         final org.fuin.porelo.core.project.Project project;
         try {
             final org.fuin.porelo.core.project.Project read =
-                    org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+                    context.projectReader().read(projectFile);
             project =
                     repository == null
                             ? read
@@ -1949,7 +1953,7 @@ public final class StartCheck {
         final String tooMany =
                 projectFile == null || repository == null
                         ? null
-                        : subagentsRefused(agent, projectFile);
+                        : subagentsRefused(context.projectReader(), agent, projectFile);
         if (tooMany != null) {
             return new Result(Outcome.SUBAGENTS_REFUSED, agent.name(), "", "", tooMany);
         }

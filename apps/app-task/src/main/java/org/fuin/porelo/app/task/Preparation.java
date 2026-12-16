@@ -104,7 +104,7 @@ public final class Preparation {
 
         final Project declared;
         try {
-            declared = org.fuin.porelo.core.project.file.ProjectReader.read(projectFile);
+            declared = context.projectReader().read(projectFile);
         } catch (RuntimeException ex) {
             return new Result(Outcome.NO_SUCH_PROJECT, "", rebuild, CliErrors.reason(ex));
         }

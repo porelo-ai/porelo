@@ -57,7 +57,8 @@ final class PartsFakes {
                     throw new AssertionError("no wake");
                 },
                 Optional::empty,
-                (project, scheme) -> java.util.Map.of());
+                (project, scheme) -> java.util.Map.of(),
+                org.fuin.porelo.core.project.file.ProjectReader::plain);
     }
 
     static TransportLifecycle.Parts lifecycle(

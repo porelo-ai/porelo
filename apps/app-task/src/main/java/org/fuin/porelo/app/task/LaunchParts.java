@@ -12,7 +12,6 @@ import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.file.ProjectReader;
 
 /**
  * The ports the start's request check and project read need.
@@ -78,7 +77,7 @@ record LaunchParts(
         return new LaunchParts(
                 () -> TaskInit.missing(context),
                 givenFilter,
-                ProjectReader::read,
+                file -> context.projectReader().read(file),
                 name -> ProjectSource.resolve(context, name),
                 identities::lookup,
                 identities::newTaskRefusal,
