@@ -1,7 +1,5 @@
 package org.fuin.porelo.app;
 
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsideOfPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -13,6 +11,7 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import java.io.StringReader;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -26,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -109,6 +109,32 @@ class ModuleRelationsTest {
                             "TestSupportBoundariesTest guards it; TestSupportAbsentTest excludes"
                                     + " it"));
 
+    private static final String WIRE = PREFIX + ".wire";
+
+    /**
+     * Keys of classes another module's jar holds in a shared package; '#' is in no package name.
+     */
+    private static final String TASK_RECORDS = WIRE + "#task-records";
+
+    private static final String HOST_FILES = WIRE + "#host-files";
+
+    /**
+     * The top-level classes of a shared package, by the key of the module that holds them; nested
+     * classes follow.
+     */
+    private static final Map<String, Set<String>> SPLIT =
+            Map.of(
+                    TASK_RECORDS,
+                    Set.of(
+                            "TaskProfile",
+                            "TaskMode",
+                            "GrantedAddresses",
+                            "GrantedNames",
+                            "CredentialShapes",
+                            "Waiting"),
+                    HOST_FILES,
+                    Set.of("AppArmorProfile", "RootOwnedFile", "RootOwnedAuthority"));
+
     private static final Map<String, Module> MODULES =
             Map.ofEntries(
                     Map.entry(
@@ -163,6 +189,7 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -202,6 +229,7 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-vault",
@@ -229,6 +257,7 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-task-records",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -252,6 +281,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-task-records",
+                                    "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -294,6 +325,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-task-records",
+                                    "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -321,6 +354,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-task-records",
+                                    "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -369,6 +404,7 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -406,6 +442,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-task-records",
+                                    "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -429,6 +467,7 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-task-records",
                                     "porelo-runtime",
                                     "porelo-vault",
                                     "porelo-shield",
@@ -449,6 +488,7 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-host-files",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -520,7 +560,8 @@ class ModuleRelationsTest {
                                     "porelo-shield",
                                     "porelo-supervisor",
                                     "porelo-vault",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-task-records")),
                     Map.entry(
                             "org.fuin.porelo.packagecheck..",
                             module(
@@ -546,6 +587,7 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-task-records",
                                     "porelo-build-api")),
                     Map.entry(
                             "org.fuin.porelo.hooks..",
@@ -558,7 +600,8 @@ class ModuleRelationsTest {
                                     "porelo-build-api",
                                     "porelo-core",
                                     "porelo-core-process",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-host-files")),
                     Map.entry(
                             "org.fuin.porelo.organization.access..",
                             module(
@@ -635,7 +678,12 @@ class ModuleRelationsTest {
                     Map.entry(
                             "org.fuin.porelo.vault..",
                             module("vault", "porelo-vault", "porelo-core-process", "porelo-wire")),
-                    Map.entry("org.fuin.porelo.wire..", module("wire", "porelo-wire")));
+                    Map.entry("org.fuin.porelo.wire..", module("wire", "porelo-wire")),
+                    Map.entry(
+                            TASK_RECORDS,
+                            module("task-records", "porelo-task-records", "porelo-wire")),
+                    Map.entry(
+                            HOST_FILES, module("host-files", "porelo-host-files", "porelo-wire")));
 
     @Test
     void everyModuleUsesOnlyItsOwnAndItsDirectDependenciesPackages() {
@@ -1264,6 +1312,177 @@ class ModuleRelationsTest {
                 .orElse(fallback);
     }
 
+    @Test
+    void everyClassOfASharedPackageLiesInTheModuleThatOwnsIt() {
+        final List<JavaClass> shared =
+                mainClasses().stream()
+                        .filter(
+                                type ->
+                                        SPLIT.keySet().stream()
+                                                .map(ModuleRelationsTest::splitPackage)
+                                                .anyMatch(
+                                                        pkg ->
+                                                                matches(
+                                                                        pkg + "..",
+                                                                        type.getPackageName())))
+                        .filter(type -> !type.getSimpleName().equals("package-info"))
+                        .toList();
+        assertThat(shared).as("classes of the shared package are imported").isNotEmpty();
+        assertThat(shared)
+                .allSatisfy(
+                        type ->
+                                assertThat(liesIn(type, MODULES.get(owner(type).orElseThrow())))
+                                        .as("%s lies in the module its key names", type.getName())
+                                        .isTrue());
+    }
+
+    @Test
+    void aClassFromAJarOrAClassesFolderOfTheModuleLiesInIt() {
+        final Path target = RepositoryFiles.root().resolve("wire").resolve("target");
+        final String jar = target.resolve("porelo-wire.jar").toFile().toURI().toString();
+        final Module wire = MODULES.get(WIRE + "..");
+        assertThat(liesIn(URI.create("jar:" + jar + "!/org/fuin/porelo/wire/Json.class"), wire))
+                .as("a class in wire's reactor jar, as a class loader names it")
+                .isTrue();
+        assertThat(liesIn(target.resolve("classes/org/fuin/porelo/wire/Json.class").toUri(), wire))
+                .as("a class in wire's classes folder")
+                .isTrue();
+        assertThat(
+                        liesIn(
+                                RepositoryFiles.root()
+                                        .resolve("wire-varlink/target/classes/Json.class")
+                                        .toUri(),
+                                wire))
+                .as("a class of a module whose folder starts like wire's")
+                .isFalse();
+    }
+
+    @Test
+    void aClassInAnotherModulesJarIsSeen() {
+        final JavaClasses imported = mainClasses();
+        assertThat(liesIn(imported.get(WIRE + ".Json"), MODULES.get(TASK_RECORDS)))
+                .as("wire's Json in task-records")
+                .isFalse();
+        assertThat(liesIn(imported.get(WIRE + ".TaskProfile"), MODULES.get(WIRE + "..")))
+                .as("TaskProfile in wire")
+                .isFalse();
+        assertThat(liesIn(imported.get(WIRE + ".TaskProfile"), MODULES.get(TASK_RECORDS)))
+                .as("TaskProfile in task-records")
+                .isTrue();
+    }
+
+    @Test
+    void noClassOfASharedPackageIsListedUnderTwoKeys() {
+        final Map<String, String> seen = new HashMap<>();
+        SPLIT.forEach(
+                (key, names) ->
+                        names.forEach(
+                                name ->
+                                        assertThat(seen.put(splitPackage(key) + "." + name, key))
+                                                .as("%s listed under %s and another key", name, key)
+                                                .isNull()));
+    }
+
+    /** Names a nested class and an array of a shared package's classes, as a user would. */
+    @SuppressWarnings("unused")
+    private static final class SharedTypesUser {
+        private org.fuin.porelo.wire.@org.jspecify.annotations.Nullable TaskProfile[] profiles;
+        private org.fuin.porelo.wire.RootOwnedFile.@org.jspecify.annotations.Nullable Attributes
+                attributes;
+    }
+
+    @Test
+    void aNestedClassAndAnArrayOfASharedPackageBelongToTheirModule() {
+        final JavaClass user = new ClassFileImporter().importClass(SharedTypesUser.class);
+        final JavaClass array = user.getField("profiles").getRawType();
+        final JavaClass nested = user.getField("attributes").getRawType();
+        assertThat(owner(array)).as("owner of %s", array.getName()).contains(TASK_RECORDS);
+        assertThat(owner(nested)).as("owner of %s", nested.getName()).contains(HOST_FILES);
+        final DescribedPredicate<JavaClass> wireAlone = allowedTargets(Set.of(WIRE + ".."));
+        assertThat(wireAlone.test(array)).as("an array of TaskProfile with wire alone").isFalse();
+        assertThat(wireAlone.test(nested)).as("RootOwnedFile.Attributes with wire alone").isFalse();
+        assertThat(allowedTargets(Set.of(WIRE + "..", HOST_FILES)).test(nested))
+                .as("RootOwnedFile.Attributes with host-files")
+                .isTrue();
+    }
+
+    @Test
+    void everyListedClassOfASharedPackageExists() {
+        final JavaClasses imported = mainClasses();
+        SPLIT.forEach(
+                (key, names) ->
+                        assertThat(names)
+                                .as("classes listed for %s", key)
+                                .allSatisfy(
+                                        name ->
+                                                assertThat(
+                                                                imported.contain(
+                                                                        splitPackage(key)
+                                                                                + "."
+                                                                                + name))
+                                                        .as(name)
+                                                        .isTrue()));
+    }
+
+    @Test
+    void aClassOfASharedPackageNeedsItsOwnModuleNotThePackagesModule() {
+        final String key = PREFIX + ".app.taskstate..";
+        final Module module = MODULES.get(key);
+        final Set<Artifact> reduced = new HashSet<>(module.dependencies());
+        assertThat(reduced.remove(jar("porelo-task-records"))).isTrue();
+        assertThat(reduced).contains(jar("porelo-wire"));
+        assertThatThrownBy(
+                        () ->
+                                dependencies(
+                                                key,
+                                                new Module(
+                                                        module.path(),
+                                                        module.artifact(),
+                                                        Set.copyOf(reduced)),
+                                                ownedBy(key))
+                                        .check(mainClasses()))
+                .as("ReviewText uses TaskProfile, which porelo-wire no longer holds")
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(PREFIX + ".wire.TaskProfile");
+    }
+
+    /**
+     * In the reactor a class lies under this checkout's <path>/target/, from a local repository
+     * under /org/fuin/porelo/<artifact>/<version>/.
+     */
+    private static boolean liesIn(final JavaClass type, final Module module) {
+        return type.getSource().map(source -> liesIn(source.getUri(), module)).orElse(false);
+    }
+
+    /**
+     * Whether a class read from {@code uri} comes from {@code module}: from its {@code target}
+     * folder (its classes or, in a whole reactor, its jar), or from its artifact in a Maven
+     * repository. The paths are compared, not the texts: a jar's URI says {@code jar:file:/...}, a
+     * folder's {@code file:///...}.
+     */
+    private static boolean liesIn(final URI uri, final Module module) {
+        final String text = uri.toString();
+        if (text.contains("/org/fuin/porelo/" + module.artifact() + "/")) {
+            return true;
+        }
+        final String file =
+                text.startsWith("jar:")
+                        ? text.substring(
+                                "jar:".length(),
+                                text.contains("!/") ? text.indexOf("!/") : text.length())
+                        : text;
+        if (!file.startsWith("file:")) {
+            return false;
+        }
+        return Path.of(URI.create(file))
+                .normalize()
+                .startsWith(
+                        RepositoryFiles.root()
+                                .resolve(module.path())
+                                .resolve("target")
+                                .normalize());
+    }
+
     private static ArchRule dependencies(
             final String key, final Module module, final DescribedPredicate<JavaClass> origins) {
         final Set<String> allowed = new HashSet<>();
@@ -1293,16 +1512,45 @@ class ModuleRelationsTest {
         return classes()
                 .that(origins)
                 .should()
-                .onlyDependOnClassesThat(
-                        resideOutsideOfPackage(PREFIX + "..")
-                                .or(resideInAnyPackage(allowed.toArray(String[]::new))))
+                .onlyDependOnClassesThat(allowedTargets(allowed))
                 .because(module.path() + " declares every Porelo module its main code uses");
     }
 
     private static DescribedPredicate<JavaClass> ownedBy(final String key) {
         return DescribedPredicate.describe(
-                "belong to " + key,
-                type -> owner(type.getPackageName()).filter(key::equals).isPresent());
+                "belong to " + key, type -> owner(type).filter(key::equals).isPresent());
+    }
+
+    /** The key of the module that holds a class: a shared package's listed class by its own key. */
+    private static Optional<String> owner(final JavaClass type) {
+        final JavaClass base = type.getBaseComponentType();
+        final String topLevel = base.getName().split("\\$", 2)[0];
+        for (final Map.Entry<String, Set<String>> split : SPLIT.entrySet()) {
+            final String shared = splitPackage(split.getKey());
+            if (base.getPackageName().equals(shared)
+                    && split.getValue().contains(topLevel.substring(shared.length() + 1))) {
+                return Optional.of(split.getKey());
+            }
+        }
+        return owner(base.getPackageName());
+    }
+
+    private static String splitPackage(final String key) {
+        return key.substring(0, key.indexOf('#'));
+    }
+
+    private static DescribedPredicate<JavaClass> allowedTargets(final Set<String> allowed) {
+        return DescribedPredicate.describe(
+                "reside outside " + PREFIX + " or belong to " + new TreeSet<>(allowed),
+                type -> {
+                    final String pkg = type.getBaseComponentType().getPackageName();
+                    if (!matches(PREFIX + "..", pkg)) {
+                        return true;
+                    }
+                    return owner(type)
+                            .map(allowed::contains)
+                            .orElseGet(() -> allowed.stream().anyMatch(p -> matches(p, pkg)));
+                });
     }
 
     private static Optional<String> owner(final String packageName) {
@@ -1326,7 +1574,7 @@ class ModuleRelationsTest {
                 .as("every imported main class belongs to a mapped module")
                 .allSatisfy(
                         type ->
-                                assertThat(owner(type.getPackageName()))
+                                assertThat(owner(type))
                                         .as("module owning %s", type.getName())
                                         .isPresent());
     }

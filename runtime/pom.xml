@@ -41,6 +41,12 @@
             <scope>test</scope>
         </dependency>
 
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-host-files</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <build>

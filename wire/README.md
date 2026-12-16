@@ -1,7 +1,8 @@
 # wire
 
 The records that cross a boundary - between processes, the host and a task - and the varlink and socket labelling
-they travel with.
+they travel with. A task's records and the host files read under root's control keep this package, but live in
+[task-records](../task-records/README.md) and [host-files](../host-files/README.md), which are not published.
 
 It also carries the daemon's contract, `org.fuin.porelo.Tasks1`, as resources under
 `src/main/resources/varlink/org.fuin.porelo.Tasks1/`: one `.varlink` file per area, and `parts`, the order in which

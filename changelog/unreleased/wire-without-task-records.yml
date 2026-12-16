@@ -1,0 +1,2 @@
+title: porelo-wire no longer carries a task's records (`TaskProfile`, `TaskMode`, `GrantedAddresses`, `GrantedNames`, `CredentialShapes`, `Waiting`) or the host files (`AppArmorProfile`, `RootOwnedFile`, `RootOwnedAuthority`); they keep their package in two modules Porelo does not publish
+type: removed

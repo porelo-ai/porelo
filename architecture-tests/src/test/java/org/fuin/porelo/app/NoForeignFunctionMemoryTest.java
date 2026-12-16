@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Verifies that {@code porelo-wire} and {@code porelo-hooks} make no use of the Foreign Function
- * &amp; Memory API.
+ * &amp; Memory API; the import of wire's package also covers {@code porelo-task-records} and {@code
+ * porelo-host-files}, which share it.
  *
  * <p>The three OCI hooks are built {@code --static --libc=musl}. Spike S5 showed that any FFM use
  * fails in a static image, because {@code Linker.defaultLookup()} dlopens {@code libc.so.6} on its

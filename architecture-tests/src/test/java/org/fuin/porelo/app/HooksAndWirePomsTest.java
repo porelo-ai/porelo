@@ -1,0 +1,176 @@
+package org.fuin.porelo.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.StringReader;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.junit.jupiter.api.Test;
+import org.w3c.dom.Element;
+import org.xml.sax.InputSource;
+
+/**
+ * Keeps the statically linked hooks on porelo-wire alone of Porelo's artifacts, and porelo-wire on
+ * no dependency outside tests, profiles included; a group named through a property counts as
+ * Porelo's, since the project's own group is the usual one. Harm: the hooks take a module that may
+ * use the Foreign Function API, or porelo-wire takes a dependency every agent then resolves.
+ */
+class HooksAndWirePomsTest {
+
+    @Test
+    void theHooksNamePoreloWireAloneOfPorelosArtifacts() throws Exception {
+        assertHooks(project("hooks/pom.xml"));
+    }
+
+    @Test
+    void wireNamesNoDependencyOutsideTests() throws Exception {
+        assertWire(project("wire/pom.xml"));
+    }
+
+    @Test
+    void aSecondPoreloArtifactInAProfileOfTheHooksFails() throws Exception {
+        final Element planted =
+                parse(
+                        "<project><dependencies>"
+                                + dependency("org.fuin.porelo", "porelo-wire", "")
+                                + "</dependencies><profiles><profile><dependencies>"
+                                + dependency("org.fuin.porelo", "porelo-core-process", "")
+                                + "</dependencies></profile></profiles></project>");
+        assertThatThrownBy(() -> assertHooks(planted))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("porelo-core-process");
+    }
+
+    @Test
+    void aThirdPartyCompileDependencyOfWireFails() throws Exception {
+        final Element planted =
+                parse(
+                        "<project><dependencies>"
+                                + dependency("org.yaml", "snakeyaml", "")
+                                + dependency(
+                                        "com.networknt",
+                                        "json-schema-validator",
+                                        "<scope>test</scope>")
+                                + "</dependencies></project>");
+        assertThatThrownBy(() -> assertWire(planted))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("org.yaml:snakeyaml")
+                .hasMessageNotContaining("json-schema-validator");
+    }
+
+    @Test
+    void aPoreloArtifactNamedThroughTheProjectsGroupInAProfileOfTheHooksFails() throws Exception {
+        final Element planted =
+                parse(
+                        "<project><dependencies>"
+                                + dependency("org.fuin.porelo", "porelo-wire", "")
+                                + "</dependencies><profiles><profile><dependencies>"
+                                + dependency("${project.groupId}", "porelo-core-process", "")
+                                + "</dependencies></profile></profiles></project>");
+        assertThatThrownBy(() -> assertHooks(planted))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("porelo-core-process");
+    }
+
+    @Test
+    void aDependencyOfWireInAProfileFails() throws Exception {
+        final Element planted =
+                parse(
+                        "<project><profiles><profile><dependencies>"
+                                + dependency("org.yaml", "snakeyaml", "")
+                                + "</dependencies></profile></profiles></project>");
+        assertThatThrownBy(() -> assertWire(planted))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("org.yaml:snakeyaml");
+    }
+
+    private static void assertHooks(final Element project) {
+        assertThat(
+                        outsideTests(project).stream()
+                                .filter(
+                                        id ->
+                                                id.startsWith("org.fuin.porelo:")
+                                                        || id.startsWith("${"))
+                                .toList())
+                .as("Porelo artifacts the hooks name outside tests")
+                .containsExactly("org.fuin.porelo:porelo-wire");
+    }
+
+    private static void assertWire(final Element project) {
+        assertThat(outsideTests(project)).as("dependencies wire names outside tests").isEmpty();
+    }
+
+    /**
+     * groupId:artifactId of every dependency outside test scope, of the project and each profile.
+     */
+    private static List<String> outsideTests(final Element project) {
+        final List<Element> holders = new ArrayList<>(List.of(project));
+        for (final Element profiles : children(project, "profiles")) {
+            holders.addAll(children(profiles, "profile"));
+        }
+        final List<String> result = new ArrayList<>();
+        for (final Element holder : holders) {
+            for (final Element dependencies : children(holder, "dependencies")) {
+                for (final Element dependency : children(dependencies, "dependency")) {
+                    if (!text(dependency, "scope", "compile").equals("test")) {
+                        result.add(
+                                text(dependency, "groupId", "")
+                                        + ":"
+                                        + text(dependency, "artifactId", ""));
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static Element project(final String path) throws Exception {
+        return parse(Files.readString(RepositoryFiles.root().resolve(path)));
+    }
+
+    private static Element parse(final String xml) throws Exception {
+        final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        factory.setXIncludeAware(false);
+        factory.setExpandEntityReferences(false);
+        return factory.newDocumentBuilder()
+                .parse(new InputSource(new StringReader(xml)))
+                .getDocumentElement();
+    }
+
+    private static String dependency(
+            final String group, final String artifact, final String attributes) {
+        return "<dependency><groupId>"
+                + group
+                + "</groupId><artifactId>"
+                + artifact
+                + "</artifactId>"
+                + attributes
+                + "</dependency>";
+    }
+
+    private static List<Element> children(final Element parent, final String name) {
+        final List<Element> result = new ArrayList<>();
+        final var nodes = parent.getChildNodes();
+        for (int i = 0; i < nodes.getLength(); i++) {
+            if (nodes.item(i) instanceof Element element && element.getTagName().equals(name)) {
+                result.add(element);
+            }
+        }
+        return result;
+    }
+
+    private static String text(final Element parent, final String name, final String fallback) {
+        return children(parent, name).stream()
+                .findFirst()
+                .map(Element::getTextContent)
+                .map(String::trim)
+                .orElse(fallback);
+    }
+}

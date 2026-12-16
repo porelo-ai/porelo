@@ -134,6 +134,8 @@
     <modules>
         <module>bom</module>
         <module>wire</module>
+        <module>task-records</module>
+        <module>host-files</module>
         <module>core</module>
         <module>core-file</module>
         <module>core-process</module>
@@ -279,6 +281,18 @@
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-wire</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-task-records</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-host-files</artifactId>
                 <version>${porelo.version}</version>
             </dependency>
 

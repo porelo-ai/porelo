@@ -33,6 +33,11 @@
             <artifactId>porelo-wire</artifactId>
         </dependency>
 
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-task-records</artifactId>
+        </dependency>
+
         <!-- The review profiles' schemas, shared with the forge adapters and the reviewer task. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>

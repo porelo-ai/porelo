@@ -13,7 +13,12 @@ acceptance kit; the `tools` profile adds the acceptance legs and package checks.
 
 - **`ModuleRelationsTest`** - every module's main bytecode uses only its own packages and those of its direct Porelo
   pom dependencies; the explicit map matches those poms and covers every reactor module, with named exclusions and
-  nonempty imports. Planted classes prove undeclared library edges and unmapped packages fail by name.
+  nonempty imports; a class of a package several modules share is owned by the module whose jar holds it. Planted
+  classes prove undeclared library edges and unmapped packages fail by name.
+- **`SharedPackageInfoTest`** - every `package-info` of a package several modules share declares the same
+  annotations, since the class path serves whichever copy comes first
+- **`HooksAndWirePomsTest`** - the hooks name porelo-wire alone of Porelo's artifacts and porelo-wire no dependency
+  outside tests, profiles included.
 - **`AgentIsolationTest`** - no module outside `agents/` depends on or names an agent, a provider or the stub
   ecosystem.
 - **`ForgeLayeringTest`** - no class depends on a forge client or calls over `java.net.http` but the named non-forge
@@ -33,6 +38,6 @@ acceptance kit; the `tools` profile adds the acceptance legs and package checks.
   **`BackgroundPassesTest`**, **`RealAccountTest`**, **`OrganizationBoundaryTest`** - each keeps one kind of call in
   the one place that may make it.
 - **`ContainerNameShapeTest`**, **`ExecNamesItsUserTest`**, **`NullMarkedPackagesTest`** - scans of the sources.
-- **`NoForeignFunctionMemoryTest`** - `wire` and the hooks use no Foreign Function & Memory API, since the hooks link
-  statically against musl.
+- **`NoForeignFunctionMemoryTest`** - `wire`, the modules that share its package, and the hooks use no Foreign
+  Function & Memory API, since the hooks link statically against musl.
 - **`PublishedBomTest`** - the flattened `porelo-bom` carries no publishing flag an importer would inherit.

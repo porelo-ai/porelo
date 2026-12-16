@@ -10,8 +10,9 @@ import java.util.Locale;
  * on its own. An interface deciding what to offer - attach, watch, or nothing - is deciding between
  * these, and guessing from whether a prompt was given would be the same rule in a second place.
  *
- * <p>In {@code porelo-wire} because the launcher writes it, the daemon serves it and the interface
- * reads it, and none of those may own the vocabulary alone.
+ * <p>In {@code porelo-task-records}, in wire's package, because the launcher writes it and the
+ * daemon serves it, and neither may own the vocabulary alone; an interface reads it from the
+ * daemon's contract.
  */
 public enum TaskMode {
 

@@ -353,7 +353,7 @@ final class KeywordExceptions {
                             "a test that mirrors the forge literal of main code, which still names that forge",
                             "github"),
                     outside(
-                            "wire/src/main/java/org/fuin/porelo/wire/CredentialShapes.java",
+                            "task-records/src/main/java/org/fuin/porelo/wire/CredentialShapes.java",
                             "main code's own literal that names a forge host, adapter or data it works with",
                             "github"));
 
@@ -554,6 +554,14 @@ final class KeywordExceptions {
                             "issues"),
                     sense(
                             "wire/LICENSE",
+                            "the licence's own text: 'issue' in its legal sense",
+                            "issue"),
+                    sense(
+                            "task-records/LICENSE",
+                            "the licence's own text: 'issue' in its legal sense",
+                            "issue"),
+                    sense(
+                            "host-files/LICENSE",
                             "the licence's own text: 'issue' in its legal sense",
                             "issue"),
                     sense(

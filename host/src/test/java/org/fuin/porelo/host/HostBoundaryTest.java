@@ -15,10 +15,12 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Guards what the host's own program names of Porelo: the wire, the process identities of {@code
- * core-process}, and the installed forge adapter client. Harm: root's program reaching into the
- * applications or their environment-derived paths, or into the organization's adapter beyond the
- * forge's administration, so that what runs as root grows with every area.
+ * Guards what the host's own program names of Porelo: the wire's package, which host-files shares,
+ * the process identities of {@code core-process}, and the installed forge adapter client. Which jar
+ * of the shared package it may use, porelo-wire and porelo-host-files but not porelo-task-records,
+ * ModuleRelationsTest holds. Harm: root's program reaching into the applications or their
+ * environment-derived paths, or into the organization's adapter beyond the forge's administration,
+ * so that what runs as root grows with every area.
  */
 class HostBoundaryTest {
 
