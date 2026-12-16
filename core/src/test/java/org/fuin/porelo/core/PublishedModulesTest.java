@@ -6,12 +6,17 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.w3c.dom.NodeList;
 
 /**
  * A snapshot publishes only the modules other repositories resolve, a release every published
@@ -29,6 +34,7 @@ class PublishedModulesTest {
                 .as("a snapshot: what the agent, adapter and ecosystem repositories resolve")
                 .containsExactlyInAnyOrder(
                         "porelo-wire",
+                        "porelo-tasks-contract",
                         "porelo-agent-api",
                         "porelo-agent-support",
                         "porelo-build-api",
@@ -39,6 +45,7 @@ class PublishedModulesTest {
                 .as("a release: those and the native-image checks")
                 .containsExactlyInAnyOrder(
                         "porelo-wire",
+                        "porelo-tasks-contract",
                         "porelo-agent-api",
                         "porelo-agent-support",
                         "porelo-build-api",
@@ -121,5 +128,63 @@ class PublishedModulesTest {
             }
         }
         return published;
+    }
+
+    @Test
+    void everyArtifactASnapshotPublishesIsInTheBom() throws Exception {
+        // A published artifact another repository cannot get a version for through the BOM.
+        assertThat(notInBom(published(true), ROOT.resolve("bom/pom.xml")))
+                .as("published by a snapshot, missing from bom/pom.xml's dependencyManagement")
+                .isEmpty();
+    }
+
+    @Test
+    void anArtifactTheBomLacksIsNamed() throws Exception {
+        assertThat(
+                        notInBom(
+                                List.of("porelo-wire", "porelo-bom", "porelo-planted"),
+                                ROOT.resolve("bom/pom.xml")))
+                .as("a planted name is reported; a managed one and the BOM itself are not")
+                .containsExactly("porelo-planted");
+    }
+
+    @Test
+    void aTestJarAloneDoesNotManageTheMainJar(@TempDir final Path dir) throws Exception {
+        final Path bom = dir.resolve("pom.xml");
+        Files.writeString(
+                bom,
+                "<project><dependencyManagement><dependencies><dependency>"
+                        + "<groupId>org.fuin.porelo</groupId><artifactId>porelo-planted</artifactId>"
+                        + "<version>1</version><type>test-jar</type>"
+                        + "</dependency></dependencies></dependencyManagement></project>");
+        assertThat(notInBom(List.of("porelo-planted"), bom))
+                .as("a BOM that manages only the test jar gives the main jar no version")
+                .containsExactly("porelo-planted");
+    }
+
+    /** The artifacts, porelo-bom aside, that the BOM's dependencyManagement does not name. */
+    private static List<String> notInBom(final List<String> published, final Path bom)
+            throws Exception {
+        final var document =
+                DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(bom.toFile());
+        final var ids =
+                (NodeList)
+                        XPathFactory.newInstance()
+                                .newXPath()
+                                .evaluate(
+                                        "/project/dependencyManagement/dependencies/dependency"
+                                                + "[groupId='org.fuin.porelo' and (not(type) or"
+                                                + " type='jar') and not(classifier) and"
+                                                + " normalize-space(version)!='']/artifactId",
+                                        document,
+                                        XPathConstants.NODESET);
+        final Set<String> managed = new HashSet<>();
+        for (int i = 0; i < ids.getLength(); i++) {
+            managed.add(ids.item(i).getTextContent().trim());
+        }
+        return published.stream()
+                .filter(id -> !id.equals("porelo-bom"))
+                .filter(id -> !managed.contains(id))
+                .toList();
     }
 }

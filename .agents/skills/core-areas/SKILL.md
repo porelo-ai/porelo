@@ -67,7 +67,7 @@ tasks, projects and their records are).
   without `architecture-tests/pom.xml` below it, since a scan of the wrong folder finds nothing and passes. `porelo-release check-readmes` holds every
   module's `README.md`; the documentation site shows `doc/` only, so a README is read in the repository.
 - **Each area registers its daemon methods in its `<Area>Methods` and describes them in its own contract file** under
-  `wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/`; `InterfaceDescriptionTest` holds each to its part.
+  `tasks-contract/src/main/resources/varlink/org.fuin.porelo.Tasks1/`; `InterfaceDescriptionTest` holds each to its part.
 - **File locations are per area** (`context.paths().messaging().mailbox(...)`); `PoreloPaths` keeps the roots.
 - **The tests stay in `app`, each in the package of the area whose code it reaches most**; a test that sets a seam takes
   its class's package, and what a test reaches in another package becomes public with a Javadoc saying so.

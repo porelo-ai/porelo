@@ -411,7 +411,7 @@ final class KeywordExceptions {
                             "removed and outside keys of the project file, refused by name",
                             "issues"),
                     sense(
-                            "wire/src/test/java/org/fuin/porelo/wire/varlink/TasksContractTest.java",
+                            "tasks-contract/src/test/java/org/fuin/porelo/wire/varlink/TasksContractTest.java",
                             "guards that the contract no longer holds the removed field names",
                             "issue"),
                     sense(
@@ -557,6 +557,10 @@ final class KeywordExceptions {
                             "the licence's own text: 'issue' in its legal sense",
                             "issue"),
                     sense(
+                            "tasks-contract/LICENSE",
+                            "the licence's own text: 'issue' in its legal sense",
+                            "issue"),
+                    sense(
                             "task-records/LICENSE",
                             "the licence's own text: 'issue' in its legal sense",
                             "issue"),
@@ -629,7 +633,7 @@ final class KeywordExceptions {
                             "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
                             "matrix"),
                     sense(
-                            "wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/50-machine.varlink",
+                            "tasks-contract/src/main/resources/varlink/org.fuin.porelo.Tasks1/50-machine.varlink",
                             "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
                             "matrix"),
                     sense(

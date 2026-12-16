@@ -58,13 +58,13 @@ description: porelo (core) build and publishing rules. Use when building, packag
 - **porelo's Build ignores a push that changes only `**/*.md`, `mkdocs.yml`, `doc/**`, `.github/**` or
   `porelo.yml`** (`paths-ignore` in `build.yml`), even without `[skip ci]`. A change there that needs a Build is
   dispatched, or rides on the next code push.
-- **Nine artifacts reach Central: `porelo-agent-api`, `porelo-agent-support`, `porelo-wire`, `porelo-acceptance-kit`, `porelo-bom`, `porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check`**, the `wire` and `ecosystems/api` ones under Apache-2.0 and the others under GPL-3.0-or-later; the
+- **Ten artifacts reach Central: `porelo-agent-api`, `porelo-agent-support`, `porelo-wire`, `porelo-tasks-contract`, `porelo-acceptance-kit`, `porelo-bom`, `porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check`**, the `wire`, `tasks-contract` and `ecosystems/api` ones under Apache-2.0 and the others under GPL-3.0-or-later; the
   packages and the agents' go to Artifactory, `porelo-dist-deb` and `porelo-dist-rpm`.
-- **Under `-Pcentral-sonatype-release` only `skipPublishing` counts**, default-deny in the root and off in those nine.
-- **A snapshot publishes seven of them, unsigned and without sources or javadoc jars**: on the `snapshots` channel
+- **Under `-Pcentral-sonatype-release` only `skipPublishing` counts**, default-deny in the root and off in those ten.
+- **A snapshot publishes eight of them, unsigned and without sources or javadoc jars**: on the `snapshots` channel
   Publish adds `-Dgpg.skip=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -DskipInternalPublishing=true`,
   which `porelo-ffm-check` and `porelo-cpu-check` read as `skipPublishing`, since no repository resolves their snapshot
-  and Central validates no snapshot. A release on a `v*` tag publishes all nine, signed, with both jars.
+  and Central validates no snapshot. A release on a `v*` tag publishes all ten, signed, with both jars.
 - **Artifactory is spoken to with curl, through `.github/scripts/artifactory.sh`**: no client is downloaded into a job
   holding the token. A Debian upload needs `deb.distribution`, `deb.component` and `deb.architecture` (Annotate
   permission), or it is stored and never indexed; build-info is not published.

@@ -4,9 +4,8 @@ The records that cross a boundary - between processes, the host and a task - and
 they travel with. A task's records and the host files read under root's control keep this package, but live in
 [task-records](../task-records/README.md) and [host-files](../host-files/README.md), which are not published.
 
-It also carries the daemon's contract, `org.fuin.porelo.Tasks1`, as resources under
-`src/main/resources/varlink/org.fuin.porelo.Tasks1/`: one `.varlink` file per area, and `parts`, the order in which
-the daemon serves them as one interface description. A client outside porelo reads the contract from this jar.
+The daemon's contract, `org.fuin.porelo.Tasks1`, is in [tasks-contract](../tasks-contract/README.md), which keeps this
+module's package `org.fuin.porelo.wire.varlink`.
 
 A call through `VarlinkClient` that is answered once waits for its reply at most `VarlinkClient.DEFAULT_DEADLINE`, 30
 seconds, or the deadline its caller passes, and then throws `VarlinkTimeoutException`, naming the method, and closes

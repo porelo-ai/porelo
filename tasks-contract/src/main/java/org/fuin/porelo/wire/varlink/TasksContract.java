@@ -9,9 +9,9 @@ import java.util.Enumeration;
 import java.util.List;
 
 /**
- * The daemon's contract, {@code org.fuin.porelo.Tasks1}, as porelo-wire carries it: the parts in
- * the order the list beside them names, put together into the one interface description the daemon
- * serves. A client outside porelo reads it here and gets the daemon's own text.
+ * The daemon's contract, {@code org.fuin.porelo.Tasks1}, as porelo-tasks-contract carries it: the
+ * parts in the order the list beside them names, put together into the one interface description
+ * the daemon serves. A client outside porelo reads it here and gets the daemon's own text.
  */
 public final class TasksContract {
 
@@ -23,7 +23,7 @@ public final class TasksContract {
     private TasksContract() {}
 
     /**
-     * The interface description, put together from porelo-wire's parts.
+     * The interface description, put together from its parts.
      *
      * @return The IDL.
      * @throws IllegalStateException When a part or the list is not on the class path.
@@ -74,8 +74,8 @@ public final class TasksContract {
 
     private static String read(final ClassLoader loader, final String name) {
         // The first copy on the class path is the one a reader gets; a second, from an older
-        // porelo-wire or a module's classes from before the contract moved here, would be served
-        // without anybody seeing which.
+        // porelo-wire that still carries the parts or a stale copy in a module's classes, would be
+        // served without anybody seeing which.
         try {
             final Enumeration<URL> copies = loader.getResources(name);
             if (copies.hasMoreElements()) {

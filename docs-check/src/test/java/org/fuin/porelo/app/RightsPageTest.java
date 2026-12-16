@@ -53,7 +53,7 @@ class RightsPageTest {
     private static String contract() throws IOException {
         return Files.readString(
                 Path.of(
-                        "../wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/"
+                        "../tasks-contract/src/main/resources/varlink/org.fuin.porelo.Tasks1/"
                                 + "15-task.varlink"),
                 StandardCharsets.UTF_8);
     }

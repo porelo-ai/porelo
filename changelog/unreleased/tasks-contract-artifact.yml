@@ -1,0 +1,2 @@
+title: "The daemon's contract `org.fuin.porelo.Tasks1` and `TasksContract` are published as `porelo-tasks-contract`, which `porelo-bom` lists, and no longer in `porelo-wire`; the package `org.fuin.porelo.wire.varlink` is unchanged, so a client names the new artifact and changes no import"
+type: changed

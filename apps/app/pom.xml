@@ -126,6 +126,15 @@
 
         <!-- test -->
 
+        <!-- The CLI's main code uses only TasksContract.INTERFACE, which javac inlines; named in test scope, the
+             contract stays out of the porelo binary and only porelod carries it. -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-tasks-contract</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-testing</artifactId>

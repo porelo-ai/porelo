@@ -18,7 +18,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The daemon's contract, carried by porelo-wire for a client outside porelo to read. */
+/** The daemon's contract, carried by porelo-tasks-contract for a client outside porelo to read. */
 class TasksContractTest {
 
     private static final String FOLDER = "varlink/org.fuin.porelo.Tasks1/";
@@ -27,7 +27,7 @@ class TasksContractTest {
 
     private static String read(final String name) throws IOException {
         try (InputStream in = TasksContractTest.class.getResourceAsStream("/" + FOLDER + name)) {
-            assertThat(in).as("%s on porelo-wire's class path", name).isNotNull();
+            assertThat(in).as("%s on porelo-tasks-contract's class path", name).isNotNull();
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
@@ -134,8 +134,9 @@ class TasksContractTest {
 
     @Test
     void aContractCarriedTwiceOnTheClassPathIsRefused() throws IOException {
-        // An old porelo-wire, or parts left in a module's classes from before they moved, would
-        // otherwise be served in place of the current contract without anybody seeing it.
+        // An old porelo-wire that still carries them, or parts left in a module's classes from
+        // before they moved, would otherwise be served in place of the current contract without
+        // anybody seeing it.
         final Map<String, String> contract =
                 Map.of(
                         "parts", "00-header\n",

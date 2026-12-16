@@ -1,0 +1,10 @@
+{
+  "resources": [
+    {
+      "glob": "varlink/org.fuin.porelo.Tasks1/*.varlink"
+    },
+    {
+      "glob": "varlink/org.fuin.porelo.Tasks1/parts"
+    }
+  ]
+}

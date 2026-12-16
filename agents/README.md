@@ -63,8 +63,8 @@ code the agents share, as may `porelo-agent-wire` from
 [porelo-adapters](https://github.com/porelo-ai/porelo-adapters) for the wire protocol.
 These are the agent's allowed production dependencies. This repository also publishes
 `porelo-acceptance-kit`, `porelo-bom`,
-`porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check`,
-making nine published artifacts; the acceptance kit is test-only for an agent. **Do not add a dependency on
+`porelo-build-api`, `porelo-ecosystem-api`, `porelo-tasks-contract`, `porelo-ffm-check` and `porelo-cpu-check`,
+making ten published artifacts; the acceptance kit is test-only for an agent. **Do not add a dependency on
 another agent** — the build will reject it.
 
 Declare **two** things:

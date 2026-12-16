@@ -118,6 +118,9 @@ class ModuleRelationsTest {
 
     private static final String HOST_FILES = WIRE + "#host-files";
 
+    /** The daemon's contract, in wire.varlink's package but its own jar. */
+    private static final String TASKS_CONTRACT = WIRE + ".varlink#tasks-contract";
+
     /**
      * The top-level classes of a shared package, by the key of the module that holds them; nested
      * classes follow.
@@ -133,7 +136,9 @@ class ModuleRelationsTest {
                             "CredentialShapes",
                             "Waiting"),
                     HOST_FILES,
-                    Set.of("AppArmorProfile", "RootOwnedFile", "RootOwnedAuthority"));
+                    Set.of("AppArmorProfile", "RootOwnedFile", "RootOwnedAuthority"),
+                    TASKS_CONTRACT,
+                    Set.of("TasksContract"));
 
     private static final Map<String, Module> MODULES =
             Map.ofEntries(
@@ -281,6 +286,7 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-tasks-contract",
                                     "porelo-task-records",
                                     "porelo-host-files",
                                     "porelo-runtime",
@@ -383,7 +389,8 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-vault",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-tasks-contract")),
                     Map.entry(
                             "org.fuin.porelo.app.project..",
                             module(
@@ -442,6 +449,7 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-tasks-contract",
                                     "porelo-task-records",
                                     "porelo-host-files",
                                     "porelo-runtime",
@@ -561,6 +569,7 @@ class ModuleRelationsTest {
                                     "porelo-supervisor",
                                     "porelo-vault",
                                     "porelo-wire",
+                                    "porelo-tasks-contract",
                                     "porelo-task-records")),
                     Map.entry(
                             "org.fuin.porelo.packagecheck..",
@@ -682,8 +691,8 @@ class ModuleRelationsTest {
                     Map.entry(
                             TASK_RECORDS,
                             module("task-records", "porelo-task-records", "porelo-wire")),
-                    Map.entry(
-                            HOST_FILES, module("host-files", "porelo-host-files", "porelo-wire")));
+                    Map.entry(HOST_FILES, module("host-files", "porelo-host-files", "porelo-wire")),
+                    Map.entry(TASKS_CONTRACT, module("tasks-contract", "porelo-tasks-contract")));
 
     @Test
     void everyModuleUsesOnlyItsOwnAndItsDirectDependenciesPackages() {
@@ -793,7 +802,12 @@ class ModuleRelationsTest {
     void noRecursivePackagePatternContainsAnotherModulesPackage() {
         for (final String key : MODULES.keySet()) {
             if (key.endsWith("..")) {
-                assertThat(MODULES.keySet().stream().filter(other -> !other.equals(key)))
+                // A class set lies in another module's package by design; owner(JavaClass) judges
+                // it.
+                assertThat(
+                                MODULES.keySet().stream()
+                                        .filter(other -> !other.equals(key))
+                                        .filter(other -> !SPLIT.containsKey(other)))
                         .as("%s must not admit another module's packages", key)
                         .noneMatch(other -> matches(key, basePackage(other)));
             }
@@ -1369,6 +1383,44 @@ class ModuleRelationsTest {
         assertThat(liesIn(imported.get(WIRE + ".TaskProfile"), MODULES.get(TASK_RECORDS)))
                 .as("TaskProfile in task-records")
                 .isTrue();
+        final JavaClass contract = imported.get(WIRE + ".varlink.TasksContract");
+        assertThat(liesIn(contract, MODULES.get(TASKS_CONTRACT)))
+                .as("TasksContract in tasks-contract")
+                .isTrue();
+        assertThat(liesIn(contract, MODULES.get(WIRE + "..")))
+                .as("TasksContract in wire")
+                .isFalse();
+    }
+
+    @Test
+    void theDaemonNeedsTheContractsModuleNotWiresForTheContract() {
+        final String key = PREFIX + ".daemon..";
+        final Module module = MODULES.get(key);
+        final Set<Artifact> reduced = new HashSet<>(module.dependencies());
+        assertThat(reduced.remove(jar("porelo-tasks-contract"))).isTrue();
+        assertThat(reduced).contains(jar("porelo-wire"));
+        assertThatThrownBy(
+                        () ->
+                                dependencies(
+                                                key,
+                                                new Module(
+                                                        module.path(),
+                                                        module.artifact(),
+                                                        Set.copyOf(reduced)),
+                                                ownedBy(key))
+                                        .check(mainClasses()))
+                .as(
+                        "PoreloDaemon.description() calls TasksContract, which porelo-wire no longer holds")
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(WIRE + ".varlink.TasksContract");
+    }
+
+    @Test
+    void theTasksContractDependsOnNothingOfPorelos() {
+        // With the pom comparison this pins the pom; the rule above pins the classes.
+        assertThat(MODULES.get(TASKS_CONTRACT).dependencies())
+                .as("a client reads the contract without any other Porelo artifact")
+                .isEmpty();
     }
 
     @Test

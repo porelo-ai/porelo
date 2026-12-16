@@ -589,7 +589,8 @@ public final class PoreloDaemon {
     }
 
     /**
-     * Returns the interface description, read from porelo-wire, which carries it for clients too.
+     * Returns the interface description, read from porelo-tasks-contract, which carries it for
+     * clients too.
      *
      * <p>A resource rather than a string in this file, so that the contract is a document an
      * interface author can read, diff and be handed - and so that {@link PoreloDaemonTest} can hold
@@ -601,7 +602,7 @@ public final class PoreloDaemon {
     public static String description() {
         // One interface on the wire, written in parts: each area's methods, types and errors in a
         // file of its own, so a change to one area's contract is a change to its own file. The
-        // order is the list's porelo-wire carries beside them.
+        // order is the list porelo-tasks-contract carries beside them.
         return TasksContract.description();
     }
 
