@@ -37,11 +37,12 @@
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])"
     },
-    "httpsUrl": {
+    "forgeUrl": {
+      "$comment": "https, or plain http only on the machine's own forge: the literal 127.0.0.1 with a port from 1 to 65535 and no leading zero.",
       "type": "string",
       "minLength": 1,
       "maxLength": 16384,
-      "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*)?(?![\\s\\S])"
+      "pattern": "^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?|http://127\\.0\\.0\\.1:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))(/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*)?(?![\\s\\S])"
     },
     "poreloRepository": {
       "type": "string",
@@ -111,7 +112,7 @@
             "porelo/project": { "type": "string", "minLength": 1, "maxLength": 256 },
             "porelo/repository": { "type": "string", "minLength": 1, "maxLength": 256 },
             "porelo/push": { "type": "string", "minLength": 1, "maxLength": 256 },
-            "porelo/pullRequest": { "$ref": "#/$defs/httpsUrl" },
+            "porelo/pullRequest": { "$ref": "#/$defs/forgeUrl" },
             "porelo/baseRevisionId": { "$ref": "#/$defs/commit" },
             "porelo/completeness": { "enum": ["complete", "partial", "failed", "unknown"] },
             "porelo/resolveThreads": {
@@ -140,7 +141,7 @@
                 }
               },
               "versionControlProvenance": {
-                "items": { "properties": { "repositoryUri": { "$ref": "#/$defs/httpsUrl" } } }
+                "items": { "properties": { "repositoryUri": { "$ref": "#/$defs/forgeUrl" } } }
               },
               "results": {
                 "items": {

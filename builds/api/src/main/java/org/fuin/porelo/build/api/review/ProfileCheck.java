@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.build.api.review.SarifRefused.Rule;
 import org.jspecify.annotations.Nullable;
 
@@ -97,15 +98,18 @@ public final class ProfileCheck {
 
     private static final String SEGMENT = "[A-Za-z0-9._~-]{1," + MAX_URL_SEGMENT + "}";
 
-    private static final Pattern REPOSITORY =
+    // The authority of an origin ReviewAddress took: its host and its port.
+    private static final Pattern AUTHORITY = Pattern.compile("([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?");
+
+    private static final Pattern REPOSITORY_PATH =
             Pattern.compile(
-                    "https://([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?((?:/"
+                    "(?:/"
                             + SEGMENT
                             + "){"
                             + MIN_REPOSITORY_SEGMENTS
                             + ","
                             + MAX_REPOSITORY_SEGMENTS
-                            + "})");
+                            + "}");
 
     private static final Pattern PULL_REQUEST =
             Pattern.compile(
@@ -324,11 +328,17 @@ public final class ProfileCheck {
                         .map(VersionControlDetails::getRepositoryUri)
                         .map(Object::toString)
                         .orElse("");
-        final Matcher matcher = REPOSITORY.matcher(repository);
+        // Its scheme and origin by the one rule of the review path, then its host, port and path.
+        final @Nullable String origin = ReviewAddress.origin(repository);
+        final Matcher matcher =
+                AUTHORITY.matcher(
+                        origin == null ? "" : origin.substring(origin.indexOf("://") + 3));
+        final String path = origin == null ? "" : repository.substring(origin.length());
         if (!matcher.matches()
                 || !dnsName(matcher.group(1))
                 || !port(matcher.group(2))
-                || dotSegment(matcher.group(3))) {
+                || !REPOSITORY_PATH.matcher(path).matches()
+                || dotSegment(path)) {
             refuse(Rule.URL_SHAPE, at + "/versionControlProvenance/0/repositoryUri");
             return;
         }

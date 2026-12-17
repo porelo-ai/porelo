@@ -10,7 +10,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * A pull request as its forge answered it at one moment.
  *
- * @param repository The https address of the repository its head is read from.
+ * @param repository The address of the repository its head is read from: https, or plain http on
+ *     this machine's forge as {@link ReviewAddress} takes it.
  * @param head The commit reviewed: the pull request's head, for a merged one the head that merged.
  * @param base The base branch's commit.
  * @param mergeBase The merge base of head and base.
@@ -117,7 +118,7 @@ public record ReviewFacts(
     }
 
     /**
-     * Refuses a repository that is no https address of profile 2's shape, a commit not written in
+     * Refuses a repository that is no review address of profile 2's shape, a commit not written in
      * full, a merged branch git would not accept, and a merge commit or branch on a pull request
      * that is not merged, or missing on one that is, and a decision time on a pull request that is
      * open, or missing on one merged or closed.
@@ -129,7 +130,7 @@ public record ReviewFacts(
         Objects.requireNonNull(mergeBase, "mergeBase");
         Objects.requireNonNull(state, "state");
         Objects.requireNonNull(opening, "opening");
-        if (!AdapterText.isRepository(repository)) {
+        if (!ReviewAddress.isRepository(repository)) {
             throw new IllegalArgumentException(
                     "the repository's address is https://<host>[:<port>] and 2 to 8 segments");
         }

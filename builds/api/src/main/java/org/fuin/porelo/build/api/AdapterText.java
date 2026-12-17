@@ -25,7 +25,8 @@ public final class AdapterText {
 
     private static final String HOST = "https://[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?";
 
-    private static final String SEGMENT = "/(?!\\.{1,2}(?:/|$))[A-Za-z0-9._~-]{1,100}";
+    /** One path segment of profile 2's shape, with its leading slash. */
+    static final String SEGMENT = "/(?!\\.{1,2}(?:/|$))[A-Za-z0-9._~-]{1,100}";
 
     private static final Pattern REPOSITORY = Pattern.compile(HOST + "(?:" + SEGMENT + "){2,8}");
 
@@ -118,11 +119,21 @@ public final class AdapterText {
      *
      * @param api The forge's address, as a credential names it.
      * @param upstream The repository's address.
-     * @return {@code true} when both name a host and it is the same.
+     * @return {@code true} when both name a host and it is the same, and, when either is plain
+     *     http, the upstream lies under the api's loopback origin, its scheme and port the same.
      */
     static boolean sameHost(final String api, final String upstream) {
         final String forge = host(api);
-        return forge != null && forge.equals(host(upstream));
+        if (forge == null || !forge.equals(host(upstream))) {
+            return false;
+        }
+        if (!upstream.regionMatches(true, 0, "http:", 0, "http:".length())
+                && !api.regionMatches(true, 0, "http:", 0, "http:".length())) {
+            return true;
+        }
+        // Plain http on either side: the very origin, scheme and port as well as host.
+        final @Nullable String origin = loopbackOrigin(api);
+        return origin != null && upstream.startsWith(origin + "/");
     }
 
     /**

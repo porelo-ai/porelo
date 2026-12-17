@@ -277,6 +277,51 @@ class PullRequestPinsTest {
     }
 
     @Test
+    void aLoopbackForgesPullRequestIsFetchedOverPlainHttpThereAloneAndPinned() throws Exception {
+        final PullRequestRef loopback =
+                PullRequestRef.of(URI.create("http://127.0.0.1:3000/shop/app/pulls/7"));
+        adapter.repository = "http://127.0.0.1:3000/shop/app";
+
+        pins.pin(
+                loopback,
+                TASK,
+                ReviewStandIns.need("read-token", loopback.url().toString(), "read"));
+
+        assertThat(fetch().arguments())
+                .as("the head fetched from the loopback forge over plain http, and nothing else")
+                .contains("protocol.http.allow=always", "http.followRedirects=false")
+                .doesNotContain("protocol.https.allow=always")
+                .endsWith("--end-of-options", "http://127.0.0.1:3000/shop/app", HEAD);
+        assertThat(RunPlace.readFrom(state).pinned())
+                .as("the run's state recorded at the loopback forge")
+                .isEqualTo(new RunPlace.Pin(HEAD, MERGE_BASE, "http://127.0.0.1:3000/shop/app"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "http://127.0.0.1:3001/shop/app",
+                "https://127.0.0.1:3000/shop/app",
+                "http://127.0.0.1:3000/app"
+            })
+    void aLoopbackPullRequestsRepositoryElsewhereIsRefusedBeforeAnyFetch(final String repository) {
+        final PullRequestRef loopback =
+                PullRequestRef.of(URI.create("http://127.0.0.1:3000/shop/app/pulls/7"));
+        adapter.repository = repository;
+
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        loopback,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", loopback.url().toString(), "read")))
+                .as(repository)
+                .isInstanceOf(PlaceUnreadable.class);
+        assertThat(ran).as("no git run").isEmpty();
+    }
+
+    @Test
     void aRepositoryOverPlainHttpNeverReachesAPinSinceTheFactsRefuseIt() {
         assertThatThrownBy(
                         () ->

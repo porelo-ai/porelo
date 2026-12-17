@@ -2,13 +2,15 @@ package org.fuin.porelo.gate.review;
 
 import java.time.Instant;
 import java.util.Objects;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.jspecify.annotations.Nullable;
 
 /**
  * A pull request as its forge answered it at one moment: what a run pins and reviews.
  *
  * @param ref The pull request.
- * @param repository The forge's https address of the repository its head is read from.
+ * @param repository The forge's address of the repository its head is read from: https, or plain
+ *     http on this machine's forge as {@link ReviewAddress} takes it.
  * @param head The commit reviewed: the pull request's head, for a merged one the head that merged.
  * @param base The base branch's commit it is compared with.
  * @param mergeBase The merge base of head and base, against which its changes are shown.
@@ -37,9 +39,9 @@ public record PullRequestFacts(
     private static final String COMMIT = "[0-9a-f]{40}|[0-9a-f]{64}";
 
     /**
-     * Refuses a repository not on https, a commit not written in full, and a merge commit or branch
-     * on a pull request that is not merged, or missing on one that is, and a decision time on an
-     * open pull request, or missing on a merged or closed one.
+     * Refuses a repository not on https nor on this machine's forge, a commit not written in full,
+     * and a merge commit or branch on a pull request that is not merged, or missing on one that is,
+     * and a decision time on an open pull request, or missing on a merged or closed one.
      */
     public PullRequestFacts {
         Objects.requireNonNull(ref, "ref");
@@ -48,7 +50,7 @@ public record PullRequestFacts(
         Objects.requireNonNull(base, "base");
         Objects.requireNonNull(mergeBase, "mergeBase");
         Objects.requireNonNull(state, "state");
-        if (!repository.startsWith("https://")) {
+        if (ReviewAddress.origin(repository) == null) {
             throw new IllegalArgumentException("the repository's address is https");
         }
         for (final String commit : new String[] {head, base, mergeBase}) {

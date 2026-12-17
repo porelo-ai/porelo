@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ConversationPage;
@@ -19,6 +20,7 @@ import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.ReviewFacts;
+import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.gate.review.ForgeAccount;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgePages;
@@ -107,15 +109,63 @@ public final class AdapterForgeReview implements ForgeReview {
         Session open();
     }
 
+    /** Holds what lending a pull request's token needs, for one call. */
+    @FunctionalInterface
+    interface Lending {
+
+        /**
+         * Holds it, or refuses before anything is sent.
+         *
+         * @param ref The pull request the token is lent for.
+         * @return What lets go when the call ends.
+         * @throws PlaceUnreadable When no token may be lent to its address.
+         */
+        HostForgeLending.Held held(PullRequestRef ref) throws PlaceUnreadable;
+    }
+
     private final Sessions sessions;
 
+    private final Lending lending;
+
     /**
-     * Constructor with how the adapter is started.
+     * Constructor with how the adapter is started; a pull request over plain http is lent nothing,
+     * as on a machine whose host names no forge.
      *
      * @param sessions Starts the adapter for each call.
      */
     AdapterForgeReview(final Sessions sessions) {
+        // An empty forge file names no port, so nothing is lent over plain http.
+        this(sessions, lendingAt(Path.of("/dev/null"), FeatureLocks.system()));
+    }
+
+    /**
+     * Constructor with how the adapter is started and how a token is lent.
+     *
+     * @param sessions Starts the adapter for each call.
+     * @param lending Holds what lending a token needs, or refuses it.
+     */
+    AdapterForgeReview(final Sessions sessions, final Lending lending) {
         this.sessions = Objects.requireNonNull(sessions, "sessions");
+        this.lending = Objects.requireNonNull(lending, "lending");
+    }
+
+    /**
+     * Lends a token to a pull request as {@link HostForgeLending#heldForReview} says: over plain
+     * http only on the host's own forge, at the port its root-owned file names, while it is held.
+     *
+     * @param forgeConf Where the host names its forge's port.
+     * @param locks The machine's feature locks.
+     * @return The lending.
+     */
+    static Lending lendingAt(final Path forgeConf, final FeatureLocks locks) {
+        return ref -> {
+            try {
+                return HostForgeLending.heldForReview(ref.url().toString(), forgeConf, locks);
+            } catch (HostForgeLending.ForgeRefused ex) {
+                throw new PlaceUnreadable(
+                        PlaceUnreadable.Reason.UNREACHABLE, String.valueOf(ex.getMessage()));
+            }
+        };
     }
 
     /**
@@ -126,14 +176,19 @@ public final class AdapterForgeReview implements ForgeReview {
      * @return The calls.
      */
     public static AdapterForgeReview of(final PoreloContext context, final String adapter) {
-        return new AdapterForgeReview(() -> installed(context, adapter));
+        return new AdapterForgeReview(
+                () -> installed(context, adapter),
+                lendingAt(
+                        context.paths().hostDirectory().resolve("forge.conf"),
+                        FeatureLocks.system()));
     }
 
     @Override
     public PullRequestFacts facts(final PullRequestRef ref, final ForgeCredential credential)
             throws PlaceUnreadable {
         final ReviewFacts facts;
-        try (Session session = open()) {
+        try (HostForgeLending.Held held = lending.held(ref);
+                Session session = open()) {
             facts = session.pullRequest(access(ref, credential), ref.url().toString());
         } catch (ForgeReviewRefused ex) {
             throw unreadable(ex, ref);
@@ -176,7 +231,8 @@ public final class AdapterForgeReview implements ForgeReview {
     public ForgePages conversation(final PullRequestRef ref, final ForgeCredential credential)
             throws PlaceUnreadable {
         final List<byte[]> pages = new ArrayList<>();
-        try (Session session = open()) {
+        try (HostForgeLending.Held held = lending.held(ref);
+                Session session = open()) {
             final ForgeAccess access = access(ref, credential);
             String cursor = null;
             do {
@@ -207,8 +263,34 @@ public final class AdapterForgeReview implements ForgeReview {
         return new ForgePages(pages, null);
     }
 
+    /**
+     * The refusal of a write whose token may not be lent: nothing was sent, and the lending's
+     * reason, which names the address, is kept with it.
+     */
+    private static WriteOutcome unlent(final PlaceUnreadable refused) {
+        return new WriteOutcome.Refused(
+                refused.reason().wireName() + ": " + String.valueOf(refused.getMessage()));
+    }
+
     @Override
     public WriteOutcome post(
+            final PullRequestRef ref,
+            final byte[] document,
+            final boolean opens,
+            final ForgeCredential credential) {
+        final HostForgeLending.Held held;
+        try {
+            held = lending.held(ref);
+        } catch (PlaceUnreadable ex) {
+            return unlent(ex);
+        }
+        try (held) {
+            return postHeld(ref, document, opens, credential);
+        }
+    }
+
+    /** Posts while the token's lending is held. */
+    private WriteOutcome postHeld(
             final PullRequestRef ref,
             final byte[] document,
             final boolean opens,
@@ -245,6 +327,20 @@ public final class AdapterForgeReview implements ForgeReview {
 
     @Override
     public WriteOutcome resolve(
+            final PullRequestRef ref, final String thread, final ForgeCredential credential) {
+        final HostForgeLending.Held held;
+        try {
+            held = lending.held(ref);
+        } catch (PlaceUnreadable ex) {
+            return unlent(ex);
+        }
+        try (held) {
+            return resolveHeld(ref, thread, credential);
+        }
+    }
+
+    /** Resolves while the token's lending is held. */
+    private WriteOutcome resolveHeld(
             final PullRequestRef ref, final String thread, final ForgeCredential credential) {
         final Session session;
         try {

@@ -18,6 +18,7 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostGitTransport;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -180,7 +181,7 @@ public final class PullRequestPins implements PullRequestPinning {
                     "task " + task + " does not read another task's work");
         }
         final PullRequestFacts facts = forge.facts(ref, credentials.lend(need));
-        final String scope = "https://" + ref.url().getRawAuthority();
+        final String scope = ref.url().getScheme() + "://" + ref.url().getRawAuthority();
         plain(facts.repository(), scope);
         final Map<String, String> added = trusted(trust.apply(facts.repository()));
         final org.fuin.porelo.gate.GitCredentials.Lease lease;
@@ -234,9 +235,10 @@ public final class PullRequestPins implements PullRequestPinning {
         if (repository.length() > PullRequestRef.LIMIT
                 || !repository.chars().allMatch(c -> c > 0x20 && c < 0x7f)) {
             wrong = "is over " + PullRequestRef.LIMIT + " characters or not printable ASCII";
-        } else if (!repository.startsWith("https://")) {
+        } else if (ReviewAddress.origin(repository) == null) {
             wrong = "is not https";
-        } else if (repository.substring("https://".length()).split("/", 2)[0].contains("@")) {
+        } else if (Objects.requireNonNull(ReviewAddress.origin(repository), "origin")
+                .contains("@")) {
             wrong = "carries user info";
         } else if (repository.contains("?") || repository.contains("#")) {
             wrong = "carries a query or fragment";
@@ -285,7 +287,11 @@ public final class PullRequestPins implements PullRequestPinning {
                                 "-c",
                                 "protocol.allow=never",
                                 "-c",
-                                "protocol.https.allow=always",
+                                // Plain http only from this machine's forge, which plain() let
+                                // through only at the pull request's own origin.
+                                ReviewAddress.isLoopback(facts.repository())
+                                        ? "protocol.http.allow=always"
+                                        : "protocol.https.allow=always",
                                 "-c",
                                 "http.proxy=",
                                 "-c",

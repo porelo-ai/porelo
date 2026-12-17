@@ -75,6 +75,45 @@ class ReviewProfileTest {
                 .hasSize(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"http://127.0.0.1:3000", "http://127.0.0.1:1", "http://127.0.0.1:65535"})
+    void theSchemaTakesTheMachinesOwnForgeAtAPort(final String origin) throws IOException {
+        assertThat(PROFILE_2.validate(atOrigin(origin), InputFormat.JSON))
+                .as("a reply at %s", origin)
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "http://127.0.0.1:0",
+                "http://127.0.0.1:03000",
+                "http://127.0.0.1:65536",
+                "http://localhost:3000",
+                "http://[::1]:3000",
+                "http://user@127.0.0.1:3000",
+                "http://127.0.0.1",
+                "http://forge.example"
+            })
+    void theSchemaRefusesEveryOtherPlainHttpOrigin(final String origin) throws IOException {
+        assertThat(PROFILE_2.validate(atOrigin(origin), InputFormat.JSON))
+                .as("a reply at %s against profile 2: keyword@instance of each violation", origin)
+                .extracting(m -> m.getType() + "@" + m.getInstanceLocation())
+                .contains("pattern@$.runs[0].versionControlProvenance[0].repositoryUri")
+                .anySatisfy(
+                        violation ->
+                                assertThat(violation)
+                                        .startsWith("pattern@")
+                                        .contains("pullRequest"));
+    }
+
+    /** The passing reply with its repository and pull request moved to another origin. */
+    private static String atOrigin(final String origin) throws IOException {
+        return fixture("fixtures/submitted-reply.sarif.json")
+                .replace("https://forge.example/shop/app", origin + "/shop/app");
+    }
+
     @Test
     void aForgeAccountIsNamedWithItsIdAndNameAndNoOtherSourceCarriesThem() throws IOException {
         final Map<String, Object> page = parse(fixture("fixtures/forge-page.sarif.json"));

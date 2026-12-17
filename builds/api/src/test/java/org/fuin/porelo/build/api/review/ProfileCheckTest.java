@@ -137,6 +137,52 @@ class ProfileCheckTest {
 
     @ParameterizedTest
     @CsvSource({
+        "http://127.0.0.1:3000/shop/app, http://127.0.0.1:3000/shop/app/pulls/42",
+        "http://127.0.0.1:65535/shop/app, http://127.0.0.1:65535/shop/app/pulls/42"
+    })
+    void aRepositoryOnThisMachinesLoopbackForgePassesSchemaAndCheck(
+            final String repository, final String pullRequest) throws Exception {
+        final SarifSchema210 document = SarifReading.read(reply(repository, pullRequest));
+        assertThat(ProfileCheck.check(Channel.TASK, document))
+                .as("a pull request at %s", pullRequest)
+                .isSameAs(document);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "http://127.0.0.1",
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:03000",
+        "http://127.0.0.1:65536",
+        "http://localhost:3000",
+        "http://[::1]:3000",
+        "http://forge.example:3000",
+        "http://user@127.0.0.1:3000"
+    })
+    void anyOtherPlainHttpOriginIsRefused(final String origin) {
+        final SarifRefused refused =
+                catchThrowableOfType(
+                        SarifRefused.class,
+                        () ->
+                                ProfileCheck.check(
+                                        Channel.TASK,
+                                        SarifReading.read(
+                                                reply(
+                                                        origin + "/shop/app",
+                                                        origin + "/shop/app/pulls/42"))));
+        assertThat(refused).as("a pull request at %s", origin).isNotNull();
+    }
+
+    private static byte[] reply(final String repository, final String pullRequest)
+            throws IOException {
+        return new String(resource("fixtures/submitted-reply.sarif.json"), StandardCharsets.UTF_8)
+                .replace("https://forge.example/shop/app/pull/42", pullRequest)
+                .replace("\"https://forge.example/shop/app\"", "\"" + repository + "\"")
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
         "fixtures/submitted-reply.sarif.json, ADAPTER, /properties/porelo~1documentKind",
         "fixtures/forge-page.sarif.json, TASK, /properties/porelo~1documentKind"
     })

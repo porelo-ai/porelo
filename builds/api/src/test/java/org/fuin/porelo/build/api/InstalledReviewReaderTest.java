@@ -95,6 +95,16 @@ class InstalledReviewReaderTest {
                                     ACCESS, "git@forge.example:owner/name.git", "other", null))
                     .as("none open from another branch")
                     .isNull();
+            assertThatThrownBy(
+                            () ->
+                                    reader.pullRequestOf(
+                                            ACCESS,
+                                            "git@elsewhere.example:owner/name.git",
+                                            "porelo/t",
+                                            null))
+                    .as("an upstream on another host than the instance, before the token goes out")
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageNotContaining(ACCESS.token());
         }
     }
 
@@ -191,7 +201,10 @@ class InstalledReviewReaderTest {
                                             .isEqualTo(
                                                     ForgeReviewRefused.Reason
                                                             .NO_SUCH_PULL_REQUEST));
-            assertThatThrownBy(() -> reader.comments(new ForgeAccess("", "wrong"), OPEN, null))
+            assertThatThrownBy(
+                            () ->
+                                    reader.comments(
+                                            new ForgeAccess(ACCESS.api(), "wrong"), OPEN, null))
                     .as("a refused token")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -803,7 +816,10 @@ class InstalledReviewReaderTest {
                 new InstalledReviewReader(
                         "fake", Catalogs.of(java(RawReviewAdapter.class), "fake"), socket())) {
             for (final String branch : new String[] {"evil", "file", "blank", "number", "dots"}) {
-                assertThatThrownBy(() -> raw.pullRequestOf(ACCESS, "git@x:o/n.git", branch, null))
+                assertThatThrownBy(
+                                () ->
+                                        raw.pullRequestOf(
+                                                ACCESS, "git@forge.example:o/n.git", branch, null))
                         .as("the address answered for %s", branch)
                         .isInstanceOf(BuildReaderException.class);
             }

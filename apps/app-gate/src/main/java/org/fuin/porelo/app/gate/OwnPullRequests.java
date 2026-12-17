@@ -10,6 +10,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Objects;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
@@ -96,13 +97,32 @@ public final class OwnPullRequests {
                             PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING,
                             "the forge adapter " + name + " is not installed");
                 }
-                final Path directory = directory(context);
-                try (InstalledReviewReader reader =
-                        new InstalledReviewReader(
-                                name,
-                                catalog,
-                                directory.resolve("review.sock"),
-                                context.limits())) {
+                final HostForgeLending.Held held;
+                try {
+                    // Over plain http a token goes only to the host's own forge, while it is held.
+                    held =
+                            HostForgeLending.heldForReview(
+                                    api,
+                                    context.paths().hostDirectory().resolve("forge.conf"),
+                                    org.fuin.porelo.core.feature.FeatureLocks.system());
+                } catch (HostForgeLending.ForgeRefused ex) {
+                    throw new PlaceUnreadable(
+                            PlaceUnreadable.Reason.UNREACHABLE, String.valueOf(ex.getMessage()));
+                }
+                final Path directory;
+                try {
+                    directory = directory(context);
+                } catch (PlaceUnreadable ex) {
+                    held.close();
+                    throw ex;
+                }
+                try (held;
+                        InstalledReviewReader reader =
+                                new InstalledReviewReader(
+                                        name,
+                                        catalog,
+                                        directory.resolve("review.sock"),
+                                        context.limits())) {
                     return Optional.ofNullable(
                             reader.pullRequestOf(
                                     new ForgeAccess(api, credential.token()),

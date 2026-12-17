@@ -16,6 +16,7 @@ import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.StartRules;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.review.ForgeInstance;
@@ -593,8 +594,23 @@ public final class RunPlaceCheck {
             return false;
         }
         final String trimmed = upstream.strip();
-        if (trimmed.startsWith("https://") && port(URI.create(trimmed)) != port(ref.url())) {
-            return false;
+        // An https upstream names its port, which the pull request shares, and a pull request on
+        // this machine's forge lies under a web upstream of its very scheme and port alone, since
+        // ssh names no web port; any other pair keeps the host and path comparison below.
+        final boolean secure = ReviewAddress.isSecure(trimmed);
+        final boolean loopback = ReviewAddress.isLoopback(ref.url().toString());
+        if (secure || loopback) {
+            final URI web;
+            try {
+                web = new URI(trimmed).parseServerAuthority();
+            } catch (URISyntaxException ex) {
+                return false;
+            }
+            if (!ReviewAddress.isWeb(trimmed)
+                    || !String.valueOf(web.getScheme()).equalsIgnoreCase(ref.url().getScheme())
+                    || port(web) != port(ref.url())) {
+                return false;
+            }
         }
         final int scheme = trimmed.indexOf("://");
         final String rest;

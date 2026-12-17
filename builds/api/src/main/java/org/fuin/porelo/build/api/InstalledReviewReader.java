@@ -198,14 +198,18 @@ public final class InstalledReviewReader extends InstalledService {
      * Approves a pull request at its head, as the account the token stands for.
      *
      * @param access The forge's API and the token, lent for this call.
-     * @param url The pull request's https address.
+     * @param url The pull request's review address, at the instance's scheme and port.
      * @param head The full commit id approved.
      * @throws FunctionNotSupported When the adapter does not serve {@code approve}; nothing is
      *     sent.
      * @throws ForgeReviewRefused When the forge would not approve it, the head has moved, or the
      *     outcome is unknown.
+     * @throws IllegalArgumentException When the instance is no address a token may be lent for, or
+     *     the address lies at another scheme, host or port than it, as {@link ReviewAddress} says;
+     *     nothing is sent.
      */
     public void approve(final ForgeAccess access, final String url, final String head) {
+        bound(access, url);
         final String method = requireCall(ForgeContracts.REVIEW, "Approve");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
@@ -217,15 +221,19 @@ public final class InstalledReviewReader extends InstalledService {
      * Merges a pull request at its head into its base.
      *
      * @param access The forge's API and the token, lent for this call.
-     * @param url The pull request's https address.
+     * @param url The pull request's review address, at the instance's scheme and port.
      * @param head The full commit id merged.
      * @return The commit the base points at after the merge.
      * @throws FunctionNotSupported When the adapter does not serve {@code merge}; nothing is sent.
      * @throws ForgeReviewRefused When the forge would not merge it, the head has moved, or the
      *     outcome is unknown.
      * @throws BuildReaderException When the adapter answered no merge commit.
+     * @throws IllegalArgumentException When the instance is no address a token may be lent for, or
+     *     the address lies at another scheme, host or port than it, as {@link ReviewAddress} says;
+     *     nothing is sent.
      */
     public String merge(final ForgeAccess access, final String url, final String head) {
+        bound(access, url);
         final String method = requireCall(ForgeContracts.REVIEW, "Merge");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
@@ -255,19 +263,28 @@ public final class InstalledReviewReader extends InstalledService {
      * Asks for a pull request's facts.
      *
      * @param access The forge's API and the read token, lent for this call.
-     * @param url The pull request's https address.
+     * @param url The pull request's review address, at the instance's scheme and port.
      * @return Its facts now.
      * @throws ForgeReviewRefused When the forge would not answer.
      * @throws BuildReaderException When the adapter failed, or answered something that is not a
      *     pull request's facts.
+     * @throws IllegalArgumentException When the instance is no address a token may be lent for, or
+     *     the address lies at another scheme, host or port than it, as {@link ReviewAddress} says;
+     *     nothing is sent.
      */
     public ReviewFacts pullRequest(final ForgeAccess access, final String url) {
+        bound(access, url);
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
         final Map<String, Object> answer =
                 read(access, ForgeContracts.REVIEW.wireName("PullRequest"), parameters);
         try {
-            return ReviewFacts.of(answer);
+            final ReviewFacts facts = ReviewFacts.of(answer);
+            if (!ReviewAddress.isAt(facts.repository(), access.api())) {
+                throw new IllegalArgumentException(
+                        "the repository lies at another scheme or port than the instance");
+            }
+            return facts;
         } catch (IllegalArgumentException ex) {
             // Not chained: what was refused may hold the adapter's text unscrubbed.
             throw new BuildReaderException(
@@ -284,16 +301,26 @@ public final class InstalledReviewReader extends InstalledService {
      * @param upstream The repository as the project file names it.
      * @param branch The branch's name.
      * @param from The owner of the repository the branch lies in; {@code null} for upstream itself.
-     * @return Its https address; {@code null} when none is open from it.
+     * @return Its review address, at the instance's scheme and port; {@code null} when none is open
+     *     from it.
      * @throws ForgeReviewRefused When the forge would not answer.
-     * @throws BuildReaderException When the adapter failed, or answered an address that is not
-     *     https and of profile 2's shape.
+     * @throws BuildReaderException When the adapter failed, or answered an address that is no
+     *     review address of profile 2's shape at the instance's scheme and port.
+     * @throws IllegalArgumentException When the instance is no address a token may be lent for, or
+     *     the upstream lies on another host than it, or, where either is plain http, at another
+     *     scheme or port, as {@link ReviewAddress} and the contract say; nothing is sent.
      */
     public @Nullable String pullRequestOf(
             final ForgeAccess access,
             final String upstream,
             final String branch,
             final @Nullable String from) {
+        lendable(access);
+        if (!AdapterText.sameHost(access.api(), upstream)) {
+            throw new IllegalArgumentException(
+                    "the upstream lies on another host than the instance, or over plain http at"
+                            + " another scheme or port");
+        }
         final Map<String, Object> parameters = parameters(access);
         parameters.put("upstream", upstream);
         parameters.put("branch", branch);
@@ -306,7 +333,9 @@ public final class InstalledReviewReader extends InstalledService {
         if (url == null) {
             return null;
         }
-        if (!(url instanceof String address) || !AdapterText.isPullRequest(address)) {
+        if (!(url instanceof String address)
+                || !ReviewAddress.isPullRequest(address)
+                || !ReviewAddress.isAt(address, access.api())) {
             throw new BuildReaderException(
                     executable()
                             + " answered a pull request's address that is none: "
@@ -319,15 +348,19 @@ public final class InstalledReviewReader extends InstalledService {
      * Asks for one page of a pull request's conversation.
      *
      * @param access The forge's API and the read token, lent for this call.
-     * @param url The pull request's https address.
+     * @param url The pull request's review address, at the instance's scheme and port.
      * @param cursor Where the page starts, as the previous page said; {@code null} for the first.
      * @return The page's document as bytes, unread, and where the next page starts.
      * @throws ForgeReviewRefused When the forge would not answer.
      * @throws BuildReaderException When the adapter failed, or answered no document, one over
      *     {@link ReviewProtocol#MOST_PAGE_BYTES}, or a cursor out of its bounds.
+     * @throws IllegalArgumentException When the instance is no address a token may be lent for, or
+     *     the address lies at another scheme, host or port than it, as {@link ReviewAddress} says;
+     *     nothing is sent.
      */
     public ConversationPage comments(
             final ForgeAccess access, final String url, final @Nullable String cursor) {
+        bound(access, url);
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
         if (cursor != null) {
@@ -357,7 +390,7 @@ public final class InstalledReviewReader extends InstalledService {
      * ForgeReviewRefused.Reason#WRITE_OUTCOME_UNKNOWN}, never asked again.
      *
      * @param access The forge's API and the write token, lent for this call.
-     * @param url The pull request's https address.
+     * @param url The pull request's review address, at the instance's scheme and port.
      * @param document One profile 2 submission of exactly one result, as UTF-8 bytes; sent as
      *     given.
      * @param opens Whether it opens a new thread ({@code thread-open}) or answers one ({@code
@@ -374,6 +407,7 @@ public final class InstalledReviewReader extends InstalledService {
             final String url,
             final byte[] document,
             final boolean opens) {
+        bound(access, url);
         if (document.length > ReviewProtocol.MOST_PAGE_BYTES) {
             throw new IllegalArgumentException(
                     "a submission is at most "
@@ -402,7 +436,7 @@ public final class InstalledReviewReader extends InstalledService {
      * the thread is resolved.
      *
      * @param access The forge's API and the write token, lent for this call.
-     * @param url The pull request's https address.
+     * @param url The pull request's review address, at the instance's scheme and port.
      * @param thread The thread's id, 1 to 64 digits.
      * @throws ForgeReviewRefused When the forge would not resolve it, cannot resolve a thread, or
      *     the outcome is unknown.
@@ -410,6 +444,7 @@ public final class InstalledReviewReader extends InstalledService {
      * @throws IllegalArgumentException When the thread is no decimal id; nothing is sent.
      */
     public void resolve(final ForgeAccess access, final String url, final String thread) {
+        bound(access, url);
         if (!thread.matches("[0-9]{1," + AdapterText.MOST_ID + "}")) {
             throw new IllegalArgumentException("a thread's id is 1 to 64 digits");
         }
@@ -516,7 +551,7 @@ public final class InstalledReviewReader extends InstalledService {
      * before it is closed again.
      *
      * @param access The forge's API and the write token, lent for this call.
-     * @param url The pull request's https address.
+     * @param url The pull request's review address, at the instance's scheme and port.
      * @param comment What is said before it is closed, or {@code null} for nothing.
      * @throws FunctionNotSupported When the adapter does not serve {@code close}; nothing is sent.
      * @throws ForgeReviewRefused When the forge would not close it, or its outcome is unknown.
@@ -524,6 +559,7 @@ public final class InstalledReviewReader extends InstalledService {
      *     ReviewProtocol#MOST_PAGE_BYTES} bytes; nothing is sent.
      */
     public void close(final ForgeAccess access, final String url, final @Nullable String comment) {
+        bound(access, url);
         writable(comment, "comment");
         final String method = requireCall(ForgeContracts.REVIEW, "Close");
         final Map<String, Object> parameters = parameters(access);
@@ -555,6 +591,29 @@ public final class InstalledReviewReader extends InstalledService {
             throw new BuildReaderException(executable() + " answered a fork without its address");
         }
         return new ForkedRepository(repository, forked.booleanValue());
+    }
+
+    /**
+     * Refuses, before the token goes out, a call lent for an instance that is neither the forge's
+     * own public API, nor https, nor this machine's forge.
+     */
+    private static void lendable(final ForgeAccess access) {
+        if (!ReviewAddress.isLendable(access.api())) {
+            throw new IllegalArgumentException(
+                    "a token is lent only to an https instance or at http://127.0.0.1:<port>");
+        }
+    }
+
+    /**
+     * Refuses, before the token goes out, a call for a pull request at another origin than the
+     * instance it was lent for: its scheme, host and port.
+     */
+    private static void bound(final ForgeAccess access, final String url) {
+        lendable(access);
+        if (!ReviewAddress.isAt(url, access.api())) {
+            throw new IllegalArgumentException(
+                    "the pull request lies at another scheme, host or port than the instance");
+        }
     }
 
     /** Refuses a body or a comment a post's document could not be, before anything is sent. */

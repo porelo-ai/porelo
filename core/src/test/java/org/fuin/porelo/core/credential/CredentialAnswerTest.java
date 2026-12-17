@@ -249,4 +249,24 @@ class CredentialAnswerTest {
                                         .answer(need("https://a.example/", null, "read"), REVIEW))
                 .isInstanceOf(NoCredential.class);
     }
+
+    @Test
+    void aPlainHttpCredentialWithNoPortStandsForNoPortedAddress() {
+        final var portless = whole("portless", "http://127.0.0.1/");
+        final var exact = whole("exact", "http://127.0.0.1:3000/");
+        assertThatThrownBy(
+                        () ->
+                                registry(portless)
+                                        .answer(
+                                                need("http://127.0.0.1:3000/", null, "read"),
+                                                REVIEW))
+                .as("a loopback port anybody on the machine may listen on")
+                .isInstanceOf(NoCredential.class);
+        assertThat(
+                        registry(portless, exact)
+                                .answer(need("http://127.0.0.1:3000/", null, "read"), REVIEW)
+                                .id())
+                .as("the credential of the port asked")
+                .isEqualTo("exact");
+    }
 }

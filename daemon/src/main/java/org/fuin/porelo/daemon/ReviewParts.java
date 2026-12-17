@@ -382,7 +382,11 @@ final class ReviewParts {
                         context.runner(),
                         new GitCertificates(context.paths().xdg())::environment,
                         context.limits().services(FETCH),
-                        new org.fuin.porelo.app.model.VaultGitCredentials(context, "review-fetch"));
+                        // The host's own forge lends its token as for any other fetch of it.
+                        org.fuin.porelo.app.model.HostForgeLending.around(
+                                context,
+                                new org.fuin.porelo.app.model.VaultGitCredentials(
+                                        context, "review-fetch")));
         return (ref, container, need) -> pins.pin(ref, recordedId(context, container), need);
     }
 

@@ -4,6 +4,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.UUID;
+import org.fuin.porelo.build.api.ReviewAddress;
 
 /** Host-owned identity and root of an import; the application verifies its pin before use. */
 public record ScannerTarget(Scanner scanner, String id, String repository, String head, Path root) {
@@ -24,7 +25,8 @@ public record ScannerTarget(Scanner scanner, String id, String repository, Strin
             throw new IllegalArgumentException("invalid scanner target");
         }
         final URI uri = URI.create(repository);
-        if (!(repository.startsWith("urn:porelo:repository:") || "https".equals(uri.getScheme()))
+        if (!(repository.startsWith("urn:porelo:repository:")
+                        || ReviewAddress.origin(repository) != null)
                 || uri.getRawUserInfo() != null
                 || uri.getRawQuery() != null
                 || uri.getRawFragment() != null) {

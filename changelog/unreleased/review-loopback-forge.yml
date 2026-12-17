@@ -1,0 +1,2 @@
+title: "A pull request on the machine's own forge at `http://127.0.0.1:<port>` is read, pinned, answered and imported through its adapter like an https one, every other plain http address still refused as not https; every review call is bound to the scheme and port of the instance its token was lent for, a token goes over plain http only to the port the host's forge file names while that forge is held, and a portless plain http credential no longer stands for every port"
+type: changed

@@ -100,7 +100,7 @@ public final class HostForgeLending implements GitCredentials {
 
         /**
          * Returns the exit code: 75 while the forge is being taken out, 69 when that cannot be
-         * checked.
+         * checked, 77 when a review call would lend a token over plain http elsewhere.
          *
          * @return It.
          */
@@ -160,6 +160,62 @@ public final class HostForgeLending implements GitCredentials {
                                     + " try again once that removal has ended",
                             75);
         };
+    }
+
+    /** What a review call holds while its token is lent; closing it never fails. */
+    @FunctionalInterface
+    public interface Held extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    /**
+     * Holds the host's forge while a review call lends a token to an address, by the rule {@link
+     * #forUrl(String)} lends git's by: an https address holds nothing; a plain http one is lent
+     * only when it is on the port the host's root-owned file names, and only while the forge is
+     * held.
+     *
+     * @param address The pull request's or the instance's address the token is lent for.
+     * @param forgeConf Where the host names its forge's port.
+     * @param locks The machine's feature locks.
+     * @return What lets the forge go when the call ends.
+     * @throws ForgeRefused When the address is plain http anywhere but on the host's forge (77),
+     *     while the forge is being taken out (75), or when that cannot be checked (69); nothing is
+     *     lent then.
+     */
+    public static Held heldForReview(
+            final String address,
+            final Path forgeConf,
+            final org.fuin.porelo.core.feature.FeatureLocks locks)
+            throws ForgeRefused {
+        if (org.fuin.porelo.build.api.ReviewAddress.origin(address) != null
+                && !org.fuin.porelo.build.api.ReviewAddress.isLoopback(address)) {
+            return () -> {};
+        }
+        if (!onTheForge(address, forgeConf)) {
+            throw new ForgeRefused(
+                    "no token is lent to "
+                            + address
+                            + ": over plain http only this host's own forge, at the port its"
+                            + " forge file names, is lent one",
+                    77);
+        }
+        final AutoCloseable held = forgeHeld(locks);
+        return () -> letGo(held);
+    }
+
+    /**
+     * Returns what lends a person's token for their host's own forge, the rest as {@code otherwise}
+     * does, the forge's port named by the context's host directory.
+     *
+     * @param context The machine.
+     * @param otherwise What any other address is lent.
+     * @return The credentials.
+     */
+    public static HostForgeLending around(
+            final PoreloContext context, final GitCredentials otherwise) {
+        return new HostForgeLending(
+                context, otherwise, context.paths().hostDirectory().resolve("forge.conf"));
     }
 
     /** Lets a held forge go; closing the descriptor lets the lock go whatever it says. */

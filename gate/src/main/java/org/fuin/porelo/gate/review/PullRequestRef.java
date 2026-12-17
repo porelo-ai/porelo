@@ -3,13 +3,15 @@ package org.fuin.porelo.gate.review;
 import java.net.URI;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.fuin.porelo.build.api.ReviewAddress;
 
 /**
- * A pull request at a forge instance, by its https address.
+ * A pull request at a forge instance, by its https address, or its plain http one on this machine's
+ * forge as {@link ReviewAddress} takes it.
  *
  * @param forge The forge instance's host, which is the address's host.
- * @param url The pull request's https address, without user info, query or fragment, at most 2048
- *     ASCII characters.
+ * @param url The pull request's address, without user info, query or fragment, at most 2048 ASCII
+ *     characters.
  */
 public record PullRequestRef(String forge, URI url) {
 
@@ -25,8 +27,8 @@ public record PullRequestRef(String forge, URI url) {
     private static final Pattern DOTS = Pattern.compile("/\\.{1,2}(?=/|$)");
 
     /**
-     * Refuses an address that is not https, is over 2048 characters or not ASCII, carries user
-     * info, a query or a fragment, or whose host is not the forge.
+     * Refuses an address that is not https nor on this machine's forge, is over 2048 characters or
+     * not ASCII, carries user info, a query or a fragment, or whose host is not the forge.
      */
     public PullRequestRef {
         Objects.requireNonNull(forge, "forge");
@@ -36,7 +38,7 @@ public record PullRequestRef(String forge, URI url) {
             throw new IllegalArgumentException(
                     "a pull request's address is at most 2048 printable ASCII characters");
         }
-        if (!"https".equals(url.getScheme())) {
+        if (ReviewAddress.origin(written) == null) {
             throw new IllegalArgumentException("a pull request's address is https");
         }
         if (url.getRawUserInfo() != null
@@ -59,7 +61,7 @@ public record PullRequestRef(String forge, URI url) {
     /**
      * Returns a pull request's reference from its address.
      *
-     * @param url Its https address.
+     * @param url Its address.
      * @return The reference, its forge the address's host.
      */
     public static PullRequestRef of(final URI url) {

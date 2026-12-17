@@ -383,14 +383,14 @@ public final class RecordedTaskRights implements TaskRights {
 
     /**
      * Returns the pull request a place is, or null for a gate push, by the place's name as {@link
-     * ReviewPlace#name()} gives it: a pull request's https address, a gate push's project,
-     * repository and name. A name in the https scheme, in any case, that is no pull request's
-     * address is refused.
+     * ReviewPlace#name()} gives it: a pull request's https address, or its plain http one on this
+     * machine's forge, a gate push's project, repository and name. A name in the https or http
+     * scheme, in any case, that is no pull request's address is refused.
      */
     private static @Nullable PullRequestRef pullRequest(final ReviewPlace place)
             throws PlaceUnreadable {
         final String name = place.name();
-        if (!name.regionMatches(true, 0, "https:", 0, "https:".length())) {
+        if (!org.fuin.porelo.build.api.ReviewAddress.isWeb(name)) {
             return null;
         }
         try {

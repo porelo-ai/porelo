@@ -70,6 +70,43 @@ class ReviewRecordsTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void factsOfARepositoryOnThisMachinesLoopbackForgeAreRead() {
+        assertThat(
+                        ReviewFacts.of(facts(Map.of("repository", "http://127.0.0.1:3000/o/n")))
+                                .repository())
+                .as("plain http at 127.0.0.1 with a port")
+                .isEqualTo("http://127.0.0.1:3000/o/n");
+        assertThat(
+                        ReviewFacts.of(facts(Map.of("repository", "http://127.0.0.1:65535/o/n")))
+                                .repository())
+                .as("the highest port")
+                .isEqualTo("http://127.0.0.1:65535/o/n");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "http://127.0.0.1/o/n",
+                "http://127.0.0.1:0/o/n",
+                "http://127.0.0.1:03000/o/n",
+                "http://127.0.0.1:65536/o/n",
+                "http://localhost:3000/o/n",
+                "http://[::1]:3000/o/n",
+                "http://forge.example:3000/o/n",
+                "http://user@127.0.0.1:3000/o/n",
+                "http://127.0.0.1:3000@forge.example/o/n",
+                "http://127.0.0.1:3000/o/n?x=1",
+                "http://127.0.0.1:3000/o/n#x",
+                "http://127.0.0.1:3000/n"
+            })
+    void anyOtherPlainHttpRepositoryIsRefusedAsNotHttps(final String repository) {
+        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of("repository", repository))))
+                .as(repository)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("https://<host>[:<port>]");
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {

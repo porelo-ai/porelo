@@ -438,6 +438,44 @@ class RecordedTaskRightsTest {
     }
 
     @Test
+    void aReviewerAtALoopbackPullRequestPostsAtThatForgeNeverAsAtAGatePush()
+            throws IOException, PlaceUnreadable {
+        recorded(
+                org.fuin.porelo.gate.review.TaskParts.anothersWork(
+                        java.util.List.of(
+                                org.fuin.porelo.gate.review.Right.REPLY,
+                                org.fuin.porelo.gate.review.Right.OPEN_THREADS)));
+        forges.add(
+                new ForgeInstance(
+                        "127.0.0.1",
+                        "forge",
+                        CommentReading.EXTENDED,
+                        new org.fuin.porelo.core.project.ServiceInstance(
+                                "forge", "http://127.0.0.1:3000/", null)));
+        for (final String function : List.of("read", "comment")) {
+            vault.put(ReviewStandIns.id(function, "http://127.0.0.1:3000/"), TOKEN_PREFIX + "lo");
+        }
+        final ReviewPlace loopback = new NamedPlace("http://127.0.0.1:3000/acme/shop/pull/7");
+        assertThat(ReviewStandIns.id(role().postingNeed(TASK, loopback, "comment", null)))
+                .as("the reviewer's need at the loopback forge's pull request")
+                .isEqualTo(ReviewStandIns.id("comment", "http://127.0.0.1:3000/"));
+        for (final String name :
+                List.of(
+                        "http://forge.example/acme/shop/pull/7",
+                        "http://localhost:3000/acme/shop/pull/7",
+                        "HTTP://127.0.0.1/acme/shop/pull/7")) {
+            final PlaceUnreadable refused =
+                    catchThrowableOfType(
+                            PlaceUnreadable.class,
+                            () -> role().postingNeed(TASK, new NamedPlace(name), "comment", null));
+            assertThat(refused).as("'%s'", name).isNotNull();
+            assertThat(refused.reason())
+                    .as("'%s' is no pull request's address, never a gate push", name)
+                    .isEqualTo(PlaceUnreadable.Reason.UNKNOWN_FORGE);
+        }
+    }
+
+    @Test
     void aRunPlaceFileThatDoesNotReadIsNoAuthor() throws IOException {
         // An old record that holds a role and no parts reads as none of them.
         final Path state = Files.createDirectories(states.resolve(TASK));

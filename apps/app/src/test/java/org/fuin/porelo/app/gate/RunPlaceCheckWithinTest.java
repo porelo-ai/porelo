@@ -3,6 +3,7 @@ package org.fuin.porelo.app.gate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
+import java.util.List;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +62,67 @@ class RunPlaceCheckWithinTest {
                                 ref("https://forge.example/uc/app/pull/1")))
                 .as("the scp form")
                 .isTrue();
+    }
+
+    @Test
+    void aLoopbackPullRequestIsWithinTheUpstreamOfItsOwnSchemeAndPortAlone() {
+        assertThat(
+                        RunPlaceCheck.within(
+                                "http://127.0.0.1:3000/uc/app.git",
+                                ref("http://127.0.0.1:3000/uc/app/pulls/1")))
+                .as("the same origin")
+                .isTrue();
+        assertThat(
+                        RunPlaceCheck.within(
+                                "http://127.0.0.1:3000/uc/app.git",
+                                ref("http://127.0.0.1:9999/uc/app/pulls/1")))
+                .as("another port")
+                .isFalse();
+        assertThat(
+                        RunPlaceCheck.within(
+                                "http://127.0.0.1:3000/uc/app.git",
+                                ref("https://127.0.0.1:3000/uc/app/pulls/1")))
+                .as(
+                        "an https pull request under an http upstream: no loopback pair, its old answer")
+                .isTrue();
+        assertThat(
+                        RunPlaceCheck.within(
+                                "https://127.0.0.1:3000/uc/app.git",
+                                ref("http://127.0.0.1:3000/uc/app/pulls/1")))
+                .as("an http pull request under an https upstream")
+                .isFalse();
+        assertThat(
+                        RunPlaceCheck.within(
+                                "git@127.0.0.1:uc/app.git",
+                                ref("http://127.0.0.1:3000/uc/app/pulls/1")))
+                .as("an http pull request under an ssh upstream, which names no web port")
+                .isFalse();
+    }
+
+    @Test
+    void aPlainHttpUpstreamKeepsItsOldAnswerForAnHttpsPullRequest() {
+        assertThat(
+                        RunPlaceCheck.within(
+                                "http://forge.example:8080/uc/app.git",
+                                ref("https://forge.example/uc/app/pull/1")))
+                .as("the port of a plain http upstream was never compared outside the loopback")
+                .isTrue();
+    }
+
+    @Test
+    void aMalformedUpstreamIsNotWithinAndThrowsNothing() {
+        for (final String upstream :
+                List.of(
+                        "https://forge.example:99x/uc/app.git",
+                        "https://forge.example/uc/a pp.git",
+                        "http://127.0.0.1:3000/uc/a pp.git")) {
+            assertThat(RunPlaceCheck.within(upstream, ref("http://127.0.0.1:3000/uc/app/pulls/1")))
+                    .as(upstream)
+                    .isFalse();
+            assertThat(RunPlaceCheck.within(upstream, ref("https://forge.example/uc/app/pull/1")))
+                    .as(upstream)
+                    .isFalse();
+        }
     }
 
     @Test

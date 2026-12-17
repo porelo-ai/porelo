@@ -93,6 +93,11 @@ Everything profile 1 states holds, with these differences:
   URL in place of the `urn:porelo:repository` URI (no user, query, or fragment). It carries no `porelo/project` or
   `porelo/repository` (refused by the schema), because a forge's owner is no Porelo project and the pull request
   address and `repositoryUri` identify the repository.
+- **The machine's own forge:** The one exception to `https` is a forge on the machine itself: `porelo/pullRequest`
+  and `versionControlProvenance[0].repositoryUri` may both be at `http://127.0.0.1:<port>`, the literal address
+  with a port of 1 to 65535 written without a leading zero. `localhost`, `[::1]`, a missing port and any other plain
+  `http` URL are refused as any URL that is not `https`. Porelo lends a token for such a pull request only at the
+  port the host's root-owned forge file names, while that forge is held.
 - **Producers by run:** A pull request run's page holds only `forge-account` results, because everything Porelo,
   its owner, or a task says on a pull request reaches the forge through a forge account. A push run holds no
   `forge-account` result.
@@ -172,7 +177,7 @@ rule and a JSON Pointer, never the document's text.
 | a replacement's line at most 400 characters | no |
 | a replacement at most 8 KiB in all, braces as written | `maxLength` 8192 as a necessary bound; the bytes are the reader's |
 | `message.text` at most 8192 bytes of UTF-8 per result as given, before SARIF's escaping, as in profile 1 | `maxLength` 16384 on the written form, since each escape doubles one character; the bytes as given are the reader's |
-| a pull request run's `repositoryUri` is `https://<host>[:<port>]` and 2 to 8 path segments, the host a DNS name of at most 253 characters (labels of 1 to 63 letters, digits and `-`, none starting or ending with `-`, no trailing dot) and the port 1 to 65535 without a leading zero, and its `porelo/pullRequest` that URL and 1 to 3 more segments, the last all digits; each segment 1 to 100 of `A-Z`, `a-z`, `0-9`, `.`, `_`, `~` and `-`, neither `.` nor `..`, so no percent-encoding, no empty segment and no trailing slash | no |
+| a pull request run's `repositoryUri` is `https://<host>[:<port>]` and 2 to 8 path segments (on the machine's own forge `http://127.0.0.1:<port>` and as many), the host a DNS name of at most 253 characters (labels of 1 to 63 letters, digits and `-`, none starting or ending with `-`, no trailing dot) and the port 1 to 65535 without a leading zero, and its `porelo/pullRequest` that URL and 1 to 3 more segments, the last all digits; each segment 1 to 100 of `A-Z`, `a-z`, `0-9`, `.`, `_`, `~` and `-`, neither `.` nor `..`, so no percent-encoding, no empty segment and no trailing slash | no |
 | a forge account's `porelo/createdAt` is `YYYY-MM-DDThh:mm:ssZ`, a day its month has, an hour of 00 to 23 and a minute and a second of 00 to 59 | the form by `pattern`; that the day and time exist is the reader's |
 
 ## Profile 3: imported scanner evidence

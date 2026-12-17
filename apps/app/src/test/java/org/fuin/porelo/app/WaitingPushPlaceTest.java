@@ -253,6 +253,28 @@ class WaitingPushPlaceTest {
     }
 
     @Test
+    void aPlainHttpNameIsLookedUpAmongThePullRequestsNeverAsAGatePush() {
+        final List<String> asked = new ArrayList<>();
+        final var places =
+                WaitingPushPlace.places(
+                        parts,
+                        (task, push) -> {},
+                        (name, task, project) -> {
+                            asked.add(name);
+                            return Optional.empty();
+                        });
+
+        places.named("http://127.0.0.1:3000/uc/web-app/pulls/7", READER, "demo");
+        places.named("HTTP://127.0.0.1:3000/uc/web-app/pulls/7", READER, "demo");
+
+        assertThat(asked)
+                .as("the loopback forge's pull request, whose lookup refuses any other http one")
+                .containsExactly(
+                        "http://127.0.0.1:3000/uc/web-app/pulls/7",
+                        "HTTP://127.0.0.1:3000/uc/web-app/pulls/7");
+    }
+
+    @Test
     void aReleasedItemIsWrittenIntoTheThreadAgainstItsOwnCommit() throws Exception {
         final String thread = store.open(push(HEAD), new OwnerAccount(), "Why this loop?");
         waitingNow = push(MOVED);

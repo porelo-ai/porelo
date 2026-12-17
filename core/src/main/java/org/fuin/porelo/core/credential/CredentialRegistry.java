@@ -251,9 +251,11 @@ public final class CredentialRegistry {
     }
 
     /**
-     * Compares two instance addresses: 1 when they are one origin, a default port as good as none;
-     * 0 when the credential's names no port and the need's another, so that it stands for its host
-     * on any port; negative otherwise.
+     * Compares two instance addresses: 1 when they are one origin, for https port 443 as good as
+     * none, while plain http has no default port that stands for one it names; 0 when the
+     * credential's names no port and the need's another, so that it stands for its host on any
+     * port, which holds for every scheme but plain http: a portless http credential stands for no
+     * address with a port; negative otherwise.
      */
     private static int origin(final String held, final String wanted) {
         final java.net.URI own = java.net.URI.create(held);
@@ -269,7 +271,9 @@ public final class CredentialRegistry {
         if (ownPort == askedPort) {
             return 1;
         }
-        return ownPort < 0 ? 0 : -1;
+        // Plain http has no port of its own to stand for: anybody on the machine may listen on
+        // another, so a portless http credential stands for no address that names one.
+        return ownPort < 0 && !"http".equalsIgnoreCase(own.getScheme()) ? 0 : -1;
     }
 
     /**

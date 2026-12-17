@@ -73,8 +73,8 @@ public record RunPlace(
      *
      * @param head The commit reviewed, in full.
      * @param base The commit it is compared with, in full, or {@code null} when none is named.
-     * @param repository The pull request's repository, its https address, or {@code null} for a
-     *     gate push.
+     * @param repository The pull request's repository, its https address or its plain http one on
+     *     this machine's forge, or {@code null} for a gate push.
      * @param pushedBy The recorded container id of the task whose push waits under the name, for a
      *     gate push: the run reads that task's work, and another task's push that waits under the
      *     same name later is none of it. {@code null} for a pull request.
@@ -103,8 +103,8 @@ public record RunPlace(
         }
 
         /**
-         * Refuses a commit not written in full, a repository not on https, a pushing task that is
-         * no recorded container id, and one named for a pull request.
+         * Refuses a commit not written in full, a repository not on https nor on this machine's
+         * forge, a pushing task that is no recorded container id, and one named for a pull request.
          */
         public Pin {
             if (!COMMIT.matcher(head).matches()
@@ -112,7 +112,7 @@ public record RunPlace(
                 throw new IllegalArgumentException("a pin names full commit ids");
             }
             if (repository != null
-                    && (!repository.startsWith("https://")
+                    && (org.fuin.porelo.build.api.ReviewAddress.origin(repository) == null
                             || !repository.chars().allMatch(c -> c > 0x20 && c < 0x7f))) {
                 throw new IllegalArgumentException("a pinned repository is an https address");
             }

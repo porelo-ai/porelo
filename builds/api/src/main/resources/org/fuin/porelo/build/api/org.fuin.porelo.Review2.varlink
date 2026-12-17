@@ -16,7 +16,15 @@
 # forge below a path), never ""; the adapter derives its REST base from it (api.github.com for https://github.com/,
 # /api/v3 for a GitHub Enterprise Server, /api/v1 for Forgejo), and a call whose api it cannot place answers Failed
 # before any request, so a token never reaches a host other than its instance's. A call whose upstream lies on another
-# host than api's answers Failed before any request, for the same reason.
+# host than api's, or, where either is plain http, at another scheme or port, answers Failed before any request, for
+# the same reason. A review address (url, repository) is https, or plain http only on the machine's own forge at
+# http://127.0.0.1:<port>, the literal address with a port of 1 to 65535 and no leading zero; localhost, [::1], no
+# port, a user, a query or a fragment are refused as any address that is not https. Porelo binds eight calls,
+# PullRequest, PullRequestOf, Comments, Post, Resolve, Approve, Merge and Close, to api's origin: an api that is
+# neither https nor http://127.0.0.1:<port> is refused before the token goes out, a url asked or an address answered
+# at another scheme, host or port is refused, and so is an upstream of PullRequestOf as above. The caller lends a token
+# for a loopback address only at the port the host's forge file names, while that forge is held. Fork stays https
+# only.
 interface org.fuin.porelo.Review2
 
 # How the instance grants a token to a person's sign-in; optional function sign-in. It is asked before any token exists,
@@ -35,14 +43,14 @@ method SignIn(api: string, clientId: ?string)
 # A token the forge takes but shows no account for, such as an app's installation token, is answered NoAccount.
 method Account(api: string, token: string) -> (id: string, login: string)
 
-# A pull request's facts, by its https address. head is the commit reviewed, for a merged one the head that merged;
+# A pull request's facts, by its review address. head is the commit reviewed, for a merged one the head that merged;
 # base the base branch's commit and mergeBase the merge base of the two, each a full commit id. mergeCommit and
 # mergedHead (the branch the merge commit went onto) are given exactly when merged. decidedAt is when the forge
 # merged or closed it, an RFC 3339 time in UTC ending in Z (the forge's merged_at for merged, its closed_at for
 # closed), given exactly when merged or closed. approved is the forge's observed verdict at head, read only, never
-# one this adapter reaches. repository is the https address of the repository the head is read from. account is
-# the forge account the given token stands for (for GitHub what GET /user answers), absent only when the forge
-# does not say. The opening fields are absent only where the forge does not say: author the login of the account
+# one this adapter reaches. repository is the review address of the repository the head is read from, at api's scheme
+# and port. account is the forge account the given token stands for (for GitHub what GET /user answers), absent only
+# when the forge does not say. The opening fields are absent only where the forge does not say: author the login of the account
 # that opened it, authorId that account's id at the forge (for GitHub and Forgejo its numeric id as a decimal string),
 # branch the head branch's name, sourceOwner the owner of the repository the head branch lies in (absent in a list
 # row whose fork is gone; PullRequest of such a pull request answers Failed), baseBranch the base branch's name, openedAt when it was opened, an RFC 3339 time in UTC ending in Z.

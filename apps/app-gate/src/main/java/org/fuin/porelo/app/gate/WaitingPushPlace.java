@@ -345,7 +345,7 @@ public final class WaitingPushPlace implements ReviewPlace {
         Objects.requireNonNull(pinning, "pinning");
         Objects.requireNonNull(pullRequests, "pullRequests");
         return (name, task, project) -> {
-            if (name.regionMatches(true, 0, "https:", 0, "https:".length())) {
+            if (org.fuin.porelo.build.api.ReviewAddress.isWeb(name)) {
                 return pullRequests.named(name, task, project);
             }
             final String[] named = name.split("/", -1);

@@ -174,6 +174,22 @@ adapter's fault:
 
 - **Addresses:** A repository is `https://<host>[:<port>]/` and 2 to 8 segments of `[A-Za-z0-9._~-]{1,100}`, none
   of them `.` or `..`. A pull request is a repository's address and 1 to 3 more segments, the last all digits.
+- **The one plain http exception:** A repository or pull request on the machine's own forge may be at
+  `http://127.0.0.1:<port>/`: the literal address, the port 1 to 65535 without a leading zero. `localhost`, `[::1]`,
+  an address without a port, with a user, a query or a fragment are refused as any address that is not https.
+  The exception holds through the whole review: facts, the open pull request from a branch, the conversation,
+  a post, a resolve, an approval, a merge, a close, the pin and a scanner's target. `ReviewAddress` in
+  `porelo-build-api` states it once, and review profile 2's schema carries it. A fork and its answer stay https only.
+- **Bound to the lent instance:** Porelo binds eight review calls to the origin of the instance their token was
+  lent for: `PullRequest`, `PullRequestOf`, `Comments`, `Post`, `Resolve`, `Approve`, `Merge` and `Close`. An
+  `api` that is neither empty, nor https, nor `http://127.0.0.1:<port>/` is refused before the token goes out; a
+  pull request asked or answered at another scheme, host or port than `api` is refused, as is a `PullRequestOf`
+  upstream on another host, or, where either is plain http, at another scheme or port. `PullRequests`, `Account`,
+  `Fork`, `Reach` and `SignIn` keep their own rules.
+- **Lending over plain http:** The caller lends a token for a `http://127.0.0.1:<port>/` address only at the port
+  the host's root-owned forge file names, and only while that forge is held, as it lends git's token for the
+  forge; any other loopback port is refused before a token is sent, naming the address, since anybody on the
+  machine may listen on it.
 - **Bounds:** A page is UTF-8 of at most 1 MiB, a cursor at most 256 characters, a thread's id 1 to 64 digits, a
   field `NotInProfile` names at most 128 characters, and the branch a pull request merged onto a name git accepts;
   none holds a control character. A parameter answered as `null` is absent.
