@@ -129,16 +129,7 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                             agent.executable());
                     if (verbose) {
                         for (final var service : agent.description().services()) {
-                            out.println(
-                                    org.fuin.porelo.wire.AdapterWords.shown(
-                                            "             service: "
-                                                    + service.name()
-                                                    + " "
-                                                    + service.contract()
-                                                    + " "
-                                                    + service.version()
-                                                    + " functions: "
-                                                    + String.join(", ", service.functions())));
+                            out.println(serviceLine(service));
                         }
                         out.println("             found by: " + agent.executable());
                         // The address the guard recognises. Somebody looking at a commit and
@@ -306,5 +297,27 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                             + failure.getValue());
         }
         err.flush();
+    }
+
+    /**
+     * Returns one service's line of {@code --verbose}: its name, contract, major and minor and the
+     * functions the agent serves.
+     *
+     * @param service The service as the agent describes it.
+     * @return The line, with the agent's text made safe to show.
+     */
+    static String serviceLine(
+            final org.fuin.porelo.wire.adapter.AdapterDescription.Service service) {
+        return org.fuin.porelo.wire.AdapterWords.shown(
+                "             service: "
+                        + service.name()
+                        + " "
+                        + service.contract()
+                        + " "
+                        + service.version()
+                        + "."
+                        + service.minor()
+                        + " functions: "
+                        + String.join(", ", service.functions()));
     }
 }

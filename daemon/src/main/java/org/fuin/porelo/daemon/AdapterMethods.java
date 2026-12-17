@@ -124,6 +124,9 @@ final class AdapterMethods {
                     each.put("name", service.name());
                     each.put("contract", service.contract());
                     each.put("version", service.version());
+                    if (service.minor() > 0) {
+                        each.put("minor", service.minor());
+                    }
                     each.put("functions", service.functions());
                     each.put("credentialKinds", service.credentialKinds());
                     services.add(each);

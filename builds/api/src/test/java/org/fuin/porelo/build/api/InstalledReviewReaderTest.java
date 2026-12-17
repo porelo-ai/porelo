@@ -244,8 +244,8 @@ class InstalledReviewReaderTest {
                 .as("another version is refused before anything is asked")
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("The adapter fake")
-                .hasMessageContaining("Review version 1")
-                .hasMessageContaining("does not speak");
+                .hasMessageContaining("Review 1.0; this Porelo serves Review 2.0")
+                .hasMessageContaining("this Porelo serves");
         assertThat(socket()).as("a refused adapter leaves no socket").doesNotExist();
     }
 

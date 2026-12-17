@@ -72,7 +72,7 @@ class BuildMainDescribeTest {
         assertThat(out.toString(StandardCharsets.UTF_8)).isEmpty();
         assertThat(err.toString(StandardCharsets.UTF_8))
                 .contains("fake")
-                .contains("Build version 2");
+                .contains("Build 2.0; this Porelo serves Build 3.0");
     }
 
     private static Map<String, Object> castMap(final Object value) {

@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
+import org.fuin.porelo.wire.varlink.VarlinkNumbers;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -138,17 +140,17 @@ public record AdapterDescription(
      * Porelo then lends it none.
      *
      * <p>Contract, only for a service whose name {@code known} holds: the same contract name and
-     * version, every function known to the contract, every mandatory function served. A service
-     * {@code known} does not hold is checked for its shape alone and passes; a known one at another
-     * contract or version is refused.
+     * major, a minor at most the contract's, every function known to the contract at the described
+     * minor, every mandatory function served. A service {@code known} does not hold is checked for
+     * its shape alone and passes; a known one at another contract or version is refused.
      *
      * @param known The contracts the caller holds services to: Porelo's own, plus any its caller
      *     adds.
      * @return This description.
      * @throws AdapterRefused {@link AdapterRefused.Reason#DESCRIBE_MALFORMED}, {@link
-     *     AdapterRefused.Reason#VERSION_UNKNOWN}, {@link AdapterRefused.Reason#FUNCTION_UNKNOWN} or
-     *     {@link AdapterRefused.Reason#LACKS_FUNCTION}, naming the adapter, the service and the
-     *     point.
+     *     AdapterRefused.Reason#VERSION_UNKNOWN}, {@link AdapterRefused.Reason#TOO_NEW}, {@link
+     *     AdapterRefused.Reason#FUNCTION_UNKNOWN} or {@link AdapterRefused.Reason#LACKS_FUNCTION},
+     *     naming the adapter, the service and the point.
      */
     public AdapterDescription checked(final List<ServiceContract> known) {
         return check(known, null);
@@ -230,12 +232,30 @@ public record AdapterDescription(
                             + service.name()
                             + " service as "
                             + service.contract()
-                            + " version "
+                            + " "
                             + service.version()
-                            + ", which Porelo does not speak");
+                            + "."
+                            + service.minor()
+                            + "; this Porelo serves "
+                            + contract.servedText());
+        }
+        if (service.minor() > contract.minor()) {
+            throw new AdapterRefused(
+                    AdapterRefused.Reason.TOO_NEW,
+                    "The adapter "
+                            + adapter
+                            + " describes "
+                            + service.contract()
+                            + " "
+                            + service.version()
+                            + "."
+                            + service.minor()
+                            + "; this Porelo serves "
+                            + contract.servedText());
         }
         for (final String function : service.functions()) {
-            if (!contract.knows(function)) {
+            final Optional<ServiceContract.Function> known = contract.function(function);
+            if (known.isEmpty()) {
                 throw new AdapterRefused(
                         AdapterRefused.Reason.FUNCTION_UNKNOWN,
                         "The adapter "
@@ -245,6 +265,23 @@ public record AdapterDescription(
                                 + ", which the "
                                 + service.name()
                                 + " contract does not know");
+            }
+            if (known.get().sinceMinor() > service.minor()) {
+                throw new AdapterRefused(
+                        AdapterRefused.Reason.FUNCTION_UNKNOWN,
+                        "The adapter "
+                                + adapter
+                                + " names the function "
+                                + function
+                                + ", which "
+                                + service.contract()
+                                + " has only from minor "
+                                + known.get().sinceMinor()
+                                + ", above the "
+                                + service.version()
+                                + "."
+                                + service.minor()
+                                + " it describes");
             }
         }
         for (final String function : contract.mandatory()) {
@@ -319,18 +356,32 @@ public record AdapterDescription(
             if (!NAME.matcher(name).matches() || !NAME.matcher(contract).matches()) {
                 throw malformed(adapter, "names a service or contract that is no name");
             }
-            final java.util.OptionalInt version =
-                    org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(service.get("version"));
+            final OptionalInt version = VarlinkNumbers.wholeInt(service.get("version"));
             if (version.isEmpty()) {
                 throw malformed(
                         adapter,
                         "names the service " + name + " without a version that is a whole number");
+            }
+            final int minor;
+            if (service.get("minor") == null) {
+                minor = 0;
+            } else {
+                final OptionalInt read = VarlinkNumbers.wholeInt(service.get("minor"));
+                if (read.isEmpty() || read.getAsInt() < 0) {
+                    throw malformed(
+                            adapter,
+                            "names the service "
+                                    + name
+                                    + " with a minor that is no whole number of 0 or more");
+                }
+                minor = read.getAsInt();
             }
             services.add(
                     new Service(
                             name,
                             contract,
                             version.getAsInt(),
+                            minor,
                             names(service.get("functions"), adapter, "functions"),
                             names(service.get("credentialKinds"), adapter, "credentialKinds")));
         }
@@ -412,7 +463,8 @@ public record AdapterDescription(
      *
      * @param name How Porelo and a credential name it.
      * @param contract The contract's name.
-     * @param version The contract's version.
+     * @param version The contract's major.
+     * @param minor The contract's minor the adapter was built for; 0 when its describe names none.
      * @param functions Every function the adapter serves of it.
      * @param credentialKinds Every kind of credential it takes.
      */
@@ -420,6 +472,7 @@ public record AdapterDescription(
             String name,
             String contract,
             int version,
+            int minor,
             List<String> functions,
             List<String> credentialKinds) {
 
@@ -428,19 +481,41 @@ public record AdapterDescription(
          *
          * @param name The name.
          * @param contract The contract.
-         * @param version The version.
+         * @param version The major.
+         * @param minor The minor, 0 or more.
          * @param functions The functions.
          * @param credentialKinds The kinds.
          */
         public Service {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(contract, "contract");
+            if (minor < 0) {
+                throw new IllegalArgumentException("The service " + name + " has a negative minor");
+            }
             functions = List.copyOf(functions);
             credentialKinds = List.copyOf(credentialKinds);
         }
 
         /**
-         * Describes a service of a contract Porelo speaks, at that contract's version.
+         * A service at minor 0.
+         *
+         * @param name The name.
+         * @param contract The contract.
+         * @param version The major.
+         * @param functions The functions.
+         * @param credentialKinds The kinds.
+         */
+        public Service(
+                final String name,
+                final String contract,
+                final int version,
+                final List<String> functions,
+                final List<String> credentialKinds) {
+            this(name, contract, version, 0, functions, credentialKinds);
+        }
+
+        /**
+         * Describes a service of a contract Porelo speaks, at that contract's major and minor.
          *
          * @param contract The contract.
          * @param credentialKinds The kinds it takes.
@@ -455,6 +530,7 @@ public record AdapterDescription(
                     contract.name(),
                     contract.contract(),
                     contract.version(),
+                    contract.minor(),
                     List.of(functions),
                     credentialKinds);
         }
@@ -464,6 +540,9 @@ public record AdapterDescription(
             answer.put("name", name);
             answer.put("contract", contract);
             answer.put("version", Integer.valueOf(version));
+            if (minor > 0) {
+                answer.put("minor", Integer.valueOf(minor));
+            }
             answer.put("functions", functions);
             answer.put("credentialKinds", credentialKinds);
             return answer;

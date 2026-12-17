@@ -287,8 +287,10 @@ type AdapterServiceDescribed (
   name: string,
   # The contract it follows.
   contract: string,
-  # The contract's version.
+  # The contract's major.
   version: int,
+  # The contract's minor the program describes; absent for 0 and from a daemon before this field.
+  minor: ?int,
   # The functions it serves, in the contract's spelling.
   functions: []string,
   # The kinds of credential it takes.

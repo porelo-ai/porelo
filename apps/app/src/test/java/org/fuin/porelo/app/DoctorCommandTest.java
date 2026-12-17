@@ -752,7 +752,7 @@ class DoctorCommandTest {
                             assertThat(probe.state()).isEqualTo(Probe.State.DEGRADED);
                             assertThat(probe.detail())
                                     .as("the service, its contract, version and functions")
-                                    .contains("local: transport Transport 1 (send, poll");
+                                    .contains("local: transport Transport 1.0 (send, poll");
                             assertThat(probe.detail())
                                     .as("a describe naming no service is refused, by name")
                                     .contains("old is refused")

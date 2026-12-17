@@ -20,14 +20,23 @@ public final class AdapterRefused extends RuntimeException {
         /** A service names a contract or a version Porelo does not speak. */
         VERSION_UNKNOWN("AdapterVersionUnknown"),
 
-        /** A service names a function its contract does not know. */
+        /**
+         * A service names a function its contract does not know, or one of a later minor than the
+         * service describes.
+         */
         FUNCTION_UNKNOWN("AdapterFunctionUnknown"),
 
         /** A credential's kind is not one the service takes; its secret was not read. */
         CREDENTIAL_KIND_REFUSED("CredentialKindRefused"),
 
         /** The describe is not one: a part is missing, empty or of the wrong form. */
-        DESCRIBE_MALFORMED("AdapterDescribeMalformed");
+        DESCRIBE_MALFORMED("AdapterDescribeMalformed"),
+
+        /**
+         * A service names Porelo's contract and major at a higher minor than Porelo serves: the
+         * adapter is newer than this Porelo.
+         */
+        TOO_NEW("AdapterTooNew");
 
         private final String wire;
 

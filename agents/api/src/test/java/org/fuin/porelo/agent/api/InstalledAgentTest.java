@@ -403,7 +403,7 @@ class InstalledAgentTest {
             assertThat(refusal)
                     .as("a version other than the one served is refused")
                     .isInstanceOf(AgentException.class)
-                    .hasMessageContaining("version " + version);
+                    .hasMessageContaining("Agent " + version + ".0; this Porelo serves Agent 7.0");
         }
     }
 

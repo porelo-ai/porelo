@@ -1,16 +1,20 @@
 # What an adapter is: the services it offers, the functions of each it serves and the credential kinds each takes,
 # and where its instances host git. Asked first, on the adapter's socket and by its `describe` mode; Porelo then
 # calls only the services and functions named here. An adapter is refused by name, before any call, when a service
-# lacks a function its contract makes mandatory (AdapterLacksFunction), names a contract or version Porelo does not
-# speak (AdapterVersionUnknown), or names a function its contract does not know (AdapterFunctionUnknown).
+# lacks a function its contract makes mandatory (AdapterLacksFunction), names a contract or major Porelo does not
+# speak (AdapterVersionUnknown), names Porelo's major at a higher minor than Porelo serves (AdapterTooNew), or names
+# a function its contract does not know at the minor it describes (AdapterFunctionUnknown). A service of the same
+# major at a minor at most Porelo's is accepted: an older adapter goes on working.
 interface org.fuin.porelo.Adapter1
 
 # One service: name is how Porelo and a credential name it ("review", "build"); contract is the contract's name
-# ("Review", "Build") and version its version, so that the service is served as the varlink interface
-# org.fuin.porelo.<contract><version>; functions every function of the contract the adapter serves, mandatory and
+# ("Review", "Build") and version its major, so that the service is served as the varlink interface
+# org.fuin.porelo.<contract><version>; minor the contract's minor the adapter was built for, absent for 0;
+# functions every function of the contract the adapter serves, mandatory and
 # optional, as the contract spells them; credentialKinds every kind of credential the service takes ("token",
 # "ssh-key", "basic", "header", ...). Porelo lends no credential of another kind to it.
-type Service (name: string, contract: string, version: int, functions: []string, credentialKinds: []string)
+type Service (name: string, contract: string, version: int, minor: ?int, functions: []string,
+    credentialKinds: []string)
 
 # The address forms under which the adapter's instances host git, each with scheme, host and port and ending in
 # "/", as "https://forge.example/" and "ssh://git@forge.example/"; "<host>" stands for any instance's host.

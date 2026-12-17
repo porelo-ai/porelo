@@ -586,21 +586,24 @@ itself: `CredentialExtractor.none()`, `Finder.cannotSay()`, `ContainerSetup.none
 `definition().imageLayer()` and `definition().headless()`.
 
 **Porelo refuses by name.** Before it calls anything, Porelo checks the describe against the contracts it speaks and
-refuses an agent that names an unknown contract or a version other than 7, a function the contract does not know, or
-that lacks a mandatory function. An older and a newer version are refused alike; the refusal names the program,
-the service and the point. Porelo calls no optional function the describe leaves out: what an agent finds of itself says which function of which
+refuses an agent that names an unknown contract or a major other than 7, a minor above Porelo's (`AdapterTooNew`), a
+function the contract does not know at the minor it describes, or that lacks a mandatory function. An agent of major 7
+at a minor at most Porelo's is accepted, so an older agent goes on working; a describe without a minor is minor 0. The
+refusal names the program, the service and the point. Porelo calls no optional function the describe leaves out: what an agent finds of itself says which function of which
 program is missing, and a run's end or tool calls are left unsaid. An agent that does not serve `format-log` has its
 lines shown as they are, and one that does not serve `container-setup` gets no file placed and starts, attended or not.
 A credential of a kind the describe's `credentialKinds` leaves out is refused by name before it is lent to the agent,
-and one the agent reads of a kind it does not name is refused before it is stored. `porelo agents --verbose` shows each agent's services, contracts, versions and
+and one the agent reads of a kind it does not name is refused before it is stored. `porelo agents --verbose` shows each agent's services, contracts, versions as major and minor and
 functions.
 
-**`Agent7` is the contract's version.** A change that adds a function raises it, and every agent is built against
-the version it serves; the old `protocolVersion` and the lowest-version policy are gone. Porelo's `.deb` and `.rpm`
-provide `porelo-agent-protocol` at exactly that version (`Provides: porelo-agent-protocol (= 7)` on Debian,
+**`Agent7` is the contract's major; its minor is `AgentContracts.AGENT.minor()`.** A breaking change raises the
+major and names a new interface; an additive one (a new optional function or member) raises the minor, and an agent
+built against an older minor goes on working. Porelo's `.deb` and `.rpm` provide `porelo-agent-protocol` at exactly
+the major (`Provides: porelo-agent-protocol (= 7)` on Debian,
 `porelo-agent-protocol = 7` on Fedora), and an agent's package requires it at exactly its own version - on Debian
 `Depends: porelo-agent-protocol (= 7)`, on Fedora `porelo-agent-protocol = 7`; no rich dependency, which the rpm
-plugin the adapters build with refuses.
+plugin the adapters build with refuses. The packages carry no minor: what a minor too new for this Porelo means is
+said by the describe's refusal.
 
 **How long Porelo waits for an answer** is counted from a call's first byte
 sent: 120 s for `ContainerSetup` and for `Format`, which is asked for a batch of

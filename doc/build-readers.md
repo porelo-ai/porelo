@@ -53,9 +53,11 @@ public static void main(String[] arguments) {
 - Porelo starts an adapter as `--limits <line> serve <socket>`, passing its [time factors](limits.md). `BuildMain`
   takes `--limits` before the mode, so an adapter built on a `BuildMain` that does not accept it fails at start.
 - **Refused by name before any call:** a service lacking a mandatory function (`AdapterLacksFunction`), naming a
-  contract or version Porelo does not speak (`AdapterVersionUnknown`, older and newer alike), or naming a function
-  its contract does not know (`AdapterFunctionUnknown`); an adapter that serves no `Adapter1`, describes another
-  adapter than the one named, or offers no service the caller needs. Porelo lends every call a token, so a build
+  contract or major Porelo does not speak (`AdapterVersionUnknown`), naming Porelo's major at a higher minor than
+  Porelo serves (`AdapterTooNew`, with both versions), or naming a function its contract does not know at the minor
+  it describes (`AdapterFunctionUnknown`); an adapter that serves no `Adapter1`, describes another adapter than the
+  one named, or offers no service the caller needs. A service of the same major at a minor at most Porelo's is
+  accepted, and a describe without a minor is minor 0. Porelo lends every call a token, so a build
   or review service that takes no credential of kind `token` is refused when it starts (`CredentialKindRefused`),
   before any token is read or sent. Text an adapter gives (its name, a service, contract, function or credential
   kind: 1 to 64 of letters, digits, `.`, `_`, `-`; a git address of at most 256 characters without whitespace or

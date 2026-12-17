@@ -824,7 +824,10 @@ type AdapterService (
   name: string,
   # The contract's name: "Review", "Build", "Git".
   contract: string,
+  # The contract's major.
   version: int,
+  # The contract's minor the adapter describes; absent for 0 and from a daemon before this field.
+  minor: ?int,
   # The functions it serves, as the contract names them: review's read, open, comment, thread-open,
   # thread-resolve, approve, merge, account; build's read-status, read-log; git's fetch, push, admin.
   functions: []string,

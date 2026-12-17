@@ -155,8 +155,8 @@ class InstalledBuildReaderTest {
                                         socket()))
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("The adapter fake")
-                .hasMessageContaining("Build version 99")
-                .hasMessageContaining("does not speak");
+                .hasMessageContaining("Build 99.0; this Porelo serves Build 3.0")
+                .hasMessageContaining("this Porelo serves");
     }
 
     @Test

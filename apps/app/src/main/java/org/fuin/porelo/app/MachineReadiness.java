@@ -247,6 +247,8 @@ public final class MachineReadiness {
                                         + service.contract()
                                         + " "
                                         + service.version()
+                                        + "."
+                                        + service.minor()
                                         + " ("
                                         + String.join(", ", service.functions())
                                         + ")")

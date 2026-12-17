@@ -364,8 +364,9 @@ are `agent` (contract `Agent`, version 7, served as `org.fuin.porelo.Agent7`), `
 version 4, `org.fuin.porelo.Ecosystem4`) and `transport` (contract `Transport`, version 1, a written contract: the
 executable prints the describe JSON and takes verbs). A service's version is its contract's, and the version of a
 whole program is no longer asked separately. Porelo checks the answer against the contracts it speaks before any call
-and refuses a program by name that names an unknown contract, a version it does not speak (older and newer alike), a
-function the contract does not know or lacks a mandatory one; it calls no optional function the describe leaves out,
+and refuses a program by name that names an unknown contract, a major it does not speak, a minor above its own
+(`AdapterTooNew`), a function the contract does not know at the minor described or lacks a mandatory one; a program of
+the same major at a minor at most Porelo's is accepted, and a describe without a minor is minor 0; it calls no optional function the describe leaves out,
 and the feature that needed it names the function and the program. An implementation states its describe itself, with
 no reflection to find overridden methods, so a native image needs no metadata for it. A difference between programs
 is a field in a description or a function, never a branch in Porelo. A transport whose describe names no service is

@@ -79,7 +79,10 @@ public class ForgeListCommand implements Callable<Integer>, PoreloFactory.Contex
                     service.name()
                             + " "
                             + service.contract()
+                            + " "
                             + service.version()
+                            + "."
+                            + service.minor()
                             + " "
                             + String.join(", ", service.functions())
                             + " (takes "

@@ -52,8 +52,9 @@ and still hides a packaged adapter of the same name, so a broken copy of the acc
   `header`, and the functions it serves: `detect` and `configure` are mandatory, `resolve`, `offered-credentials` and
   `offered-secret` are optional.
 - Limits: a description has ten seconds to finish and may contain at most 64 KB.
-- Compatibility: an unknown contract, a version other than 4, an unknown function or a missing mandatory function is
-  refused by name; an older and a newer version are refused alike. Porelo never calls `Resolve` of an adapter whose
+- Compatibility: an unknown contract, a major other than 4, a minor above Porelo's (`AdapterTooNew`), an unknown
+  function or a missing mandatory function is refused by name; an adapter of major 4 at a minor at most Porelo's is
+  accepted, and a describe without a minor is minor 0. Porelo never calls `Resolve` of an adapter whose
   describe does not name `resolve`; the proposal then says that the program does not serve the function.
 
 ### CLI commands and proposal drafts

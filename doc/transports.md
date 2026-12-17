@@ -84,7 +84,8 @@ transport kit or varlink service to implement.
   never called; the feature that needs it names the missing function and the program.
 - **`credentialKinds`** lists the kinds of credentials the service takes. Credential names and how each reaches a
   verb are still given by `credentials` and `secrets` below; listing a kind grants no credential.
-- **The service version is exact.** An unknown contract or version is refused as `AdapterVersionUnknown`, a missing
+- **The service's major is exact; its minor is at most Porelo's.** An unknown contract or major is refused as
+  `AdapterVersionUnknown`, a minor above Porelo's as `AdapterTooNew`, a describe without a minor is minor 0, a missing
   mandatory function as `AdapterLacksFunction`, and an unknown function as `AdapterFunctionUnknown`. Each refusal
   names the program. A description naming no service is refused and grants nothing: no polling, attestations or
   credential lending.

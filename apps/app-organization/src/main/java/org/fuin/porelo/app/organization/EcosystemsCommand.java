@@ -55,20 +55,31 @@ public class EcosystemsCommand extends OrgReading {
                     if (plugin.get("refusal") != null) line("  refused: " + plugin.get("refusal"));
                     if (plugin.get("services") instanceof java.util.List<?> services) {
                         for (Object each : services) {
-                            if (each instanceof Map<?, ?> service)
-                                line(
-                                        "  service: "
-                                                + service.get("name")
-                                                + " "
-                                                + service.get("contract")
-                                                + " "
-                                                + service.get("version")
-                                                + " functions: "
-                                                + service.get("functions"));
+                            if (each instanceof Map<?, ?> service) line(serviceLine(service));
                         }
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Returns one service's line: its name, contract, major and minor, and functions, as the daemon
+     * answers them; an absent minor is 0.
+     *
+     * @param service The service's members.
+     * @return The line.
+     */
+    static String serviceLine(final Map<?, ?> service) {
+        return "  service: "
+                + service.get("name")
+                + " "
+                + service.get("contract")
+                + " "
+                + service.get("version")
+                + "."
+                + (service.get("minor") == null ? "0" : service.get("minor"))
+                + " functions: "
+                + service.get("functions");
     }
 }

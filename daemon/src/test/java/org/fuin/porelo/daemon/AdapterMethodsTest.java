@@ -89,6 +89,35 @@ class AdapterMethodsTest {
     }
 
     @Test
+    void aServiceAboveMinorZeroCarriesItsMinorAndOneAtZeroCarriesNone() {
+        final AdapterDescription ranged =
+                AdapterDescription.of(
+                        "forge",
+                        List.of(),
+                        new AdapterDescription.Service(
+                                "review", "Review", 2, 1, List.of("read"), List.of("token")),
+                        AdapterDescription.Service.of(
+                                ForgeContracts.BUILD, List.of("token"), "read-status"));
+
+        final List<?> services =
+                (List<?>)
+                        AdapterMethods.answer(
+                                        List.of(
+                                                new ForgeAdapters.Described(
+                                                        "forge", false, ranged, null)),
+                                        List.of())
+                                .getFirst()
+                                .get("services");
+
+        final Map<?, ?> review = (Map<?, ?>) services.get(0);
+        final Map<?, ?> build = (Map<?, ?>) services.get(1);
+        assertThat(review.get("version")).isEqualTo(2);
+        assertThat(review.get("minor")).isEqualTo(1);
+        assertThat(build.get("version")).isEqualTo(3);
+        assertThat(build.containsKey("minor")).isFalse();
+    }
+
+    @Test
     void aReviewInstanceIsOfferedOnlyWhereItsAdapterServesReview() {
         final AdapterDescription buildsOnly =
                 AdapterDescription.of(

@@ -342,4 +342,40 @@ class AdapterDirectoryTest {
                 .isInstanceOf(java.io.UncheckedIOException.class)
                 .hasMessageContaining(root.toString());
     }
+
+    /** A review contract at major 2, minor 2. */
+    private static final ServiceContract REVIEW_2_2 =
+            new ServiceContract("review", "Review", 2, 2, List.of(Function.mandatory("read", "R")));
+
+    private static String serviceAtMinor(final int minor) {
+        return "{\"name\":\"review\",\"contract\":\"Review\",\"version\":2,\"minor\":"
+                + minor
+                + ",\"functions\":[\"read\"],\"credentialKinds\":[\"token\"]}";
+    }
+
+    @Test
+    void an_adapter_one_minor_older_is_found_usable_and_one_minor_newer_refused_with_both_versions()
+            throws IOException {
+        final Path root = temp.resolve("adapters");
+        install(root, "older", describing("older", serviceAtMinor(1)));
+        install(root, "newer", describing("newer", serviceAtMinor(3)));
+        install(root, "plain", describing("plain", service(REVIEW)));
+
+        final List<AdapterDirectory.Found> found =
+                new AdapterDirectory(List.of(root)).serving("review", List.of(REVIEW_2_2), WAIT);
+
+        assertThat(found)
+                .filteredOn(AdapterDirectory.Found::usable)
+                .extracting(AdapterDirectory.Found::name)
+                .containsExactlyInAnyOrder("older", "plain");
+        assertThat(found)
+                .filteredOn(each -> !each.usable())
+                .singleElement()
+                .satisfies(
+                        refused ->
+                                assertThat(refused.refusal())
+                                        .contains(
+                                                "describes Review 2.3; this Porelo serves Review 2.0"
+                                                        + " to 2.2"));
+    }
 }
