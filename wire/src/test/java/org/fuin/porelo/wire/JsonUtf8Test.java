@@ -9,8 +9,10 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -39,6 +41,15 @@ class JsonUtf8Test {
         return message;
     }
 
+    /** A document's text as its UTF-16 units, so a failure names each one, a lone half too. */
+    private static String units(final @Nullable Object document) {
+        final StringBuilder out = new StringBuilder();
+        for (final char unit : String.valueOf(document).toCharArray()) {
+            out.append(String.format("U+%04X ", (int) unit));
+        }
+        return out.toString().trim();
+    }
+
     private static byte[] document(final ByteBuffer frame) {
         return Arrays.copyOf(frame.array(), frame.limit() - 1);
     }
@@ -57,12 +68,52 @@ class JsonUtf8Test {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"lone \uD800 high", "lone \uDC00 low", "\uDC00\uD800"})
-    void anUnpairedSurrogateIsWrittenAsAQuestionMarkAsTheStringsBytesHaveIt(final String text) {
-        final byte[] written = document(Json.writeUtf8(text, (byte) 0));
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "lone \uD800 high | \"lone \\ud800 high\"",
+                "lone \uDC00 low | \"lone \\udc00 low\"",
+                "\uDC00\uD800 | \"\\udc00\\ud800\"",
+                "\uD83D\uDE80\uDBFF | \"\uD83D\uDE80\\udbff\""
+            })
+    void anUnpairedSurrogateIsWrittenAsItsLowerCaseEscapeTheSameOnEveryWriter(
+            final String text, final String expected) {
+        final StringBuilder appended = new StringBuilder();
+        Json.write(text, appended);
 
-        assertThat(written).isEqualTo(Json.write(text).getBytes(StandardCharsets.UTF_8));
-        assertThat(new String(written, StandardCharsets.UTF_8)).doesNotContain("\uFFFD");
+        assertThat(Json.write(text)).as("write").isEqualTo(expected);
+        assertThat(appended.toString()).as("write into a builder").isEqualTo(expected);
+        assertThat(document(Json.writeUtf8(text, (byte) 0)))
+                .as("writeUtf8, the same bytes")
+                .isEqualTo(expected.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aSurrogatePairStaysOneCodePointUnescaped() {
+        assertThat(Json.write("\uD83D\uDE80")).as("write").isEqualTo("\"\uD83D\uDE80\"");
+        assertThat(document(Json.writeUtf8("\uD83D\uDE80", (byte) 0)))
+                .as("writeUtf8, the pair's four UTF-8 bytes")
+                .isEqualTo(
+                        new byte[] {'"', (byte) 0xF0, (byte) 0x9F, (byte) 0x9A, (byte) 0x80, '"'});
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"lone \uD800 high", "lone \uDC00 low", "\uDC00\uD800", "\uD83D\uDE80\uD800"})
+    void aLoneSurrogateComesBackUnchangedAsAValueAndAsAKeyOnEveryPath(final String text) {
+        final Map<String, Object> document = new LinkedHashMap<>();
+        document.put(text, text);
+        final String written = Json.write(document);
+        final byte[] utf8 = document(Json.writeUtf8(document, (byte) 0));
+
+        final Object parsed = Json.parse(written);
+        assertThat(parsed).as("write, then parse: %s", units(parsed)).isEqualTo(document);
+        final Object exact = Json.parseExact(written);
+        assertThat(exact).as("write, then parseExact: %s", units(exact)).isEqualTo(document);
+        final Object bytes = Json.parseExact(utf8, utf8.length);
+        assertThat(bytes)
+                .as("writeUtf8, then parseExact of the bytes: %s", units(bytes))
+                .isEqualTo(document);
     }
 
     @Test

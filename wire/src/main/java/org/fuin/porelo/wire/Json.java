@@ -182,8 +182,9 @@ public final class Json {
      * Writes a value straight as UTF-8, followed by one byte that ends it, as a frame goes on the
      * wire.
      *
-     * <p>A character no UTF-8 holds, an unpaired surrogate, is written as {@code ?}, as {@link
-     * String#getBytes} writes it.
+     * <p>An unpaired surrogate, which UTF-8 cannot hold, is written as its escape, a backslash,
+     * {@code u} and four lower-case hex digits, as {@link #write(Object)} writes it, so both give
+     * the same bytes.
      *
      * @param value As {@link #write(Object)} takes it.
      * @param terminator The byte after the document.
@@ -262,9 +263,11 @@ public final class Json {
             } else if (codePoint < 0x800) {
                 bytes[length++] = (byte) (0xC0 | codePoint >> 6);
                 bytes[length++] = (byte) (0x80 | codePoint & 0x3F);
-            } else if (Character.isSurrogate((char) codePoint) && codePoint < 0x10000) {
-                bytes[length++] = '?';
             } else if (codePoint < 0x10000) {
+                if (Character.isSurrogate((char) codePoint)) {
+                    throw new IllegalStateException(
+                            "A lone surrogate reached the UTF-8 writer unescaped");
+                }
                 bytes[length++] = (byte) (0xE0 | codePoint >> 12);
                 bytes[length++] = (byte) (0x80 | codePoint >> 6 & 0x3F);
                 bytes[length++] = (byte) (0x80 | codePoint & 0x3F);
@@ -333,8 +336,11 @@ public final class Json {
                 case '\t' -> out.ascii("\\t");
                 default -> {
                     final int type = Character.getType(c);
+                    // A lone surrogate is the only surrogate codePointAt returns alone: escaped, it
+                    // reaches a reader as the text held it, where UTF-8 has no form for it.
                     if (type == Character.CONTROL
                             || type == Character.FORMAT
+                            || type == Character.SURROGATE
                             || type == Character.LINE_SEPARATOR
                             || type == Character.PARAGRAPH_SEPARATOR) {
                         for (final char escaped : Character.toChars(c)) {

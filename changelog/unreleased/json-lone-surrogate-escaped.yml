@@ -1,0 +1,2 @@
+title: "porelo-wire writes a lone surrogate in a string or key as its JSON escape, so a text written and read again comes back unchanged; it wrote a question mark before"
+type: fixed
