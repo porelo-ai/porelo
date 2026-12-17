@@ -25,6 +25,7 @@ would change the answer.
 | A forge is called only by the code that is a forge's | in the product's main code but the host tool and the hooks, no class depends on a forge client or calls over `java.net.http` but the named non-forge users, and a forge's address in a new source file or resource fails a scan; the build tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions | [entry](#a-forge-is-called-only-by-the-code-that-is-a-forges) |
 | Git, ssh and curl are started only by the designated classes | the gate, the mirror, the transport, the organization's Git adapter and the host program; every other file that starts one today is a frozen exception named by file, and the list only shrinks | [entry](#git-ssh-and-curl-are-started-only-by-the-designated-classes) |
 | Programs are found by their description | an agent, a build tool and a transport each answer the one describe (`org.fuin.porelo.Adapter1`) with their services, contracts, versions and functions; Porelo refuses by name and calls no function not named | [entry](#programs-are-found-by-their-description) |
+| A contract's major is for a breaking change, its minor for an additive one | Semantic Versioning: minor only for a change backward compatible for an adapter of the version before, judged by two tests; every step of every contract classed | [entry](#a-contracts-major-is-for-a-breaking-change-its-minor-for-an-additive-one) |
 | A stop of every task keeps its tokens | `task stop --all` and `panic` stop as `task stop` does; revoking is `vault lock` or `vault remove`, a step of its own; `panic` also holds unattended starts, `task stop --all` does not | [entry](#a-stop-of-every-task-keeps-its-tokens) |
 | An emergency stop holds unattended starts until it is lifted | `panic` sets a hold before it stops anything; no start that runs an agent with nobody attached until `porelo lift emergency`; attended starts go on | [entry](#an-emergency-stop-holds-unattended-starts-until-it-is-lifted) |
 | A host holds a person's starts before it stops anything, and not against the person | the hold of kind `host` is written and read back before the first stop of a lock and before every start of the person's manager; accepted: the account's own processes could rewrite it | [entry](#a-host-holds-a-persons-starts-before-it-stops-anything-and-not-against-the-person) |
@@ -366,13 +367,193 @@ executable prints the describe JSON and takes verbs). A service's version is its
 whole program is no longer asked separately. Porelo checks the answer against the contracts it speaks before any call
 and refuses a program by name that names an unknown contract, a major it does not speak, a minor above its own
 (`AdapterTooNew`), a function the contract does not know at the minor described or lacks a mandatory one; a program of
-the same major at a minor at most Porelo's is accepted, and a describe without a minor is minor 0; it calls no optional function the describe leaves out,
-and the feature that needed it names the function and the program. An implementation states its describe itself, with
+the same major at a minor at most Porelo's is accepted, and a describe without a minor is minor 0; it calls no
+optional function the describe leaves out, and the feature that needed it names the function and the program. An implementation states its describe itself, with
 no reflection to find overridden methods, so a native image needs no metadata for it. A difference between programs
 is a field in a description or a function, never a branch in Porelo. A transport whose describe names no service is
 refused and granted nothing.
 **The exposure:** a program's description is its own claim, as before; what it grants is still checked against what
 happens (a transport that says it polls and fetches nothing has fetched nothing).
+
+## A contract's major is for a breaking change, its minor for an additive one
+
+**Rule.** The adapter contracts (agent, build, review, directory, admin, ecosystem, the describe, the transport and
+the filter) are versioned by Semantic Versioning, with a major and a minor: the major is the number in the
+interface's name, the minor starts at 0. A change is minor only if it is backward compatible for an adapter of the
+version before; any other change is major and names a new interface. A comment is no change. Porelo accepts an
+adapter of its major at a minor at most its own and refuses another major or a higher minor.
+
+**How backward compatibility is judged.** A function, method, member or type removed or renamed, a type changed, an
+optional member made mandatory, a mandatory function or member added, a meaning changed, or the start line or install
+place changed is not compatible. A new optional function, or a new optional member of a request or reply, is
+compatible only under two further tests read from the table below: (a) an adapter that ignores a new optional
+request member must still answer correctly, so a behavior an older adapter would silently skip is a new optional
+function, which the describe names or leaves out, and a member Porelo needs in some state is mandatory; (b) removing
+Porelo's own fallback beside a new optional function changes what an older adapter gets, so that step is not
+compatible.
+
+**Result.** Each step of each contract in the repository's history, counted once per contract and commit: 29
+breaking under the rule (6 with a version raise, 23 at the same version number), 33 additive (4 with a raise, 29 at
+the same number), 3 neutral (Porelo refuses a value that already broke the declared type), 11 contracts created, 2
+removed; Agent versions 1 and 2 predate the history. Most steps were additive. Four of the breaking steps are
+additive on the wire and broke or weakened an adapter of the version before; tests (a) and (b) class them major:
+
+1. Review1 871b6cdea: `decidedAt` is optional on the wire, but `ReviewFacts` refuses a merged or closed pull request
+   without it; under test (a), a member needed in a state is mandatory, so the step is major.
+2. Review2 89ea4c00d: an older adapter ignores the new optional request member `from` and answers or opens the pull
+   request from upstream's own branch; under test (a), the behavior is a new function.
+3. Adapter1 09fc70289: the forge facts are optional, and the same change removed Porelo's built-in ones.
+4. Agent7 ea9230b4e: `read-usage` is optional, and the same change removed Porelo's own usage reading.
+
+Every other additive step was read in its reader at that commit: the servers take request members by key and ignore
+an unknown one, a missing optional method answers `MethodNotFound`, which Porelo reads as "cannot say", an optional
+function is called only when the describe names it, and an absent reply member is read as absent. With tests (a)
+and (b) every step of the table is classed as it behaved, so Semantic Versioning holds for the contracts; the
+version numbers did not follow it.
+
+**What would change the answer.** A minor change under tests (a) and (b) that breaks an older adapter, or a contract
+whose readers stop ignoring an unknown request member.
+
+**Unsure.** Build fac4cc918 bounds a mandatory reply already bounded by the 4 MiB message limit; Admin1 89ea4c00d
+made `CreateRepository` exact before Porelo called it; whether Porelo itself refuses the upstream host Review2
+89ea4c00d obliges an adapter to refuse; whether any shipped agent declared a value of another type than its record
+holds (Agent d42b512f4); the transport steps are read from its document and changelog, not every verb's code.
+
+### Every step
+
+#### Agent (`Agent1` versions 3..6 as `AgentProtocol.VERSION`, then `Agent7.varlink`)
+
+| Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
+|---|---|---|---|---|---|
+| Agent | versions 1, 2 | before da934c1b8 | Not in this history: the first commit already says `VERSION = 3`. | cannot be read | - |
+| Agent | (none) -> 3 | da934c1b8 | `Agent1` in the former namespace: Describe (protocolVersion, definition), ExtractCredential, ContainerSetup, BuildCommand, Format, FormatLog, Ended. Porelo accepts only `protocolVersion == VERSION` (InstalledAgent (da934c1b8) 290-294). | INITIAL | - |
+| Agent | same version 3 | 8646f5fa5 | Describe's definition gains optional `grants[]` (provider, hosts, owner?). | ADDITIVE | yes: AgentDefinitionJson.read (8646f5fa5, former package) 162, absent -> `List.of()` |
+| Agent | same version 3 | 53b3baa0b | Interface renamed from the former namespace to `org.fuin.porelo.Agent1` (every method's qualified name), executables renamed to `porelo-agent-*`. In v0.5.0. | BREAKING | no: every call names the new interface |
+| Agent | same version 3 | 29aff7e78 | definition.provider gains optional `dialects{name: {baseUrlEnvironment?, addsPath}}`. | ADDITIVE | yes: AgentDefinitionJson (29aff7e78) 357, absent -> no further dialects |
+| Agent | same version 3 | 0a89dbea3 | definition.provider gains optional `addsPath` (bool). | ADDITIVE | yes: AgentDefinitionJson (0a89dbea3) 351, absent -> false, the behaviour before |
+| Agent | same version 3 | 3c44976e6 | definition.sessionIds gains optional `fileRecord`, `fileKey`. | ADDITIVE | yes: AgentDefinitionJson (3c44976e6) 185, absent -> empty |
+| Agent | same version 3 | bd21bbee0 | definition gains optional `loginFlow`. | ADDITIVE | yes: AgentDefinitionJson (bd21bbee0) 224, absent -> null |
+| Agent | same version 3 | 98a5b545b | definition gains optional `subagents` (off/count); ContainerSetup and BuildCommand gain request member `subagents` (always sent by Porelo, `?int` in Agent7). | ADDITIVE | yes: definition absent -> `SubagentLimit.OFF` (AgentDefinitionJson (98a5b545b) 229), so Porelo starts it only with none; the old AgentServer reads parameters by key and ignores `subagents` |
+| Agent | same version 3 (reader policy) | 1839e23b8 | No wire change: Porelo moves from `version == VERSION` to `version >= LOWEST` (LOWEST 3), and a missing method is "cannot say" (MethodNotFound). Precondition for every later minor step. | (policy) | - |
+| Agent | same version 3 | c86685132 | ExtractCredential gains optional request `provider` and optional reply `provider`. | ADDITIVE | yes for every call made before: without `--provider` nothing is sent; an import that names a provider fails closed as `Outcome.FAILED` when the old agent names none (CredentialImport, c86685132) |
+| Agent | 3 -> 4 | 8883740ea | New optional method `Find(configDirectory) -> (findings)`. | ADDITIVE | yes: InstalledAgent (8883740ea) 518-523, MethodNotFound -> `Finding.cannotSay()`; LOWEST stays 3 |
+| Agent | same version 4 | 6deb0aa91 | No shape change: whole numbers read as Long, int at its bounds instead of wrapping. | NEUTRAL | yes for values of the declared type |
+| Agent | 4 -> 5 | 08d9ce4ef | New optional method `ToolEvents(lines) -> (events)`. | ADDITIVE | yes: InstalledAgent (08d9ce4ef) 712-717, CannotSay -> `Optional.empty()`; LOWEST stays 3 |
+| Agent | same version 5 | 6baeddcfe | definition gains optional `openingFlag`. | ADDITIVE | yes: AgentDefinitionJson (6baeddcfe) 235, absent -> null |
+| Agent | same version 5 | 4be4f2def | definition.waiting.lastMessage gains optional `part{record, text}`. | ADDITIVE | yes: AgentDefinitionJson (4be4f2def) 280, absent -> null |
+| Agent | same version 5 | 585712121 | definition.provider gains optional `knows[]`. | ADDITIVE | yes: AgentDefinitionJson (585712121) 419; empty means "paired with every provider, as before" (AgentProvider (585712121) 34-38) |
+| Agent | same version 5 | 3119c6fe2 | definition.artifacts[] gain optional `owner` (root/agent). | ADDITIVE | yes: InstallArtifact.Owner.of (3119c6fe2) 82-84, absent -> AGENT, the behaviour before |
+| Agent | same version 5 | 2e0087189 | definition gains optional `effort{arguments, values}`. | ADDITIVE | yes: AgentDefinitionJson (2e0087189) 255, absent -> `Effort.NONE` |
+| Agent | same version 5 | aec066e43 | definition gains optional `models{provider: [{id, name}]}`. | ADDITIVE | yes: AgentDefinitionReader.models (aec066e43) 163-164, absent -> `AgentModels.NONE` |
+| Agent | same version 5 | 7295f7a66 | ToolEvents' event gains optional `usage`; a negative `durationMs` is no longer accepted. | ADDITIVE | yes: ToolEvent.of (7295f7a66), `usage` absent -> null; only an agent sending a negative duration loses that event |
+| Agent | same version 5 | d42b512f4 | Meaning of definition `sessionIds.record`, `fileRecord`, `lastMessage.record`, `part.record`: values compared by their JSON type instead of as strings; a non-scalar value is refused (RecordPath.scalars). | BREAKING (meaning changed) | practically only for a definition that declared a value as another type than the record holds (`"true"` for `true`) or a non-scalar; such a match silently stops matching |
+| Agent | same version 5 | dc206e98c, 6342c9264 | No shape change: a fraction where `int` is declared (`readyWithinSeconds`, `inLastLines`, AgentEnd and ToolEvent numbers, `maxTurns`) is refused instead of truncated. | NEUTRAL | yes for values of the declared type |
+| Agent | 5 -> 6 | b701e03ac | Start line `<agent> serve <socket>` -> `<agent> --limits <line> serve <socket>`; LOWEST 3 -> 6. | BREAKING | no (by design: LOWEST raised) |
+| Agent | 6 -> 7 | 59c047152 | `org.fuin.porelo.Agent1` -> `Agent7`; Describe removed, replaced by `Adapter1.Describe` (service `agent`, functions) and `Definition()`; new methods ImageLayer, Headless; functions `definition`, `build-command` mandatory, the rest optional; error NotSupported, Failed. | BREAKING | no |
+| Agent | same version 7 | e88f01e93 | Install place, see "All adapters" below (`porelo-agent-*` and `agents.d/*.yaml` no longer read). | BREAKING | no |
+| Agent | same version 7 | cfc6d2430 | Definition gains optional `commitTrailerArguments[]`. | ADDITIVE | yes: AgentDefinitionJson (cfc6d2430) 281, absent -> null, no trailer |
+| Agent | same version 7 | ea9230b4e | New optional function `read-usage` / `ReadUsage(target, request, stream, events) -> (usage?)`; Definition gains optional `usage{paths, rewrite}`. | BREAKING under the rule (additive on the wire) | **only partly**: its calls keep working, but the same commit removed Porelo's own provider-file usage reading, so an Agent7 adapter without `read-usage` has no usage counted any more (InstalledAgent.readUsage (ea9230b4e) ~968 FunctionNotSupported; UsageAdapter -> null) |
+| Agent | same version 7 | 903c4e06c | `ReadUsage` gains **mandatory** request members `status: int`, `headers: [string]string`; Usage reply gains optional `limitReached`, `limitResets`; Definition `usage.headers` optional. | BREAKING (mandatory request members added) | old adapter with new Porelo: yes, its AgentServer (ea9230b4e) 239-256 reads by key and ignores the new members; new adapter with older Porelo: no, AgentServer (903c4e06c) refuses a call without `status`; the changelog says an adapter must be rebuilt (Java signature `Agent.readUsage` changed) |
+
+#### Build (`Build1` -> `Build2` -> `Build3`)
+
+| Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
+|---|---|---|---|---|---|
+| Build | (none) -> 1 | 10dcaaf0c | `Build1` in the former namespace: Describe, Head, Look, errors. Porelo accepts only `protocolVersion == VERSION`. In v0.4.1. | INITIAL | - |
+| Build | same version 1 | 53b3baa0b | Interface from the former namespace to `org.fuin.porelo.Build1`. In v0.5.0. | BREAKING | no |
+| Build | same version 1 | fac4cc918 | Meaning of `Job.log` of mandatory `Look`: logs past 32 share 2 MiB in all, equal shares of their ends (Build.sharingTheLogs). | BREAKING (by rule: new bound on a mandatory reply) | practically unchanged: an old reader's 50 full logs already exceeded the 4 MiB message and were refused before and after; Porelo also trims on read (Build constructor) |
+| Build | 1 -> 2 | fe3d13016 | `Look` renamed `Build`; `logs` gains value `"none"`; Porelo refuses a Build1 reader (exact version, InstalledBuildReader). | BREAKING | no (by design) |
+| Build | same version 2 | 27207498e | New optional method `OpenPullRequest(...) -> (url, opened)`. | ADDITIVE | yes: InstalledBuildReader (27207498e) 163-172, MethodNotFound/MethodNotImplemented -> null; version check (235) exact but VERSION unchanged |
+| Build | same version 2 | 999112c14 | `Build` reply gains optional `runs: ?[]Run(name, result)`. | ADDITIVE | yes: Build.of (999112c14) 408, absent -> none |
+| Build | same version 2 | 57d41850d | `Job` gains optional `run`, `failedTests`, `url`; `Run` gains optional `event`, `id`. | ADDITIVE | yes: Build.of (57d41850d) 569-601 instanceof -> null; ofItsRuns 431-441 keeps a job without run |
+| Build | same version 2 | b701e03ac | Start line `serve <socket>` -> `--limits <line> serve <socket>` (InstalledBuildReader.command); no version change. | BREAKING | **no**: doc/build-readers.md (b701e03ac): "a reader built on a BuildMain that does not take it fails at its start" |
+| Build | 2 -> 3 | 59c047152 | `Describe` removed (Adapter1.Describe instead); `OpenPullRequest` removed (moved to Review2 `open`); functions read-status (mandatory), read-log (optional); error NotSupported. | BREAKING | no |
+| Build | same version 3 | e88f01e93 | Install place, see "All adapters" below. | BREAKING | no |
+
+#### Review (`Review1` -> `Review2`)
+
+| Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
+|---|---|---|---|---|---|
+| Review | (none) -> 1 | 4a05487b1 | Describe, PullRequest, PullRequestOf, Comments, Post, errors; exact version 1. | INITIAL | - |
+| Review | same version 1 | 871b6cdea | PullRequest reply gains `decidedAt: ?string`. | BREAKING under the rule (additive on the wire) | **no**: ReviewFacts (871b6cdea) 97-99 refuses a merged or closed pull request without `decidedAt`: an optional member made mandatory for two of three states |
+| Review | same version 1 | 3a3685d5a | PullRequest reply gains `account: ?ForgeAccount(id, login)`. | ADDITIVE | yes: ReviewFacts.Account.of (3a3685d5a) 81-84, absent -> null |
+| Review | same version 1 | 5fe93d0be | New method `Resolve(...)` which every adapter answers (ResolveUnsupported where the forge cannot); new error ResolveUnsupported; WriteOutcomeUnknown meaning widened to Resolve. | BREAKING (mandatory method added) | practically: old calls yes; a resolve against an old adapter gets MethodNotFound, mapped to a plain adapter failure, not to RESOLVE_UNSUPPORTED (InstalledReviewReader.refusal (5fe93d0be) 355-383) |
+| Review | 1 -> 2 | 59c047152 | Describe removed (Adapter1); `api` meaning changed (instance address, never ""); `Post` gains mandatory `opens: bool`; new SignIn, Account, OpenPullRequest, Approve, Merge; ResolveUnsupported replaced by NotSupported; HeadMoved; functions (read mandatory). | BREAKING | no |
+| Review | same version 2 | e88f01e93 | Install place, see "All adapters". | BREAKING | no |
+| Review | same version 2 | 869190d3e | New optional functions list (PullRequests), close (Close), fork (Fork); PullRequestRow; error NoSuchRepository. | ADDITIVE | yes: AdapterDescription (869190d3e) 162-187 refuses only unknown or missing mandatory functions; calls gated by requireServes (InstalledReviewReader (89ea4c00d) 488, 565, 585) |
+| Review | same version 2 | 89ea4c00d | PullRequest and PullRequestRow gain optional `author`, `authorId`, `branch`, `sourceOwner`, `baseBranch`, `openedAt`. | ADDITIVE | yes: PullRequestOpening.of (89ea4c00d) 95-104, each absent -> null |
+| Review | same version 2 | 89ea4c00d | `PullRequestOf` and `OpenPullRequest` gain optional request `from` (fork owner), `OpenPullRequest` gains `body`, `Close` gains `comment`. | BREAKING under the rule (additive on the wire) | **no** for `from`: the old ReviewMethods (869190d3e) 82-83, 124-125 read only `upstream`/`branch`, so a call with `from` silently answers or opens the pull request from upstream's own branch; `body` and `comment` are silently dropped (255) |
+| Review | same version 2 | 89ea4c00d | New obligation on every method: a call whose `upstream` lies on another host than `api`'s answers Failed. | BREAKING (meaning: new obligation on mandatory `read`) | the old adapter keeps answering, without that guarantee |
+| Review | same version 2 | 0820462af | `Account` may answer new error NoAccount. | ADDITIVE | yes: an old adapter answers what it did before; ForgeReviewRefused.Reason.of maps an unknown error to null -> adapter failure |
+| Review | same version 2 | cf4f0f89c | PullRequestRow `url` may be http at the loopback api's own scheme, host and port. | ADDITIVE (relaxation) | yes |
+| Review | same version 2 | ed6519902 | `body`, `comment` and each Post message bounded at 65,536 characters instead of 1 MiB. | ADDITIVE (narrows what Porelo sends) | yes: Porelo sends less than the old adapter accepts |
+
+#### Directory1, Admin1
+
+| Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
+|---|---|---|---|---|---|
+| Directory | (none) -> 1 | 869190d3e | Profile, Keys, Membership, Reach, Repositories, Installation, Revision, all optional. No later change to its `.varlink`. | INITIAL | - |
+| Directory | same version 1 | e88f01e93 | Install place, see "All adapters". | BREAKING | no |
+| Admin | (none) -> 1 | 869190d3e | DeployKeys, AddDeployKey, RemoveDeployKey, CreateRepository, all optional. | INITIAL | - |
+| Admin | same version 1 | e88f01e93 | Install place, see "All adapters". | BREAKING | no |
+| Admin | same version 1 | 89ea4c00d | `CreateRepository` meaning made exact: created empty, no initial commit, private as asked, `created false` for one already there. | BREAKING (by rule: meaning) | uncertain: Porelo had no caller of Admin1 before this commit (it moved ForgeRepositoryMaker onto the adapter here) |
+
+#### Ecosystem (`Ecosystem1` file, `EcosystemProtocol.VERSION` 1..3, then `Ecosystem4.varlink`)
+
+| Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
+|---|---|---|---|---|---|
+| Ecosystem | (none) -> 1 | 87fa55b99 | Describe, Detect, Configure, NotRecognized, Unreadable; LOWEST 1, accepted when `version >= LOWEST`. | INITIAL | - |
+| Ecosystem | 1 -> 2 | 58697e584 | New optional method `Resolve(directory, home, findings) -> (findings)`. | ADDITIVE | yes: InstalledEcosystem.resolve (58697e584), MethodNotFound -> `Optional.empty()`; the old VarlinkServer (87fa55b99) 509-512 answers MethodNotFound; LOWEST stays 1 |
+| Ecosystem | same version 2 | a6d9de0b2 | Resolve's `run.<name>` may also hold a COPY from an image pinned by digest (ProjectFileCheck accepts more). | ADDITIVE (relaxation) | yes |
+| Ecosystem | same version 2 | 9f5ebebfd | `Configure` gains optional request `extension: ?object`. | ADDITIVE | yes: EcosystemServer (87fa55b99) reads only `repositories` by key; the project's block is silently unused by an old adapter |
+| Ecosystem | 2 -> 3 | 92849f858 | Describe reply gains optional `version: ?string`. | ADDITIVE | yes: InstalledEcosystem.handshake (92849f858) 400-409, absent -> null; refusal() 163-174 accepts `>= 1` |
+| Ecosystem | same version 3 | b701e03ac | Start line `serve <socket>` -> `--limits <line> serve <socket>`; no version change, LOWEST stays 1. | BREAKING | **no**: doc/ecosystem-adapters.md (b701e03ac): "an adapter built on an EcosystemMain that does not take it fails at its start" |
+| Ecosystem | 3 -> 4 | 59c047152 | Interface `Ecosystem1` -> `Ecosystem4`; Describe removed (Adapter1); an unserved function answers NotSupported, not MethodNotFound; new optional OfferedCredentials, OfferedSecret; errors NotSupported, OfferGone. | BREAKING | no |
+| Ecosystem | same version 4 | e88f01e93 | Install place, see "All adapters". | BREAKING | no |
+
+#### Adapter1 (the describe)
+
+| Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
+|---|---|---|---|---|---|
+| Adapter1 | (none) -> 1 | 59c047152 | Describe -> (adapter, `services[](name, contract, version, functions, credentialKinds)`, git?). Exact service version match (AdapterDescription). | INITIAL | - |
+| Adapter1 | same version 1 | e88f01e93 | The describe's `adapter` must equal its directory's name; install place, see "All adapters". | BREAKING | no |
+| Adapter1 | same version 1 | 09fc70289 | Describe gains optional `ciPaths`, `apiAliases`, `revocationHints`, `keySettingsPage`, `knownHosts`. | BREAKING under the rule (additive on the wire) | **no**: the same commit removed Porelo's built-in forge facts, so an adapter without them loses them: Builds.apiElsewhere (09fc70289) no longer accepts `api.github.com` for `github.com` without `apiAliases` (a project naming it is refused), ReviewRanking no longer ranks `.github/workflows/` and the other CI paths without `ciPaths` |
+| Adapter1 | same version 1 | a9d1db1bb | Porelo accepts a described service it does not know (shape only) and a service naming no credential kind. | ADDITIVE (relaxation) | yes |
+
+#### Issues1, Planning1
+
+| Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
+|---|---|---|---|---|---|
+| Issues | (none) -> 1 | 115b92e6e | Issue (mandatory read), Create, Edit, Comment(s), Board, BoardWrite, Labels, AddLabel, Account, SignIn. | INITIAL | - |
+| Issues | same version 1 | 496164c7c | New optional function label-edit (DeleteLabel, UpdateLabel), type LabelChanges. | ADDITIVE | yes: InstalledIssuesReader (496164c7c) 350, 382 requireServes |
+| Issues | 1 -> (none) | a9d1db1bb | Contract deleted with its reader. | REMOVED | no |
+| Planning | (none) -> 1 | 4fc96ded9 | Describe, GetWorkflow, ListStories, GetStory, ListStoryIssues, GetIssue, SetStates, WatchChanges, Refresh. | INITIAL | - |
+| Planning | 1 -> (none) | d492f05a4 | Contract deleted with the planning part. | REMOVED | no |
+
+#### Transport1, Filter1 (versioned `ServiceContract`s without a `.varlink`; the transport is a command-line verb contract)
+
+| Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
+|---|---|---|---|---|---|
+| Transport | (unversioned) -> 1 | 59c047152 | First version number: service `transport`, send mandatory, 13 optional verbs. Earlier changes (such as the limits line, 00a7bdd1a) predate the version. | INITIAL | - |
+| Transport | same version 1 | e88f01e93 | `porelo-message-transport-<name>` -> `adapters/<name>/adapter`; describe `adapter` = directory name. | BREAKING | no |
+| Transport | same version 1 | fa098e595 | describe loses `scheme`, gains `sockets`, `keeps` (shape-checked); `enroll` answer gains `leaves`, which now decides whether `retire` runs at a stop (before: a non-empty `PORELO_MATRIX_LOGIN` in the task secrets); `settings` gains `lent`/`person`, now asked before a lent verb, and a transport that borrows without `settings` is lent nothing (before: the instance of `mail.transports.<scheme>.homeserver`). | BREAKING (meaning changed) | no: an old transport is no longer retired at a stop and is lent no credential |
+| Transport | same version 1 | fc1f94a13 | `settings` answer gains optional `instance`. | ADDITIVE | yes: without it the account is kept by `person`'s server (doc/transports.md, fc1f94a13) |
+| Transport | same version 1 | 05ce5073e | No shape change: `settings` also asked before `enroll` and by porelod each pass. | NEUTRAL | yes: `settings` takes no secret and no network |
+| Filter | (none) -> 1 | a9d1db1bb + fa098e595 (one push) | Service `filter`, mailbox, inbound, screen, all mandatory. No later step. | INITIAL | - |
+
+#### All adapters
+
+| Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
+|---|---|---|---|---|---|
+| Agent7, Build3, Review2, Directory1, Admin1, Ecosystem4, Adapter1, Transport1 | same versions | e88f01e93 (6 h after 59c047152, no release between) | Install place: one directory per adapter, `adapters/<name>/adapter`, instead of `builds/<forge>`, `ecosystems/<name>`, `agents/porelo-agent-*`, `agents.d/*.yaml`, `porelo-message-transport-*`; describe's `adapter` must equal the directory name. | BREAKING | no: doc/decisions.md (e88f01e93): "a package built for the old directories must install into the new one" |
+
+#### Comment-only changes (not steps)
+
+- Ecosystem1: 2f6e4dd6a ("network" -> "connection"), 704049341 ("plugin" -> "adapter"), a7c2b5e21 (states that a
+  number arrives as a decimal; the code change is in Porelo's own Extension check, not on the wire).
+- Adapter1: 5200b0813 (example host names), 6014aa658 (file moved to `wire-adapter`, content unchanged).
+- Build, Review, Directory1, Admin1, Agent7, Issues1, Planning1: none.
+
 ## Waiting for a person is never inferred from silence
 
 A task's activity is observed from outside where it can be, and declared where it cannot. Working and idle are read

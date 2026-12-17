@@ -149,7 +149,11 @@ final class KeywordExceptions {
                             "anthropic"),
                     outside(
                             "doc/decisions.md",
-                            "the decision record, which names the real products, agents and forges its decisions are about; its omp lines are OMP_NUM_THREADS",
+                            "the decision record, which names the real products, agents and forges its decisions are about, and the removed Issues and Planning contracts in its contract history; its omp lines are OMP_NUM_THREADS",
+                            "board",
+                            "issue",
+                            "issues",
+                            "story",
                             "claude",
                             "codex",
                             "omp",
