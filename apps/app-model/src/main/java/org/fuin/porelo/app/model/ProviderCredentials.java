@@ -425,18 +425,25 @@ public final class ProviderCredentials {
     public record Renewed(ProviderViews.Lent lent, @Nullable Instant expires, boolean renewedNow) {}
 
     /**
-     * Renews a record's token inside one vault update under the records' lock, so that of several
-     * brokers the first renews and the others take what it wrote: the service rotates the refresh
-     * token, and two renewals with the same one would spend it for each other. The token, the
-     * rotated refresh token and the end are rewritten together; the renewal client and the carried
-     * names stay as they are, so the secret's binding holds and the record is the one given out.
+     * Renews a record's token under the records' lock, so that of several brokers the first renews
+     * and the others take what it wrote: the service rotates the refresh token, and two renewals
+     * with the same one would spend it for each other. The token and the rotated refresh token are
+     * rewritten in one vault update; the renewal client and the carried names stay as they are, so
+     * the secret's binding holds and the record is the one given out.
+     *
+     * <p>The vault is written first and the record's end after it, still under the lock. A vault
+     * that cannot be written leaves the record's end as it was, so nothing claims a token the vault
+     * does not hold. A record that cannot be written after the vault leaves the old end beside the
+     * new secret: the binding leaves the end out, so the next call renews again with the rotated
+     * refresh token the vault holds, and nothing the service gave is lost.
      *
      * @param record The record that is renewed.
      * @param usableAt The instant until which a token that ends later is used as it is.
      * @param way What opens the vault.
      * @param renewer Buys the new token.
      * @return The secret and end as they stand, renewed by this call or by another before it.
-     * @throws IOException When the records cannot be written.
+     * @throws IOException When the records cannot be written; after a renewal, the message names
+     *     the registry and says that the vault holds the renewal.
      * @throws CredentialRefusal When the vault is shut, or holds no secret for the record as it
      *     stands.
      * @throws RenewalFailed When the service refuses; nothing is written.
@@ -451,6 +458,8 @@ public final class ProviderCredentials {
         final java.util.concurrent.atomic.AtomicReference<Renewed> result =
                 new java.util.concurrent.atomic.AtomicReference<>();
         final java.util.concurrent.atomic.AtomicReference<Exception> failed =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.atomic.AtomicReference<List<Credential>> records =
                 new java.util.concurrent.atomic.AtomicReference<>();
         declarations.underRegistryLockDoing(
                 () -> {
@@ -547,11 +556,7 @@ public final class ProviderCredentials {
                                         for (final Credential each : now) {
                                             all.add(each.id().equals(held.id()) ? next : each);
                                         }
-                                        try {
-                                            declarations.write(all);
-                                        } catch (IOException ex) {
-                                            throw new java.io.UncheckedIOException(ex);
-                                        }
+                                        records.set(all);
                                         entries.put(
                                                 held.vaultName(),
                                                 CredentialSecrets.bind(next, secret));
@@ -566,6 +571,22 @@ public final class ProviderCredentials {
                                                         true));
                                         return entries;
                                     });
+                    // Only once the vault holds the renewal does the record say its new end.
+                    final List<Credential> renewed = records.get();
+                    if (renewed != null) {
+                        try {
+                            declarations.write(renewed);
+                        } catch (IOException ex) {
+                            throw new IOException(
+                                    "the vault holds the renewal of "
+                                            + held.id()
+                                            + ", but the registry "
+                                            + context.paths().vault().credentialRegistry()
+                                            + " could not be written; the next call renews again"
+                                            + " with the refresh token the vault holds",
+                                    ex);
+                        }
+                    }
                 });
         final Exception refused = failed.get();
         if (refused != null) {

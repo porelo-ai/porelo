@@ -9,6 +9,7 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.ProviderDefinition;
@@ -23,6 +24,7 @@ import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.core.credential.NoCredential;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
+import org.fuin.porelo.vault.VaultException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -303,6 +305,127 @@ class ProviderCredentialsTest {
         final Credential after = credentials.answer(provider, "oauth", List.of());
         assertThat(lent(after)).as("the token as it was").isEqualTo("old-marker");
         assertThat(after.expires()).isEqualTo("2030-01-01T00:00:00Z");
+    }
+
+    /**
+     * Puts a directory that is not empty where a file stood, keeping the file aside: no rename
+     * replaces such a directory, for root neither, so the next write of that file fails.
+     */
+    private static void occupy(final Path file, final Path aside) throws IOException {
+        Files.move(file, aside);
+        Files.createDirectories(file.resolve("occupied"));
+    }
+
+    /** Puts the file kept aside back where {@link #occupy} put the directory. */
+    private static void free(final Path file, final Path aside) throws IOException {
+        Files.delete(file.resolve("occupied"));
+        Files.delete(file);
+        Files.move(aside, file);
+    }
+
+    @Test
+    void aVaultThatCannotBeWrittenAfterARenewalLeavesTheRegistryAndTheSecretAsTheyWere()
+            throws Exception {
+        credentials.store(provider, signIn("old-marker", "refresh-old"));
+        final Credential before = credentials.answer(provider, "oauth", List.of());
+        final Path vault = context.paths().vault().vaultFile();
+        final Path aside = vault.resolveSibling("vault-aside");
+        final Path registry = context.paths().vault().credentialRegistry();
+        final byte[] registryBefore = Files.readAllBytes(registry);
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    credentials.renew(
+                                            before,
+                                            LATER,
+                                            context.opener().orElseThrow(),
+                                            held -> {
+                                                // The service has rotated the refresh token by
+                                                // now; the vault write that follows fails.
+                                                occupy(vault, aside);
+                                                return new ProviderCredentials.Renewal(
+                                                        "new-marker",
+                                                        "refresh-new",
+                                                        Instant.parse("2031-02-03T04:05:06Z"));
+                                            }))
+                    .as("the renewal fails with the vault's reason")
+                    .isInstanceOf(VaultException.class)
+                    .hasMessageContaining("Cannot write " + vault);
+        } finally {
+            free(vault, aside);
+        }
+
+        assertThat(Files.readAllBytes(registry))
+                .as("the registry is not written before the vault holds the renewal")
+                .isEqualTo(registryBefore);
+        final Credential after = credentials.answer(provider, "oauth", List.of());
+        assertThat(after.expires()).isEqualTo("2030-01-01T00:00:00Z");
+        final ProviderViews.Lent lent = credentials.lend(after).orElseThrow();
+        assertThat(lent.token()).as("the vault holds the secret as it was").isEqualTo("old-marker");
+        assertThat(lent.refreshToken()).isEqualTo("refresh-old");
+        try (var left = Files.list(vault.getParent())) {
+            assertThat(left.map(each -> each.getFileName().toString()))
+                    .as("the failed vault write leaves no second copy of the secrets")
+                    .noneMatch(name -> name.endsWith(".tmp"));
+        }
+    }
+
+    @Test
+    void aRegistryThatCannotBeWrittenAfterARenewalLeavesTheRotatedRefreshTokenForTheNext()
+            throws Exception {
+        credentials.store(provider, signIn("old-marker", "refresh-old"));
+        final Credential before = credentials.answer(provider, "oauth", List.of());
+        final Path registry = context.paths().vault().credentialRegistry();
+        final Path aside = registry.resolveSibling("registry-aside");
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    credentials.renew(
+                                            before,
+                                            LATER,
+                                            context.opener().orElseThrow(),
+                                            held -> {
+                                                occupy(registry, aside);
+                                                return new ProviderCredentials.Renewal(
+                                                        "new-marker",
+                                                        "refresh-new",
+                                                        Instant.parse("2031-02-03T04:05:06Z"));
+                                            }))
+                    .as("the failed registry write is said, naming the registry")
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining(registry.toString())
+                    .hasCauseInstanceOf(IOException.class);
+        } finally {
+            free(registry, aside);
+        }
+
+        final Credential stale = credentials.answer(provider, "oauth", List.of());
+        assertThat(stale.expires())
+                .as("the registry keeps the old end")
+                .isEqualTo("2030-01-01T00:00:00Z");
+        final List<String> spent = new ArrayList<>();
+        final ProviderCredentials.Renewed again =
+                credentials.renew(
+                        stale,
+                        LATER,
+                        context.opener().orElseThrow(),
+                        held -> {
+                            spent.add(String.valueOf(held.refreshToken()));
+                            return new ProviderCredentials.Renewal(
+                                    "newer-marker",
+                                    "refresh-newer",
+                                    Instant.parse("2032-02-03T04:05:06Z"));
+                        });
+
+        assertThat(spent)
+                .as("the next renewal spends the rotated refresh token the vault holds")
+                .containsExactly("refresh-new");
+        assertThat(again.renewedNow()).isTrue();
+        final Credential after = credentials.answer(provider, "oauth", List.of());
+        assertThat(after.expires()).isEqualTo("2032-02-03T04:05:06Z");
+        assertThat(lent(after)).isEqualTo("newer-marker");
     }
 
     @Test

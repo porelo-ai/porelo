@@ -167,21 +167,24 @@ kind its start settled. A start that names a kind (`--credential-type`) takes it
 answers a start that names none, and two kinds with no `--credential-type` are refused naming both. A record's renewal client (the
 token address and the client id) lies in its `parameters`, the refresh token and the client secret are named
 parts of its secret, and a call's fields, such as an account id sent as a header, are `carried` values. A
-renewal rewrites the secret's parts and `expires` in one vault update under the records' lock; the binding
-leaves `expires` out, so it holds, while a changed renewal client withholds the secret.
+renewal under the records' lock rewrites the secret's parts in one vault update first and the record's `expires`
+after it: a vault that cannot be written leaves `expires` as it was, and a record that cannot be written after
+the vault leaves the old end beside the new secret, so the next call renews again with the rotated refresh token
+the vault holds. The binding leaves `expires` out, so it holds, while a changed renewal client withholds the
+secret.
 
 **Every writer stores through that record, and every reader finds it by need.** `vault put`, `vault login`,
 `vault import` and `vault authorize` of a provider's name keep a record of the kind they were given (`authorize`
 keeps a grant that never ends as an `access-token` and a renewable one as an `oauth` sign-in whose renewal client
 is the one it was granted to); a second kind of the same provider is a second record, never a replacement.
-`vault remove <provider>` forgets all of its records and the secrets they bind. A task's start, the broker
-(`vault serve --credential`), `agents` and `providers` read the record the start's kind settles, a `--credential-type`
-on the start naming it; a provider with two kinds and no kind named is refused at the start, naming both and the
-`vault put <provider> --type <kind>` that keeps one. Every broker renews a record under the records' lock in one vault
-update, so whichever broker comes first buys the new token and the rotated refresh token and the others take what it
-wrote. A credential carried to another host by name travels as the record's secret and settings; the kind is not yet
-a parameter of the carry, so a provider that holds two kinds is not carried. The listings (`providers`, `agents`)
-show one kind of a provider, the first in the order `oauth`, `access-token`, `api-key`.
+`vault remove <provider>` forgets all of its records and the secrets they bind. A task's start, the broker (`vault
+serve --credential`), `agents` and `providers` read the record the start's kind settles, a `--credential-type` on the
+start naming it; a provider with two kinds and no kind named is refused at the start, naming both and the `vault put
+<provider> --type <kind>` that keeps one. Every broker renews a record under the records' lock, so whichever broker
+comes first buys the new token and the rotated refresh token and the others take what it wrote. A credential carried
+to another host by name travels as the record's secret and settings; the kind is not yet a parameter of the carry, so
+a provider that holds two kinds is not carried. The listings (`providers`, `agents`) show one kind of a provider, the
+first in the order `oauth`, `access-token`, `api-key`.
 
 ### The providers installed with the agent side
 

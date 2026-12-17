@@ -1,0 +1,2 @@
+title: A provider sign-in's renewal writes the vault before the credential record, so a vault that cannot be written leaves the record's end as it was, and a record that cannot be written after the vault keeps the rotated refresh token for the next renewal
+type: security
