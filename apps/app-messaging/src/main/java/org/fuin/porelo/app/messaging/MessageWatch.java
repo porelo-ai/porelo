@@ -1204,6 +1204,13 @@ public final class MessageWatch implements AutoCloseable {
         return watchPeers.peersOf(container);
     }
 
+    java.util.Optional<MessageRelease.ProjectPeers> projectPeersOf(final String container) {
+        // One read of the projects and the runtime's labels for both, so the owner named and the
+        // peers listed are the same project's.
+        return watchPeers.readOnce(
+                () -> java.util.Optional.ofNullable(watchPeers.projectPeersOf(container)));
+    }
+
     /**
      * Returns the project's written peers with its own other tasks added.
      *

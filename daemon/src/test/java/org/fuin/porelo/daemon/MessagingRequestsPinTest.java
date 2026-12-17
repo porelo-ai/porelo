@@ -200,6 +200,8 @@ class MessagingRequestsPinTest {
 
     @Test
     void peersRefuseAMissingTaskAndProjectByNameAndListAGoodCallsPeers() throws Exception {
+        recorded(TASK);
+        mailbox("porelo-p-orphan");
         serving(
                 client -> {
                     invalid(client, "Peers", Map.of(), "task");
@@ -216,6 +218,13 @@ class MessagingRequestsPinTest {
                             Map.of("task", "porelo-p-none", "project", PROJECT),
                             "NoSuchTask",
                             Map.of("task", "porelo-p-none"));
+                    // A mailbox no project owns has nobody to decide about its peers.
+                    refused(
+                            client,
+                            "Peers",
+                            Map.of("task", "porelo-p-orphan", "project", PROJECT),
+                            "NoSuchTask",
+                            Map.of("task", "porelo-p-orphan"));
                     invalid(client, "Peers", Map.of("task", TASK), "project");
                     invalid(client, "Peers", Map.of("task", TASK, "project", 7), "project");
                     refused(
@@ -233,7 +242,7 @@ class MessagingRequestsPinTest {
     }
 
     @Test
-    void peersListTheTasksPeerAsItsProjectWritesItAndReadTheCallsProjectsDecisions()
+    void peersListTheTasksPeerAsItsProjectWritesItAndRefuseAnotherProjectsDecisions()
             throws Exception {
         recorded(WRITING_TASK, WRITING);
         mailbox(WRITING_TASK);
@@ -269,18 +278,14 @@ class MessagingRequestsPinTest {
                             .as("the written peer, held as its project decided")
                             .isEqualTo(Map.of("peers", List.of(row)));
 
-                    // The rows are the task's peers; mode and hold are read from the project the
-                    // call names, where nobody held this peer and the name is not written down.
-                    final Map<String, Object> elsewhere = new HashMap<>(row);
-                    elsewhere.put("mode", "allow");
-                    elsewhere.put("held", false);
-                    assertThat(
-                                    call(
-                                            client,
-                                            "Peers",
-                                            Map.of("task", WRITING_TASK, "project", PROJECT)))
-                            .as("the decisions of the project the call names")
-                            .isEqualTo(Map.of("peers", List.of(elsewhere)));
+                    // The rows are the task's peers, so their decisions are its project's: in
+                    // the project named here nobody held this peer, and its answer would show a
+                    // held peer as free.
+                    invalid(
+                            client,
+                            "Peers",
+                            Map.of("task", WRITING_TASK, "project", PROJECT),
+                            "project");
                 });
     }
 

@@ -25,6 +25,8 @@ method Peers(
   # Container name of the task.
   task: string,
   # The project's name, as the other project methods take it. Its verified project.yml is where the peers are declared.
+  # It must be the task's own project, whose decisions each peer is answered with; another is refused as
+  # InvalidParameter naming project.
   project: string
 ) -> (peers: []TalkPeer)
 

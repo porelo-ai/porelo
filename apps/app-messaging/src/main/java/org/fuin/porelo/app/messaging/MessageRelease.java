@@ -443,6 +443,34 @@ public final class MessageRelease {
         return new MessageWatch(context, java.time.Duration.ZERO).peersOf(container);
     }
 
+    /**
+     * A task's peers with the project they were read from, which is the project whose decisions
+     * about them apply.
+     *
+     * @param project The project the task belongs to.
+     * @param file That project as its file was read for the peers, or null when it could not be
+     *     read.
+     * @param mail Its peers, as {@link #peersOf} returns them.
+     */
+    public record ProjectPeers(
+            String project,
+            org.fuin.porelo.core.project.@org.jspecify.annotations.Nullable Project file,
+            org.fuin.porelo.core.project.Mail mail) {}
+
+    /**
+     * Returns the peers of the project a task belongs to together with that project's name, both
+     * from one read, so what is decided about a peer cannot come from another project than the peer
+     * itself.
+     *
+     * @param context The machine.
+     * @param container The task's container.
+     * @return Its project and its peers, or empty when no project owns the task.
+     */
+    public static java.util.Optional<ProjectPeers> projectPeersOf(
+            final PoreloContext context, final String container) {
+        return new MessageWatch(context, java.time.Duration.ZERO).projectPeersOf(container);
+    }
+
     /** A released message's detail when it goes in, to this task, rather than out. */
     public static final String INWARD =
             "it goes to this task at the next pass, which checks it as it checks every"

@@ -227,16 +227,30 @@ final class MessagingMethods {
             throws java.io.IOException {
 
         final org.fuin.porelo.app.mailbox.Mailbox mailbox = mailboxOf(context, request.task());
-        final org.fuin.porelo.core.project.Project project =
-                context.projectReader().read(projectFile(request.project(), context));
-        final org.fuin.porelo.app.messaging.Moderation moderation =
-                org.fuin.porelo.app.messaging.Moderation.of(context, project);
-        final java.util.List<Map<String, Object>> peers = new java.util.ArrayList<>();
+        // A project nobody can name is refused as every project method refuses it.
+        final java.nio.file.Path named = projectFile(request.project(), context);
         // With the project's other tasks, as the pass delivers to them: the contract
         // says whom this task may address, and listing only the file's peers hid the
         // tasks it reaches by name.
-        final org.fuin.porelo.core.project.Mail mail =
-                org.fuin.porelo.app.messaging.MessageRelease.peersOf(context, request.task());
+        final org.fuin.porelo.app.messaging.MessageRelease.ProjectPeers owned =
+                org.fuin.porelo.app.messaging.MessageRelease.projectPeersOf(context, request.task())
+                        .orElseThrow(() -> MessagingRefusals.noSuchTask(request.task()));
+        // The decisions are read from the project the peers are, never from the one the call
+        // names: another project's would show a peer held here as free.
+        if (!owned.project().equals(request.project())) {
+            throw new org.fuin.porelo.wire.varlink.VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "project"));
+        }
+        // The file the peers were read from decides about them; one that could not be read there
+        // is read here, so its failure is answered as every project method answers it.
+        final org.fuin.porelo.core.project.@org.jspecify.annotations.Nullable Project read =
+                owned.file();
+        final org.fuin.porelo.core.project.Project project =
+                read != null ? read : context.projectReader().read(named);
+        final org.fuin.porelo.app.messaging.Moderation moderation =
+                org.fuin.porelo.app.messaging.Moderation.of(context, project);
+        final java.util.List<Map<String, Object>> peers = new java.util.ArrayList<>();
+        final org.fuin.porelo.core.project.Mail mail = owned.mail();
         // Counted the way the budget counts, so what a client shows is what the next
         // pass enforces.
         final org.fuin.porelo.app.messaging.MessageBudget budget =

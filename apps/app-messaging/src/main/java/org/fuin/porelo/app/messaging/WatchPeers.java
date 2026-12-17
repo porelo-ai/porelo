@@ -204,6 +204,35 @@ final class WatchPeers {
         return pending != null && project.equals(pending.project()) ? pending.task() : null;
     }
 
+    /**
+     * Returns a task's project with its peers, from the one file of that project both are read
+     * from, so what is decided about a peer is never another file's.
+     *
+     * @param container The task.
+     * @return Its project, the file read (null when it cannot be read, as {@link #peersOf} lists
+     *     none then) and its peers; null when no project owns the task.
+     */
+    MessageRelease.@Nullable ProjectPeers projectPeersOf(final String container) {
+        final String owner = projectOf(container);
+        if (owner == null) {
+            return null;
+        }
+        for (final ProjectSummary summary : projects()) {
+            if (summary.file() == null || !summary.name().equals(owner)) {
+                continue;
+            }
+            try {
+                final Project project =
+                        GateSupport.project(parts.projectReader().get(), Path.of(summary.file()));
+                return new MessageRelease.ProjectPeers(
+                        owner, project, withSiblings(project, container));
+            } catch (final RuntimeException ex) {
+                break;
+            }
+        }
+        return new MessageRelease.ProjectPeers(owner, null, Mail.none());
+    }
+
     Mail peersOf(final String container) {
         final String owner = projectOf(container);
         for (final ProjectSummary summary : projects()) {
