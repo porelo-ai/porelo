@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
+import io.cucumber.java.Scenario;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.When;
 import java.io.IOException;
@@ -150,6 +151,35 @@ public class PoreloSteps {
                 .as("the account's credential records could not be put back:%n%s", done.all())
                 .isZero();
     }
+
+    /**
+     * Ends the adapters left serving with parent init, whether the scenario passed or not, and logs
+     * how many there were, with what each sweep after a stopped command found.
+     *
+     * <p>Besides the sweep after a command {@code timeout} ended, this catches what another path
+     * left: a scenario's own {@code kill}, or a dropped session. It runs after every other hook of
+     * the kit, so that what closing the scenario's terminal or removing its tasks leaves is gone
+     * before the next scenario starts.
+     *
+     * @param scenario The scenario, for its log.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @After(order = SWEEP_ORDER)
+    public void endTheOrphanedAdapters(Scenario scenario) throws IOException {
+        final Machine machine = world.machine();
+        for (final String swept : machine.takeSweeps()) {
+            scenario.log(swept);
+        }
+        final String swept = machine.sweep();
+        scenario.log(swept + " after the scenario");
+        assertThat(swept).as("the account's orphaned adapters").startsWith(AdapterSweep.ENDED);
+    }
+
+    /**
+     * The sweep's hook's order: the lowest of the kit's, since Cucumber runs an After hook of a
+     * lower order later; below the records hooks' 100.
+     */
+    static final int SWEEP_ORDER = 50;
 
     /**
      * Removes a scenario's own vault, whether the scenario passed or not.

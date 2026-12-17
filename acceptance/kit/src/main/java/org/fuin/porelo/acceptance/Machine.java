@@ -81,24 +81,56 @@ public final class Machine implements AutoCloseable {
     }
 
     /**
-     * Closes every connection the run opened.
+     * Closes every connection the run opened, after a last sweep on each account.
      *
-     * @throws IOException If one cannot be closed; the others are closed all the same.
+     * <p>The sweep after each scenario runs before the run's own end, which may still start an
+     * adapter: the last one catches what it left. Each line names its account, with what the sweeps
+     * after stopped commands reported and no scenario logged.
+     *
+     * @throws IOException If one cannot be closed or swept; the others are closed all the same, and
+     *     a sweep that did not report its count fails the run once every connection is closed.
      */
     public static synchronized void closeShared() throws IOException {
         final java.util.List<Machine> open = new java.util.ArrayList<>(OPEN.values());
         OPEN.clear();
         IOException failed = null;
         for (final Machine machine : open) {
+            for (final String swept : machine.takeSweeps()) {
+                System.out.println(machine.user + ": " + swept);
+            }
+            try {
+                final String swept = machine.sweep();
+                System.out.println(machine.user + ": " + swept + " at the run's end");
+                if (!swept.startsWith(AdapterSweep.ENDED)) {
+                    failed = kept(failed, new IOException(machine.user + ": " + swept));
+                }
+            } catch (IOException ex) {
+                failed = kept(failed, ex);
+            }
             try {
                 machine.close();
             } catch (IOException ex) {
-                failed = ex;
+                failed = kept(failed, ex);
             }
         }
         if (failed != null) {
             throw failed;
         }
+    }
+
+    /**
+     * Keeps the first failure and every later one as suppressed by it.
+     *
+     * @param first The failure so far, or {@code null} for none.
+     * @param next The new one.
+     * @return The failure to throw.
+     */
+    private static IOException kept(@Nullable IOException first, IOException next) {
+        if (first == null) {
+            return next;
+        }
+        first.addSuppressed(next);
+        return first;
     }
 
     /**
@@ -247,8 +279,27 @@ public final class Machine implements AutoCloseable {
     public Ssh.Output run(String command, @Nullable String stdin) throws IOException {
         final java.time.Instant started = java.time.Instant.now();
         final Ssh.Output output = ssh.run(limited(asUser(onPath(command)), COMMAND_LIMIT), stdin);
-        if (output.status() == TIMED_OUT
-                && !java.time.Instant.now().isBefore(started.plus(COMMAND_LIMIT))) {
+        // Read before the sweep, which takes seconds of its own.
+        final java.time.Instant ended = java.time.Instant.now();
+        if (stoppedAtALimit(output.status())) {
+            // A signal never reaches the close that ends a command's adapters: they serve on, their
+            // parent now init, until something ends them. The output keeps the command's status.
+            String swept;
+            try {
+                swept = sweep();
+            } catch (IOException ex) {
+                // The command's own answer still goes back; the scenario's hook sweeps again and
+                // fails loudly if the machine stays unreachable.
+                swept = "adapter sweep could not run: " + ex.getMessage();
+            }
+            sweeps.add(
+                    swept
+                            + " after a command stopped with "
+                            + output.status()
+                            + ": "
+                            + command.lines().findFirst().orElse(""));
+        }
+        if (output.status() == TIMED_OUT && !ended.isBefore(started.plus(COMMAND_LIMIT))) {
             // A scenario's own 'timeout' ends sooner, so a 124 this late is the limit below.
             throw new IOException(
                     "the command did not end within "
@@ -264,6 +315,50 @@ public final class Machine implements AutoCloseable {
 
     /** What {@code timeout} exits with when it had to stop the command. */
     private static final int TIMED_OUT = 124;
+
+    /** What {@code timeout -k} exits with when it had to kill the command after the stop. */
+    private static final int KILLED = 137;
+
+    /** What each sweep after a stopped command reported, until the scenario's hook logs it. */
+    private final java.util.Queue<String> sweeps =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    /**
+     * Tells whether {@code timeout} ended a command, the machine's limit or a scenario's own.
+     *
+     * @param status What the command exited with.
+     * @return {@code true} if it was stopped or killed at a limit.
+     */
+    static boolean stoppedAtALimit(final int status) {
+        return status == TIMED_OUT || status == KILLED;
+    }
+
+    /**
+     * Ends the account's adapters that serve on with parent init, as {@link AdapterSweep} says.
+     *
+     * <p>Never through {@link #run(String, String)}: a sweep stopped at its own limit would start
+     * another.
+     *
+     * @return How many it ended, or why it failed, as a line for the scenario's log.
+     * @throws IOException If the machine cannot be reached.
+     */
+    String sweep() throws IOException {
+        return AdapterSweep.report(
+                ssh.run(limited(asUser(onPath(AdapterSweep.COMMAND)), AdapterSweep.LIMIT), null));
+    }
+
+    /**
+     * Returns what the sweeps after stopped commands reported since the last call, and forgets it.
+     *
+     * @return The lines, oldest first.
+     */
+    java.util.List<String> takeSweeps() {
+        final java.util.List<String> taken = new java.util.ArrayList<>();
+        for (String line = sweeps.poll(); line != null; line = sweeps.poll()) {
+            taken.add(line);
+        }
+        return taken;
+    }
 
     /**
      * Returns the command stopped on the machine at the limit, the stubborn rest of it ten seconds
