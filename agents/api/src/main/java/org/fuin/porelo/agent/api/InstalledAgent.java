@@ -16,6 +16,7 @@ import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.jspecify.annotations.Nullable;
 
@@ -201,7 +202,15 @@ public class InstalledAgent implements AutoCloseable {
      */
     public InstalledAgent(
             Path executable, Path socketDirectory, org.fuin.porelo.wire.LimitFactors limits) {
+        this(executable, socketDirectory, limits, AgentContracts.KNOWN);
+    }
 
+    /** Starts with the contracts held by the caller, including a later minor in contract tests. */
+    InstalledAgent(
+            Path executable,
+            Path socketDirectory,
+            org.fuin.porelo.wire.LimitFactors limits,
+            List<ServiceContract> known) {
         this.readyDeadline = readyDeadline(limits);
         this.slowDeadline = slowDeadline(limits);
         this.endGrace = endGrace(limits);
@@ -235,7 +244,8 @@ public class InstalledAgent implements AutoCloseable {
                                             client.call(
                                                     AdapterProtocol.DESCRIBE,
                                                     Map.of(),
-                                                    readyDeadline)),
+                                                    readyDeadline),
+                                            known),
                             "describe itself");
             this.definition =
                     described(
@@ -551,8 +561,14 @@ public class InstalledAgent implements AutoCloseable {
     /** Checks a program's common description before any service call. */
     static org.fuin.porelo.wire.adapter.AdapterDescription checkedDescription(
             Path executable, Map<String, Object> answer) {
+        return checkedDescription(executable, answer, AgentContracts.KNOWN);
+    }
+
+    /** Checks against the contracts the caller holds. */
+    static AdapterDescription checkedDescription(
+            Path executable, Map<String, Object> answer, List<ServiceContract> known) {
         return org.fuin.porelo.wire.adapter.AdapterDescription.parse(answer, executable.toString())
-                .checkedFor(AgentDirectory.SERVICE, AgentContracts.KNOWN);
+                .checkedFor(AgentDirectory.SERVICE, known);
     }
 
     /**

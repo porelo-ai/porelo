@@ -20,6 +20,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystem.Answer;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
+import org.fuin.porelo.wire.adapter.ServiceContract.Function;
 import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -31,6 +37,129 @@ class InstalledEcosystemTest {
     private static final Path HOME = Path.of("/people/one");
 
     @TempDir Path directory;
+
+    private static final ServiceContract LATER_ECOSYSTEM =
+            new ServiceContract(
+                    "build-tool",
+                    "Ecosystem",
+                    EcosystemProtocol.VERSION,
+                    2,
+                    List.of(
+                            Function.mandatory("detect", "Detect"),
+                            Function.mandatory("configure", "Configure"),
+                            Function.optionalSince(2, "resolve", "Resolve")));
+
+    @Test
+    void anOlderMinorStartsAndItsMissingFunctionIsNeverCalled() throws IOException {
+        final Path log = directory.resolve("calls.log");
+        final Path executable = named("fake", MinorEcosystem.class, "1", "'" + log + "'");
+
+        try (var plugin =
+                new InstalledEcosystem(
+                        executable, run(), LimitFactors.DEFAULT, List.of(LATER_ECOSYSTEM))) {
+            assertThat(plugin.description().service("build-tool").orElseThrow().minor())
+                    .isEqualTo(1);
+            assertThat(plugin.description().serves("build-tool", "resolve")).isFalse();
+            assertThat(plugin.detect(directory, HOME))
+                    .isEqualTo(new Detection(List.of(), List.of()));
+            assertThatThrownBy(() -> plugin.resolve(directory, HOME, List.of()))
+                    .isInstanceOfSatisfying(
+                            FunctionNotSupported.class,
+                            refused -> {
+                                assertThat(refused.function()).isEqualTo("resolve");
+                                assertThat(refused.getMessage())
+                                        .contains("fake", "build-tool", "resolve");
+                            });
+            assertThat(plugin.configure(List.of())).isEmpty();
+        }
+
+        assertThat(Files.readAllLines(log)).containsExactly("Describe", "Detect", "Configure");
+    }
+
+    @Test
+    void aHigherMinorIsRefusedBeforeAnyEcosystemCall() throws IOException {
+        final Path log = directory.resolve("calls.log");
+        final Path executable = named("fake", MinorEcosystem.class, "3", "'" + log + "'");
+
+        assertThatThrownBy(
+                        () ->
+                                new InstalledEcosystem(
+                                        executable,
+                                        run(),
+                                        LimitFactors.DEFAULT,
+                                        List.of(LATER_ECOSYSTEM)))
+                .isInstanceOf(EcosystemException.class)
+                .hasMessageContaining(
+                        "The adapter fake describes Ecosystem 4.3; this Porelo serves Ecosystem 4.0"
+                                + " to 4.2")
+                .hasMessageContaining(executable.toString());
+        assertThat(Files.readAllLines(log)).containsExactly("Describe");
+        assertThat(run()).isEmptyDirectory();
+    }
+
+    /** A minor-versioned plugin that records every method, including the one it leaves out. */
+    public static final class MinorEcosystem {
+
+        /**
+         * Serves the fixed answers.
+         *
+         * @param given The normal serve arguments, then the minor and call log.
+         */
+        public static void main(final String[] given) {
+            final String[] arguments = served(given);
+            final Path log = Path.of(arguments[3]);
+            final AdapterDescription description =
+                    AdapterDescription.of(
+                            "fake",
+                            List.of(),
+                            new AdapterDescription.Service(
+                                    "build-tool",
+                                    "Ecosystem",
+                                    EcosystemProtocol.VERSION,
+                                    Integer.parseInt(arguments[2]),
+                                    List.of("detect", "configure"),
+                                    List.of()));
+            try (var server =
+                    new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
+                server.serving(AdapterProtocol.INTERFACE, "interface " + AdapterProtocol.INTERFACE);
+                server.method(
+                        AdapterProtocol.INTERFACE,
+                        "Describe",
+                        Allowed.OWNER,
+                        (caller, parameters, replies) -> {
+                            Files.writeString(
+                                    log,
+                                    "Describe\n",
+                                    java.nio.file.StandardOpenOption.CREATE,
+                                    java.nio.file.StandardOpenOption.APPEND);
+                            replies.last(description.asMap());
+                        });
+                for (final String method : List.of("Detect", "Configure", "Resolve")) {
+                    server.method(
+                            method,
+                            Allowed.OWNER,
+                            (caller, parameters, replies) -> {
+                                Files.writeString(
+                                        log,
+                                        method + "\n",
+                                        java.nio.file.StandardOpenOption.CREATE,
+                                        java.nio.file.StandardOpenOption.APPEND);
+                                replies.last(
+                                        Map.of(
+                                                "findings",
+                                                List.of(),
+                                                "unplaced",
+                                                List.of(),
+                                                "files",
+                                                List.of()));
+                            });
+                }
+                System.out.println("ready " + arguments[1]);
+                System.out.flush();
+                server.run();
+            }
+        }
+    }
 
     @Test
     void asksAPluginOverItsSocketAndHearsEveryAnswerAsItWasGiven() throws IOException {

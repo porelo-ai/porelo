@@ -3,14 +3,136 @@ package org.fuin.porelo.app.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
+import org.fuin.porelo.wire.adapter.ServiceContract.Function;
 import org.junit.jupiter.api.Test;
 
 /** A transport is read from its describe, and one Porelo does not understand is refused by name. */
 class TransportDescriptionTest {
 
     private static final Path ADAPTER = Path.of("/usr/libexec/porelo/adapters/room/adapter");
+
+    private static final List<ServiceContract> LATER_TRANSPORT =
+            List.of(
+                    new ServiceContract(
+                            "transport",
+                            "Transport",
+                            1,
+                            2,
+                            List.of(
+                                    Function.mandatory("send", "send"),
+                                    Function.optionalSince(2, "members", "members"))));
+
+    @Test
+    void anOlderMinorIsUsedAndItsMissingFunctionIsNeverCalled(
+            @org.junit.jupiter.api.io.TempDir final Path dir) throws Exception {
+        final Path executable = minorTransport(dir, 1);
+        final CommandRunner runner =
+                TransportTestRunner.processes(new ProcessCommandRunner(), dir.resolve("tools"));
+        final TransportDescription read =
+                TransportDescription.required(
+                        runner, executable, LimitFactors.DEFAULT, LATER_TRANSPORT);
+        final var common = java.util.Objects.requireNonNull(read.description());
+
+        assertThat(common.service("transport").orElseThrow().minor()).isEqualTo(1);
+        assertThat(common.serves("transport", "members")).isFalse();
+        assertThat(read.offers("members")).isFalse();
+        assertThat(read.takes(TransportInput.INPUT)).isTrue();
+        assertThatThrownBy(() -> read.requireServes("members"))
+                .isInstanceOf(FunctionNotSupported.class)
+                .hasMessageContaining("room")
+                .hasMessageContaining("members");
+
+        final PoreloContext context =
+                new PoreloContext(
+                        runner,
+                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                        arguments -> 0);
+        final TransportDirectory transports =
+                new TransportDirectory(List.of()) {
+                    @Override
+                    public Map<String, Path> byName() {
+                        return Map.of("room", executable);
+                    }
+                };
+        final TransportVerbs verbs =
+                TransportVerbs.of(runner, LimitFactors.DEFAULT).reaching(List.of(), true);
+        final TransportRun execution =
+                new TransportRun(
+                        TransportLifecycle.Parts.of(context),
+                        transports,
+                        verbs,
+                        (scheme, settings) -> null);
+
+        assertThat(execution.run("room", read, Map.of(), Map.of(), false, verbs, "send").get("ok"))
+                .isEqualTo(Boolean.TRUE);
+        assertThatThrownBy(
+                        () ->
+                                execution.run(
+                                        "room", read, Map.of(), Map.of(), false, verbs, "members"))
+                .isInstanceOf(TransportLifecycle.Refused.class)
+                .hasMessageContaining("room")
+                .hasMessageContaining("members");
+        assertThat(Files.readAllLines(dir.resolve("calls.log")))
+                .containsExactly("describe", "send");
+    }
+
+    @Test
+    void aHigherMinorIsRefusedBeforeAnyTransportVerb(
+            @org.junit.jupiter.api.io.TempDir final Path dir) throws IOException {
+        final Path executable = minorTransport(dir, 3);
+        final CommandRunner runner =
+                TransportTestRunner.processes(new ProcessCommandRunner(), dir.resolve("tools"));
+
+        assertThatThrownBy(
+                        () ->
+                                TransportDescription.required(
+                                        runner, executable, LimitFactors.DEFAULT, LATER_TRANSPORT))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .isEqualTo(AdapterRefused.Reason.TOO_NEW))
+                .hasMessage(
+                        "The adapter room describes Transport 1.3; this Porelo serves Transport 1.0"
+                                + " to 1.2");
+        assertThat(Files.readAllLines(dir.resolve("calls.log"))).containsExactly("describe");
+    }
+
+    private static Path minorTransport(final Path dir, final int minor) throws IOException {
+        final Path executable = dir.resolve("room/adapter");
+        Files.createDirectories(executable.getParent());
+        final String json =
+                described("[\"send\"]", "\"secrets\":\"input\",")
+                        .replace("\"version\":1", "\"version\":1,\"minor\":" + minor);
+        Files.writeString(
+                executable,
+                "#!/bin/sh\n"
+                        + "if [ \"$1\" = --limits ]; then shift 2; fi\n"
+                        + "echo \"$1\" >> '"
+                        + dir.resolve("calls.log")
+                        + "'\n"
+                        + "case \"$1\" in\ndescribe) cat <<'EOF'\n"
+                        + json
+                        + "\nEOF\n;;\n*) cat > /dev/null\necho '{\"ok\":true}';;\nesac\n");
+        Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwx------"));
+        return executable;
+    }
 
     private static String described(final String functions, final String own) {
         return "{\"adapter\":\"room\",\"services\":[{\"name\":\"transport\",\"contract\":\"Transport\","

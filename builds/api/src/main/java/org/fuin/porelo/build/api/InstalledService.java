@@ -84,7 +84,18 @@ public abstract class InstalledService implements AutoCloseable {
             final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits) {
-        this(service, implementation, catalog, socket, limits, null);
+        this(service, implementation, catalog, socket, limits, null, ForgeContracts.HELD);
+    }
+
+    /** Starts with the contracts held by the caller, used by contract compatibility tests. */
+    InstalledService(
+            final String service,
+            final @Nullable String implementation,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits,
+            final List<ServiceContract> known) {
+        this(service, implementation, catalog, socket, limits, null, List.copyOf(known));
     }
 
     /**
@@ -116,7 +127,8 @@ public abstract class InstalledService implements AutoCloseable {
                 catalog,
                 directory.resolve("adapter.sock"),
                 limits,
-                directory);
+                directory,
+                ForgeContracts.HELD);
     }
 
     private InstalledService(
@@ -125,7 +137,8 @@ public abstract class InstalledService implements AutoCloseable {
             final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits,
-            final @Nullable Path ownDirectory) {
+            final @Nullable Path ownDirectory,
+            final List<ServiceContract> known) {
         this.service = Objects.requireNonNull(service, "service");
         this.ownDirectory = ownDirectory;
         try {
@@ -134,7 +147,8 @@ public abstract class InstalledService implements AutoCloseable {
                             service,
                             implementation,
                             catalog,
-                            InstalledBuildReader.readyLimit(limits));
+                            InstalledBuildReader.readyLimit(limits),
+                            known);
             this.implementation = taken.name();
             this.executable = taken.executable();
             final Duration ready = InstalledBuildReader.readyLimit(limits);
@@ -150,7 +164,8 @@ public abstract class InstalledService implements AutoCloseable {
                                                     taken.executable(),
                                                     taken.name(),
                                                     service,
-                                                    ready));
+                                                    ready,
+                                                    known));
         } catch (RuntimeException ex) {
             remove(ownDirectory);
             throw ex;
@@ -437,12 +452,14 @@ public abstract class InstalledService implements AutoCloseable {
             final String service,
             final @Nullable String implementation,
             final AdapterDirectory catalog,
-            final Duration wait) {
+            final Duration wait,
+            final List<ServiceContract> known) {
         if (implementation != null) {
             // Only the named adapter is asked; the others in the catalog are not started.
-            return named(service, implementation, catalog, wait);
+            return named(service, implementation, catalog, wait, known);
         }
-        final List<AdapterDirectory.Found> offering = offering(service, catalog, wait);
+        final List<AdapterDirectory.Found> offering =
+                AdapterDirectory.serving(catalog.all(wait), service, known);
         final List<AdapterDirectory.Found> usable = new ArrayList<>();
         final List<AdapterDirectory.Found> refused = new ArrayList<>();
         for (final AdapterDirectory.Found each : offering) {
@@ -469,7 +486,8 @@ public abstract class InstalledService implements AutoCloseable {
             final String service,
             final String implementation,
             final AdapterDirectory catalog,
-            final Duration wait) {
+            final Duration wait,
+            final List<ServiceContract> known) {
         final java.util.Optional<Path> executable = catalog.executable(implementation);
         if (executable.isEmpty()) {
             throw new BuildReaderException(
@@ -477,7 +495,7 @@ public abstract class InstalledService implements AutoCloseable {
         }
         for (final AdapterDirectory.Found each : catalog.one(implementation, wait)) {
             final List<AdapterDirectory.Found> offering =
-                    AdapterDirectory.serving(List.of(each), service, ForgeContracts.HELD);
+                    AdapterDirectory.serving(List.of(each), service, known);
             if (offering.isEmpty()) {
                 throw new BuildReaderException(
                         "The adapter " + implementation + " offers no " + service + " service");

@@ -16,6 +16,7 @@ import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -205,6 +206,15 @@ public record TransportDescription(
             final CommandRunner runner,
             final Path adapter,
             final org.fuin.porelo.wire.LimitFactors limits) {
+        return required(runner, adapter, limits, TransportContracts.KNOWN);
+    }
+
+    /** Asks and checks against the contracts the caller holds. */
+    static TransportDescription required(
+            final CommandRunner runner,
+            final Path adapter,
+            final org.fuin.porelo.wire.LimitFactors limits,
+            final List<ServiceContract> known) {
         final String said;
         try {
             said = describeText(runner, adapter, limits);
@@ -213,7 +223,7 @@ public record TransportDescription(
         } catch (final RuntimeException ex) {
             return UNKNOWN;
         }
-        return read(adapter, said);
+        return read(adapter, said, known);
     }
 
     private static String describeText(
@@ -273,13 +283,17 @@ public record TransportDescription(
 
     /** Reads the executable's description before any capability is granted. */
     public static TransportDescription read(Path adapter, String json) {
+        return read(adapter, json, TransportContracts.KNOWN);
+    }
+
+    /** Reads against the contracts the caller holds, including a later minor in contract tests. */
+    static TransportDescription read(Path adapter, String json, List<ServiceContract> known) {
         try {
             if (Json.parseExact(json) instanceof Map<?, ?> said) {
                 final Map<String, Object> common = new LinkedHashMap<>();
                 said.forEach((key, value) -> common.put(String.valueOf(key), value));
                 final AdapterDescription description =
-                        AdapterDescription.parse(common, adapter.toString())
-                                .checked(TransportContracts.KNOWN);
+                        AdapterDescription.parse(common, adapter.toString()).checked(known);
                 requireNamedByFile(adapter, description);
                 final List<String> attests =
                         said.get("attests") instanceof List<?> listed

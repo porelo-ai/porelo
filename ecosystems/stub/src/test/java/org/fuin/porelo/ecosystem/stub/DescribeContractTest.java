@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
 import org.fuin.porelo.ecosystem.api.EcosystemContracts;
+import org.fuin.porelo.wire.adapter.AdapterDescription.Service;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledInNativeImage;
 
@@ -14,6 +15,9 @@ class DescribeContractTest {
     @Test
     void statedFunctionsMatchTheMethodsTheStubOverrides() {
         final StubEcosystem ecosystem = new StubEcosystem(Path.of("unused-answers.json"));
+        assertThat(ecosystem.describe().service("build-tool").orElseThrow())
+                .extracting(Service::version, Service::minor)
+                .containsExactly(EcosystemContracts.BUILD_TOOL.version(), 0);
         final var overridden =
                 java.util.Arrays.stream(StubEcosystem.class.getMethods())
                         .filter(method -> method.getDeclaringClass() != Ecosystem.class)

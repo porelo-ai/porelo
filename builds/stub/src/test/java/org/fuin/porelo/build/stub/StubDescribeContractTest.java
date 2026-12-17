@@ -1,11 +1,16 @@
 package org.fuin.porelo.build.stub;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.contract.AdapterDescribeContract;
+import org.fuin.porelo.wire.adapter.AdapterDescription.Service;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,6 +28,13 @@ class StubDescribeContractTest {
         final Path answers =
                 Files.writeString(directory.resolve("answers.json"), "{}", StandardCharsets.UTF_8);
 
+        assertThat(new StubReader(answers).describe().services())
+                .extracting(Service::name, Service::version, Service::minor)
+                .containsExactly(
+                        tuple("review", ForgeContracts.REVIEW.version(), 0),
+                        tuple("build", ForgeContracts.BUILD.version(), 0),
+                        tuple("directory", ForgeContracts.DIRECTORY.version(), 0),
+                        tuple("admin", ForgeContracts.ADMIN.version(), 0));
         AdapterDescribeContract.check(stub(answers), new StubReader(answers).describe(), directory);
     }
 

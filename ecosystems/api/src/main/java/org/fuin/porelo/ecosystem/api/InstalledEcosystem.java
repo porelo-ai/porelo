@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
@@ -128,6 +129,8 @@ public final class InstalledEcosystem implements AutoCloseable {
 
     private final Map<String, String> environment;
 
+    private final List<ServiceContract> known;
+
     private Running running;
 
     private @Nullable AdapterDescription description;
@@ -229,12 +232,31 @@ public final class InstalledEcosystem implements AutoCloseable {
             final Path directory,
             final Map<String, String> environment,
             final org.fuin.porelo.wire.LimitFactors limits) {
+        this(executable, directory, environment, limits, EcosystemContracts.KNOWN);
+    }
+
+    /** Starts with the contracts held by the caller, including a later minor in contract tests. */
+    InstalledEcosystem(
+            final Path executable,
+            final Path directory,
+            final org.fuin.porelo.wire.LimitFactors limits,
+            final List<ServiceContract> known) {
+        this(executable, directory, Map.of(), limits, known);
+    }
+
+    private InstalledEcosystem(
+            final Path executable,
+            final Path directory,
+            final Map<String, String> environment,
+            final org.fuin.porelo.wire.LimitFactors limits,
+            final List<ServiceContract> known) {
         this.limits = limits;
         this.readyLimit = readyLimit(limits);
         this.callLimit = callLimit(limits);
         this.endWait = endWait(limits);
         this.executable = executable;
         this.environment = Map.copyOf(environment);
+        this.known = List.copyOf(known);
         this.ecosystem = nameOf(executable);
         try {
             this.own = Files.createTempDirectory(directory, "ecosystem-");
@@ -533,7 +555,8 @@ public final class InstalledEcosystem implements AutoCloseable {
                                     client,
                                     EcosystemProtocol.DESCRIBE,
                                     Map.of(),
-                                    readyLimit));
+                                    readyLimit),
+                            known);
             return new Running(process, client);
         } catch (RuntimeException ex) {
             ended(process);
@@ -555,12 +578,17 @@ public final class InstalledEcosystem implements AutoCloseable {
     }
 
     static AdapterDescription handshake(final Path executable, final Map<?, ?> answer) {
+        return handshake(executable, answer, EcosystemContracts.KNOWN);
+    }
+
+    private static AdapterDescription handshake(
+            final Path executable, final Map<?, ?> answer, final List<ServiceContract> known) {
         final Map<String, Object> members = new LinkedHashMap<>();
         answer.forEach((key, value) -> members.put(String.valueOf(key), value));
         try {
             final AdapterDescription described =
                     AdapterDescription.parse(members, executable.toString())
-                            .checkedFor("build-tool", EcosystemContracts.KNOWN);
+                            .checkedFor("build-tool", known);
             final String name = nameOf(executable);
             if (!name.equals(described.adapter())) {
                 throw fault(

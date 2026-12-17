@@ -7,6 +7,7 @@ import java.util.Map;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -67,6 +68,16 @@ public final class InstalledAdminWriter extends InstalledService {
             final Path socket,
             final LimitFactors limits) {
         super(SERVICE, forge, catalog, socket, limits);
+    }
+
+    /** Starts with the contracts held by the caller, used by contract compatibility tests. */
+    InstalledAdminWriter(
+            final String forge,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits,
+            final List<ServiceContract> known) {
+        super(SERVICE, forge, catalog, socket, limits, known);
     }
 
     /**

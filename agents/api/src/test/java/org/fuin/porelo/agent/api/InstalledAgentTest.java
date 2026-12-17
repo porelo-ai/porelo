@@ -7,6 +7,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
+import org.fuin.porelo.wire.adapter.ServiceContract.Function;
 import org.fuin.porelo.wire.varlink.Allowed;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,6 +23,99 @@ import org.junit.jupiter.api.io.TempDir;
 class InstalledAgentTest {
 
     @TempDir Path directory;
+
+    private static final ServiceContract LATER_AGENT =
+            new ServiceContract(
+                    "agent",
+                    "Agent",
+                    AgentProtocol.VERSION,
+                    2,
+                    List.of(
+                            Function.mandatory("definition", "Definition"),
+                            Function.mandatory("build-command", "BuildCommand"),
+                            Function.optionalSince(2, "extract-credential", "ExtractCredential")));
+
+    private static Map<String, Object> agentAtMinor(final int minor) {
+        return AdapterDescription.of(
+                        "example",
+                        List.of(),
+                        new AdapterDescription.Service(
+                                "agent",
+                                "Agent",
+                                AgentProtocol.VERSION,
+                                minor,
+                                List.of("definition", "build-command"),
+                                List.of("api-key")))
+                .asMap();
+    }
+
+    @Test
+    void anOlderMinorStartsAndItsMissingFunctionIsNeverCalled() throws Exception {
+        final Path executable =
+                speaking(
+                        directory,
+                        "example",
+                        agentAtMinor(1),
+                        definition(),
+                        Map.of("BuildCommand", Map.of("command", List.of("echo", "marker"))));
+
+        try (var agent =
+                new InstalledAgent(
+                        executable,
+                        directory.resolve("run"),
+                        LimitFactors.DEFAULT,
+                        List.of(LATER_AGENT))) {
+            assertThat(agent.name()).isEqualTo("example");
+            assertThat(agent.buildCommand(RunRequest.of("show a marker")))
+                    .containsExactly("echo", "marker");
+            assertThat(agent.description().service("agent").orElseThrow().minor()).isEqualTo(1);
+            assertThat(agent.description().serves("agent", "extract-credential")).isFalse();
+            assertThatThrownBy(() -> agent.extractCredential(directory))
+                    .isInstanceOfSatisfying(
+                            FunctionNotSupported.class,
+                            refused -> {
+                                assertThat(refused.function()).isEqualTo("extract-credential");
+                                assertThat(refused.getMessage())
+                                        .contains("example", "extract-credential", "agent");
+                            });
+        }
+
+        assertThat(Files.readAllLines(directory.resolve("example.calls")))
+                .as("the fake received the handshake and BuildCommand, no ExtractCredential")
+                .containsExactly("Describe", "Definition", "BuildCommand");
+    }
+
+    @Test
+    void aHigherMinorIsRefusedBeforeTheDefinitionIsAsked() throws Exception {
+        final Map<String, Object> answer = agentAtMinor(3);
+        final Path executable = speaking(directory, "example", answer, definition());
+
+        assertThatThrownBy(
+                        () ->
+                                InstalledAgent.checkedDescription(
+                                        executable, answer, List.of(LATER_AGENT)))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .isEqualTo(AdapterRefused.Reason.TOO_NEW))
+                .hasMessage(
+                        "The adapter example describes Agent 7.3; this Porelo serves Agent 7.0 to"
+                                + " 7.2");
+        assertThatThrownBy(
+                        () ->
+                                new InstalledAgent(
+                                        executable,
+                                        directory.resolve("run"),
+                                        LimitFactors.DEFAULT,
+                                        List.of(LATER_AGENT)))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining(
+                        "The adapter example describes Agent 7.3; this Porelo serves Agent 7.0 to"
+                                + " 7.2");
+        assertThat(Files.readAllLines(directory.resolve("example.calls")))
+                .containsExactly("Describe");
+    }
 
     @Test
     void anAgentIsStartedWithTheFactorsItsStarterHolds() throws IOException {
@@ -372,12 +473,14 @@ class InstalledAgentTest {
                         while b"\\0" in buf:
                             raw, buf = buf.split(b"\\0", 1)
                             m = json.loads(raw)["method"].rsplit(".", 1)[1]
+                            with open("%s", "a") as calls:
+                                calls.write(m + "\\n")
                             if m in answers:
                                 c.sendall(json.dumps({"parameters": answers[m]}).encode() + b"\\0")
                             else:
                                 c.sendall(json.dumps({"error": "test.Unanswered", "parameters": {"method": m}}).encode() + b"\\0")
                 """
-                        .formatted(answers));
+                        .formatted(answers, dir.resolve(name + ".calls")));
         java.nio.file.Files.setPosixFilePermissions(
                 file, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         return file;

@@ -2,10 +2,12 @@ package org.fuin.porelo.build.api;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
@@ -29,6 +31,7 @@ final class AdapterHandshake {
      * @param adapter The adapter's name it was found under.
      * @param service The service the caller needs of it.
      * @param readyLimit How long it may take.
+     * @param known The contracts the caller holds the service to.
      * @return The checked describe.
      * @throws BuildReaderException When it does not answer, answers no describe, describes another
      *     adapter or lacks the service; caused by an {@link AdapterRefused} when the describe
@@ -39,7 +42,8 @@ final class AdapterHandshake {
             final Path executable,
             final String adapter,
             final String service,
-            final Duration readyLimit) {
+            final Duration readyLimit,
+            final List<ServiceContract> known) {
         final Map<String, Object> answer;
         try {
             answer = client.call(AdapterProtocol.DESCRIBE, Map.of(), readyLimit);
@@ -64,7 +68,7 @@ final class AdapterHandshake {
         try {
             description =
                     AdapterDescription.parse(answer, executable.toString())
-                            .checkedFor(service, ForgeContracts.HELD);
+                            .checkedFor(service, known);
         } catch (AdapterRefused ex) {
             throw new BuildReaderException(ex.getMessage() + " (" + executable + ")", ex);
         }

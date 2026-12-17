@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Map;
 import org.fuin.porelo.agent.api.Agent;
 import org.fuin.porelo.agent.api.AgentContracts;
+import org.fuin.porelo.wire.adapter.AdapterDescription.Service;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledInNativeImage;
 
@@ -14,6 +15,9 @@ class DescribeContractTest {
     @Test
     void statedFunctionsMatchTheMethodsTheStubOverrides() {
         final StubAgent agent = new StubAgent();
+        assertThat(agent.describe().service("agent").orElseThrow())
+                .extracting(Service::version, Service::minor)
+                .containsExactly(AgentContracts.AGENT.version(), 0);
         final Map<String, String> methods =
                 Map.ofEntries(
                         Map.entry("definition", "definition"),
