@@ -25,6 +25,22 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-agent-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-ecosystem-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelod</artifactId>
             <version>${porelo.version}</version>
             <scope>test</scope>

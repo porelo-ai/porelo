@@ -7,6 +7,9 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 
 ## How the parts behave
 
+- **A change to an adapter contract follows the major and minor rule in `agents/README.md` ("Changing a
+  contract")**; `ContractVersionsTest` in `architecture-tests` holds each contract file to its last release.
+
 ### Containers and podman
 
 - **A rootless container's agent user is a subordinate uid** (1001 on `ubuntu:24.04`), so a socket the container must

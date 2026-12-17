@@ -232,6 +232,27 @@ final class KeywordExceptions {
                             "issue",
                             "issues"),
                     outside(
+                            "architecture-tests/src/test/resources/contract-baselines/Admin.varlink",
+                            "the baseline copy of a contract file, whose comment names the forges it was written against",
+                            "forgejo",
+                            "github"),
+                    outside(
+                            "architecture-tests/src/test/resources/contract-baselines/Build.varlink",
+                            "the baseline copy of a contract file, whose comment names the forges it was written against",
+                            "bitbucket",
+                            "github",
+                            "gitlab"),
+                    outside(
+                            "architecture-tests/src/test/resources/contract-baselines/Directory.varlink",
+                            "the baseline copy of a contract file, whose comment names the forges it was written against",
+                            "forgejo",
+                            "github"),
+                    outside(
+                            "architecture-tests/src/test/resources/contract-baselines/Review.varlink",
+                            "the baseline copy of a contract file, whose comment names the forges it was written against",
+                            "forgejo",
+                            "github"),
+                    outside(
                             "builds/api/src/main/resources/org/fuin/porelo/build/api/org.fuin.porelo.Admin1.varlink",
                             "a contract comment that names the forges it was written against",
                             "forgejo",

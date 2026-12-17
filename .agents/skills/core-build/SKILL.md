@@ -52,6 +52,9 @@ description: porelo (core) build and publishing rules. Use when building, packag
   `porelo.release.pin.<name>.*` property moved with `--pin <name>`, and `--min-age 3d` takes a release only once aged.
 - **A change that needs a new `porelo-buildtools` is two pushes in order**: `porelo-buildtools` first, this one after
   its publish, at `porelo.buildtools.version`; the agent repositories resolve this one's artifacts after its publish.
+- **A release refreshes the contract baselines** in `architecture-tests/src/test/resources/contract-baselines/` from
+  the released `.varlink` files and function tables, each header `# baseline-version: <major>.<minor> released`; a
+  change of a contract never refreshes its own baseline.
 
 ## Publishing
 

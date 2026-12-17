@@ -605,6 +605,41 @@ the major (`Provides: porelo-agent-protocol (= 7)` on Debian,
 plugin the adapters build with refuses. The packages carry no minor: what a minor too new for this Porelo means is
 said by the describe's refusal.
 
+### Changing a contract
+
+The contracts follow **Semantic Versioning** with a **major** and a **minor**: a change is minor only if it is
+backward compatible for an adapter of the version before, and major otherwise. `ServiceContract.version()` is the
+major, the number in the varlink interface and file name; `ServiceContract.minor()` states the minor in one place. A
+minor starts at 0 and is not part of the IDL name.
+
+- **Raise the major and rename the interface** for a removed or renamed method, field, type or error, a changed
+  type or enum, a changed field's optional marker, a new mandatory field, or a new mandatory function; and in the
+  function table for a function removed or renamed, an optional function made mandatory, a method moved between
+  functions or a changed `sinceMinor`. A new method in an existing function also needs a new major: an older adapter
+  can already advertise that function without serving the new method.
+- **Raise the minor** for a new optional request or reply field, a new type or error, or a new method exposed only
+  through new optional functions, or a mandatory function made optional. Each new optional function uses `Function.optionalSince` with its introduction
+  minor. A comment or a change of declaration order changes no contract.
+- **Backward compatibility is judged by two more tests the check cannot run, so the author does.** A new optional
+  request field is minor only when an adapter that ignores it still answers correctly; a behavior an older adapter
+  would silently skip is a new optional function at the next minor, so the describe says whether the adapter knows it. A field Porelo needs in
+  some state is mandatory. And removing Porelo's own fallback beside a new optional function changes what an older
+  adapter gets, so that function needs a major. The [decisions](../doc/decisions.md) entry on a contract's major and
+  minor classes every step so far by this rule.
+
+Two checks in `architecture-tests` enforce this rule: `ContractCompatibilityTest` proves the classification on
+planted changes, and `ContractVersionsTest` compares all six IDLs and their function tables with the baselines in
+`src/test/resources/contract-baselines/` and requires the appropriate version increase. Unknown IDL syntax fails by
+name rather than passing unread. A baseline holds a major and minor, the function table (`# function:` lines) and
+the IDL; its header says `seeded` while it was taken from the tree before the contract's first release, and
+`released` once a release step refreshed it, never to make a contract edit pass. A new value in an enum is held to a
+major everywhere, also in a type only an adapter's reply carries, where an older adapter never sends it: the check
+cannot tell a type's direction and fails closed, so that major is the check's choice, not a compatibility break.
+
+An adapter built later describes the **minor of the kit it was built against**, even when it serves only older
+optional functions. Porelo accepts the same major with a minor at most its own, refuses another major or a higher
+minor, and calls only functions the adapter describes. The package dependency above names the major.
+
 **How long Porelo waits for an answer** is counted from a call's first byte
 sent: 120 s for `ContainerSetup` and for `Format`, which is asked for a batch of
 lines, 10 s for `Describe` and `Find`, and 30 s for any other call answered
