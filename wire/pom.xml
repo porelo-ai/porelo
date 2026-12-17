@@ -50,6 +50,11 @@
 
         <plugins>
 
+            <plugin>
+                <groupId>com.github.siom79.japicmp</groupId>
+                <artifactId>japicmp-maven-plugin</artifactId>
+            </plugin>
+
             <!-- Published, so it carries a bill of its own dependencies. -->
 
             <plugin>

@@ -386,6 +386,30 @@ final class KeywordExceptions {
     static final List<KeywordFreeTest.Tolerated> OTHER =
             List.of(
                     sense(
+                            "architecture-tests/src/test/java/org/fuin/porelo/app/JavaCompatibilityPomsTest.java",
+                            "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
+                            "github"),
+                    sense(
+                            "builds/api/pom.xml",
+                            "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
+                            "github"),
+                    sense(
+                            "ecosystems/api/pom.xml",
+                            "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
+                            "github"),
+                    sense(
+                            "wire-adapter/pom.xml",
+                            "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
+                            "github"),
+                    sense(
+                            "wire-varlink/pom.xml",
+                            "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
+                            "github"),
+                    sense(
+                            "wire/pom.xml",
+                            "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
+                            "github"),
+                    sense(
                             "daemon/src/test/java/org/fuin/porelo/daemon/VerifySignatureMethodTest.java",
                             "the old fixed signature namespace, named to prove it is refused",
                             "planner"),

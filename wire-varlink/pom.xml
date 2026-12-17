@@ -60,6 +60,27 @@
 
         <plugins>
 
+            <!-- The varlink transport was released inside porelo-wire 0.5.0, so its classes are compared with
+                 that jar's until this artifact has a release of its own. -->
+            <plugin>
+                <groupId>com.github.siom79.japicmp</groupId>
+                <artifactId>japicmp-maven-plugin</artifactId>
+                <configuration>
+                    <oldVersion>
+                        <dependency>
+                            <artifactId>porelo-wire</artifactId>
+                        </dependency>
+                    </oldVersion>
+                    <parameter>
+                        <includes>
+                            <include>org.fuin.porelo.wire.varlink</include>
+                            <include>org.fuin.porelo.wire.LiveSocket</include>
+                            <include>org.fuin.porelo.wire.SocketContext</include>
+                        </includes>
+                    </parameter>
+                </configuration>
+            </plugin>
+
             <!-- Published, so it carries a bill of its own dependencies. -->
 
             <plugin>

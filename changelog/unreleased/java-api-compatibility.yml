@@ -1,0 +1,2 @@
+title: "The build of the published contract modules compares their Java API with the last release with japicmp and keeps the report in target/japicmp."
+type: added

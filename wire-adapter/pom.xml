@@ -68,6 +68,17 @@
 
         <plugins>
 
+            <plugin>
+                <groupId>com.github.siom79.japicmp</groupId>
+                <artifactId>japicmp-maven-plugin</artifactId>
+                <configuration>
+                    <parameter>
+                        <!-- No baseline until this artifact has a release of its own. -->
+                        <ignoreMissingOldVersion>true</ignoreMissingOldVersion>
+                    </parameter>
+                </configuration>
+            </plugin>
+
             <!-- Published, so it carries a bill of its own dependencies. -->
 
             <plugin>

@@ -173,6 +173,7 @@ would change the answer.
 | A new name starts afresh | nothing of the name before is read, kept or migrated; a machine is set up afresh; a released changelog entry keeps the name it was released under | [entry](#a-new-name-starts-afresh) |
 | Each adapter is found in one directory of its own | `adapters/<name>/adapter`, asked what it describes, whatever services it offers; no directory per kind, no name prefix | [entry](#each-adapter-is-found-in-one-directory-of-its-own) |
 | A bound in the acceptance kit is about four times what was measured | the ready bound and an unattended run's N at most 120 s; a bound above the cap fails by name | [entry](#a-bound-in-the-acceptance-kit-is-about-four-times-what-was-measured) |
+| Published Java contracts are compared with a release | japicmp reports Java source and binary breaks at package; wire compatibility needs the contract-file check | [entry](#published-java-contracts-are-compared-with-a-release) |
 | **The documentation** | | |
 | The data protection page follows the federal ISDS concept template | in the template's chapters, each saying what Porelo provides and what the organisation regulates | [entry](#the-data-protection-page-follows-the-federal-isds-concept-template) |
 
@@ -2114,3 +2115,28 @@ fail the import. Only an allowlist projection crosses the existing profile reade
 translator; an atomic terminal manifest publishes the whole result. Scanner evidence carries no comment,
 thread-resolution, suppression, or approval authority. A caller supplies a verified pin and runs intake on its
 own background thread; the daemon has no intake wiring.
+
+## Published Java contracts are compared with a release
+
+The package build of `porelo-wire`, `porelo-wire-varlink`, `porelo-wire-adapter`, `porelo-agent-api`,
+`porelo-build-api` and `porelo-ecosystem-api` runs japicmp against the release named by
+`porelo.java.baseline.version`, comparing the released jar with the jar just built. `porelo-wire-adapter` is included
+because it owns `ServiceContract`, `AdapterDescription` and the other describe types an adapter compiles against.
+Public and protected Java API changes, including removed methods and changed signatures, appear with their source and
+binary compatibility in each module's `target/japicmp` reports, which the Build keeps as its `java-compatibility`
+artifact.
+
+The baseline is `0.5.0`. A missing release jar fails the build of `porelo-wire`, `porelo-agent-api` and
+`porelo-build-api`, which Maven Central holds at `0.5.0`. `porelo-wire-varlink` is compared with its classes in the
+`porelo-wire` `0.5.0` jar, where the varlink transport was released. `porelo-wire-adapter` and `porelo-ecosystem-api`
+have no release yet and allow a missing old version, so they build before their first release and write no report
+until then. After a release, the baseline advances and these exceptions go. The plugin and the baseline jars come from
+Maven Central, which `downloads.yml` lists as a registry host with no pinning mechanism, so no pin is added for them.
+
+The artifacts' versions follow Semantic Versioning, as the contracts do. japicmp's semantic-version check fails
+the build from `1.0` on; below `1.0`, where Semantic Versioning promises no compatibility, japicmp skips that check
+and the report alone names a break, from which whether adapters must be rebuilt is read.
+
+Java signatures do not establish wire compatibility: renaming a JSON member or making an optional field
+mandatory can leave every Java signature unchanged. japicmp guards the Java API adapters compile against; the
+contract-file check guards the wire. Neither proves that an unchanged method keeps its behavior.

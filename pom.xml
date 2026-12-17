@@ -121,6 +121,10 @@
         <jackson.version>2.22.4</jackson.version>
         <!-- slf4j's own no-op provider, at the slf4j-api version the fuin BOM names. -->
         <slf4j-nop.version>2.0.17</slf4j-nop.version>
+        <!-- Compares each published Java contract's jar with its last release; doc/decisions.md. -->
+        <japicmp-maven-plugin.version>0.23.1</japicmp-maven-plugin.version>
+        <!-- The released Java contracts to compare with; advance when a release is published. -->
+        <porelo.java.baseline.version>0.5.0</porelo.java.baseline.version>
         <!-- musl cross-toolchain used for the statically linked hook binaries.
              Install with the build tools' 'musl' command (doc/build.md), or override on the command line. -->
         <musl.home>${user.home}/.local/opt/x86_64-linux-musl-native</musl.home>
@@ -553,6 +557,51 @@
         <pluginManagement>
 
             <plugins>
+
+                <!-- Activated by the adapter-facing contract modules alone. Package is the last
+                     phase the build legs run, and its default jar binding runs before this goal. -->
+                <plugin>
+                    <groupId>com.github.siom79.japicmp</groupId>
+                    <artifactId>japicmp-maven-plugin</artifactId>
+                    <version>${japicmp-maven-plugin.version}</version>
+                    <configuration>
+                        <oldVersion>
+                            <dependency>
+                                <groupId>${project.groupId}</groupId>
+                                <artifactId>${project.artifactId}</artifactId>
+                                <version>${porelo.java.baseline.version}</version>
+                            </dependency>
+                        </oldVersion>
+                        <newVersion>
+                            <file>
+                                <path>${project.build.directory}/${project.build.finalName}.jar</path>
+                            </file>
+                        </newVersion>
+                        <outputDirectory>${project.build.directory}/japicmp</outputDirectory>
+                        <parameter>
+                            <accessModifier>protected</accessModifier>
+                            <onlyModified>true</onlyModified>
+                            <ignoreMissingClasses>false</ignoreMissingClasses>
+                            <ignoreMissingOldVersion>false</ignoreMissingOldVersion>
+                            <!-- Java changes are reported for 0.x. Semantic-version enforcement
+                                 starts at 1.x; a 0.x removal must remain visible in the report. -->
+                            <breakBuildBasedOnSemanticVersioning>true</breakBuildBasedOnSemanticVersioning>
+                            <breakBuildBasedOnSemanticVersioningForMajorVersionZero>false</breakBuildBasedOnSemanticVersioningForMajorVersionZero>
+                            <breakBuildOnModifications>false</breakBuildOnModifications>
+                            <breakBuildOnBinaryIncompatibleModifications>false</breakBuildOnBinaryIncompatibleModifications>
+                            <breakBuildOnSourceIncompatibleModifications>false</breakBuildOnSourceIncompatibleModifications>
+                        </parameter>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>java-compatibility</id>
+                            <phase>package</phase>
+                            <goals>
+                                <goal>cmp</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
 
                 <!-- The FFM check, where a module's ffm-check profile sets porelo.ffm.skip to false, and the
                      CPU check, where a native profile sets porelo.cpu.skip to false. -->
