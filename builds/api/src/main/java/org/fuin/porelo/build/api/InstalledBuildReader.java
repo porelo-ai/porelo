@@ -180,7 +180,8 @@ public final class InstalledBuildReader extends InstalledService {
         final Map<String, Object> parameters = parameters(target);
         parameters.put("branch", branch);
         final Object commit =
-                call(BuildProtocol.HEAD, parameters, target.token(), false).get("commit");
+                call(ForgeContracts.BUILD.wireName("Head"), parameters, target.token(), false)
+                        .get("commit");
         return commit == null ? "" : String.valueOf(commit);
     }
 
@@ -200,11 +201,17 @@ public final class InstalledBuildReader extends InstalledService {
         parameters.put("commit", commit);
         // A call to an optional function the adapter does not serve is not made: without read-log
         // the build is asked for with no logs.
-        final Build.Logs asked = serves("read-log") ? logs : Build.Logs.NONE;
+        final Build.Logs asked =
+                serves(ForgeContracts.BUILD.functionNamed("read-log")) ? logs : Build.Logs.NONE;
         parameters.put("logs", asked.wire());
         try {
             final Build answered =
-                    Build.of(call(BuildProtocol.BUILD, parameters, target.token(), false));
+                    Build.of(
+                            call(
+                                    ForgeContracts.BUILD.wireName("Build"),
+                                    parameters,
+                                    target.token(),
+                                    false));
             if (asked == logs || logs == Build.Logs.NONE) {
                 return answered;
             }

@@ -58,7 +58,7 @@ class AgentDescribeTest {
                         () ->
                                 InstalledAgent.supported(
                                         description,
-                                        "ended",
+                                        "Ended",
                                         () -> {
                                             called.set(true);
                                             return null;

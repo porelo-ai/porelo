@@ -91,11 +91,10 @@ public final class InstalledDirectoryReader extends InstalledService {
      * @throws BuildReaderException When the adapter failed or answered no profile.
      */
     public PersonProfile profile(final OptionalAccess access, final String login) {
-        requireServes("profile");
+        final String method = requireCall(ForgeContracts.DIRECTORY, "Profile");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("login", login);
-        final Map<String, Object> answer =
-                call(DirectoryProtocol.PROFILE, parameters, access.token(), false);
+        final Map<String, Object> answer = call(method, parameters, access.token(), false);
         try {
             return new PersonProfile(
                     String.valueOf(answer.getOrDefault("login", "")),
@@ -119,11 +118,11 @@ public final class InstalledDirectoryReader extends InstalledService {
      */
     public List<String> keys(
             final OptionalAccess access, final String login, final DirectoryReader.KeyKind kind) {
-        requireServes("keys");
+        final String method = requireCall(ForgeContracts.DIRECTORY, "Keys");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("login", login);
         parameters.put("kind", kind.wire());
-        return strings(call(DirectoryProtocol.KEYS, parameters, access.token(), false), "keys");
+        return strings(call(method, parameters, access.token(), false), "keys");
     }
 
     /**
@@ -137,14 +136,13 @@ public final class InstalledDirectoryReader extends InstalledService {
      */
     public DirectoryReader.Role membership(
             final ForgeAccess access, final String organization, final @Nullable String login) {
-        requireServes("membership");
+        final String method = requireCall(ForgeContracts.DIRECTORY, "Membership");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("organization", organization);
         if (login != null) {
             parameters.put("login", login);
         }
-        final Object role =
-                call(DirectoryProtocol.MEMBERSHIP, parameters, access.token(), false).get("role");
+        final Object role = call(method, parameters, access.token(), false).get("role");
         for (final DirectoryReader.Role each : DirectoryReader.Role.values()) {
             if (each.wire().equals(role)) {
                 return each;
@@ -164,12 +162,11 @@ public final class InstalledDirectoryReader extends InstalledService {
      */
     public List<TokenReach> reach(
             final ForgeAccess access, final String organization, final String repository) {
-        requireServes("reach");
+        final String method = requireCall(ForgeContracts.DIRECTORY, "Reach");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("organization", organization);
         parameters.put("repository", repository);
-        final Object answered =
-                call(DirectoryProtocol.REACH, parameters, access.token(), false).get("reach");
+        final Object answered = call(method, parameters, access.token(), false).get("reach");
         if (!(answered instanceof List<?> entries)) {
             throw new BuildReaderException(forge() + " answered no reach");
         }
@@ -222,14 +219,13 @@ public final class InstalledDirectoryReader extends InstalledService {
      */
     public RepositoryPage repositories(
             final ForgeAccess access, final String organization, final @Nullable String cursor) {
-        requireServes("repositories");
+        final String method = requireCall(ForgeContracts.DIRECTORY, "Repositories");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("organization", organization);
         if (cursor != null) {
             parameters.put("cursor", cursor);
         }
-        final Map<String, Object> answer =
-                call(DirectoryProtocol.REPOSITORIES, parameters, access.token(), false);
+        final Map<String, Object> answer = call(method, parameters, access.token(), false);
         if (!(answer.get("repositories") instanceof List<?> rows)) {
             throw new BuildReaderException(forge() + " answered no repositories");
         }
@@ -259,11 +255,10 @@ public final class InstalledDirectoryReader extends InstalledService {
      * @throws ForgeDirectoryRefused When the forge would not answer.
      */
     public boolean installation(final ForgeAccess access) {
-        requireServes("installation");
+        final String method = requireCall(ForgeContracts.DIRECTORY, "Installation");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         return Boolean.TRUE.equals(
-                call(DirectoryProtocol.INSTALLATION, parameters, access.token(), false)
-                        .get("seesRepositories"));
+                call(method, parameters, access.token(), false).get("seesRepositories"));
     }
 
     /**
@@ -276,11 +271,10 @@ public final class InstalledDirectoryReader extends InstalledService {
      *     it cannot be read.
      */
     public @Nullable String revision(final ForgeAccess access, final String repository) {
-        requireServes("revision");
+        final String method = requireCall(ForgeContracts.DIRECTORY, "Revision");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("repository", repository);
-        final Object commit =
-                call(DirectoryProtocol.REVISION, parameters, access.token(), false).get("commit");
+        final Object commit = call(method, parameters, access.token(), false).get("commit");
         if (commit == null) {
             return null;
         }

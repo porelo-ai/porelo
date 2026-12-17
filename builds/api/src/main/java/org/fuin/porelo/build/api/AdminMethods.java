@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.ContractMethods;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -39,14 +39,11 @@ final class AdminMethods {
             final VarlinkServer server,
             final AdminWriter writer,
             final AdapterDescription description) {
-        server.serving(IFACE, BuildServer.idl(IFACE));
+        final ContractMethods methods = ContractMethods.of(SERVICE);
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "DeployKeys",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "deploy-keys");
                     final ForgeAccess access = accessAt(parameters);
                     final String repository = required(parameters, "repository");
                     final List<DeployKey> answered =
@@ -66,12 +63,9 @@ final class AdminMethods {
                     replies.last(Map.of("keys", keys));
                 });
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "AddDeployKey",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "deploy-keys");
                     final ForgeAccess access = accessAt(parameters);
                     final String repository = required(parameters, "repository");
                     final String title = required(parameters, "title");
@@ -90,12 +84,9 @@ final class AdminMethods {
                     replies.last(answer);
                 });
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "RemoveDeployKey",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "deploy-keys");
                     final ForgeAccess access = accessAt(parameters);
                     final String repository = required(parameters, "repository");
                     final String id = required(parameters, "id");
@@ -109,12 +100,9 @@ final class AdminMethods {
                     replies.last(Map.of());
                 });
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "CreateRepository",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "repository-create");
                     final ForgeAccess access = accessAt(parameters);
                     final String organization = required(parameters, "organization");
                     final String name = required(parameters, "name");
@@ -131,10 +119,7 @@ final class AdminMethods {
                     answer.put("created", Boolean.valueOf(created.created()));
                     replies.last(answer);
                 });
-    }
-
-    private static void serving(final AdapterDescription description, final String function) {
-        BuildServer.serving(description, SERVICE, function);
+        methods.register(server, BuildServer.idl(IFACE), description);
     }
 
     /**

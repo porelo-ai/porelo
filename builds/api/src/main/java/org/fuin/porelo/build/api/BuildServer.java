@@ -11,6 +11,7 @@ import java.util.Set;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.ContractMethods;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.Allowed;
@@ -78,33 +79,36 @@ public class BuildServer implements AutoCloseable {
                 (caller, parameters, replies) -> replies.last(description.asMap()));
 
         if (description.service(ForgeContracts.BUILD.name()).isPresent()) {
-            server.serving(BuildProtocol.INTERFACE, idl(BuildProtocol.INTERFACE));
-
-            server.method(
-                    BuildProtocol.INTERFACE,
-                    "Head",
-                    Allowed.OWNER,
-                    (caller, parameters, replies) -> {
-                        final String branch = required(parameters, "branch");
-                        final String commit =
-                                answering(() -> reader.head(target(parameters), branch));
-                        replies.last(Map.of("commit", commit));
-                    });
-
-            server.method(
-                    BuildProtocol.INTERFACE,
-                    "Build",
-                    Allowed.OWNER,
-                    (caller, parameters, replies) -> {
-                        final String commit = required(parameters, "commit");
-                        final Build.Logs logs = logs(parameters);
-                        if (logs != Build.Logs.NONE) {
-                            serving(description, ForgeContracts.BUILD, "read-log");
-                        }
-                        replies.last(
-                                answering(() -> reader.build(target(parameters), commit, logs))
-                                        .asMap());
-                    });
+            ContractMethods.of(ForgeContracts.BUILD)
+                    .handle(
+                            "Head",
+                            (caller, parameters, replies) -> {
+                                final String branch = required(parameters, "branch");
+                                final String commit =
+                                        answering(() -> reader.head(target(parameters), branch));
+                                replies.last(Map.of("commit", commit));
+                            })
+                    .handle(
+                            "Build",
+                            (caller, parameters, replies) -> {
+                                final String commit = required(parameters, "commit");
+                                final Build.Logs logs = logs(parameters);
+                                if (logs != Build.Logs.NONE) {
+                                    serving(
+                                            description,
+                                            ForgeContracts.BUILD,
+                                            ForgeContracts.BUILD.functionNamed("read-log"));
+                                }
+                                replies.last(
+                                        answering(
+                                                        () ->
+                                                                reader.build(
+                                                                        target(parameters),
+                                                                        commit,
+                                                                        logs))
+                                                .asMap());
+                            })
+                    .register(server, idl(BuildProtocol.INTERFACE), description);
         }
 
         if (description.service(ForgeContracts.REVIEW.name()).isPresent()) {
@@ -203,8 +207,7 @@ public class BuildServer implements AutoCloseable {
      */
     public static VarlinkException notSupported(
             final ServiceContract contract, final String function) {
-        return new VarlinkException(
-                contract.method(FunctionNotSupported.ERROR), Map.of("function", function));
+        return ContractMethods.notSupported(contract, function);
     }
 
     /**

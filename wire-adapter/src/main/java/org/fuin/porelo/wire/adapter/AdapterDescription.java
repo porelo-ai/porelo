@@ -111,6 +111,39 @@ public record AdapterDescription(
     }
 
     /**
+     * Tells whether the adapter serves a method of a contract: whether its describe names a
+     * function of the contract that covers the method.
+     *
+     * @param contract The contract.
+     * @param method The method's short name.
+     * @return Whether a call of it may be sent.
+     * @throws IllegalArgumentException When the contract has no such method.
+     */
+    public boolean serves(final ServiceContract contract, final String method) {
+        contract.wireName(method);
+        return contract.covering(method).stream()
+                .anyMatch(function -> serves(contract.name(), function.name()));
+    }
+
+    /**
+     * Returns a method's name on the wire for a call, refusing it before the call when the describe
+     * names no function of the contract that covers it.
+     *
+     * @param contract The contract.
+     * @param method The method's short name.
+     * @return The method's name on the wire.
+     * @throws FunctionNotSupported Naming the first function that covers the method.
+     * @throws IllegalArgumentException When the contract has no such method.
+     */
+    public String requireCall(final ServiceContract contract, final String method) {
+        if (!serves(contract, method)) {
+            throw new FunctionNotSupported(
+                    adapter, contract.name(), contract.covering(method).getFirst().name());
+        }
+        return contract.method(method);
+    }
+
+    /**
      * Refuses to lend a service a credential of a kind it does not take, before its secret is read.
      *
      * @param service The service's name.

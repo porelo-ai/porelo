@@ -304,7 +304,8 @@ public final class InstalledEcosystem implements AutoCloseable {
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("directory", directory.toString());
         parameters.put("home", home.toString());
-        final Map<String, Object> answer = call(EcosystemProtocol.DETECT, parameters);
+        final Map<String, Object> answer =
+                call(EcosystemContracts.BUILD_TOOL.wireName("Detect"), parameters);
         try {
             return Detection.of(answer);
         } catch (IllegalArgumentException ex) {
@@ -336,14 +337,14 @@ public final class InstalledEcosystem implements AutoCloseable {
             final Path home,
             final List<Finding> findings,
             final Duration limit) {
-        description().requireServes(EcosystemContracts.BUILD_TOOL.name(), "resolve");
+        final String method = description().requireCall(EcosystemContracts.BUILD_TOOL, "Resolve");
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("directory", directory.toString());
         parameters.put("home", home.toString());
         parameters.put("findings", findings.stream().map(Finding::asMap).toList());
         final Map<String, Object> answer;
         try {
-            answer = ask(EcosystemProtocol.RESOLVE, parameters, limit);
+            answer = ask(method, parameters, limit);
         } catch (VarlinkException ex) {
             throw heard(ex);
         }
@@ -367,11 +368,12 @@ public final class InstalledEcosystem implements AutoCloseable {
      * @throws EcosystemException When it failed or answered something that is not offers.
      */
     public Offers offeredCredentials(final Path directory, final Path home) {
-        description().requireServes(EcosystemContracts.BUILD_TOOL.name(), "offered-credentials");
+        final String method =
+                description().requireCall(EcosystemContracts.BUILD_TOOL, "OfferedCredentials");
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("directory", directory.toString());
         parameters.put("home", home.toString());
-        final Map<String, Object> answer = call(EcosystemProtocol.OFFERED_CREDENTIALS, parameters);
+        final Map<String, Object> answer = call(method, parameters);
         try {
             return new Offers(
                     Wire.list(answer, "offers", Offer::of),
@@ -397,12 +399,13 @@ public final class InstalledEcosystem implements AutoCloseable {
      * @throws EcosystemException When it failed or answered no value; what it said is not quoted.
      */
     public String offeredSecret(final Path directory, final Path home, final String id) {
-        description().requireServes(EcosystemContracts.BUILD_TOOL.name(), "offered-secret");
+        final String method =
+                description().requireCall(EcosystemContracts.BUILD_TOOL, "OfferedSecret");
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("directory", directory.toString());
         parameters.put("home", home.toString());
         parameters.put("id", id);
-        final Map<String, Object> answer = call(EcosystemProtocol.OFFERED_SECRET, parameters);
+        final Map<String, Object> answer = call(method, parameters);
         try {
             return Wire.required(answer, "value");
         } catch (IllegalArgumentException ex) {
@@ -428,7 +431,8 @@ public final class InstalledEcosystem implements AutoCloseable {
         if (!extension.isEmpty()) {
             parameters.put("extension", extension.values());
         }
-        final Map<String, Object> answer = call(EcosystemProtocol.CONFIGURE, parameters);
+        final Map<String, Object> answer =
+                call(EcosystemContracts.BUILD_TOOL.wireName("Configure"), parameters);
         try {
             return File.of(answer);
         } catch (IllegalArgumentException ex) {

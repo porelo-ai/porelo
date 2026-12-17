@@ -24,10 +24,10 @@ public final class BuildProtocol {
     public static final int VERSION = ForgeContracts.BUILD.version();
 
     /** Returns the commit a branch points at on the forge. */
-    public static final String HEAD = INTERFACE + ".Head";
+    public static final String HEAD = ForgeContracts.BUILD.wireName("Head");
 
     /** Returns what the build of one commit did. */
-    public static final String BUILD = INTERFACE + ".Build";
+    public static final String BUILD = ForgeContracts.BUILD.wireName("Build");
 
     /** The error of a call needing a function the adapter does not serve. */
     public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;

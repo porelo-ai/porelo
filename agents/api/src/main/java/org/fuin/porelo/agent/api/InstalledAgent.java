@@ -530,26 +530,18 @@ public class InstalledAgent implements AutoCloseable {
      * @return The answer, or {@link Answer.CannotSay} when the agent has no such method.
      */
     public Answer optional(final String method, final Map<String, Object> parameters) {
-        final String function =
-                AgentContracts.AGENT.functions().stream()
-                        .filter(
-                                f ->
-                                        f.methods().stream()
-                                                .anyMatch(
-                                                        m ->
-                                                                AgentContracts.AGENT
-                                                                        .method(m)
-                                                                        .equals(method)))
-                        .findFirst()
-                        .orElseThrow(() -> new AgentException("Unknown agent method " + method))
-                        .name();
-        return supported(description, function, () -> optional(client, method, parameters));
+        final String prefix = AgentProtocol.INTERFACE + ".";
+        final String name = method.startsWith(prefix) ? method.substring(prefix.length()) : "";
+        if (AgentContracts.AGENT.covering(name).isEmpty()) {
+            throw new AgentException("Unknown agent method " + method);
+        }
+        return supported(description, name, () -> optional(client, method, parameters));
     }
 
     private static AgentDefinition readDefinition(
             VarlinkClient client, Path executable, java.time.Duration deadline) {
         final Map<String, Object> answer =
-                client.call(AgentProtocol.DEFINITION, Map.of(), deadline);
+                client.call(AgentContracts.AGENT.wireName("Definition"), Map.of(), deadline);
         if (!(answer.get("definition") instanceof Map<?, ?> definition)) {
             throw new AgentException(executable + " returned no definition");
         }
@@ -563,18 +555,23 @@ public class InstalledAgent implements AutoCloseable {
                 .checkedFor(AgentDirectory.SERVICE, AgentContracts.KNOWN);
     }
 
-    /** Refuses an unadvertised function before invoking the supplied call. */
+    /**
+     * Refuses a call of a method whose function the describe leaves out before invoking the
+     * supplied call; the function is read from the contract's table.
+     */
     static <T> T supported(
             org.fuin.porelo.wire.adapter.AdapterDescription description,
-            String function,
+            String method,
             java.util.function.Supplier<T> call) {
-        description.requireServes(AgentContracts.AGENT.name(), function);
+        description.requireCall(AgentContracts.AGENT, method);
         try {
             return call.get();
         } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
             if (AgentProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
                 throw new FunctionNotSupported(
-                        description.adapter(), AgentContracts.AGENT.name(), function);
+                        description.adapter(),
+                        AgentContracts.AGENT.name(),
+                        AgentContracts.AGENT.covering(method).getFirst().name());
             }
             throw ex;
         }
@@ -633,11 +630,11 @@ public class InstalledAgent implements AutoCloseable {
         final Optional<Credential> found =
                 supported(
                         description,
-                        "extract-credential",
+                        "ExtractCredential",
                         () ->
                                 credentialOf(
                                         client.call(
-                                                AgentProtocol.EXTRACT_CREDENTIAL,
+                                                AgentContracts.AGENT.wireName("ExtractCredential"),
                                                 extractParameters(configDirectory, provider))));
         // A kind the agent's describe leaves out is refused by name, as the agent's own text made
         // plain: the credential is never stored under a kind the agent does not take.
@@ -695,7 +692,7 @@ public class InstalledAgent implements AutoCloseable {
     public List<Finding> find(final Path configDirectory) {
         return supported(
                 description,
-                "find",
+                "Find",
                 () ->
                         described(
                                 () -> {
@@ -703,7 +700,7 @@ public class InstalledAgent implements AutoCloseable {
                                             new VarlinkClient(socket, readyDeadline)) {
                                         return switch (optional(
                                                 own,
-                                                AgentProtocol.FIND,
+                                                AgentContracts.AGENT.wireName("Find"),
                                                 Map.of(
                                                         "configDirectory",
                                                         configDirectory.toString()),
@@ -766,7 +763,7 @@ public class InstalledAgent implements AutoCloseable {
      * @return Files to write, possibly empty.
      */
     public List<ContainerFile> containerSetup(SetupContext context) {
-        if (!description.serves(AgentContracts.AGENT.name(), "container-setup")) {
+        if (!description.serves(AgentContracts.AGENT, "ContainerSetup")) {
             // An agent that does not serve it needs no file placed, attended or not.
             return List.of();
         }
@@ -776,9 +773,7 @@ public class InstalledAgent implements AutoCloseable {
             description.requireTakes(AgentContracts.AGENT.name(), context.credentialType());
         }
         return supported(
-                description,
-                "container-setup",
-                () -> containerSetup(client, context, slowDeadline));
+                description, "ContainerSetup", () -> containerSetup(client, context, slowDeadline));
     }
 
     /**
@@ -810,7 +805,10 @@ public class InstalledAgent implements AutoCloseable {
             final java.time.Duration deadline) {
 
         final Map<String, Object> answer =
-                client.call(AgentProtocol.CONTAINER_SETUP, context.parameters(), deadline);
+                client.call(
+                        AgentContracts.AGENT.wireName("ContainerSetup"),
+                        context.parameters(),
+                        deadline);
 
         final List<ContainerFile> files = new java.util.ArrayList<>();
         if (answer.get("files") instanceof List<?> list) {
@@ -836,7 +834,8 @@ public class InstalledAgent implements AutoCloseable {
     public List<String> buildCommand(RunRequest request) {
 
         final Object command =
-                client.call(AgentProtocol.BUILD_COMMAND, parameters(request)).get("command");
+                client.call(AgentContracts.AGENT.wireName("BuildCommand"), parameters(request))
+                        .get("command");
         if (!(command instanceof List<?> list)) {
             throw new AgentException(name() + " returned no command");
         }
@@ -877,7 +876,7 @@ public class InstalledAgent implements AutoCloseable {
      * @param line Receives each formatted line.
      */
     public void formatLog(Path source, java.util.function.Consumer<String> line) {
-        if (!description.serves(AgentContracts.AGENT.name(), "format-log")) {
+        if (!description.serves(AgentContracts.AGENT, "FormatLog")) {
             // An agent that does not format shows its output as it is.
             try {
                 java.nio.file.Files.readAllLines(source).forEach(line);
@@ -888,10 +887,10 @@ public class InstalledAgent implements AutoCloseable {
         }
         supported(
                 description,
-                "format-log",
+                "FormatLog",
                 () -> {
                     client.callMore(
-                            AgentProtocol.FORMAT_LOG,
+                            AgentContracts.AGENT.wireName("FormatLog"),
                             Map.of("source", source.toString()),
                             reply -> {
                                 if (reply.get("line") instanceof String text) {
@@ -911,10 +910,10 @@ public class InstalledAgent implements AutoCloseable {
      *     they are from an agent that does not format them.
      */
     public List<@Nullable String> format(List<String> lines) {
-        if (!description.serves(AgentContracts.AGENT.name(), "format-log")) {
+        if (!description.serves(AgentContracts.AGENT, "Format")) {
             return new ArrayList<>(lines);
         }
-        return supported(description, "format-log", () -> format(client, lines, slowDeadline));
+        return supported(description, "Format", () -> format(client, lines, slowDeadline));
     }
 
     static List<@Nullable String> format(final VarlinkClient client, final List<String> lines) {
@@ -926,7 +925,11 @@ public class InstalledAgent implements AutoCloseable {
             final List<String> lines,
             final java.time.Duration deadline) {
         // An agent built before the method shows its lines as they are.
-        if (optional(client, AgentProtocol.FORMAT, Map.of("lines", lines), deadline)
+        if (optional(
+                                client,
+                                AgentContracts.AGENT.wireName("Format"),
+                                Map.of("lines", lines),
+                                deadline)
                         instanceof Answer.Answered(Map<String, Object> reply)
                 && reply.get("lines") instanceof List<?> shown
                 && shown.size() == lines.size()) {
@@ -945,12 +948,12 @@ public class InstalledAgent implements AutoCloseable {
      *     that does not say.
      */
     public @Nullable AgentEnd ended(String line) {
-        return supported(description, "ended", () -> ended(client, line));
+        return supported(description, "Ended", () -> ended(client, line));
     }
 
     static @Nullable AgentEnd ended(final VarlinkClient client, final String line) {
         // An agent built before the method says nothing about its end, as before.
-        return optional(client, AgentProtocol.ENDED, Map.of("line", line))
+        return optional(client, AgentContracts.AGENT.wireName("Ended"), Map.of("line", line))
                                 instanceof Answer.Answered(Map<String, Object> reply)
                         && reply.get("ended") instanceof Map<?, ?> ended
                 ? AgentEnd.of(ended)
@@ -985,7 +988,7 @@ public class InstalledAgent implements AutoCloseable {
             Map<String, String> headers) {
         return supported(
                 description,
-                "read-usage",
+                "ReadUsage",
                 () -> usageCaller.read(target, request, stream, events, status, headers));
     }
 
@@ -1003,7 +1006,7 @@ public class InstalledAgent implements AutoCloseable {
         try {
             reply =
                     client.call(
-                            AgentProtocol.READ_USAGE,
+                            AgentContracts.AGENT.wireName("ReadUsage"),
                             Map.of(
                                     "target",
                                     target,
@@ -1047,12 +1050,12 @@ public class InstalledAgent implements AutoCloseable {
      *     method, which is "this agent cannot say" and never "no tool ran".
      */
     public Optional<List<ToolEvent>> toolEvents(final List<String> lines) {
-        return supported(description, "tool-events", () -> toolEvents(client, lines));
+        return supported(description, "ToolEvents", () -> toolEvents(client, lines));
     }
 
     static Optional<List<ToolEvent>> toolEvents(
             final VarlinkClient client, final List<String> lines) {
-        if (!(optional(client, AgentProtocol.TOOL_EVENTS, Map.of("lines", lines))
+        if (!(optional(client, AgentContracts.AGENT.wireName("ToolEvents"), Map.of("lines", lines))
                 instanceof Answer.Answered(Map<String, Object> reply))) {
             return Optional.empty();
         }

@@ -19,25 +19,25 @@ public final class DirectoryProtocol {
     public static final int VERSION = ForgeContracts.DIRECTORY.version();
 
     /** Returns a person's public profile. */
-    public static final String PROFILE = INTERFACE + ".Profile";
+    public static final String PROFILE = ForgeContracts.DIRECTORY.wireName("Profile");
 
     /** Returns a person's public SSH keys of one kind. */
-    public static final String KEYS = INTERFACE + ".Keys";
+    public static final String KEYS = ForgeContracts.DIRECTORY.wireName("Keys");
 
     /** Returns how a person stands in an organization. */
-    public static final String MEMBERSHIP = INTERFACE + ".Membership";
+    public static final String MEMBERSHIP = ForgeContracts.DIRECTORY.wireName("Membership");
 
     /** Returns how far a token reaches in an organization. */
-    public static final String REACH = INTERFACE + ".Reach";
+    public static final String REACH = ForgeContracts.DIRECTORY.wireName("Reach");
 
     /** Returns one page of an organization's repositories. */
-    public static final String REPOSITORIES = INTERFACE + ".Repositories";
+    public static final String REPOSITORIES = ForgeContracts.DIRECTORY.wireName("Repositories");
 
     /** Returns whether an installation token sees a repository. */
-    public static final String INSTALLATION = INTERFACE + ".Installation";
+    public static final String INSTALLATION = ForgeContracts.DIRECTORY.wireName("Installation");
 
     /** Returns the newest commit of a repository's default branch. */
-    public static final String REVISION = INTERFACE + ".Revision";
+    public static final String REVISION = ForgeContracts.DIRECTORY.wireName("Revision");
 
     /** The error of a call needing a function the adapter does not serve. */
     public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;

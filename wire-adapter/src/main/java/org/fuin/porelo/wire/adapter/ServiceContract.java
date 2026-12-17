@@ -1,5 +1,6 @@
 package org.fuin.porelo.wire.adapter;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -24,9 +25,20 @@ import java.util.stream.Collectors;
  * @param version The contract's major: the number in its varlink interface's name.
  * @param minor The contract's minor, 0 or more.
  * @param functions Every function the contract knows, in a fixed order.
+ * @param signatures Every method's parameters and reply, as its {@code .varlink} file declares
+ *     them; empty for a contract that states none, as one without a {@code .varlink} file. They and
+ *     the declarations are held to the file by a test and are never read on the wire.
+ * @param declarations Every type and error the {@code .varlink} file declares, with its members;
+ *     empty when the signatures are.
  */
 public record ServiceContract(
-        String name, String contract, int version, int minor, List<Function> functions) {
+        String name,
+        String contract,
+        int version,
+        int minor,
+        List<Function> functions,
+        List<Signature> signatures,
+        List<Declaration> declarations) {
 
     /**
      * Checks the parts and copies the function list.
@@ -36,8 +48,10 @@ public record ServiceContract(
      * @param version The major.
      * @param minor The minor.
      * @param functions The functions.
-     * @throws IllegalArgumentException When the minor is negative or a function is of a later minor
-     *     than the contract's.
+     * @param signatures The methods' signatures, or none.
+     * @param declarations The file's types and errors, or none.
+     * @throws IllegalArgumentException When the minor is negative, a function is of a later minor
+     *     than the contract's, or the signatures do not name each method of the functions once.
      */
     public ServiceContract {
         Objects.requireNonNull(name, "name");
@@ -47,6 +61,24 @@ public record ServiceContract(
                     "The contract " + contract + " has a negative minor");
         }
         functions = List.copyOf(functions);
+        signatures = List.copyOf(signatures);
+        declarations = List.copyOf(declarations);
+        if (!signatures.isEmpty()) {
+            final List<String> named = signatures.stream().map(Signature::method).toList();
+            final List<String> covered =
+                    functions.stream().flatMap(f -> f.methods().stream()).distinct().toList();
+            if (named.size() != new HashSet<>(named).size()
+                    || !new HashSet<>(named).equals(new HashSet<>(covered))) {
+                throw new IllegalArgumentException(
+                        "The signatures of "
+                                + contract
+                                + " name "
+                                + named
+                                + ", not each of the methods "
+                                + covered
+                                + " once");
+            }
+        }
         for (final Function function : functions) {
             if (function.sinceMinor() > minor) {
                 throw new IllegalArgumentException(
@@ -63,6 +95,56 @@ public record ServiceContract(
     }
 
     /**
+     * A contract stating no signatures.
+     *
+     * @param name The service's name.
+     * @param contract The contract's name.
+     * @param version The major.
+     * @param minor The minor.
+     * @param functions The functions.
+     */
+    public ServiceContract(
+            final String name,
+            final String contract,
+            final int version,
+            final int minor,
+            final List<Function> functions) {
+        this(name, contract, version, minor, functions, List.of(), List.of());
+    }
+
+    /**
+     * Returns this contract with the signatures of its methods.
+     *
+     * @param each One signature per method.
+     * @return The contract holding them.
+     */
+    public ServiceContract withSignatures(final Signature... each) {
+        return new ServiceContract(
+                name, contract, version, minor, functions, List.of(each), declarations);
+    }
+
+    /**
+     * Returns this contract with the types and errors its file declares.
+     *
+     * @param each One declaration per type and error.
+     * @return The contract holding them.
+     */
+    public ServiceContract withDeclarations(final Declaration... each) {
+        return new ServiceContract(
+                name, contract, version, minor, functions, signatures, List.of(each));
+    }
+
+    /**
+     * Returns a method's signature.
+     *
+     * @param method The method's short name.
+     * @return It, or empty when the contract states none for it.
+     */
+    public Optional<Signature> signature(final String method) {
+        return signatures.stream().filter(each -> each.method().equals(method)).findFirst();
+    }
+
+    /**
      * A contract at minor 0.
      *
      * @param name The service's name.
@@ -75,7 +157,7 @@ public record ServiceContract(
             final String contract,
             final int version,
             final List<Function> functions) {
-        this(name, contract, version, 0, functions);
+        this(name, contract, version, 0, functions, List.of(), List.of());
     }
 
     /**
@@ -148,6 +230,61 @@ public record ServiceContract(
      */
     public boolean knows(final String function) {
         return function(function).isPresent();
+    }
+
+    /**
+     * Returns every method the contract's functions cover, each once, in the functions' order.
+     *
+     * @return The methods' short names.
+     */
+    public List<String> methods() {
+        return functions.stream()
+                .flatMap(function -> function.methods().stream())
+                .distinct()
+                .toList();
+    }
+
+    /**
+     * Returns the functions that cover a method: one for most, several where a method serves more
+     * than one function and the call's parameters say which.
+     *
+     * @param method The method's short name.
+     * @return The functions, in the contract's order; empty when the contract has no such method.
+     */
+    public List<Function> covering(final String method) {
+        return functions.stream().filter(function -> function.methods().contains(method)).toList();
+    }
+
+    /**
+     * Returns a method's name on the wire, refusing one the contract does not have, so a caller
+     * names only methods its contract lists.
+     *
+     * @param method The method's short name.
+     * @return {@code org.fuin.porelo.<contract><version>.<method>}.
+     * @throws IllegalArgumentException When no function of the contract covers the method.
+     */
+    public String wireName(final String method) {
+        if (covering(method).isEmpty()) {
+            throw new IllegalArgumentException(
+                    "The contract " + contract + " has no method " + method);
+        }
+        return method(method);
+    }
+
+    /**
+     * Returns a function's name, refusing one the contract does not know, for a caller whose
+     * parameters say which of several functions covering one method a call needs.
+     *
+     * @param function The function's name.
+     * @return The name.
+     * @throws IllegalArgumentException When the contract does not know it.
+     */
+    public String functionNamed(final String function) {
+        if (!knows(function)) {
+            throw new IllegalArgumentException(
+                    "The contract " + contract + " has no function " + function);
+        }
+        return function;
     }
 
     /**
@@ -233,6 +370,91 @@ public record ServiceContract(
         public static Function optionalSince(
                 final int sinceMinor, final String name, final String... methods) {
             return new Function(name, false, sinceMinor, List.of(methods));
+        }
+    }
+
+    /**
+     * One method's parameters and reply as its {@code .varlink} file declares them: the members
+     * between the parentheses, each {@code name: type}, separated by {@code ", "}, with no comment.
+     *
+     * @param method The method's short name.
+     * @param parameters The request's members; empty for none.
+     * @param reply The reply's members; empty for none.
+     */
+    public record Signature(String method, String parameters, String reply) {
+
+        /**
+         * Checks the parts.
+         *
+         * @param method The method.
+         * @param parameters The request's members.
+         * @param reply The reply's members.
+         */
+        public Signature {
+            Objects.requireNonNull(method, "method");
+            Objects.requireNonNull(parameters, "parameters");
+            Objects.requireNonNull(reply, "reply");
+        }
+
+        /**
+         * Returns a signature.
+         *
+         * @param method The method.
+         * @param parameters The request's members.
+         * @param reply The reply's members.
+         * @return The signature.
+         */
+        public static Signature of(
+                final String method, final String parameters, final String reply) {
+            return new Signature(method, parameters, reply);
+        }
+    }
+
+    /**
+     * A type or an error as the {@code .varlink} file declares it: its members between the
+     * parentheses, written as in a {@link Signature}; an enum's values separated by {@code ", "}.
+     *
+     * @param kind {@code type} or {@code error}.
+     * @param name The declared name.
+     * @param members The members; empty for none.
+     */
+    public record Declaration(String kind, String name, String members) {
+
+        /**
+         * Checks the parts.
+         *
+         * @param kind The kind.
+         * @param name The name.
+         * @param members The members.
+         */
+        public Declaration {
+            if (!"type".equals(kind) && !"error".equals(kind)) {
+                throw new IllegalArgumentException("A declaration is a type or an error: " + kind);
+            }
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(members, "members");
+        }
+
+        /**
+         * Returns a type's declaration.
+         *
+         * @param name The name.
+         * @param members The members.
+         * @return The declaration.
+         */
+        public static Declaration type(final String name, final String members) {
+            return new Declaration("type", name, members);
+        }
+
+        /**
+         * Returns an error's declaration.
+         *
+         * @param name The name.
+         * @param members The members.
+         * @return The declaration.
+         */
+        public static Declaration error(final String name, final String members) {
+            return new Declaration("error", name, members);
         }
     }
 }

@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.ContractMethods;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -40,14 +40,11 @@ final class DirectoryMethods {
             final VarlinkServer server,
             final DirectoryReader reader,
             final AdapterDescription description) {
-        server.serving(IFACE, BuildServer.idl(IFACE));
+        final ContractMethods methods = ContractMethods.of(SERVICE);
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "Profile",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "profile");
                     final OptionalAccess access = Parameters.optionalAccess(parameters);
                     final String login = required(parameters, "login");
                     final PersonProfile profile =
@@ -63,12 +60,9 @@ final class DirectoryMethods {
                     replies.last(answer);
                 });
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "Keys",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "keys");
                     final OptionalAccess access = Parameters.optionalAccess(parameters);
                     final String login = required(parameters, "login");
                     final DirectoryReader.KeyKind kind =
@@ -81,12 +75,9 @@ final class DirectoryMethods {
                     replies.last(Map.of("keys", keys));
                 });
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "Membership",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "membership");
                     final ForgeAccess access = accessAt(parameters);
                     final String organization = required(parameters, "organization");
                     final String login = optional(parameters, "login");
@@ -97,12 +88,9 @@ final class DirectoryMethods {
                     replies.last(Map.of("role", role.wire()));
                 });
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "Reach",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "reach");
                     final ForgeAccess access = accessAt(parameters);
                     final String organization = required(parameters, "organization");
                     final String repository = required(parameters, "repository");
@@ -130,12 +118,9 @@ final class DirectoryMethods {
                     replies.last(Map.of("reach", reach));
                 });
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "Repositories",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "repositories");
                     final ForgeAccess access = accessAt(parameters);
                     final String organization = required(parameters, "organization");
                     final String cursor = optional(parameters, "cursor");
@@ -160,24 +145,18 @@ final class DirectoryMethods {
                     replies.last(answer);
                 });
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "Installation",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "installation");
                     final ForgeAccess access = accessAt(parameters);
                     final boolean sees =
                             answering(access.token(), () -> reader.installation(access));
                     replies.last(Map.of("seesRepositories", Boolean.valueOf(sees)));
                 });
 
-        server.method(
-                IFACE,
+        methods.handle(
                 "Revision",
-                Allowed.OWNER,
                 (caller, parameters, replies) -> {
-                    serving(description, "revision");
                     final ForgeAccess access = accessAt(parameters);
                     final String repository = required(parameters, "repository");
                     final String commit =
@@ -188,10 +167,7 @@ final class DirectoryMethods {
                     }
                     replies.last(answer);
                 });
-    }
-
-    private static void serving(final AdapterDescription description, final String function) {
-        BuildServer.serving(description, SERVICE, function);
+        methods.register(server, BuildServer.idl(IFACE), description);
     }
 
     /**

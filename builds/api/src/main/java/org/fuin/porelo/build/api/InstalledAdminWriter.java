@@ -88,11 +88,10 @@ public final class InstalledAdminWriter extends InstalledService {
      * @throws ForgeAdminRefused When the forge would not answer.
      */
     public List<DeployKey> deployKeys(final ForgeAccess access, final String repository) {
-        requireServes("deploy-keys");
+        final String method = requireCall(ForgeContracts.ADMIN, "DeployKeys");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("repository", repository);
-        final Map<String, Object> answer =
-                call(AdminProtocol.DEPLOY_KEYS, parameters, access.token(), false);
+        final Map<String, Object> answer = call(method, parameters, access.token(), false);
         if (!(answer.get("keys") instanceof List<?> rows)) {
             throw new BuildReaderException(forge() + " answered no deploy keys");
         }
@@ -132,14 +131,13 @@ public final class InstalledAdminWriter extends InstalledService {
             final String title,
             final String key,
             final boolean readOnly) {
-        requireServes("deploy-keys");
+        final String method = requireCall(ForgeContracts.ADMIN, "AddDeployKey");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("repository", repository);
         parameters.put("title", title);
         parameters.put("key", key);
         parameters.put("readOnly", Boolean.valueOf(readOnly));
-        final Map<String, Object> answer =
-                call(AdminProtocol.ADD_DEPLOY_KEY, parameters, access.token(), true);
+        final Map<String, Object> answer = call(method, parameters, access.token(), true);
         try {
             return new DeployKeyAdded(
                     text(answer.get("id")), Boolean.TRUE.equals(answer.get("added")));
@@ -158,11 +156,11 @@ public final class InstalledAdminWriter extends InstalledService {
      */
     public void removeDeployKey(
             final ForgeAccess access, final String repository, final String id) {
-        requireServes("deploy-keys");
+        final String method = requireCall(ForgeContracts.ADMIN, "RemoveDeployKey");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("repository", repository);
         parameters.put("id", id);
-        call(AdminProtocol.REMOVE_DEPLOY_KEY, parameters, access.token(), true);
+        call(method, parameters, access.token(), true);
     }
 
     /**
@@ -184,13 +182,12 @@ public final class InstalledAdminWriter extends InstalledService {
             final String organization,
             final String name,
             final boolean isPrivate) {
-        requireServes("repository-create");
+        final String method = requireCall(ForgeContracts.ADMIN, "CreateRepository");
         final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("organization", organization);
         parameters.put("name", name);
         parameters.put("private", Boolean.valueOf(isPrivate));
-        final Map<String, Object> answer =
-                call(AdminProtocol.CREATE_REPOSITORY, parameters, access.token(), true);
+        final Map<String, Object> answer = call(method, parameters, access.token(), true);
         if (!(answer.get("url") instanceof String url)
                 || !AdapterText.isRepository(url)
                 || !(answer.get("created") instanceof Boolean created)) {

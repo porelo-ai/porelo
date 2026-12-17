@@ -11,9 +11,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterProtocol;
-import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ContractMethods;
 import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 
@@ -51,10 +50,9 @@ public class AgentServer implements AutoCloseable {
                 Allowed.OWNER,
                 (caller, parameters, replies) -> replies.last(description.asMap()));
 
-        server.serving(AgentProtocol.INTERFACE, idl(AgentServer.class, AgentProtocol.INTERFACE));
+        final ContractMethods methods = ContractMethods.of(AgentContracts.AGENT);
 
-        method(
-                "definition",
+        methods.handle(
                 "Definition",
                 (caller, parameters, replies) ->
                         replies.last(
@@ -62,8 +60,7 @@ public class AgentServer implements AutoCloseable {
                                         "definition",
                                         AgentDefinitionJson.write(agent.definition()))));
 
-        method(
-                "extract-credential",
+        methods.handle(
                 "ExtractCredential",
                 (caller, parameters, replies) -> {
                     final Object directory = parameters.get("configDirectory");
@@ -87,8 +84,7 @@ public class AgentServer implements AutoCloseable {
                     replies.last(answer);
                 });
 
-        method(
-                "find",
+        methods.handle(
                 "Find",
                 (caller, parameters, replies) -> {
                     if (!(parameters.get("configDirectory") instanceof String path)) {
@@ -109,8 +105,7 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("findings", findings));
                 });
 
-        method(
-                "container-setup",
+        methods.handle(
                 "ContainerSetup",
                 (caller, parameters, replies) -> {
                     final List<Map<String, Object>> files = new java.util.ArrayList<>();
@@ -132,8 +127,7 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("files", files));
                 });
 
-        method(
-                "build-command",
+        methods.handle(
                 "BuildCommand",
                 (caller, parameters, replies) -> {
                     final Object prompt = parameters.get("prompt");
@@ -152,8 +146,7 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("command", agent.headlessCommand(request)));
                 });
 
-        method(
-                "format-log",
+        methods.handle(
                 "Format",
                 (caller, parameters, replies) -> {
                     // Line by line, in place: the whole file was read for every update of a console
@@ -171,8 +164,7 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("lines", formatted));
                 });
 
-        method(
-                "ended",
+        methods.handle(
                 "Ended",
                 (caller, parameters, replies) -> {
                     final AgentEnd ended =
@@ -182,8 +174,7 @@ public class AgentServer implements AutoCloseable {
                     replies.last(ended == null ? Map.of() : Map.of("ended", ended.asMap()));
                 });
 
-        method(
-                "tool-events",
+        methods.handle(
                 "ToolEvents",
                 (caller, parameters, replies) -> {
                     // A batch, line by line: each event names the index of its line, which the
@@ -201,8 +192,7 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("events", events));
                 });
 
-        method(
-                "format-log",
+        methods.handle(
                 "FormatLog",
                 (caller, parameters, replies) -> {
                     final Object source = parameters.get("source");
@@ -230,16 +220,14 @@ public class AgentServer implements AutoCloseable {
                                     : Map.of("line", formatted.get(formatted.size() - 1)));
                 });
 
-        method(
-                "image-layer",
+        methods.handle(
                 "ImageLayer",
                 (caller, parameters, replies) -> {
                     final ImageLayer layer = agent.imageLayer();
                     replies.last(Map.of("asRoot", layer.asRoot(), "asAgent", layer.asAgent()));
                 });
 
-        method(
-                "read-usage",
+        methods.handle(
                 "ReadUsage",
                 (caller, parameters, replies) -> {
                     if (!(parameters.get("target") instanceof String target)
@@ -283,8 +271,7 @@ public class AgentServer implements AutoCloseable {
                     replies.last(usage == null ? Map.of() : Map.of("usage", usage.asMap()));
                 });
 
-        method(
-                "headless",
+        methods.handle(
                 "Headless",
                 (caller, parameters, replies) -> {
                     final HeadlessFlags flags = agent.headless();
@@ -302,23 +289,7 @@ public class AgentServer implements AutoCloseable {
                     answer.put("outputFormatFlags", flags.outputFormatFlags());
                     replies.last(answer);
                 });
-    }
-
-    private void method(
-            final String function, final String name, final VarlinkServer.Method method) {
-        server.method(
-                AgentProtocol.INTERFACE,
-                name,
-                Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    try {
-                        description.requireServes(AgentContracts.AGENT.name(), function);
-                        method.call(caller, parameters, replies);
-                    } catch (FunctionNotSupported ex) {
-                        throw new VarlinkException(
-                                AgentProtocol.NOT_SUPPORTED, Map.of("function", ex.function()));
-                    }
-                });
+        methods.register(server, idl(AgentServer.class, AgentProtocol.INTERFACE), description);
     }
 
     private static String idl(final Class<?> owner, final String iface) {

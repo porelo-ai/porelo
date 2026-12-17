@@ -1,0 +1,2 @@
+title: An adapter kit serves each contract from one table of its functions and methods, held to the contract's .varlink file when the adapter starts, so a new function is one table entry and its file text
+type: changed

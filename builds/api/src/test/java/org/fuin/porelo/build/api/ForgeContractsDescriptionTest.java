@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.fuin.porelo.wire.adapter.ContractMethods;
 import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
@@ -24,18 +25,9 @@ class ForgeContractsDescriptionTest {
     void everyKnownServiceCoversExactlyTheMethodsItsDescriptionDeclares() {
         for (final ServiceContract contract : ForgeContracts.KNOWN) {
             final String idl = BuildServer.idl(contract.varlinkInterface());
-            assertThat(
-                            Pattern.compile("(?m)^method (\\w+)\\(")
-                                    .matcher(idl)
-                                    .results()
-                                    .map(match -> match.group(1))
-                                    .toList())
+            assertThat(ContractMethods.differences(contract, idl))
                     .as("the methods %s declares", contract.varlinkInterface())
-                    .containsExactlyInAnyOrderElementsOf(
-                            contract.functions().stream()
-                                    .flatMap(function -> function.methods().stream())
-                                    .distinct()
-                                    .toList());
+                    .isEmpty();
             assertThat(idl)
                     .as("%s has a typed refusal for an optional function", contract.name())
                     .contains("error NotSupported(function: string)")

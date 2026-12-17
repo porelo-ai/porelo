@@ -17,6 +17,7 @@ import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
 import org.jspecify.annotations.Nullable;
@@ -239,6 +240,20 @@ public abstract class InstalledService implements AutoCloseable {
             parameters.put("token", token);
         }
         return parameters;
+    }
+
+    /**
+     * Returns a method's name on the wire for a call, refusing it before anything is sent when the
+     * describe names no function of the contract covering it: the function is read from the
+     * contract, never restated by the caller.
+     *
+     * @param contract The service's contract.
+     * @param method The method's short name.
+     * @return The method's name on the wire.
+     * @throws FunctionNotSupported Naming the function the call needs.
+     */
+    protected final String requireCall(final ServiceContract contract, final String method) {
+        return description().requireCall(contract, method);
     }
 
     /**

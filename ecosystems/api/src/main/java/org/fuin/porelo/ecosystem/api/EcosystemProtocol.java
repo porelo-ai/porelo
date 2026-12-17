@@ -27,22 +27,24 @@ public final class EcosystemProtocol {
     public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
 
     /** Returns what a plugin recognizes of its tool in a directory. */
-    public static final String DETECT = INTERFACE + ".Detect";
+    public static final String DETECT = EcosystemContracts.BUILD_TOOL.wireName("Detect");
 
     /** Returns the settings files a plugin's tool needs in a task. */
-    public static final String CONFIGURE = INTERFACE + ".Configure";
+    public static final String CONFIGURE = EcosystemContracts.BUILD_TOOL.wireName("Configure");
 
     /**
      * Looks up what a plugin's own {@code Detect} read: the one method that may open a connection,
      * asked only when a project file is made.
      */
-    public static final String RESOLVE = INTERFACE + ".Resolve";
+    public static final String RESOLVE = EcosystemContracts.BUILD_TOOL.wireName("Resolve");
 
     /** Returns the credentials a plugin's tool settings hold for repositories and mirrors. */
-    public static final String OFFERED_CREDENTIALS = INTERFACE + ".OfferedCredentials";
+    public static final String OFFERED_CREDENTIALS =
+            EcosystemContracts.BUILD_TOOL.wireName("OfferedCredentials");
 
     /** Returns the plain secret of one offered credential, once the person confirmed the offer. */
-    public static final String OFFERED_SECRET = INTERFACE + ".OfferedSecret";
+    public static final String OFFERED_SECRET =
+            EcosystemContracts.BUILD_TOOL.wireName("OfferedSecret");
 
     /**
      * How long one request of a plugin's {@code Resolve} may take, which the plugin keeps itself.

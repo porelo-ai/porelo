@@ -585,6 +585,17 @@ not name, without calling the implementation. Where the definition supplies the 
 itself: `CredentialExtractor.none()`, `Finder.cannotSay()`, `ContainerSetup.none()`, `LogFormatter.plain()`,
 `definition().imageLayer()` and `definition().headless()`.
 
+**A function is listed once, in its contract's table.** Each contract (`AgentContracts`, `EcosystemContracts`,
+`ForgeContracts`) lists its functions, each with its minor and the methods it covers, and every method's signature,
+its parameters and reply as the `.varlink` file writes them, with every type and error the file declares;
+`ContractSignaturesTest` in `architecture-tests` holds the table to the file. The table is held by that test and is
+not read on the wire. The kit's servers register each method's handler through `ContractMethods`, which answers
+`NotSupported` for a function the describe leaves out and refuses to start when the table and the file name other
+methods; Porelo's clients call a method by its name in the table (`ServiceContract.wireName`,
+`AdapterDescription.requireCall`), and the `*Protocol` constants are taken from the table. A new function is then
+its table entry with its signatures, the text of the file, the handler and the client call that uses it; no
+dispatcher's list of methods changes.
+
 **Porelo refuses by name.** Before it calls anything, Porelo checks the describe against the contracts it speaks and
 refuses an agent that names an unknown contract or a major other than 7, a minor above Porelo's (`AdapterTooNew`), a
 function the contract does not know at the minor it describes, or that lacks a mandatory function. An agent of major 7
