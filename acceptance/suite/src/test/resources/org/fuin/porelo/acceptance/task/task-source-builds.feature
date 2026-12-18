@@ -2,13 +2,13 @@
 @slow
 Feature: The builds of each repository an online task pushed to
 
-    The checkout of an online project holds two repositories as squashed subtrees. The task's push is passed on to
-    each one it changed. One is served by the stub git forge, and a build source is kept for it there; the other is a
-    path on the machine, which no forge builds. The checkout's own repository has no build reader either. The stub
+    The checkout of an online project holds three repositories as squashed subtrees. The task's push is passed on to
+    each one it changed. Two are served by the stub git forge, and a build source is kept for each there; the third is
+    a path on the machine, which no forge builds. The checkout's own repository has no build reader either. The stub
     build reader answers from a file the scenario writes.
 
     @pr-review
-    Scenario: a source's build reaches the task once under its directory, and the source nothing builds is named
+    Scenario: two sources' builds reach the task side by side, and the source nothing builds is named
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
@@ -81,6 +81,20 @@ Feature: The builds of each repository an online task pushed to
             ' "$1"
             }
             # released <source>: the commit its repository has on the task's branch; the only branch beside main
+            # built <verdict of one> <verdict of two>: what the forge says of the commit each branch holds now
+            built() {
+                python3 -I - "$(cat "$forge/origin")" "$(branch_of one)" "$(released one)" "$1" "$(released two)" "$2" <<'EOF' > "$held/said.json"
+            import json, sys
+            origin, branch, one, first, two, second = sys.argv[1:]
+            def build(name, verdict):
+                job = {"name": "Build / unit tests", "result": verdict, "log": "MARKER-" + name + " expected 1 but was 2\n"}
+                return {"verdict": verdict, "jobs": [job]}
+            print(json.dumps({
+                "heads": {origin + "/shop/one": {branch: one}, origin + "/shop/two": {branch: two}},
+                "builds": {one: build("one", first), two: build("two", second)}}))
+            EOF
+                answers "$(cat "$held/said.json")"
+            }
             released() { git --git-dir="$held/$1.git" for-each-ref --format='%(objectname)' refs/heads/ | grep -v "$(git --git-dir="$held/$1.git" rev-parse main)"; }
             branch_of() { git --git-dir="$held/$1.git" for-each-ref --format='%(refname:lstrip=2)' refs/heads/ | grep -vx main; }
             SH
@@ -89,21 +103,27 @@ Feature: The builds of each repository an online task pushed to
             mkdir -p "$held" "$forge/served/shop"
             source_repository one LIBRARY.md
             source_repository two MANUAL.md
+            source_repository three NOTES.md
             ln -s "$held/one.git" "$forge/served/shop/one"
+            ln -s "$held/two.git" "$forge/served/shop/two"
             origin="$(cat "$forge/origin")"
             answers "{\"gitAddresses\": [\"$origin/\"], \"heads\": {}, \"builds\": {}}"
             cd "$app"
             git subtree add -q --prefix=lib --squash "$held/one.git" main
             git subtree add -q --prefix=docs --squash "$held/two.git" main
+            git subtree add -q --prefix=notes --squash "$held/three.git" main
             # A start reads what the project's upstream holds.
             git push -q "$app/.git/upstream.git" HEAD:main
             # The build source is kept over the daemon alone; no command names one.
-            sources KeepSubtreeSource lib "$origin/shop/one" "{\"adapter\": \"stub-forge\", \"address\": \"$origin/\", \"credential\": \"stub-forge-review\"}"
-            sources KeepSubtreeSource docs "$held/two.git"
+            reader="{\"adapter\": \"stub-forge\", \"address\": \"$origin/\", \"credential\": \"stub-forge-review\"}"
+            sources KeepSubtreeSource lib "$origin/shop/one" "$reader"
+            sources KeepSubtreeSource docs "$origin/shop/two" "$reader"
+            sources KeepSubtreeSource notes "$held/three.git"
             """
         Then it exits zero
         And its output contains "KeepSubtreeSource lib: done"
         And its output contains "KeepSubtreeSource docs: done"
+        And its output contains "KeepSubtreeSource notes: done"
         When a task is started in "source-builds" for the "stub" agent and left running
         And a script runs about the task:
             """
@@ -115,9 +135,10 @@ Feature: The builds of each repository an online task pushed to
         And its output contains "built: None"
         And its output contains "source lib push: None reader: none"
         And its output contains "source docs push: None reader: none"
+        And its output contains "source notes push: None reader: none"
         When a script runs about the task:
             """
-            podman exec --user agent {task} sh -c 'cd /workspace && echo more >> lib/LIBRARY.md && echo more >> docs/MANUAL.md && git add -A && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: work in two sources" && timeout 60 git push -q porelo HEAD:"$PORELO_TASK_REF"'
+            podman exec --user agent {task} sh -c 'cd /workspace && echo more >> lib/LIBRARY.md && echo more >> docs/MANUAL.md && echo more >> notes/NOTES.md && git add -A && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: work in three sources" && timeout 60 git push -q porelo HEAD:"$PORELO_TASK_REF"'
             """
         Then it exits zero
         And within 90 seconds this script about the task exits zero:
@@ -125,38 +146,50 @@ Feature: The builds of each repository an online task pushed to
             . ~/source-builds/.git/helpers.sh
             said=$(seen {task})
             echo "$said"
-            test "$(echo "$said" | grep -c ' push: pushed ')" -eq 2
+            test "$(echo "$said" | grep -c ' push: pushed ')" -eq 3
             """
         When a script runs:
             """
             . ~/source-builds/.git/helpers.sh
-            released one > ~/source-builds/.git/first
-            sha=$(cat ~/source-builds/.git/first)
-            answers "{\"heads\": {\"$(branch_of one)\": \"$sha\"}, \"builds\": {\"$sha\": {\"verdict\": \"failure\", \"jobs\": [{\"name\": \"Build / unit tests\", \"result\": \"failure\", \"log\": \"MARKER-source FooTest expected 1 but was 2\\n\"}]}}}"
+            released one > ~/source-builds/.git/first-one
+            released two > ~/source-builds/.git/first-two
+            cmp -s ~/source-builds/.git/first-one ~/source-builds/.git/first-two || echo "each source has a commit of its own"
+            built failure success
             """
         Then it exits zero
+        And its output contains "each source has a commit of its own"
         And within 120 seconds this script about the task exits zero:
             """
-            short=$(cut -c1-12 ~/source-builds/.git/first)
-            podman exec --user agent {task} grep -q '^verdict: failure' "/porelo/files/build-lib-$short.txt"
+            one=$(cut -c1-12 ~/source-builds/.git/first-one)
+            two=$(cut -c1-12 ~/source-builds/.git/first-two)
+            podman exec --user agent {task} grep -q '^verdict: failure' "/porelo/files/build-lib-$one.txt" \
+                && podman exec --user agent {task} grep -q '^verdict: success' "/porelo/files/build-docs-$two.txt"
             """
         When a script runs about the task:
             """
             . ~/source-builds/.git/helpers.sh
-            short=$(cut -c1-12 ~/source-builds/.git/first)
-            podman exec --user agent {task} cat "/porelo/files/build-lib-$short.txt" "/porelo/files/build-lib-$short-1.log"
-            porelo task status {task} | grep '^src build ' | sed "s/$short/COMMIT/"
+            one=$(cut -c1-12 ~/source-builds/.git/first-one)
+            two=$(cut -c1-12 ~/source-builds/.git/first-two)
+            podman exec --user agent {task} cat "/porelo/files/build-lib-$one.txt" "/porelo/files/build-lib-$one-1.log" | sed 's/^/of lib: /'
+            podman exec --user agent {task} cat "/porelo/files/build-docs-$two.txt" | sed 's/^/of docs: /'
+            porelo task status {task} | grep '^src build ' | sed "s/$one/COMMIT/; s/$two/COMMIT/"
             seen {task}
             # The helper names the credential, never its value.
             ps -eo args | grep '[w]atch-builds {task} ' | sed 's/^/helper: /'
+            echo "helpers side by side: $(ps -eo args | grep -c '[w]atch-builds {task} ')"
             """
-        Then its output contains "directory: lib"
-        And its output contains "MARKER-source FooTest expected 1 but was 2"
+        Then its output contains "of lib: directory: lib"
+        And its output contains "of lib: MARKER-one expected 1 but was 2"
+        And its output contains "of docs: directory: docs"
+        And its output does not contain "of docs: MARKER"
         And its output has a line matching "^src build +lib COMMIT +failure since .*"
-        And its output has a line matching "^src build +docs +nothing reads its builds: .*"
+        And its output has a line matching "^src build +docs COMMIT +success since .*"
+        And its output has a line matching "^src build +notes +nothing reads its builds: .*"
         And its output contains "source lib push: pushed reader: stub-forge newest: failure"
-        And its output contains "source docs push: pushed reader: none newest: None"
+        And its output contains "source docs push: pushed reader: stub-forge newest: success"
+        And its output contains "source notes push: pushed reader: none newest: None"
         And its output contains "built: failure"
+        And its output contains "helpers side by side: 2"
         And its output contains "--credential stub-forge-review"
         And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         # A second push, whose verdict is the proof that the helper went round again after the first.
@@ -168,17 +201,19 @@ Feature: The builds of each repository an online task pushed to
         And within 90 seconds this script exits zero:
             """
             . ~/source-builds/.git/helpers.sh
-            released one > ~/source-builds/.git/second
-            test -s ~/source-builds/.git/second && ! cmp -s ~/source-builds/.git/first ~/source-builds/.git/second
+            released one > ~/source-builds/.git/second-one
+            test -s ~/source-builds/.git/second-one && ! cmp -s ~/source-builds/.git/first-one ~/source-builds/.git/second-one
             """
         When a script runs:
             """
             . ~/source-builds/.git/helpers.sh
-            first=$(cat ~/source-builds/.git/first)
-            second=$(cat ~/source-builds/.git/second)
-            answers "{\"heads\": {\"$(branch_of one)\": \"$second\"}, \"builds\": {\"$first\": {\"verdict\": \"failure\"}, \"$second\": {\"verdict\": \"success\"}}}"
+            git --git-dir="$held/one.git" merge-base --is-ancestor "$(cat ~/source-builds/.git/first-one)" "$(cat ~/source-builds/.git/second-one)" && echo "the branch went on from the first push"
+            test "$(released two)" = "$(cat ~/source-builds/.git/first-two)" && echo "the source not changed again stays where it was"
+            built success success
             """
         Then it exits zero
+        And its output contains "the branch went on from the first push"
+        And its output contains "the source not changed again stays where it was"
         And within 120 seconds this script about the task exits zero:
             """
             . ~/source-builds/.git/helpers.sh
@@ -188,12 +223,12 @@ Feature: The builds of each repository an online task pushed to
             """
         When a script runs about the task:
             """
-            first=$(cat ~/source-builds/.git/first)
+            first=$(cat ~/source-builds/.git/first-one)
             echo "times the first failure was told: $(grep -F "$first" ~/.local/state/porelo/builds/{task}.jsonl | grep -c '"verdict":"failure"')"
-            podman exec --user agent {task} ls /porelo/files | grep -c '^build-docs-' | sed 's/^/files about docs: /'
+            podman exec --user agent {task} ls /porelo/files | grep -c '^build-notes-' | sed 's/^/files about notes: /'
             """
         Then its output contains "times the first failure was told: 1"
-        And its output contains "files about docs: 0"
+        And its output contains "files about notes: 0"
         And the task's container environment does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         When a script runs about the task:
             """
@@ -203,8 +238,10 @@ Feature: The builds of each repository an online task pushed to
             . ~/source-builds/.git/helpers.sh
             sources ForgetSubtreeSource lib
             sources ForgetSubtreeSource docs
+            sources ForgetSubtreeSource notes
             """
         Then its output contains "remove exit 0"
         And its output contains "helpers after the end: 0"
         And its output contains "ForgetSubtreeSource lib: done"
         And its output contains "ForgetSubtreeSource docs: done"
+        And its output contains "ForgetSubtreeSource notes: done"

@@ -65,12 +65,12 @@ import org.jspecify.annotations.Nullable;
  * </pre>
  *
  * {@code heads} maps a branch at the forge to its head commit: the branch the task's work reaches
- * there, which for an online task is {@code porelo/<task>}, not the task's name. A {@code token}
- * there is the only one accepted; any other is refused as the forge would refuse it, so a test sees
- * that the token Porelo sends is the vault's. A {@code refuse} refuses every call. Its jobs are
- * listed once the verdict is failure or final, each with its log when it failed, or every one's
- * when every log is asked for and the verdict is final, or no log for {@link Build.Logs#NONE} - as
- * a forge's reader does.
+ * there, which for an online task is {@code porelo/<task>}, not the task's name. A repository's
+ * address there maps its own branches in place of those. A {@code token} there is the only one
+ * accepted; any other is refused as the forge would refuse it, so a test sees that the token Porelo
+ * sends is the vault's. A {@code refuse} refuses every call. Its jobs are listed once the verdict
+ * is failure or final, each with its log when it failed, or every one's when every log is asked for
+ * and the verdict is final, or no log for {@link Build.Logs#NONE} - as a forge's reader does.
  *
  * <p>{@code gitAddresses} lists where it describes its forge as hosting git; without it, it
  * describes none.
@@ -748,9 +748,15 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
     @Override
     public String head(final Target target, final String branch) {
         final Map<?, ?> read = read(target);
-        return read.get("heads") instanceof Map<?, ?> heads && heads.get(branch) != null
-                ? String.valueOf(heads.get(branch))
-                : "";
+        if (!(read.get("heads") instanceof Map<?, ?> heads)) {
+            return "";
+        }
+        // Two repositories of one task have a branch of one name.
+        final Object head =
+                heads.get(target.upstream()) instanceof Map<?, ?> own
+                        ? own.get(branch)
+                        : heads.get(branch);
+        return head == null ? "" : String.valueOf(head);
     }
 
     @Override

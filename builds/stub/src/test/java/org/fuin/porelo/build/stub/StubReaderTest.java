@@ -22,6 +22,20 @@ class StubReaderTest {
     @TempDir Path directory;
 
     @Test
+    void aRepositoryWithHeadsOfItsOwnIsAnsweredThem() throws IOException {
+        final StubReader stub =
+                new StubReader(
+                        answers(
+                                """
+                                {"heads": {"work": "1111", "https://forge.example/o/two": {"work": "2222"}}}"""));
+
+        assertThat(stub.head(TARGET, "work")).isEqualTo("1111");
+        final Target two = new Target("https://forge.example/o/two", "", "vault-token");
+        assertThat(stub.head(two, "work")).isEqualTo("2222");
+        assertThat(stub.head(two, "other")).isEmpty();
+    }
+
+    @Test
     void answersFromItsFileReadAgainOnEveryCall() throws IOException {
         final StubReader stub =
                 new StubReader(
