@@ -148,8 +148,8 @@ public class PoreloCli implements Callable<Integer> {
         java.util.Objects.requireNonNull(
                         line.getSubcommands().get("talk"), "the talk group is named above")
                 .addSubcommand(pass);
-        // A start's role and place are checked against this machine's forges, which the task's
-        // area does not depend on.
+        // A start's role and place are checked against this machine's forges, and a checkout's
+        // sources pulled by the project's area; the task's area depends on neither.
         ((TaskRunCommand)
                         java.util.Objects.requireNonNull(
                                         java.util.Objects.requireNonNull(
@@ -159,7 +159,8 @@ public class PoreloCli implements Callable<Integer> {
                                                 .get("start"),
                                         "task start is named in its group")
                                 .getCommand())
-                .placedBy(new TaskStartPlaces());
+                .placedBy(new TaskStartPlaces())
+                .pullingBy(new TaskMovedSources());
         // A checkout's subtrees are read and pulled by the project's area, which the task's area
         // does not depend on.
         java.util.Objects.requireNonNull(

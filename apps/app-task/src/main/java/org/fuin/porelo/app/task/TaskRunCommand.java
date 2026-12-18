@@ -500,6 +500,14 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     /** Checks the parts and place; a start is refused until the binary plugs its check in. */
     private @Nullable StartPlaces places;
 
+    /**
+     * Asks and pulls the sources that moved; a start says nothing of them until it is plugged in.
+     */
+    private @Nullable MovedSources movedSources;
+
+    /** Whether this start asked about moved sources, so that one tried again asks once. */
+    private boolean movedAsked;
+
     /** Called each time a run this start makes begins; nothing by default. */
     private Runnable runBegins = () -> {};
 
@@ -617,6 +625,17 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     }
 
     /**
+     * Asks and pulls the sources that moved past the person's checkout with this.
+     *
+     * @param sources What does it.
+     * @return This command.
+     */
+    public TaskRunCommand pullingBy(final MovedSources sources) {
+        this.movedSources = java.util.Objects.requireNonNull(sources, "sources");
+        return this;
+    }
+
+    /**
      * Says what is called each time a run this start makes begins, so a caller that does not wait
      * for the run's end knows when the task works again.
      *
@@ -644,12 +663,15 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 new picocli.CommandLine(root.getCommand().getClass(), new PoreloFactory(context))
                         .setParameterExceptionHandler(CliErrors.handler())
                         .setExecutionExceptionHandler(CliErrors.failures(context.paths()));
-        final StartPlaces check = placesOf(root);
+        final TaskRunCommand given = startOf(root);
         if (start.getSubcommands().get("task") instanceof picocli.CommandLine group
                 && group.getSubcommands().get("start") instanceof picocli.CommandLine nested
                 && nested.getCommand() instanceof TaskRunCommand run) {
-            if (check != null) {
-                run.placedBy(check);
+            if (given != null && given.places != null) {
+                run.placedBy(given.places);
+            }
+            if (given != null && given.movedSources != null) {
+                run.pullingBy(given.movedSources);
             }
             run.whenRunBegins(begins);
         }
@@ -657,10 +679,20 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     }
 
     static @Nullable StartPlaces placesOf(final picocli.CommandLine root) {
+        final TaskRunCommand start = startOf(root);
+        return start == null ? null : start.places;
+    }
+
+    static @Nullable MovedSources movedSourcesOf(final picocli.CommandLine root) {
+        final TaskRunCommand start = startOf(root);
+        return start == null ? null : start.movedSources;
+    }
+
+    private static @Nullable TaskRunCommand startOf(final picocli.CommandLine root) {
         return root.getSubcommands().get("task") instanceof picocli.CommandLine group
                         && group.getSubcommands().get("start") instanceof picocli.CommandLine nested
                         && nested.getCommand() instanceof TaskRunCommand run
-                ? run.places
+                ? run
                 : null;
     }
 
@@ -2144,6 +2176,25 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             out,
                             err);
             return TaskAttachCommand.leftSession(context, existing.container(), left, out, err);
+        }
+
+        final MovedSources pulls = movedSources;
+        if (pulls != null && base != null && repository != null && !movedAsked) {
+            movedAsked = true;
+            if (!new MovedSourcesOffer(
+                            pulls,
+                            noInput || !terminal.getAsBoolean()
+                                    ? Offer.Asker.NOBODY
+                                    : Offer.Asker.terminal(),
+                            err)
+                    .goesOn(context, read, GateSupport.repository(read, repository), base)) {
+                return refused(
+                        err,
+                        StartRefusal.SOURCES_REFUSED,
+                        "not every source you asked for was pulled, so nothing was started; what was"
+                                + " pulled stays, and a start answered with no goes on without the"
+                                + " rest");
+            }
         }
 
         return retried(

@@ -522,6 +522,14 @@ for each that says why; an address nobody confirmed is confirmed with `porelo ta
 daemon, `CanStart` answers every check as `sources`, and Start's refusal is `SourcesRefused`. `porelo task status --json`
 and `List` show each source's address, branch and last release as `sources`.
 
+Where a confirmed source has newer commits than the checkout a new task starts from, the start names it and asks at a
+terminal, once, whether to [pull](#task-subtrees) it first. Only a typed yes pulls, never `--yes`; after any other
+answer the task starts from the checkout as it is. A pull that fails ends the start with exit 65, reason
+`sources_refused`; the directories pulled before it stay pulled. Without a terminal or with `--no-input` the start names
+the command and goes on. Where the repository's source is an upstream elsewhere, the task starts from what is there, so
+the start does not ask and says to pull and push first. A start with `--from`, one of an offline project and one that
+brings a task back say nothing of it.
+
 #### A new checkout of several repositories
 
 `--source <address>[@<branch>][=<directory>]`, repeatable, with `--checkout [<folder>/]<name>` makes one checkout of

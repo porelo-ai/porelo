@@ -9,6 +9,9 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.app.model.SubtreeSources.SubtreeRow;
+import org.fuin.porelo.core.credential.CredentialException;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -122,7 +125,10 @@ public final class SubtreesCommand implements Callable<Integer>, PoreloFactory.C
 
     /** Runs it, and says a refusal in its own words. */
     static Integer answered(final CommandSpec spec, final Doing doing) {
-        final PrintWriter err = spec.commandLine().getErr();
+        return answered(spec.commandLine().getErr(), doing);
+    }
+
+    private static Integer answered(final PrintWriter err, final Doing doing) {
         try {
             return doing.run();
         } catch (final Subtrees.NotClean ex) {
@@ -147,11 +153,51 @@ public final class SubtreesCommand implements Callable<Integer>, PoreloFactory.C
             err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
             return FAILED;
-        } catch (final java.io.IOException ex) {
-            err.println("porelo: " + ex.getClass().getSimpleName() + " while pulling");
+        } catch (final java.io.IOException
+                | CommandException
+                | GateException
+                | CredentialException ex) {
+            // Its kind alone: git's or a lease's words can hold anything.
+            err.println(
+                    "porelo: the checkout could not be worked on: "
+                            + ex.getClass().getSimpleName());
             err.flush();
             return FAILED;
         }
+    }
+
+    /**
+     * Pulls directories and says how each ended, for the command and for a start that offers it.
+     *
+     * @param context The machine.
+     * @param path A path in the checkout.
+     * @param directories The subtrees' directories.
+     * @param out Where each directory's state is said.
+     * @param err Where a refusal is said.
+     * @return The command's exit code.
+     */
+    public static int pull(
+            final PoreloContext context,
+            final Path path,
+            final List<String> directories,
+            final PrintWriter out,
+            final PrintWriter err) {
+        return answered(
+                err,
+                () -> {
+                    final List<Subtrees.Progress> ended =
+                            new Subtrees(context)
+                                    .pull(
+                                            SubtreePlace.checkout(path),
+                                            directories,
+                                            each -> {
+                                                out.println(Pull.said(each));
+                                                out.flush();
+                                            });
+                    return ended.stream().anyMatch(each -> each.state() == Subtrees.State.FAILED)
+                            ? FAILED
+                            : 0;
+                });
     }
 
     /** Brings subtrees up to their sources' branches. */
@@ -187,24 +233,12 @@ public final class SubtreesCommand implements Callable<Integer>, PoreloFactory.C
 
         @Override
         public Integer call() {
-            final PrintWriter out = spec.commandLine().getOut();
-            return answered(
-                    spec,
-                    () -> {
-                        final List<Subtrees.Progress> ended =
-                                new Subtrees(context)
-                                        .pull(
-                                                SubtreePlace.checkout(path),
-                                                directories,
-                                                each -> {
-                                                    out.println(said(each));
-                                                    out.flush();
-                                                });
-                        return ended.stream()
-                                        .anyMatch(each -> each.state() == Subtrees.State.FAILED)
-                                ? FAILED
-                                : 0;
-                    });
+            return pull(
+                    context,
+                    path,
+                    directories,
+                    spec.commandLine().getOut(),
+                    spec.commandLine().getErr());
         }
 
         private static String said(final Subtrees.Progress progress) {

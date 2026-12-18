@@ -1,0 +1,2 @@
+title: porelo task start says which sources of your checkout have newer commits and offers at a terminal to pull them first; without one it names the command and starts as it is
+type: added

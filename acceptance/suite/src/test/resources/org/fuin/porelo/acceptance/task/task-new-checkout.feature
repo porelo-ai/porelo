@@ -90,6 +90,91 @@ Feature: A task starts in a checkout Porelo makes of the repositories it names
         And its output contains "the unchanged source got no branch"
         And its output contains "the checkout got nothing"
 
+    @pr-review
+    Scenario: repositories chosen from what the person's forge lists become a checkout in the place for checkouts
+        Given the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-reviewer"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-review" for the instance "stub-forge@{forge}/" of kind "token"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"
+        When a script runs:
+            """
+            . ~/.porelo-acceptance-new-checkout.sh
+            forge=~/porelo-stub-git-forge
+            origin="$(cat "$forge/origin")"
+            made=~/porelo-checkouts/"$name"
+            trap 'finished; rm -rf -- ~/porelo-checkouts/"$name"; rmdir ~/porelo-checkouts 2>/dev/null' EXIT
+            set -e
+            source_repository one LIBRARY.md
+            source_repository two MANUAL.md
+            source_repository three NOTES.md
+            git -C "$base/two-work" push -q "$base/two.git" HEAD:next
+            mkdir -p "$forge/served/shop"
+            for each in one two three; do ln -s "$base/$each.git" "$forge/served/shop/$each"; done
+            # What the forge lists, in pages of one row. The daemon keeps what an adapter described until its file changes.
+            python3 -I - "$origin" <<'EOF'
+            import json, os, pathlib, sys
+            data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+            answers = pathlib.Path(data, "porelo/adapters/stub-forge/answers.json")
+            said = json.loads(answers.read_text())
+            said["gitAddresses"] = [sys.argv[1] + "/"]
+            said.setdefault("directory", {}).update(reachablePage=1, reachable=[
+                {"fullName": "shop/" + each, "https": sys.argv[1] + "/shop/" + each, "defaultBranch": "main", "private": True, "push": True}
+                for each in ("one", "two", "three")])
+            answers.write_text(json.dumps(said))
+            (answers.parent / "adapter").touch()
+            EOF
+            set +e
+            # asked <method> <parameters>: the daemon's answer, as a window gets it
+            asked() {
+                printf '{"method":"org.fuin.porelo.Tasks1.%s","parameters":%s}\0' "$1" "$2" | timeout 120 porelo daemon connect | tr '\0' '\n' | head -1
+            }
+            asked ForgeRepositories "{\"instance\":\"$origin/\"}" > "$base/listed.json"
+            python3 -I - "$base/listed.json" <<'EOF'
+            import json, sys
+            reply = json.load(open(sys.argv[1]))
+            answer = reply["parameters"]
+            print("listed:", reply.get("error") or " ".join(sorted(r["fullName"] for r in answer["repositories"])))
+            print("refused:", len(answer.get("refused", [])), [r["reason"] for r in answer.get("refused", [])])
+            EOF
+            # address <full name>: what the listing gives a start
+            address() { python3 -I -c 'import json, sys; print(next(r["https"] for r in json.load(open(sys.argv[1]))["parameters"]["repositories"] if r["fullName"] == sys.argv[2]))' "$base/listed.json" "$1"; }
+            one=$(address shop/one)
+            two=$(address shop/two)
+            asked RepositoryBranches "{\"address\":\"$two\"}" \
+                | python3 -I -c 'import json, sys; print("branches of two:", " ".join(sorted(b["name"] for b in json.load(sys.stdin)["parameters"]["branches"])))'
+            timeout 600 porelo task start probe --agent stub --detach --clearance deny --checkout "$name" --source "$one" --source "$two@next=docs" > "$base/start.log" 2>&1
+            echo "start exit $?"
+            tail -5 "$base/start.log"
+            cat "$made/one/LIBRARY.md" "$made/docs/MANUAL.md"
+            test -e "$made/three" || echo "what was not chosen is not there"
+            porelo task list --json | python3 -I -c 'import json, sys; print("project:", *[t["project"] for t in json.load(sys.stdin)["tasks"] if t["task"] == "probe"])'
+            for i in $(seq 1 120); do podman exec --user agent porelo-default_probe git -C /workspace rev-parse HEAD > /dev/null 2>&1 && break; sleep 1; done
+            podman exec --user agent porelo-default_probe sh -c 'cd /workspace && echo more >> one/LIBRARY.md && git add one/LIBRARY.md && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: work in one" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"'
+            echo "push exit $?"
+            reviewed=$(porelo gate review probe --project default --repository "$name" | sed -n 's/^reviewed  //p')
+            porelo gate approve probe --project default --repository "$name" --commit "$reviewed"
+            echo "approve exit $?"
+            git --git-dir="$base/one.git" show porelo/probe:LIBRARY.md | tail -1 | sed 's/^/released: /'
+            for each in two three; do git --git-dir="$base/$each.git" rev-parse -q --verify porelo/probe > /dev/null || echo "no branch in $each"; done
+            rm -f -- "$forge/served/shop/one" "$forge/served/shop/two" "$forge/served/shop/three"
+            true
+            """
+        Then it exits zero
+        And its output contains "listed: shop/one shop/three shop/two"
+        And its output contains "refused: 0"
+        And its output contains "branches of two: main next"
+        And its output contains "start exit 0"
+        And its output contains "a line of LIBRARY.md"
+        And its output contains "a line of MANUAL.md"
+        And its output contains "what was not chosen is not there"
+        And its output contains "project: default"
+        And its output contains "push exit 0"
+        And its output contains "approve exit 0"
+        And its output contains "released: more"
+        And its output contains "no branch in two"
+        And its output contains "no branch in three"
+        And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+
     Scenario: a second repository that cannot be added leaves no checkout and no record
         When a script runs:
             """

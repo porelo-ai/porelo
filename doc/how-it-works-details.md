@@ -198,6 +198,8 @@ A task that starts on such a checkout sends its changes there too.
   the commit the directory was last taken at, and must not have the task's branch yet. If one cannot take part, the
   start ends with exit 65 before anything is made and names each one and why.
 - **An address is never taken from a commit, a remote or `project.yml` without you.** Those only suggest one.
+- **A source with newer commits is named.** At a terminal the start offers to pull it into your checkout first, and
+  does so only when you say yes.
 - **The right to push is asked, not proven.** Where no installed forge adapter covers the address, the start says that
   it could not be checked. A rule or hook there can still refuse the push later.
 - **The sources are recorded once, at the start.** A release reads nothing else, so nothing the agent writes can

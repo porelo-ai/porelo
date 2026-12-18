@@ -479,6 +479,78 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
         And its output contains "forget exit 0"
         And its output contains "forgotten: subtree lib: no address from: None"
 
+    Scenario: a start says which source moved, and pulls it first only for a person who says yes
+        When a script runs:
+            """
+            . ~/.porelo-acceptance-subtrees.sh
+            set -e
+            source_repository one LIBRARY.md
+            source_repository two MANUAL.md
+            checkout
+            subtree lib one --squash
+            subtree docs two --squash
+            committed "$base/one-work" NEWS.md source-subject-moved
+            git -C "$base/one-work" push -q "$base/one.git" HEAD:main
+            set +e
+            # at_terminal <answer>: the same start at a terminal, answering its question about the sources
+            at_terminal() {
+                (cd "$app" && python3 -I - "$1" <<'EOF'
+            import os, pty, select, sys, time
+            command = ["porelo", "task", "start", "probe", "--agent", "stub", "--detach", "--clearance", "deny"]
+            child, terminal = pty.fork()
+            if child == 0:
+                os.execvp(command[0], command)
+            seen, answered, end = b"", False, time.monotonic() + 600
+            while time.monotonic() < end:
+                if select.select([terminal], [], [], 1)[0]:
+                    try:
+                        part = os.read(terminal, 65536)
+                    except OSError:
+                        break
+                    if not part:
+                        break
+                    seen += part
+                    if not answered and b"[y/N]" in seen:
+                        os.write(terminal, sys.argv[1].encode() + b"\n")
+                        answered = True
+            else:
+                os.kill(child, 15)
+            print(seen.decode(errors="replace").replace("\r", ""))
+            print("questions:", seen.count(b"Pull first"))
+            print("start exit", os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]))
+            EOF
+                )
+            }
+            # got: whether the task's workspace holds what moved
+            got() {
+                for i in $(seq 1 60); do podman exec --user agent porelo-default_probe test -f /workspace/lib/LIBRARY.md 2>/dev/null && break; sleep 1; done
+                podman exec --user agent porelo-default_probe test -f /workspace/lib/NEWS.md && echo "the task has the news" || echo "the task has no news"
+                echo "merges in the checkout: $(git -C "$app" log --format=%B | grep -c -x "git-subtree-dir: lib")"
+                porelo task remove porelo-default_probe --force > /dev/null 2>&1
+            }
+            { start; cat "$base/start.log"; got; } | sed 's/^/script: /'
+            { at_terminal n; got; } | sed 's/^/no: /'
+            { at_terminal y; got; } | sed 's/^/yes: /'
+            { start; grep -c "newer commits" "$base/start.log" | sed 's/^/lines about newer commits: /'; } | sed 's/^/after: /'
+            true
+            """
+        Then it exits zero
+        And its output contains "script: start exit 0"
+        And its output contains "script: porelo: 'lib': its source has newer commits than this checkout; to start with them run porelo task subtrees pull"
+        And its output contains "script: the task has no news"
+        And its output contains "script: merges in the checkout: 1"
+        And its output contains "no: questions: 1"
+        And its output contains "no: start exit 0"
+        And its output contains "no: the task has no news"
+        And its output contains "no: merges in the checkout: 1"
+        And its output contains "yes: questions: 1"
+        And its output contains "yes: pulled     lib"
+        And its output contains "yes: start exit 0"
+        And its output contains "yes: the task has the news"
+        And its output contains "yes: merges in the checkout: 2"
+        And its output contains "after: start exit 0"
+        And its output contains "after: lines about newer commits: 0"
+
     Scenario: a moved source is pulled, and no subject or author of its commits reaches the checkout's history
         When a script runs:
             """

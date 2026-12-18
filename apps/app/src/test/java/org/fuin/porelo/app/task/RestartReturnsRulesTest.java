@@ -103,5 +103,9 @@ class RestartReturnsRulesTest {
         assertThat(TaskRunCommand.placesOf(start))
                 .as("a start made of the root class alone has it too")
                 .isNotNull();
+        assertThat(TaskRunCommand.movedSourcesOf(root)).as("the binary wires it").isNotNull();
+        assertThat(TaskRunCommand.movedSourcesOf(start))
+                .as("and what pulls the sources that moved")
+                .isNotNull();
     }
 }
