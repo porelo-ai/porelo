@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.Catalogs;
 import org.fuin.porelo.build.api.DeployKey;
 import org.fuin.porelo.build.api.DeployKeyAdded;
@@ -19,6 +20,8 @@ import org.fuin.porelo.build.api.ForgeDirectoryRefused;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
 import org.fuin.porelo.build.api.InstalledDirectoryReader;
 import org.fuin.porelo.build.api.OptionalAccess;
+import org.fuin.porelo.build.api.ReachablePage;
+import org.fuin.porelo.build.api.ReachableRepository;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,6 +45,13 @@ class StubForgeTest {
                "roles": {"acme": {"alice": "owner", "*": "member"}},
                "repositories": {"acme": [{"name": "app", "originalUrl": "https://forge.example/acme/app"}]},
                "revisions": {"https://forge.example/acme/app": "%s", "https://forge.example/acme/empty": null},
+               "reachable": [
+                 {"fullName": "acme/app", "https": "https://forge.example/acme/app", "ssh": "git@forge.example:acme/app.git",
+                  "defaultBranch": "main", "private": true, "push": true},
+                 {"fullName": "acme/docs", "https": "https://forge.example/acme/docs", "private": false},
+                 {"fullName": "Other/App-Two", "https": "https://forge.example/Other/App-Two",
+                  "defaultBranch": "trunk", "private": false, "push": false}],
+               "reachablePage": 1,
                "installation": true},
              "deployKeys": {"https://forge.example/acme/app": [
                {"id": "7", "title": "t", "key": "ssh-ed25519 AAAAold", "readOnly": true}]}
@@ -103,6 +113,49 @@ class StubForgeTest {
                                             .isEqualTo(
                                                     ForgeDirectoryRefused.Reason
                                                             .CREDENTIAL_REFUSED));
+        }
+    }
+
+    @Test
+    void aSearchIsAppliedPerPageSoAnEmptyPageStillNamesTheNext() throws IOException {
+        final Path answers = answers("");
+        try (InstalledDirectoryReader reader =
+                new InstalledDirectoryReader(
+                        StubReader.FORGE,
+                        Catalogs.of(stub(answers), StubReader.FORGE),
+                        directory.resolve("r.sock"))) {
+            final ReachablePage first = reader.reachable(ACCESS, "APP", null);
+            assertThat(first.repositories())
+                    .containsExactly(
+                            new ReachableRepository(
+                                    "acme/app",
+                                    REPOSITORY,
+                                    "git@forge.example:acme/app.git",
+                                    "main",
+                                    true,
+                                    Boolean.TRUE));
+            final ReachablePage second = reader.reachable(ACCESS, "APP", first.cursor());
+            assertThat(second.repositories()).as("no row of this page holds the search").isEmpty();
+            assertThat(second.cursor()).as("an empty page does not end the listing").isNotNull();
+            final ReachablePage third = reader.reachable(ACCESS, "APP", second.cursor());
+            assertThat(third.repositories())
+                    .extracting(ReachableRepository::fullName, ReachableRepository::push)
+                    .containsExactly(
+                            org.assertj.core.api.Assertions.tuple("Other/App-Two", Boolean.FALSE));
+            assertThat(third.cursor()).isNull();
+            assertThat(reader.reachable(ACCESS, "docs", first.cursor()).repositories())
+                    .as("what the answers leave out is absent")
+                    .containsExactly(
+                            new ReachableRepository(
+                                    "acme/docs",
+                                    "https://forge.example/acme/docs",
+                                    null,
+                                    null,
+                                    false,
+                                    null));
+            assertThatThrownBy(() -> reader.reachable(ACCESS, null, "99"))
+                    .as("a cursor this listing did not give")
+                    .isInstanceOf(BuildReaderException.class);
         }
     }
 

@@ -167,7 +167,43 @@ final class DirectoryMethods {
                     }
                     replies.last(answer);
                 });
+
+        methods.handle(
+                "Reachable",
+                (caller, parameters, replies) -> {
+                    final ForgeAccess access = accessAt(parameters);
+                    final String search = optional(parameters, "search");
+                    final String cursor = optional(parameters, "cursor");
+                    final ReachablePage page =
+                            answering(
+                                    access.token(), () -> reader.reachable(access, search, cursor));
+                    final Map<String, Object> answer = new LinkedHashMap<>();
+                    answer.put(
+                            "repositories",
+                            page.repositories().stream().map(DirectoryMethods::reachable).toList());
+                    if (page.cursor() != null) {
+                        answer.put("cursor", page.cursor());
+                    }
+                    replies.last(answer);
+                });
         methods.register(server, BuildServer.idl(IFACE), description);
+    }
+
+    private static Map<String, Object> reachable(final ReachableRepository each) {
+        final Map<String, Object> repository = new LinkedHashMap<>();
+        repository.put("fullName", each.fullName());
+        repository.put("https", each.https());
+        if (each.ssh() != null) {
+            repository.put("ssh", each.ssh());
+        }
+        if (each.defaultBranch() != null) {
+            repository.put("defaultBranch", each.defaultBranch());
+        }
+        repository.put("private", Boolean.valueOf(each.isPrivate()));
+        if (each.push() != null) {
+            repository.put("push", each.push());
+        }
+        return repository;
     }
 
     /**

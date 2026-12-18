@@ -295,6 +295,92 @@ public final class InstalledDirectoryReader extends InstalledService {
         return text;
     }
 
+    /**
+     * Asks one page of the repositories the token's account reaches. A page may hold none and still
+     * name the next one.
+     *
+     * @param access The instance and the token.
+     * @param search What a full name must hold, case ignored; {@code null} for every repository.
+     * @param cursor Where the page starts; {@code null} for the first.
+     * @return The page.
+     * @throws ForgeDirectoryRefused When the forge would not answer.
+     */
+    public ReachablePage reachable(
+            final ForgeAccess access,
+            final @Nullable String search,
+            final @Nullable String cursor) {
+        final String method = requireCall(ForgeContracts.DIRECTORY, "Reachable");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        if (search != null) {
+            parameters.put("search", search);
+        }
+        if (cursor != null) {
+            parameters.put("cursor", cursor);
+        }
+        final Map<String, Object> answer = call(method, parameters, access.token(), false);
+        if (!(answer.get("repositories") instanceof List<?> rows)) {
+            throw new BuildReaderException(forge() + " answered no repositories");
+        }
+        final List<ReachableRepository> repositories = new ArrayList<>();
+        try {
+            for (final Object row : rows) {
+                repositories.add(reachable(row, access.token()));
+            }
+            return new ReachablePage(
+                    repositories,
+                    said(
+                            answer.get("cursor"),
+                            access.token(),
+                            text -> AdapterText.isPlain(text, AdapterText.MOST_CURSOR)));
+        } catch (IllegalArgumentException ex) {
+            throw new BuildReaderException(
+                    forge() + " answered a repository page that is none", ex);
+        }
+    }
+
+    /** Reads one row: a person chooses by it, and git is later given its address. */
+    private static ReachableRepository reachable(final Object row, final @Nullable String token) {
+        final java.util.function.Predicate<String> plain =
+                text -> AdapterText.isPlain(text, AdapterText.MOST_ADDRESS);
+        if (!(row instanceof Map<?, ?> fields)
+                || !(fields.get("private") instanceof Boolean isPrivate)
+                || fields.get("push") != null && !(fields.get("push") instanceof Boolean)) {
+            throw new IllegalArgumentException("a repository is none");
+        }
+        final String fullName = said(fields.get("fullName"), token, plain);
+        final String https = said(fields.get("https"), token, ReviewAddress::isRepository);
+        if (fullName == null || https == null) {
+            throw new IllegalArgumentException("a repository without a name or an address");
+        }
+        return new ReachableRepository(
+                fullName,
+                https,
+                said(fields.get("ssh"), token, text -> plain.test(text) && !text.startsWith("-")),
+                said(fields.get("defaultBranch"), token, AdapterText::isBranch),
+                isPrivate.booleanValue(),
+                (Boolean) fields.get("push"));
+    }
+
+    /**
+     * Reads a text an adapter may leave out. One that is there and is no text, breaks its rule or
+     * holds the lent token is refused, never taken for one left out: a cursor of another type would
+     * otherwise end a listing early.
+     */
+    private static @Nullable String said(
+            final @Nullable Object value,
+            final @Nullable String token,
+            final java.util.function.Predicate<String> rule) {
+        if (value == null) {
+            return null;
+        }
+        if (!(value instanceof String text)
+                || !rule.test(text)
+                || !AdapterText.scrubbed(text, token).equals(text)) {
+            throw new IllegalArgumentException("a text is none the contract takes");
+        }
+        return text;
+    }
+
     @Override
     protected RuntimeException outcomeUnknown() {
         throw new IllegalStateException("A directory call writes nothing");

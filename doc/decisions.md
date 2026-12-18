@@ -494,8 +494,9 @@ holds (Agent d42b512f4); the transport steps are read from its document and chan
 
 | Contract | Step (from -> to) | Commit | Change on the wire | Class | Old adapter would have worked? |
 |---|---|---|---|---|---|
-| Directory | (none) -> 1 | 869190d3e | Profile, Keys, Membership, Reach, Repositories, Installation, Revision, all optional. No later change to its `.varlink`. | INITIAL | - |
+| Directory | (none) -> 1 | 869190d3e | Profile, Keys, Membership, Reach, Repositories, Installation, Revision, all optional. | INITIAL | - |
 | Directory | same version 1 | e88f01e93 | Install place, see "All adapters". | BREAKING | no |
+| Directory | minor 0 -> 1 | - | `Reachable`, optional, since minor 1. | ADDITIVE | yes: it names no `reachable`, so Porelo never sends the call |
 | Admin | (none) -> 1 | 869190d3e | DeployKeys, AddDeployKey, RemoveDeployKey, CreateRepository, all optional. | INITIAL | - |
 | Admin | same version 1 | e88f01e93 | Install place, see "All adapters". | BREAKING | no |
 | Admin | same version 1 | 89ea4c00d | `CreateRepository` meaning made exact: created empty, no initial commit, private as asked, `created false` for one already there. | BREAKING (by rule: meaning) | uncertain: Porelo had no caller of Admin1 before this commit (it moved ForgeRepositoryMaker onto the adapter here) |

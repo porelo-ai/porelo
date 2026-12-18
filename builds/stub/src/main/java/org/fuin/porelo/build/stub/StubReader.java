@@ -36,6 +36,7 @@ import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.PullRequestOpening;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.PullRequestRow;
+import org.fuin.porelo.build.api.ReachablePage;
 import org.fuin.porelo.build.api.RepositoryCreated;
 import org.fuin.porelo.build.api.RepositoryPage;
 import org.fuin.porelo.build.api.ReviewFacts;
@@ -429,6 +430,14 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
     @Override
     public @Nullable String revision(final ForgeAccess access, final String repository) {
         return new StubForge(answers).revision(access, repository);
+    }
+
+    @Override
+    public ReachablePage reachable(
+            final ForgeAccess access,
+            final @Nullable String search,
+            final @Nullable String cursor) {
+        return new StubForge(answers).reachable(access, search, cursor);
     }
 
     @Override

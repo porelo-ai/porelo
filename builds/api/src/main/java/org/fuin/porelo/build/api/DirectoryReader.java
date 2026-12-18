@@ -116,6 +116,24 @@ public interface DirectoryReader {
         throw new FunctionNotSupported("revision");
     }
 
+    /**
+     * Returns one page of the repositories the token's account reaches; function {@code reachable}.
+     * The search is applied to each page the forge answered, so a page may hold none and still name
+     * the next one.
+     *
+     * @param access The forge's API and the token lent for this call.
+     * @param search What a full name must hold, case ignored; {@code null} for every repository.
+     * @param cursor Where the page starts, as the previous page said; {@code null} for the first.
+     * @return The page.
+     * @throws ForgeDirectoryRefused When the forge would not answer.
+     */
+    default ReachablePage reachable(
+            final ForgeAccess access,
+            final @Nullable String search,
+            final @Nullable String cursor) {
+        throw new FunctionNotSupported("reachable");
+    }
+
     /** Which of a person's public keys {@link #keys} reads. */
     enum KeyKind {
         /** The keys the person signs in with. */

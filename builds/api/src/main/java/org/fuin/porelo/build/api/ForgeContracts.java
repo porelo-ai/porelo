@@ -144,6 +144,7 @@ public final class ForgeContracts {
                             "directory",
                             "Directory",
                             1,
+                            1,
                             List.of(
                                     Function.optional("profile", "Profile"),
                                     Function.optional("keys", "Keys"),
@@ -151,7 +152,8 @@ public final class ForgeContracts {
                                     Function.optional("reach", "Reach"),
                                     Function.optional("repositories", "Repositories"),
                                     Function.optional("installation", "Installation"),
-                                    Function.optional("revision", "Revision")))
+                                    Function.optional("revision", "Revision"),
+                                    Function.optionalSince(1, "reachable", "Reachable")))
                     .withSignatures(
                             Signature.of(
                                     "Profile",
@@ -180,12 +182,19 @@ public final class ForgeContracts {
                             Signature.of(
                                     "Revision",
                                     "api: string, token: string, repository: string",
-                                    "commit: ?string"))
+                                    "commit: ?string"),
+                            Signature.of(
+                                    "Reachable",
+                                    "api: string, token: string, search: ?string, cursor: ?string",
+                                    "repositories: []ReachableRepository, cursor: ?string"))
                     .withDeclarations(
                             Declaration.type(
                                     "TokenReach",
                                     "need: (members, administration, contents, workflows), permission: string, state: (ready, missing, unknown)"),
                             Declaration.type("Repository", "name: string, originalUrl: ?string"),
+                            Declaration.type(
+                                    "ReachableRepository",
+                                    "fullName: string, https: string, ssh: ?string, defaultBranch: ?string, private: bool, push: ?bool"),
                             Declaration.error("RateLimited", "retryAfter: int"),
                             Declaration.error("CredentialRefused", ""),
                             Declaration.error("NoSuchAccount", ""),

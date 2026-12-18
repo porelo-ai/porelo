@@ -42,7 +42,8 @@ class DirectoryServerTest {
                         DirectoryProtocol.REACH,
                         DirectoryProtocol.REPOSITORIES,
                         DirectoryProtocol.INSTALLATION,
-                        DirectoryProtocol.REVISION);
+                        DirectoryProtocol.REVISION,
+                        DirectoryProtocol.REACHABLE);
         try (BuildServer server =
                 new BuildServer(new Directory(ALL), directory.resolve("d.sock"))) {
             assertThat(
@@ -165,6 +166,43 @@ class DirectoryServerTest {
                                                         "https://forge.example/o/empty"))))
                         .as("an empty repository has no commit")
                         .isEqualTo(Map.of());
+                assertThat(
+                                client.call(
+                                        DirectoryProtocol.REACHABLE,
+                                        access(Map.of("search", "app"))))
+                        .as("every field crosses as the contract names it")
+                        .isEqualTo(
+                                Map.of(
+                                        "repositories",
+                                        List.of(
+                                                Map.of(
+                                                        "fullName",
+                                                        "acme/app",
+                                                        "https",
+                                                        "https://forge.example/acme/app",
+                                                        "ssh",
+                                                        "git@forge.example:acme/app.git",
+                                                        "defaultBranch",
+                                                        "main",
+                                                        "private",
+                                                        Boolean.TRUE,
+                                                        "push",
+                                                        Boolean.FALSE)),
+                                        "cursor",
+                                        "2"));
+                assertThat(client.call(DirectoryProtocol.REACHABLE, access(Map.of("cursor", "2"))))
+                        .as("what the forge did not say is left out, never answered as false")
+                        .isEqualTo(
+                                Map.of(
+                                        "repositories",
+                                        List.of(
+                                                Map.of(
+                                                        "fullName",
+                                                        "acme/empty",
+                                                        "https",
+                                                        "https://forge.example/acme/empty",
+                                                        "private",
+                                                        Boolean.FALSE))));
             }
         }
         assertThat(reader.tokens).as("the lent token reached the reader").containsOnly("marker");
@@ -245,6 +283,7 @@ class DirectoryServerTest {
                         access(Map.of("organization", "org", "repository", "r")));
                 calls.put(DirectoryProtocol.REPOSITORIES, access(Map.of("organization", "org")));
                 calls.put(DirectoryProtocol.INSTALLATION, access(Map.of()));
+                calls.put(DirectoryProtocol.REACHABLE, access(Map.of()));
                 calls.put(
                         DirectoryProtocol.REVISION,
                         access(Map.of("repository", "https://forge.example/o/r")));
@@ -410,7 +449,8 @@ class DirectoryServerTest {
                     "reach",
                     "repositories",
                     "installation",
-                    "revision");
+                    "revision",
+                    "reachable");
 
     /**
      * A stand-in directory: fixed answers, recording each function called and each token lent. An
@@ -541,6 +581,35 @@ class DirectoryServerTest {
         public @Nullable String revision(final ForgeAccess access, final String repository) {
             call("revision", access);
             return repository.endsWith("/empty") ? null : "c".repeat(40);
+        }
+
+        @Override
+        public ReachablePage reachable(
+                final ForgeAccess access,
+                final @Nullable String search,
+                final @Nullable String cursor) {
+            call("reachable", access);
+            return "app".equals(search) && cursor == null
+                    ? new ReachablePage(
+                            List.of(
+                                    new ReachableRepository(
+                                            "acme/app",
+                                            "https://forge.example/acme/app",
+                                            "git@forge.example:acme/app.git",
+                                            "main",
+                                            true,
+                                            Boolean.FALSE)),
+                            "2")
+                    : new ReachablePage(
+                            List.of(
+                                    new ReachableRepository(
+                                            "acme/empty",
+                                            "https://forge.example/acme/empty",
+                                            null,
+                                            null,
+                                            false,
+                                            null)),
+                            null);
         }
     }
 }

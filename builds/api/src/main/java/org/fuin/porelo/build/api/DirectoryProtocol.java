@@ -39,6 +39,9 @@ public final class DirectoryProtocol {
     /** Returns the newest commit of a repository's default branch. */
     public static final String REVISION = ForgeContracts.DIRECTORY.wireName("Revision");
 
+    /** Returns one page of the repositories the token's account reaches. */
+    public static final String REACHABLE = ForgeContracts.DIRECTORY.wireName("Reachable");
+
     /** The error of a call needing a function the adapter does not serve. */
     public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
 

@@ -17,6 +17,8 @@ import org.fuin.porelo.build.api.ForgeAdminRefused;
 import org.fuin.porelo.build.api.ForgeDirectoryRefused;
 import org.fuin.porelo.build.api.OptionalAccess;
 import org.fuin.porelo.build.api.PersonProfile;
+import org.fuin.porelo.build.api.ReachablePage;
+import org.fuin.porelo.build.api.ReachableRepository;
 import org.fuin.porelo.build.api.Repository;
 import org.fuin.porelo.build.api.RepositoryPage;
 import org.fuin.porelo.build.api.TokenReach;
@@ -38,6 +40,9 @@ import org.jspecify.annotations.Nullable;
  *    "roles": {"acme": {"alice": "owner", "*": "member"}},
  *    "reach": [{"need": "members", "permission": "read:org", "state": "ready"}],
  *    "repositories": {"acme": [{"name": "app", "originalUrl": "https://forge.example/acme/app"}]},
+ *    "reachable": [{"fullName": "acme/app", "https": "https://forge.example/acme/app", "ssh": "git@forge.example:acme/app.git",
+ *                   "defaultBranch": "main", "private": true, "push": true}],
+ *    "reachablePage": 50,
  *    "revisions": {"https://forge.example/acme/app": "4f2a...", "https://forge.example/acme/empty": null},
  *    "installation": true},
  *  "directoryRefuse": {"reason": "RATE_LIMITED", "retryAfter": 30},
@@ -46,7 +51,9 @@ import org.jspecify.annotations.Nullable;
  *  "writeOutcomeUnknown": "applied"}
  * </pre>
  *
- * A login, organization or repository the answers do not name is {@code NoSuchAccount}, {@code
+ * {@code reachable} is cut into pages of {@code reachablePage} rows, 50 unless named, and searched
+ * page by page as a forge's adapter does, so a page may hold none and still name the next one. A
+ * login, organization or repository the answers do not name is {@code NoSuchAccount}, {@code
  * NoSuchOrganization} or {@code NoSuchRepository}; a {@code signing} list that is absent is a
  * function left out, {@code keys:signing}. A {@code token} in the answers is the only one accepted.
  * Each write to the deploy keys is one line, never the token, in {@link #WRITES} beside the answers
@@ -68,7 +75,8 @@ final class StubForge {
                     "reach",
                     "repositories",
                     "installation",
-                    "revision");
+                    "revision",
+                    "reachable");
 
     /** The administration functions the stub serves unless its answers leave some out. */
     static final List<String> ADMIN_FUNCTIONS = List.of("deploy-keys");
@@ -154,6 +162,47 @@ final class StubForge {
                     new Repository(text(fields.get("name")), nullable(fields.get("originalUrl"))));
         }
         return new RepositoryPage(repositories, null);
+    }
+
+    ReachablePage reachable(
+            final ForgeAccess access,
+            final @Nullable String search,
+            final @Nullable String cursor) {
+        final Map<?, ?> directory = directory(access.token());
+        final List<?> rows =
+                directory.get("reachable") instanceof List<?> listed ? listed : List.of();
+        final int size =
+                directory.get("reachablePage") instanceof Number number ? number.intValue() : 50;
+        if (size < 1) {
+            throw new IllegalArgumentException("reachablePage must be at least 1");
+        }
+        final int from = cursor == null ? 0 : start(cursor, rows.size());
+        final int to = Math.min(rows.size(), from + size);
+        final List<ReachableRepository> repositories = new ArrayList<>();
+        for (final Object row : rows.subList(from, to)) {
+            final Map<?, ?> fields = map(row);
+            final String fullName = text(fields.get("fullName"));
+            if (search == null
+                    || fullName.toLowerCase(java.util.Locale.ROOT)
+                            .contains(search.toLowerCase(java.util.Locale.ROOT))) {
+                repositories.add(
+                        new ReachableRepository(
+                                fullName,
+                                text(fields.get("https")),
+                                nullable(fields.get("ssh")),
+                                nullable(fields.get("defaultBranch")),
+                                Boolean.TRUE.equals(fields.get("private")),
+                                fields.get("push") instanceof Boolean push ? push : null));
+            }
+        }
+        return new ReachablePage(repositories, to < rows.size() ? String.valueOf(to) : null);
+    }
+
+    private static int start(final String cursor, final int rows) {
+        if (!cursor.matches("[1-9][0-9]{0,5}") || Integer.parseInt(cursor) >= rows) {
+            throw new IllegalArgumentException("The cursor is none this listing gave");
+        }
+        return Integer.parseInt(cursor);
     }
 
     boolean installation(final ForgeAccess access) {

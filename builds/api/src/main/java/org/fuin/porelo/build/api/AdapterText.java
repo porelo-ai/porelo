@@ -20,6 +20,9 @@ public final class AdapterText {
     /** The most characters a field {@code NotInProfile} names has. */
     static final int MOST_FIELD = 128;
 
+    /** The most characters a repository's full name or address has. */
+    static final int MOST_ADDRESS = 1024;
+
     /** The most characters a branch name has. */
     static final int MOST_BRANCH = 255;
 

@@ -6,8 +6,9 @@
 # a call whose api the adapter cannot place answers Failed before any request. An adapter names this service, its
 # version and the functions it serves in org.fuin.porelo.Adapter1's Describe; this interface has no Describe of its
 # own. Functions, each optional: profile (Profile), keys (Keys), membership (Membership), reach (Reach),
-# repositories (Repositories), installation (Installation), revision (Revision). A call needing a function the
-# adapter does not serve answers NotSupported, before any request to the forge.
+# repositories (Repositories), installation (Installation), revision (Revision) and, since minor 1, reachable
+# (Reachable). A call needing a function the adapter does not serve answers NotSupported, before any request to the
+# forge.
 interface org.fuin.porelo.Directory1
 
 # A person's public profile. With a token the adapter may ask the forge's API with it; a forge that answers without
@@ -53,6 +54,26 @@ method Installation(api: string, token: string) -> (seesRepositories: bool)
 # The newest commit of a repository's default branch, a full commit id; absent for an empty repository. repository
 # is the repository's https or ssh address.
 method Revision(api: string, token: string, repository: string) -> (commit: ?string)
+
+# One page of the repositories the token's account reaches, its own and those of others and of organizations alike;
+# cursor absent for the first page, absent in the answer after the last one. search keeps the repositories whose
+# fullName holds it, case ignored. The adapter applies it to each page the forge answered, so a page may hold fewer
+# rows or none and still carry a cursor: only an absent cursor ends the listing. A cursor the adapter did not give
+# answers Failed before any request.
+method Reachable(api: string, token: string, search: ?string, cursor: ?string)
+    -> (repositories: []ReachableRepository, cursor: ?string)
+
+# fullName is owner and name as the forge spells them; ssh is absent where the forge gives no such address.
+# defaultBranch is absent where the forge says the repository is empty; a forge may name one for an empty repository
+# too, so a present one need not exist. push is whether the token may push there, absent where the forge did not say.
+type ReachableRepository (
+  fullName: string,
+  https: string,
+  ssh: ?string,
+  defaultBranch: ?string,
+  private: bool,
+  push: ?bool
+)
 
 # The forge limits how often it is asked; retryAfter is in seconds, 0 when it did not say.
 error RateLimited(retryAfter: int)

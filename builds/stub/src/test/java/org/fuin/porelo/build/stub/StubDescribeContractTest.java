@@ -33,7 +33,7 @@ class StubDescribeContractTest {
                 .containsExactly(
                         tuple("review", ForgeContracts.REVIEW.version(), 0),
                         tuple("build", ForgeContracts.BUILD.version(), 0),
-                        tuple("directory", ForgeContracts.DIRECTORY.version(), 0),
+                        tuple("directory", ForgeContracts.DIRECTORY.version(), 1),
                         tuple("admin", ForgeContracts.ADMIN.version(), 0));
         AdapterDescribeContract.check(stub(answers), new StubReader(answers).describe(), directory);
     }
@@ -43,7 +43,7 @@ class StubDescribeContractTest {
         final Path answers =
                 Files.writeString(
                         directory.resolve("answers.json"),
-                        "{\"leaveOut\": [\"thread-resolve\", \"open\", \"read-log\"]}",
+                        "{\"leaveOut\": [\"thread-resolve\", \"open\", \"read-log\", \"reachable\"]}",
                         StandardCharsets.UTF_8);
 
         AdapterDescribeContract.check(stub(answers), new StubReader(answers).describe(), directory);

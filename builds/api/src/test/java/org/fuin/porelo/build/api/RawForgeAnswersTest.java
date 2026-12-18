@@ -146,6 +146,96 @@ class RawForgeAnswersTest {
         }
     }
 
+    private static Map<String, Object> reachable(final String field, final Object value) {
+        final Map<String, Object> row = new java.util.LinkedHashMap<>();
+        row.put("fullName", "o/r");
+        row.put("https", REPOSITORY);
+        row.put("ssh", "git@forge.example:o/r.git");
+        row.put("defaultBranch", "main");
+        row.put("private", Boolean.TRUE);
+        row.put("push", Boolean.TRUE);
+        row.put(field, value);
+        return row;
+    }
+
+    private ReachablePage reachable(final Map<String, Object> answer) throws IOException {
+        try (InstalledDirectoryReader reader =
+                directory(Map.of(DirectoryProtocol.REACHABLE, List.of(frame(answer))))) {
+            return reader.reachable(TOKEN, null, null);
+        }
+    }
+
+    @Test
+    void aReachableRepositoryIsKeptAsItWasSaid() throws IOException {
+        assertThat(
+                        reachable(
+                                Map.of(
+                                        "repositories",
+                                        List.of(reachable("fullName", "o/r")),
+                                        "cursor",
+                                        "2")))
+                .isEqualTo(
+                        new ReachablePage(
+                                List.of(
+                                        new ReachableRepository(
+                                                "o/r",
+                                                REPOSITORY,
+                                                "git@forge.example:o/r.git",
+                                                "main",
+                                                true,
+                                                true)),
+                                "2"));
+    }
+
+    @Test
+    void aReachableRepositoryBreakingARuleIsRefusedWithoutTheTokenBeingTold() throws IOException {
+        final List<Map<String, Object>> bad =
+                List.of(
+                        reachable("fullName", "o\nr"),
+                        reachable("fullName", " "),
+                        reachable("fullName", 7),
+                        reachable("fullName", "o/" + SECRET),
+                        reachable("fullName", "o".repeat(1025)),
+                        reachable("https", "ext::echo marker"),
+                        reachable("https", "https://bob:" + SECRET + "@forge.example/o/r"),
+                        reachable("https", "https://forge.example/o/" + SECRET),
+                        reachable("ssh", "-oProxyCommand=echo"),
+                        reachable("ssh", 7),
+                        reachable("defaultBranch", "-main"),
+                        reachable("defaultBranch", List.of()),
+                        reachable("private", "yes"),
+                        reachable("push", "yes"));
+        for (final Map<String, Object> row : bad) {
+            assertThatThrownBy(() -> reachable(Map.of("repositories", List.of(row))))
+                    .as(row.toString())
+                    .isInstanceOf(BuildReaderException.class)
+                    .hasStackTraceContaining("repository page that is none")
+                    .satisfies(
+                            ex ->
+                                    assertThat(String.valueOf(ex.getMessage()))
+                                            .doesNotContain(SECRET));
+        }
+        for (final String field : List.of("fullName", "https", "private")) {
+            final Map<String, Object> without = reachable("fullName", "o/r");
+            without.remove(field);
+            assertThatThrownBy(() -> reachable(Map.of("repositories", List.of(without))))
+                    .as("without " + field)
+                    .isInstanceOf(BuildReaderException.class);
+        }
+        assertThatThrownBy(() -> reachable(Map.of("repositories", List.of("o/r"))))
+                .isInstanceOf(BuildReaderException.class);
+        assertThatThrownBy(() -> reachable(Map.of())).isInstanceOf(BuildReaderException.class);
+    }
+
+    @Test
+    void aCursorThatIsNoneIsRefusedNeverTakenForTheLastPage() throws IOException {
+        for (final Object cursor : List.of(7, Boolean.TRUE, " ", "a\nb", "c".repeat(257), SECRET)) {
+            assertThatThrownBy(() -> reachable(Map.of("repositories", List.of(), "cursor", cursor)))
+                    .as(String.valueOf(cursor))
+                    .isInstanceOf(BuildReaderException.class);
+        }
+    }
+
     @SafeVarargs
     private static List<Object> keys(final Map<String, Object>... rows) {
         return List.of(frame(Map.of("keys", List.of(rows))));

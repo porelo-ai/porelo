@@ -49,7 +49,8 @@ public final class RawForgeAdapter {
                             "reach",
                             "repositories",
                             "installation",
-                            "revision"),
+                            "revision",
+                            "reachable"),
                     AdapterDescription.Service.of(
                             ForgeContracts.ADMIN, List.of("token"), "deploy-keys"),
                     AdapterDescription.Service.of(
