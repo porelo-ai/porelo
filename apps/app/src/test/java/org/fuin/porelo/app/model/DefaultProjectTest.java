@@ -565,6 +565,71 @@ class DefaultProjectTest {
         assertThat(project.remove("app")).as("no longer there").isNull();
     }
 
+    // Harm: an address confirmed for a checkout stayed, and counted as confirmed for whatever lies
+    // at its path next.
+    @Test
+    void aRemovedCheckoutsConfirmedSourcesAreForgottenAndAnothersStay() throws Exception {
+        final PoreloContext context = context();
+        final Path app = Files.createDirectory(dir.resolve("app")).toRealPath();
+        final Path other = Files.createDirectory(dir.resolve("other")).toRealPath();
+        final DefaultProject project = new DefaultProject(context);
+        project.add(app.toString(), "app", app.toString(), "");
+        final SubtreeSources sources = new SubtreeSources(context);
+        final SubtreeSources.Kept lib =
+                new SubtreeSources.Kept("lib", "/srv/lib.git", "main", false, null);
+        sources.keep(app, lib);
+        sources.keep(other, lib);
+
+        assertThat(project.remove("app")).isNotNull();
+
+        assertThat(sources.kept(app, "lib")).isNull();
+        assertThat(sources.kept(other, "lib")).isEqualTo(lib);
+    }
+
+    @Test
+    void aRepositorysSourcesLieAtItsLocalUpstreamElseAtItsMirrorAndGoWithIt() throws Exception {
+        final PoreloContext context = context();
+        final DefaultProject project = new DefaultProject(context);
+        final Path app = Files.createDirectory(dir.resolve("app")).toRealPath();
+        project.add(app.toString(), "app", app.toString(), "");
+        project.add("file://" + dir.resolve("bare.git"), "bare", "");
+        project.add("git@forge.example:you/web.git", "web", "");
+        final Project read = ProjectReader.plain().read(project.file());
+        final java.util.function.Function<String, Path> place =
+                name ->
+                        read.allRepositories().stream()
+                                .filter(repository -> repository.name().equals(name))
+                                .map(repository -> SubtreeSources.place(context, read, repository))
+                                .findFirst()
+                                .orElseThrow();
+
+        assertThat(place.apply("app")).isEqualTo(app);
+        assertThat(place.apply("bare")).isEqualTo(dir.resolve("bare.git"));
+        assertThat(place.apply("web")).isEqualTo(GateSupport.mirror(context, "default", "web"));
+
+        final SubtreeSources sources = new SubtreeSources(context);
+        final SubtreeSources.Kept lib =
+                new SubtreeSources.Kept("lib", "/srv/lib.git", "main", false, null);
+        sources.keep(place.apply("web"), lib);
+        assertThat(project.remove("web")).isNotNull();
+        assertThat(sources.kept(place.apply("web"), "lib")).isNull();
+    }
+
+    @Test
+    void aRepositoryStaysWhereItsCheckoutsSourcesCannotBeForgotten() throws Exception {
+        final PoreloContext context = context();
+        final Path app = Files.createDirectory(dir.resolve("app")).toRealPath();
+        final DefaultProject project = new DefaultProject(context);
+        project.add(app.toString(), "app", app.toString(), "");
+        final Path record = context.paths().projects().subtreeSources();
+        Files.createDirectories(record.getParent());
+        Files.writeString(record, "broken");
+
+        assertThatThrownBy(() -> project.remove("app")).isInstanceOf(SubtreeSources.Unusable.class);
+
+        assertThat(project.entries()).hasSize(1);
+    }
+
     @Test
     void oneRepositoryIsRecognisedWhicheverOfGitsSpellingsNamesIt() {
         assertThat(

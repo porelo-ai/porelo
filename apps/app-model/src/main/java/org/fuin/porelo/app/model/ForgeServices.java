@@ -140,6 +140,21 @@ public final class ForgeServices {
                 token);
     }
 
+    /**
+     * Tells whether an installed forge adapter covers a repository's address.
+     *
+     * @param context The machine.
+     * @param repository The repository's address.
+     * @return Whether one does; {@code false} as well where the adapters cannot be listed.
+     */
+    static boolean covers(final PoreloContext context, final String repository) {
+        try {
+            return covering(context, repository).isPresent();
+        } catch (final Refused ex) {
+            return false;
+        }
+    }
+
     private static ForgeAdapter required(
             final PoreloContext context, final URI forge, final String repository) {
         return covering(context, repository)

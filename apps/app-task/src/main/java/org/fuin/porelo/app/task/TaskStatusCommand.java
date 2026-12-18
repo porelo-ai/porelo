@@ -283,6 +283,9 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                             + seen.since()
                             + (seen.detail().isEmpty() ? "" : " - " + seen.detail()));
         }
+        for (final String source : SourceLines.status(context, task)) {
+            line(out, "source", source);
+        }
         usage(out, new TaskUsage(context).read(container));
         out.flush();
         return 0;

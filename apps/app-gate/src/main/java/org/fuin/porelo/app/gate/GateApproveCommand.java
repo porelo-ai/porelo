@@ -224,6 +224,7 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
                                             + onto
                                             + ", signed, and forwarded"
                                     : "forwarded " + name + " to " + onto));
+            approved.sources().forEach(push -> out.println(SourceApproval.line(push)));
             if (approved.pullRequest() != null) {
                 out.println("pull request " + TerminalText.line(approved.pullRequest()));
             }
@@ -240,6 +241,12 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
                 return null;
             }
             exit = 0;
+            return null;
+        } catch (SourcesNotReleased ex) {
+            ex.sources().forEach(push -> err.println("porelo: " + SourceApproval.line(push)));
+            err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
+            err.flush();
+            exit = ex.exitCode();
             return null;
         } catch (GateException.BranchExists ex) {
             // The next free branch is offered at a terminal; the words the contract names, and that

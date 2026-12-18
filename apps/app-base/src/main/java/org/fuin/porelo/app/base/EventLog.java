@@ -84,6 +84,9 @@ public final class EventLog {
     /** A task a restart of the host interrupted could not come back; the detail says why. */
     public static final String TASK_NOT_BACK = "task-not-back";
 
+    /** What a source repository of a task got of its work. */
+    public static final String SOURCE_RELEASED = "source-released";
+
     /**
      * A hash the anchor holds, and when it was anchored.
      *

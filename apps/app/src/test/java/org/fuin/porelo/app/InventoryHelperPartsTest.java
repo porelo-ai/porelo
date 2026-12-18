@@ -27,6 +27,7 @@ class InventoryHelperPartsTest {
     void defaultProjectUsesSuppliedPathsAndRepositoryActions(@TempDir Path dir) throws Exception {
         final AtomicInteger proposals = new AtomicInteger();
         final AtomicInteger forgotten = new AtomicInteger();
+        final List<DefaultProject.Entry> sources = new java.util.ArrayList<>();
         final DefaultProject project =
                 new DefaultProject(
                         new DefaultProject.Parts(
@@ -41,7 +42,8 @@ class InventoryHelperPartsTest {
                                     proposals.incrementAndGet();
                                     return true;
                                 },
-                                ProjectReader::plain));
+                                ProjectReader::plain,
+                                sources::add));
         final var entry = project.add("https://forge.example/app.git", "app", "");
 
         assertThat(project.entries()).containsExactly(entry);
@@ -53,6 +55,7 @@ class InventoryHelperPartsTest {
         assertThat(project.entries()).isEmpty();
         assertThat(proposals).hasValue(1);
         assertThat(forgotten).hasValue(1);
+        assertThat(sources).containsExactly(entry);
     }
 
     @Test

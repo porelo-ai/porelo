@@ -53,6 +53,26 @@ final class GateRefusals {
     }
 
     /**
+     * An approval some of the task's source repositories did not get.
+     *
+     * @param name The push.
+     * @param ex The refusal.
+     * @return {@code SourcePushRefused} with what each source got.
+     */
+    static VarlinkException sourcesNotReleased(
+            final String name, final org.fuin.porelo.app.gate.SourcesNotReleased ex) {
+        return new VarlinkException(
+                INTERFACE + ".SourcePushRefused",
+                Map.of(
+                        "name",
+                        name,
+                        "sources",
+                        ex.sources().stream()
+                                .map(org.fuin.porelo.app.model.SourceReleases.Push::asMap)
+                                .toList()));
+    }
+
+    /**
      * A branch that holds work the approved commit did not grow from.
      *
      * @param ex The refusal.

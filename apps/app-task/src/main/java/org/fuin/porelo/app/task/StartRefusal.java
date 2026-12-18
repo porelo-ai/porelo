@@ -114,6 +114,9 @@ public enum StartRefusal {
     /** Another task of this machine works on the task's branch. */
     BRANCH_TAKEN(64),
 
+    /** A repository the task's checkout is made of cannot take part. */
+    SOURCES_REFUSED(65),
+
     /** Earlier work under the task's name waits at its gate. */
     EARLIER_WORK(65),
 

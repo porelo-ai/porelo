@@ -118,7 +118,9 @@ method AccountSettings() -> (
   # How long a sent message is asked about (messages.asked_about_days, 7).
   askedAboutDays: int,
   # How long a task's run records are kept (records.kept_days, 30).
-  keptDays: int
+  keptDays: int,
+  # Where a new checkout is made when its start names no folder (checkouts.dir), an absolute path.
+  checkouts: string
 )
 
 # The methods an MCP client is never offered as tools, whatever their marker says: Porelo's own

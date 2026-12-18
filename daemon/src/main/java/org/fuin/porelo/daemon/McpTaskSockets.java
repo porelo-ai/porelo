@@ -889,9 +889,10 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         private VarlinkServer.Replies cut(final VarlinkServer.Replies replies) {
             // A task that reads another's work is answered what concerns itself and its place;
             // cut before the project's own cut, so a change of another task changes no answer.
+            final VarlinkServer.Replies shown = SourceAddresses.hidden(replies);
             return ReaderCuts.METHODS.contains(name)
-                    ? ReaderCuts.of(context, caller, name, replies)
-                    : replies;
+                    ? ReaderCuts.of(context, caller, name, shown)
+                    : shown;
         }
     }
 

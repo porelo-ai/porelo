@@ -454,7 +454,16 @@ type Task (
   place: ?Place,
   # How many of the task's items, over its runs and places, wait for the owner account's decision. Absent
   # while the task's hold journal cannot be read; the daemon's log and `porelo doctor` name it.
-  held: ?int
+  held: ?int,
+  # The repositories its checkout holds as subtrees, by directory, as its start recorded them. Empty for a task on one
+  # repository without subtrees, whose builds are in builds alone.
+  sources: []TaskSource,
+  # Whether the work counts as built, over the pushed sources and the checkout's own repository where it has builds:
+  # success only once each one's newest verdict is, failure when any is failure or cancelled, else pending. Absent for
+  # a task without sources, before the first release, and where no build is followed.
+  built: ?(pending, success, failure),
+  # The checkout, when Porelo made it.
+  checkoutMade: ?MadeCheckout
 )
 
 # What a task may do at its place and through its own endpoint: the actions push, reply, openThreads and
@@ -828,9 +837,173 @@ method Watch() -> (tasks: []Task, unrecognized: []string, startsHeld: ?[]StartsH
 
 # ---------------------------------------------------------------------------- running tasks
 
+# ---------------------------------------------------------------- several repositories in one checkout
+
+# A task can work on several repositories at once, each a directory of its checkout added with git subtree and
+# --squash. A source is one such repository, its directory its prefix in the checkout, with no slash at its end.
+
+# One repository chosen for a new checkout: where it comes from and which branch is added.
+type ChosenSource (
+  # Its https or ssh address, as the forge or project.yml gives it; for a project's repository its name in the
+  # project instead, with project set on the call.
+  address: string,
+  # The branch that is added. Absent: the repository's default branch.
+  branch: ?string,
+  # Its directory in the checkout, one path component. Absent: the repository's name after its address. Two
+  # sources that would share one, case ignored, are each refused as DIRECTORY_TAKEN.
+  directory: ?string
+)
+
+# Where a new checkout is made.
+type NewCheckout (
+  # An existing directory on the machine. Absent: the machine's place for checkouts (AccountSettings.checkouts).
+  folder: ?string,
+  # The checkout's directory in it, which also names its repository: lowercase letters, digits and inner hyphens.
+  name: string
+)
+
+# A checkout Porelo made: its path on the machine, and the project and repository a start names to run there again.
+type MadeCheckout (path: string, project: string, repository: string)
+
+# Why a new checkout cannot be made at a place: the folder is not there or is no directory, cannot be written,
+# already holds the name, the name is not one a checkout takes, or this machine takes no folder of the caller's.
+type CheckoutReason (FOLDER_MISSING, NOT_WRITABLE, NAME_TAKEN, NAME_REFUSED, NO_FOLDER_HERE)
+
+# Where one source's builds are read, as project.yml's builds keys spell them; kept on this machine alone.
+# credential is the vault entry's name, never its value.
+type SourceBuild (adapter: string, address: string, api: ?string, credential: ?string, logs: ?string)
+
+# A subtree of a checkout, as its history and this machine say.
+type Subtree (
+  # Its prefix in the checkout, of one path component or several (vendor/lib).
+  directory: string,
+  # Where it comes from. Absent while no remote of the checkout holds its split commit and nothing is kept for it
+  # on this machine.
+  address: ?string,
+  # How the address was found: remote (a remote of the checkout holds the split commit), kept (KeepSubtreeSource),
+  # project (project.yml names it) or made (this machine made the checkout). Absent with address. Found by remote
+  # or project it is a suggestion: a start uses it only once the person keeps it with KeepSubtreeSource.
+  addressFrom: ?(remote, kept, project, made),
+  # The remote, with addressFrom remote.
+  remote: ?string,
+  # The branch it is pulled from, as kept, made, or the remote's branch that holds the split commit. Absent when
+  # none is known.
+  branch: ?string,
+  # The source's commit it was last added or pulled at (git-subtree-split).
+  split: string,
+  # Whether it was added and pulled with --squash. A false one refuses a start, since its whole history would reach
+  # the task.
+  squashed: bool,
+  # Whether the source's branch moved past split, as its address answered. Absent where it was not or could not be
+  # asked; movedWhy then says why.
+  moved: ?bool,
+  movedWhy: ?string,
+  # The build source kept for it. Absent where none is kept; the project's builds then serve it where they read its
+  # address.
+  build: ?SourceBuild
+)
+
+# Whether one source can take part in a start. New values may appear; show an unknown one by SourceCheck.detail.
+type SourceOutcome (
+  READY,
+  # A submodule, in a checkout that also holds subtrees or in a chosen repository: the gate would get only the
+  # pointer, neither its commit nor its files. In a checkout it has a check of its own, with its path as directory.
+  SUBMODULE,
+  # The subtree was added or pulled without --squash.
+  NOT_SQUASHED,
+  # No address is known for it: KeepSubtreeSource first.
+  ADDRESS_UNKNOWN,
+  # address is only suggested, by a remote of the checkout or by project.yml: KeepSubtreeSource with it, once for
+  # this checkout and directory. The lines that make a directory a subtree are text any commit can carry, so nothing
+  # is pushed to an address the person has not confirmed.
+  ADDRESS_UNCONFIRMED,
+  # The forge refuses the person's credential the task's branch.
+  PUSH_REFUSED,
+  # The source already holds the task's branch.
+  BRANCH_TAKEN,
+  # The named branch is not at the address.
+  UNKNOWN_BRANCH,
+  # Two sources would share one directory.
+  DIRECTORY_TAKEN,
+  # The address, directory or branch is not one Porelo takes, two sources have one address or one has the
+  # checkout's own, so that their branches would meet, or one's directory lies in another's; detail says which.
+  NOT_ALLOWED,
+  # The subtree's commit is not on the branch the task starts from.
+  NOT_ON_BASE,
+  UNKNOWN_HOST_KEY,
+  # The address cannot be read; detail says why.
+  UNREADABLE,
+  # No credential of the person's serves git at its instance; missing names it.
+  CREDENTIAL_MISSING
+)
+
+type SourceCheck (
+  # As it would be in the checkout; with DIRECTORY_TAKEN more than one check names the same.
+  directory: string,
+  address: ?string,
+  branch: ?string,
+  outcome: SourceOutcome,
+  # With READY: whether the source was asked if it takes the task's branch. false where it could not be (a plain git
+  # remote, a local path): the start goes on, a client warns, and a refusal shows at the release. Absent otherwise.
+  pushChecked: ?bool,
+  # For a person, always set, never a secret.
+  detail: string,
+  # With CREDENTIAL_MISSING.
+  missing: ?MissingCredential,
+  # With UNKNOWN_HOST_KEY: the host as TrustHostKey wants it, and what it offers now.
+  host: ?string,
+  hostKeys: ?[]HostKey
+)
+
+# What one source got from a release of the task's work.
+type SourcePush (
+  directory: string,
+  address: string,
+  # The branch at the source.
+  branch: string,
+  # pushed: branch holds the task's work, put there by this release or an earlier one of the same work.
+  # unchanged: the task changed nothing in the directory, so no branch was made.
+  # refused: nothing went, and detail says why.
+  # uncertain: a push was sent and its end is not known. Releasing again is safe: no push is forced, and work that
+  # did land answers pushed.
+  state: (pushed, unchanged, refused, uncertain),
+  # The commit split out, and when it was pushed (ISO-8601 UTC), both of the push that put it there; "" unless
+  # pushed.
+  commit: string,
+  at: string,
+  # For a person; "" when there is nothing to say.
+  detail: string
+)
+
+# One source of a task, as its start recorded it.
+type TaskSource (
+  directory: string,
+  # "" in what a task itself is answered, as in its push: where a source lies is the person's alone.
+  address: string,
+  # The branch its changes go to.
+  branch: string,
+  # As SourceCheck.pushChecked was at the start.
+  pushChecked: bool,
+  # Its last release, kept in every state until the next one replaces it; absent before the first.
+  push: ?SourcePush,
+  # As Task.builds, buildReader, buildProblem and buildsCredential, for this source's branch. Followed in an online
+  # project alone.
+  builds: []Build,
+  buildReader: string,
+  buildProblem: string,
+  buildsCredential: ?MissingCredential
+)
+
+# Start's sources cannot all take part: nothing was made, or what was made is removed again. sources as CanStart
+# answers them with SOURCES_REFUSED.
+error SourcesRefused(sources: []SourceCheck)
+
+# The new checkout cannot be made at that place: nothing was made. As CanStart answers it with CHECKOUT_REFUSED.
+error CheckoutRefused(reason: CheckoutReason, detail: string)
+
 # One step of a start, as the start takes it. The interface shows text, waitingOn and cause, and writes none of its own.
 type StartStep (
-  # Stable name: SOURCE, CHECKS, CREDENTIALS, WORKSPACE, CONVERSATION, IMAGE, CONTAINER, HELPERS or AGENT.
+  # Stable name: CHECKOUT, SOURCE, CHECKS, CREDENTIALS, WORKSPACE, CONVERSATION, IMAGE, CONTAINER, HELPERS or AGENT.
   # A later release may add one; show an unknown one by its text.
   step: string,
   # STARTED, WAITING, DONE or FAILED. An unknown one is shown by its text.
@@ -843,7 +1016,9 @@ type StartStep (
   cause: string,
   # The task's container, on every step once it exists (HELPERS, AGENT); absent before. A client
   # that stops reading Start at AGENT STARTED follows the task by it: the run goes on without it.
-  container: ?string
+  container: ?string,
+  # On CHECKOUT, the source being fetched and added: one STARTED, then one DONE or FAILED for each. Absent otherwise.
+  directory: ?string
 )
 
 # Starts a task: creates one that is not there, or brings back one that is stopped.
@@ -1114,7 +1289,17 @@ method Start(
   # place that cannot be read as PlaceUnreadable. A further
   # run at the same place is a further Start of the same task: there is no round or sequence.
   # A task that is running answers as it does without a place.
-  place: ?Place
+  place: ?Place,
+  # The repositories of a new checkout, from the person's forges (project "default") or from the project's own. Each
+  # is added with git subtree add --squash, in this order; the task then starts in that checkout as in one on disk. No
+  # remote and no address of a source is left in it. Refused with exitCode 64 beside repository, upstream,
+  # allRepositories, readOnly, noGate or from, and for a task that exists: continuing a task never changes its
+  # sources. Not offered through a task's MCP start.
+  sources: ?[]ChosenSource,
+  # Where the new checkout is made; required with sources and refused with exitCode 64 without. A start that fails
+  # before its task is made removes the checkout and leaves the folder as it was. Not offered through a task's MCP
+  # start.
+  checkout: ?NewCheckout
 ) -> (
   # One line of output. Set on every continuing reply unless steps: true was requested.
   line: ?string,
@@ -1168,6 +1353,8 @@ method Start(
   # "upstream_unreadable" (69): the repository's upstream cannot be read, and no mirror stands in.
   # "agent_missing" (69): no agent is installed to attach to or to run the prompt.
   # "agent_unavailable" (69): the task's agent cannot be chosen, asked or built.
+  # "sources_refused" (65): a repository of the task's checkout cannot take part; SourcesRefused says which and why.
+  # "checkout_refused" (64): the new checkout cannot be made at that place.
   # "branch_taken" (64): another task of this machine works on the task's branch.
   # "earlier_work" (65): earlier work under the task's name waits at its gate.
   # "secrets_found" (65): what the task would be given holds a secret.
@@ -1255,7 +1442,11 @@ method Start(
   # ANSWER for the agent's own answer, LAST_LINES for the run's last lines in its stead.
   resultKind: ?string,
   # Whether result was cut to fit.
-  resultCut: ?bool
+  resultCut: ?bool,
+  # The checkout this start made, on the final reply.
+  checkoutMade: ?MadeCheckout,
+  # The sources the task works on, on the final reply; absent for a task on one repository without subtrees.
+  sources: ?[]Subtree
 )
 
 # What a start asks a person's computer to certify: the key of the one principal, until the end.
@@ -1620,7 +1811,13 @@ type StartOutcome (
   # whether this machine is a host cannot be said; the directory without host.yml is no host. 'detail'
   # names the file and why. Answered whatever else would be; Start refuses every start the same way
   # (exitCode 65).
-  HOST_UNREAD
+  HOST_UNREAD,
+  # A source - chosen, or a subtree of the repository's checkout - cannot take part. 'sources' says which and why.
+  # Start refuses the same case as SourcesRefused.
+  SOURCES_REFUSED,
+  # The new checkout cannot be made where 'checkout' says. 'checkoutReason' says why. Start refuses the same case as
+  # CheckoutRefused.
+  CHECKOUT_REFUSED
 )
 
 # One setting a repository's porelo.yml asks for that this machine has not allowed.
@@ -1733,7 +1930,10 @@ method CanStart(
   # Whether the run would get the project's services, as Start takes it; refused by the same errors.
   projectServices: ?bool,
   # Where the run would work, as Start takes it; refused by the same errors.
-  place: ?Place
+  place: ?Place,
+  # The sources and the new checkout, as Start takes them; only checked, nothing made.
+  sources: ?[]ChosenSource,
+  checkout: ?NewCheckout
 ) -> (
   # Whether work could start. True exactly when outcome is READY, so branch on whichever suits -
   # but never infer the ACTION from this alone: three different things somebody has to do all
@@ -1788,7 +1988,14 @@ method CanStart(
   # With SETTINGS_UNSIGNED: the file, relative to the repository ("porelo.yml"). "" otherwise.
   file: string,
   # With SETTINGS_UNSIGNED: the commit that changed it unsigned, full hash. "" otherwise.
-  commit: string
+  commit: string,
+  # One check for each source: for a call with sources, one entry for each of them in the call's order, two that
+  # share a directory included; otherwise one for each subtree of the repository's checkout and, beside subtrees, for
+  # each submodule, by directory. Empty for a start on one repository without subtrees, and where the question never
+  # got that far. Nothing is fetched or made, so a chosen repository's submodule is found by Start alone.
+  sources: []SourceCheck,
+  # With CHECKOUT_REFUSED.
+  checkoutReason: ?CheckoutReason
 )
 
 # A person's yes to the settings a SETTINGS_NOT_ALLOWED answer showed, for a repository of 'default',
@@ -2441,7 +2648,11 @@ type TaskRecord (
   # As Task.place, for the record's last run; absent in older records.
   place: ?Place,
   # As Task.held; absent in older records.
-  held: ?int
+  held: ?int,
+  # As Task.sources, built and checkoutMade; absent in older records.
+  sources: ?[]TaskSource,
+  built: ?(pending, success, failure),
+  checkoutMade: ?MadeCheckout
 )
 
 # Where the next page of Records starts: given by the daemon, passed back whole, never made by a client.

@@ -793,6 +793,8 @@ final class GateMethods {
                                             caller));
         } catch (org.fuin.porelo.app.model.PushRefused ex) {
             throw GateRefusals.pushRefused(ex);
+        } catch (org.fuin.porelo.app.gate.SourcesNotReleased ex) {
+            throw GateRefusals.sourcesNotReleased(name, ex);
         } catch (org.fuin.porelo.gate.GateException.MovedSinceReview ex) {
             // Typed, so an interface says it in its own words and offers the review
             // again.
@@ -808,6 +810,13 @@ final class GateMethods {
         if (approved.pullRequest() != null) reply.put("pullRequest", approved.pullRequest());
         final java.io.IOException notKept = approved.endUnkept();
         if (notKept != null) reply.put("endUnkept", unkept("forwarded " + name, notKept));
+        if (!approved.sources().isEmpty()) {
+            reply.put(
+                    "sources",
+                    approved.sources().stream()
+                            .map(org.fuin.porelo.app.model.SourceReleases.Push::asMap)
+                            .toList());
+        }
         return reply;
     }
 

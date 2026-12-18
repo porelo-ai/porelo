@@ -1,0 +1,626 @@
+package org.fuin.porelo.app.model;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.GitCredentialNames;
+import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialException;
+import org.fuin.porelo.core.credential.CredentialNeed;
+import org.fuin.porelo.gate.GateException;
+import org.fuin.porelo.gate.SourceInputs;
+import org.fuin.porelo.gate.SourceRemote;
+import org.fuin.porelo.gate.SubtreeHistory;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Says for each repository a checkout is made of whether it can take part in a task's start.
+ *
+ * <p><strong>Only a confirmed address is ever asked or pushed to.</strong> The lines that make a
+ * directory a subtree are text any commit can carry, an agent's too, so an address a remote of the
+ * checkout suggests could send a private directory elsewhere. {@link Parts#confirmed()} is the one
+ * place that says which address the person took.
+ */
+public final class SourceChecks {
+
+    /** How long one question to a source may take, so a check costs seconds and not minutes. */
+    static final Duration LIMIT = Duration.ofSeconds(30);
+
+    /** Whether a source can take part; the contract's {@code SourceOutcome}. */
+    public enum Outcome {
+        /** It can. */
+        READY,
+        /** A submodule beside subtrees: the gate would get its pointer alone. */
+        SUBMODULE,
+        /** Its whole history would reach the task. */
+        NOT_SQUASHED,
+        /** No address is known for it. */
+        ADDRESS_UNKNOWN,
+        /** Its address is suggested and not confirmed. */
+        ADDRESS_UNCONFIRMED,
+        /** Its forge takes no push from the person. */
+        PUSH_REFUSED,
+        /** It holds the task's branch already. */
+        BRANCH_TAKEN,
+        /** Its branch is not at the address. */
+        UNKNOWN_BRANCH,
+        /** Two sources share one directory. */
+        DIRECTORY_TAKEN,
+        /** Its address, directory or branch is not one Porelo takes, or meets another's. */
+        NOT_ALLOWED,
+        /** Its commit is not on the branch the task starts from. */
+        NOT_ON_BASE,
+        /** This machine never met its host. */
+        UNKNOWN_HOST_KEY,
+        /** Its address cannot be read. */
+        UNREADABLE,
+        /** No credential of the person's serves it. */
+        CREDENTIAL_MISSING
+    }
+
+    /**
+     * An address the person took for one directory of a checkout.
+     *
+     * @param address The address.
+     * @param branch The branch it is pulled from, or {@code null} for its default one.
+     */
+    public record Confirmed(String address, @Nullable String branch) {
+
+        /** Never the address, which can name a private repository. */
+        @Override
+        public String toString() {
+            return "Confirmed";
+        }
+    }
+
+    /**
+     * What a check takes from the machine.
+     *
+     * @param remote Asks a source.
+     * @param confirmed The address the person took for a directory, or {@code null}.
+     * @param said Sorts what git said about an address that cannot be read.
+     * @param forge Whether an installed forge adapter covers an address, so that its answer to a
+     *     push that only asks says whether the person may push.
+     * @param missing Names the credential an address lacks, or {@code null} when one was offered.
+     * @param same Whether two addresses are one repository.
+     */
+    public record Parts(
+            SourceRemote remote,
+            Function<String, @Nullable Confirmed> confirmed,
+            BiFunction<String, String, UpstreamProbe.Answer> said,
+            Predicate<String> forge,
+            Function<String, @Nullable MissingCredential> missing,
+            java.util.function.BiPredicate<String, String> same) {
+
+        /**
+         * Returns the real ones.
+         *
+         * @param context The machine.
+         * @param project The project's name.
+         * @param repository The repository's name.
+         * @param confirmed The address the person took for a directory, or {@code null}.
+         * @return The parts.
+         */
+        public static Parts of(
+                final PoreloContext context,
+                final String project,
+                final String repository,
+                final Function<String, @Nullable Confirmed> confirmed) {
+            return new Parts(
+                    new SourceRemote(
+                            UnattendedGit.runner(context),
+                            GateSupport.credentials(context, project, repository),
+                            lent -> UpstreamProbe.bounded(lent, context.limits()),
+                            context.limits().services(LIMIT)),
+                    confirmed,
+                    (address, said) -> UpstreamProbe.answer(context, address, said),
+                    address -> ForgeServices.covers(context, address),
+                    address -> lacking(context, address),
+                    RepositoryAddress::sameUpstream);
+        }
+
+        private static @Nullable MissingCredential lacking(
+                final PoreloContext context, final String address) {
+            if (new NeedCredentials(context).checkGit(address).credential() != null) {
+                return null;
+            }
+            try {
+                final CredentialNeed need =
+                        new CredentialNeed(
+                                Credential.Instance.at("git", address),
+                                "git",
+                                null,
+                                NeedCredentials.PERSON,
+                                null,
+                                null);
+                return new MissingCredential(
+                        "git",
+                        null,
+                        need,
+                        "",
+                        List.of(GitCredentialNames.storeCommandFor(address).split(" ")),
+                        "ask-again");
+            } catch (final CredentialException ex) {
+                return null;
+            }
+        }
+    }
+
+    /**
+     * What is asked.
+     *
+     * @param base What the commit the task starts from says.
+     * @param checkout What the checkout's own newest commit says, or {@code null} when it is not
+     *     known or the same.
+     * @param own The checkout's own addresses: where it lies, its origin, its upstream.
+     * @param branch The task's branch, or {@code null} while the task has no name.
+     */
+    public record Asked(
+            SubtreeHistory.Reading base,
+            SubtreeHistory.@Nullable Reading checkout,
+            List<String> own,
+            @Nullable String branch) {
+
+        /** Constructor. */
+        public Asked {
+            own = List.copyOf(own);
+        }
+    }
+
+    /**
+     * What one source came to.
+     *
+     * @param directory Its directory.
+     * @param address Its address, or {@code null} when none is known.
+     * @param branch The branch it is pulled from, or {@code null} when none is known.
+     * @param outcome Whether it can take part.
+     * @param pushChecked With {@link Outcome#READY}, whether it said that the person may push.
+     * @param detail Why, for a person.
+     * @param missing With {@link Outcome#CREDENTIAL_MISSING}, what is missing.
+     * @param host With {@link Outcome#UNKNOWN_HOST_KEY}, the host.
+     * @param split The source's commit it was last added or pulled at, or "".
+     * @param commit The checkout's commit that says so, or "".
+     */
+    public record Check(
+            String directory,
+            @Nullable String address,
+            @Nullable String branch,
+            Outcome outcome,
+            @Nullable Boolean pushChecked,
+            String detail,
+            @Nullable MissingCredential missing,
+            @Nullable String host,
+            String split,
+            String commit) {
+
+        /** Never the address, which can name a private repository. */
+        @Override
+        public String toString() {
+            return "Check[" + directory + ", " + outcome + "]";
+        }
+
+        /**
+         * Returns the fields of the contract's {@code SourceCheck}, without the host's keys.
+         *
+         * @return The fields; what is not known is left out.
+         */
+        public Map<String, Object> asMap() {
+            final Map<String, Object> fields = new LinkedHashMap<>();
+            fields.put("directory", directory);
+            if (address != null) {
+                fields.put("address", address);
+            }
+            if (branch != null) {
+                fields.put("branch", branch);
+            }
+            fields.put("outcome", outcome.name());
+            if (pushChecked != null) {
+                fields.put("pushChecked", pushChecked);
+            }
+            fields.put("detail", detail);
+            if (missing != null) {
+                fields.put("missing", missing.asMap());
+            }
+            if (host != null) {
+                fields.put("host", host);
+            }
+            return fields;
+        }
+    }
+
+    private final Parts parts;
+
+    /**
+     * Creates it.
+     *
+     * @param parts What it takes from the machine.
+     */
+    public SourceChecks(final Parts parts) {
+        this.parts = parts;
+    }
+
+    /**
+     * Tells whether every source can take part.
+     *
+     * @param checks The checks.
+     * @return Whether none refuses.
+     */
+    public static boolean ready(final List<Check> checks) {
+        return checks.stream().allMatch(check -> check.outcome() == Outcome.READY);
+    }
+
+    /** A subtree on its way through the check. */
+    private record Source(SubtreeHistory.Found found, @Nullable Confirmed confirmed) {
+
+        Check answer(final Outcome outcome, final String detail) {
+            return with(outcome, null, detail, null, null);
+        }
+
+        Check with(
+                final Outcome outcome,
+                final @Nullable Boolean pushChecked,
+                final String detail,
+                final @Nullable MissingCredential missing,
+                final @Nullable String host) {
+            return new Check(
+                    found.directory(),
+                    confirmed == null ? null : confirmed.address(),
+                    confirmed == null ? null : confirmed.branch(),
+                    outcome,
+                    pushChecked,
+                    detail,
+                    missing,
+                    host,
+                    found.split(),
+                    found.commit());
+        }
+    }
+
+    /**
+     * Checks every source of a checkout.
+     *
+     * @param asked What is asked.
+     * @return One check for each subtree and, beside subtrees, each submodule, by directory; none
+     *     for a checkout without subtrees.
+     */
+    public List<Check> of(final Asked asked) {
+        final Map<String, Check> checks = new TreeMap<>();
+        final Map<String, Source> sources = new TreeMap<>();
+        for (final SubtreeHistory.Found found : asked.base().subtrees()) {
+            sources.put(
+                    found.directory(),
+                    new Source(found, parts.confirmed().apply(found.directory())));
+        }
+        final SubtreeHistory.Reading checkout = asked.checkout();
+        if (checkout != null) {
+            for (final SubtreeHistory.Found found : checkout.subtrees()) {
+                if (!sources.containsKey(found.directory())) {
+                    checks.put(
+                            found.directory(),
+                            new Source(found, null)
+                                    .answer(
+                                            Outcome.NOT_ON_BASE,
+                                            "the commit that added it is not on the branch the task"
+                                                    + " starts from: push that branch first, or name"
+                                                    + " another with --from"));
+                }
+            }
+        }
+        if (sources.isEmpty() && checks.isEmpty()) {
+            return List.of();
+        }
+        for (final String path : asked.base().submodules()) {
+            checks.put(
+                    path,
+                    new Check(
+                            path,
+                            null,
+                            null,
+                            Outcome.SUBMODULE,
+                            null,
+                            "a submodule cannot stand beside a subtree: the gate would get its"
+                                    + " pointer, neither its commit nor its files",
+                            null,
+                            null,
+                            "",
+                            ""));
+        }
+        judged(asked, sources).forEach(checks::putIfAbsent);
+        final Map<String, Source> open = new TreeMap<>(sources);
+        open.keySet().removeAll(checks.keySet());
+        // Nothing is asked of a network while something here refuses the start already.
+        if (!checks.isEmpty()) {
+            open.forEach(
+                    (directory, source) ->
+                            checks.put(
+                                    directory,
+                                    source.with(
+                                            Outcome.READY,
+                                            false,
+                                            "not asked yet, since another source refuses the start",
+                                            null,
+                                            null)));
+            return List.copyOf(checks.values());
+        }
+        checks.putAll(answered(asked, open));
+        return List.copyOf(checks.values());
+    }
+
+    /** What can be said of the sources without asking one. */
+    private Map<String, Check> judged(final Asked asked, final Map<String, Source> sources) {
+        final Map<String, Check> refused = new HashMap<>();
+        final Set<String> twice = SourceInputs.takenTwice(List.copyOf(sources.keySet()));
+        for (final Map.Entry<String, Source> each : sources.entrySet()) {
+            final String directory = each.getKey();
+            final Source source = each.getValue();
+            final Check check = judged(asked, sources, twice, directory, source);
+            if (check != null) {
+                refused.put(directory, check);
+            }
+        }
+        return refused;
+    }
+
+    private @Nullable Check judged(
+            final Asked asked,
+            final Map<String, Source> sources,
+            final Set<String> twice,
+            final String directory,
+            final Source source) {
+        try {
+            SourceInputs.prefix(directory);
+        } catch (final SourceInputs.NotAllowed ex) {
+            return source.answer(Outcome.NOT_ALLOWED, String.valueOf(ex.getMessage()));
+        }
+        if (twice.contains(directory.toLowerCase(java.util.Locale.ROOT))) {
+            return source.answer(
+                    Outcome.DIRECTORY_TAKEN,
+                    "another source has this directory's name in other letters");
+        }
+        for (final String other : sources.keySet()) {
+            if (!other.equals(directory) && SourceInputs.overlap(directory, other)) {
+                return source.answer(
+                        Outcome.NOT_ALLOWED,
+                        "it overlaps the source in '"
+                                + SourceInputs.shown(other)
+                                + "': each source needs files of its own");
+            }
+        }
+        if (!source.found().squashed()) {
+            return source.answer(
+                    Outcome.NOT_SQUASHED,
+                    "it was added or pulled without --squash, so its whole history would reach the"
+                            + " task: add it again with git subtree add --squash");
+        }
+        final Confirmed confirmed = source.confirmed();
+        if (confirmed == null) {
+            return unconfirmed(source);
+        }
+        try {
+            SourceInputs.address(confirmed.address(), true);
+            if (confirmed.branch() != null) {
+                SourceInputs.branch(confirmed.branch());
+            }
+        } catch (final SourceInputs.NotAllowed ex) {
+            return source.answer(Outcome.NOT_ALLOWED, String.valueOf(ex.getMessage()));
+        }
+        if (asked.own().stream().anyMatch(own -> parts.same().test(own, confirmed.address()))) {
+            return source.answer(
+                    Outcome.NOT_ALLOWED,
+                    "its address is the checkout's own, so both would push the same branch");
+        }
+        for (final Map.Entry<String, Source> other : sources.entrySet()) {
+            final Confirmed theirs = other.getValue().confirmed();
+            if (!other.getKey().equals(directory)
+                    && theirs != null
+                    && parts.same().test(theirs.address(), confirmed.address())) {
+                return source.answer(
+                        Outcome.NOT_ALLOWED,
+                        "'"
+                                + SourceInputs.shown(other.getKey())
+                                + "' has the same address, so both would push the same branch");
+            }
+        }
+        return null;
+    }
+
+    /** Suggests the one address the checkout's remotes agree on, and never uses it. */
+    private Check unconfirmed(final Source source) {
+        final List<SubtreeHistory.Remote> remotes = source.found().remotes();
+        final String keep =
+                "porelo task subtree-source keep '"
+                        + SourceInputs.shown(source.found().directory())
+                        + "' --address ";
+        final boolean one =
+                !remotes.isEmpty()
+                        && remotes.stream()
+                                .allMatch(
+                                        each ->
+                                                parts.same()
+                                                        .test(
+                                                                each.address(),
+                                                                remotes.getFirst().address()));
+        if (!one) {
+            return source.answer(
+                    Outcome.ADDRESS_UNKNOWN,
+                    (remotes.isEmpty()
+                                    ? "no remote of the checkout holds its commit"
+                                    : "remotes with different addresses hold its commit")
+                            + ", so name its address once: "
+                            + keep
+                            + "<address>");
+        }
+        final SubtreeHistory.Remote remote = remotes.getFirst();
+        return new Check(
+                source.found().directory(),
+                remote.address(),
+                remote.branch(),
+                Outcome.ADDRESS_UNCONFIRMED,
+                null,
+                "the remote '"
+                        + SourceInputs.shown(remote.name())
+                        + "' holds its commit; confirm once that the work goes there: "
+                        + keep
+                        + SourceInputs.shown(remote.address()),
+                null,
+                null,
+                source.found().split(),
+                source.found().commit());
+    }
+
+    /** Asks every source at once, so that the slowest alone is waited for. */
+    private Map<String, Check> answered(final Asked asked, final Map<String, Source> sources) {
+        final Map<String, Future<Check>> running = new LinkedHashMap<>();
+        try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            sources.forEach(
+                    (directory, source) ->
+                            running.put(directory, threads.submit(() -> answered(asked, source))));
+        }
+        final Map<String, Check> checks = new HashMap<>();
+        running.forEach(
+                (directory, check) -> {
+                    try {
+                        checks.put(directory, check.get());
+                    } catch (final InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new GateException("the check of the sources was interrupted", ex);
+                    } catch (final ExecutionException ex) {
+                        // Its kind alone: a lease's or git's words can hold anything.
+                        checks.put(
+                                directory,
+                                java.util.Objects.requireNonNull(sources.get(directory), "asked")
+                                        .answer(
+                                                Outcome.UNREADABLE,
+                                                "it could not be asked ("
+                                                        + java.util.Objects.requireNonNullElse(
+                                                                        ex.getCause(), ex)
+                                                                .getClass()
+                                                                .getSimpleName()
+                                                        + ")"));
+                    }
+                });
+        return checks;
+    }
+
+    private Check answered(final Asked asked, final Source source) {
+        final Confirmed confirmed =
+                java.util.Objects.requireNonNull(source.confirmed(), "only confirmed are asked");
+        final String address = confirmed.address();
+        final Set<String> names = new HashSet<>();
+        if (confirmed.branch() != null) {
+            names.add(confirmed.branch());
+        }
+        if (asked.branch() != null) {
+            names.add(asked.branch());
+        }
+        final SourceRemote.Branches branches =
+                parts.remote().branches(address, new ArrayList<>(names));
+        if (!branches.reply().answered()) {
+            return unread(source, address, branches.reply());
+        }
+        if (confirmed.branch() != null && !branches.commits().containsKey(confirmed.branch())) {
+            return source.answer(
+                    Outcome.UNKNOWN_BRANCH,
+                    "its address has no branch '" + SourceInputs.shown(confirmed.branch()) + "'");
+        }
+        if (asked.branch() != null && branches.commits().containsKey(asked.branch())) {
+            return source.answer(
+                    Outcome.BRANCH_TAKEN,
+                    "it already has the branch '"
+                            + SourceInputs.shown(asked.branch())
+                            + "', which the task's work would go to");
+        }
+        // Asked at every start: a path can be another checkout by now, and a history rewritten.
+        final SourceRemote.Holding holding =
+                parts.remote().holds(address, confirmed.branch(), source.found().split());
+        if (holding == SourceRemote.Holding.UNASKED) {
+            return source.answer(
+                    Outcome.UNREADABLE, "its address answered, but its history could not be read");
+        }
+        if (holding == SourceRemote.Holding.LACKS) {
+            return source.answer(
+                    Outcome.ADDRESS_UNKNOWN,
+                    "the address kept for it does not hold the commit it was taken at: keep the"
+                            + " right one with porelo task subtree-source keep '"
+                            + SourceInputs.shown(source.found().directory())
+                            + "' --address <address>");
+        }
+        if (SourceInputs.isLocal(address)) {
+            return unchecked(source);
+        }
+        final SourceRemote.Reply push =
+                parts.remote()
+                        .pushOffered(
+                                address, asked.branch() == null ? "porelo/check" : asked.branch());
+        if (!push.answered()) {
+            final Check refused = unread(source, address, push);
+            return refused.outcome() == Outcome.CREDENTIAL_MISSING
+                            || !push.late()
+                                    && parts.said().apply(address, push.said()).cause()
+                                            == UpstreamProbe.Cause.KEY_REFUSED
+                    ? source.with(
+                            refused.missing() == null
+                                    ? Outcome.PUSH_REFUSED
+                                    : Outcome.CREDENTIAL_MISSING,
+                            null,
+                            "it can be read, but takes no push from you, so the task's work could"
+                                    + " not reach it",
+                            refused.missing(),
+                            null)
+                    : refused;
+        }
+        return parts.forge().test(address)
+                ? source.with(Outcome.READY, true, "it takes your push", null, null)
+                : unchecked(source);
+    }
+
+    private static Check unchecked(final Source source) {
+        return source.with(
+                Outcome.READY,
+                false,
+                "whether it takes your push could not be checked; a refusal shows when the work is"
+                        + " released",
+                null,
+                null);
+    }
+
+    /** Sorts why an address could not be read, in Porelo's own words. */
+    private Check unread(
+            final Source source, final String address, final SourceRemote.Reply reply) {
+        if (reply.late()) {
+            return source.answer(Outcome.UNREADABLE, "its address did not answer in time");
+        }
+        if (SourceInputs.isLocal(address)) {
+            return source.answer(
+                    Outcome.UNREADABLE, "there is no repository this account can read at its path");
+        }
+        final UpstreamProbe.Answer answer = parts.said().apply(address, reply.said());
+        final String detail =
+                answer.detail() + (answer.fix().isEmpty() ? "" : " Then: '" + answer.fix() + "'");
+        if (answer.cause() == UpstreamProbe.Cause.UNKNOWN_HOST_KEY) {
+            return source.with(
+                    Outcome.UNKNOWN_HOST_KEY, null, detail, null, HostKeys.nameOf(address));
+        }
+        final MissingCredential missing =
+                answer.cause() == UpstreamProbe.Cause.KEY_REFUSED
+                        ? parts.missing().apply(address)
+                        : null;
+        return missing == null
+                ? source.answer(Outcome.UNREADABLE, detail)
+                : source.with(Outcome.CREDENTIAL_MISSING, null, detail, missing, null);
+    }
+}

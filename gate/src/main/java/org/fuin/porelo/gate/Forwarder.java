@@ -115,6 +115,34 @@ final class Forwarder {
         return completeApproval(name, branch, commit, commit);
     }
 
+    /**
+     * Refuses what {@link #approve} would refuse before it sends anything: work that moved since
+     * its review, and a branch that holds other work.
+     */
+    void refuseUnforwardable(final String name, final String branch, final String reviewed) {
+        final String commit = checked(name, reviewed);
+        final String upstream = forwardingTo();
+        try (GitCredentials.Lease lease = lending.get().forPush(upstream)) {
+            refuseEarlierWork(lease, upstream, branch, commit, name);
+        }
+        // Other repositories get this work next, so a push that comes meanwhile no longer stops
+        // it: it stays waiting for a review of its own.
+        access.gitIn("update-ref", BOUND + name, commit);
+        bound = new Bound(name, commit);
+    }
+
+    /** Where the work an approval is bound to stands while other repositories get it. */
+    private static final String BOUND = "refs/porelo/approving/";
+
+    /** The work the last check bound the next approval to. */
+    private record Bound(String name, String commit) {}
+
+    private volatile @Nullable Bound bound;
+
+    private boolean isBound(final String name, final String reviewed) {
+        return new Bound(name, reviewed.strip()).equals(bound);
+    }
+
     private @Nullable String completeApproval(
             String name, String branch, String reviewed, String pushed) {
         // A refused API call still leaves a push to recognize on the next approval.
@@ -130,6 +158,10 @@ final class Forwarder {
                                         .standardOutput()
                                         .strip());
         removeIfStill(name, reviewed);
+        if (isBound(name, reviewed)) {
+            bound = null;
+            access.gitIn("update-ref", "-d", BOUND + name);
+        }
         return url;
     }
 
@@ -347,6 +379,10 @@ final class Forwarder {
 
     /** Refuses as {@code approvable} does, then binds the approval to the named commit. */
     private String forwardable(final String name, final String reviewed) {
+        return isBound(name, reviewed) ? reviewed.strip() : checked(name, reviewed);
+    }
+
+    private String checked(final String name, final String reviewed) {
         final String refused = forwardRefusal();
         if (refused != null) {
             throw new GateException(refused);
@@ -438,7 +474,12 @@ final class Forwarder {
                     upstream,
                     listed.isEmpty() ? "HEAD" : "refs/heads/" + branch);
             access.gitAt(target, "checkout", "--quiet", "-B", branch, "FETCH_HEAD");
-            access.gitAt(target, "fetch", "--quiet", mirror.toString(), GitGate.INCOMING + name);
+            access.gitAt(
+                    target,
+                    "fetch",
+                    "--quiet",
+                    mirror.toString(),
+                    (isBound(name, commit) ? BOUND : GitGate.INCOMING) + name);
             final String fetched =
                     access.gitAt(target, "rev-parse", "FETCH_HEAD").standardOutput().strip();
             if (!commit.equals(fetched)) {

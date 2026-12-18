@@ -65,6 +65,19 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
          * @return One entry per branch; empty for none.
          */
         List<Map<String, Object>> landed(String project, @Nullable String repository, String task);
+
+        /**
+         * Returns a task's source repositories and what each got.
+         *
+         * @param project The project.
+         * @param repository The repository, or {@code null} for the project's own.
+         * @param task The task's name in its project.
+         * @return One entry for each source; empty for none.
+         */
+        default List<Map<String, Object>> sources(
+                final String project, final @Nullable String repository, final String task) {
+            return List.of();
+        }
     }
 
     /**
@@ -92,6 +105,12 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             public List<Map<String, Object>> landed(
                     final String project, final @Nullable String repository, final String task) {
                 return inventory.landed(project, repository, task);
+            }
+
+            @Override
+            public List<Map<String, Object>> sources(
+                    final String project, final @Nullable String repository, final String task) {
+                return inventory.sources(project, repository, task);
             }
         };
     }
@@ -392,6 +411,11 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
     private static void kept(
             final Map<String, Object> record, final Seen seen, final boolean replace) {
         final Map<String, Object> row = seen.row();
+        if (row != null && row.get("sources") instanceof List<?> sources && !sources.isEmpty()) {
+            record.put("sources", sources);
+        } else if (replace) {
+            record.remove("sources");
+        }
         if (row != null && (replace || !row.isEmpty())) {
             for (final String field : List.of("agentEnded", "ended")) {
                 if (row.get(field) != null) {
@@ -569,6 +593,18 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                             within(project, task));
             if (!landed.isEmpty()) {
                 record.put("landed", landed);
+            }
+            if (record.get("sources") != null) {
+                final List<Map<String, Object>> sources =
+                        reader.sources(
+                                project,
+                                record.get("repository") instanceof String repository
+                                        ? repository
+                                        : null,
+                                within(project, task));
+                if (!sources.isEmpty()) {
+                    record.put("sources", sources);
+                }
             }
         } catch (RuntimeException unreadable) {
             // What the record keeps stands.

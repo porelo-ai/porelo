@@ -545,6 +545,14 @@ final class TaskStart {
                             "detail",
                             taken.detail()));
         }
+        if (!org.fuin.porelo.app.model.SourceChecks.ready(launch.sources())) {
+            System.out.println(startLine(request.named(), "", code));
+            throw new VarlinkException(
+                    INTERFACE + ".SourcesRefused",
+                    caller instanceof org.fuin.porelo.wire.varlink.Caller.Task
+                            ? SourceAddresses.hidden(refusedSources(launch))
+                            : refusedSources(launch));
+        }
         final org.fuin.porelo.app.model.UpstreamProbe.Answer unreadable =
                 launch.unreadableUpstream();
         if (unreadable != null) {
@@ -561,9 +569,32 @@ final class TaskStart {
         }
     }
 
+    private Map<String, Object> refusedSources(final TaskLaunch launch) {
+        return Map.of("sources", TaskStartMethods.withHostKeys(context, launch.sources()));
+    }
+
     /**
      * What Start did, or the refusal it answered with - on the final reply, as the contract says.
      */
+    /**
+     * A source a task works on as the contract's {@code Subtree}; the start used a kept address.
+     */
+    private static Map<String, Object> subtree(
+            final org.fuin.porelo.app.model.SourceChecks.Check source) {
+        final Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("directory", source.directory());
+        if (source.address() != null) {
+            fields.put("address", source.address());
+            fields.put("addressFrom", "kept");
+        }
+        if (source.branch() != null) {
+            fields.put("branch", source.branch());
+        }
+        fields.put("split", source.split());
+        fields.put("squashed", true);
+        return fields;
+    }
+
     private void reply(
             final @Nullable LaunchExisting existing, final int code, final TaskLaunch launch)
             throws IOException {
@@ -580,6 +611,9 @@ final class TaskStart {
         if (launch.startingBranch() != null) {
             reply.put("baseBranch", launch.startingBranch().branch());
             reply.put("baseSource", launch.startingBranch().source());
+        }
+        if (existing == null && code == 0 && !launch.sources().isEmpty()) {
+            reply.put("sources", launch.sources().stream().map(TaskStart::subtree).toList());
         }
         reply.put("output", answer.output());
         final String action = existing == null ? "CREATE" : existing.action();

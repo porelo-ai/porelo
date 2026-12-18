@@ -658,7 +658,12 @@ type Repository (
   nickname: string,
   # The name this repository's agent goes by in a conversation and on its commits: "Agent
   # <nickname>", or "Agent <Name>", capitalized, without one. Show it as it is; never build it.
-  goesBy: string
+  goesBy: string,
+  # Whether it is a checkout Porelo made for the project on this machine, which no project file names and no other
+  # machine offers. Absent when it is not.
+  keptHere: ?bool,
+  # With keptHere: the repositories it holds, as Subtrees answers them, their addresses not asked: moved is absent.
+  subtrees: ?[]Subtree
 )
 
 # One thing a repository may reach.
@@ -853,3 +858,131 @@ error DeployKeyRefused(message: string)
 error NotAllowed(message: string)
 
 error NoSuchProject(project: string)
+
+# ---------------------------------------------------------------- the sources of a checkout
+
+# The subtrees of a checkout, from the git-subtree lines of its history, by directory, each with its address, its
+# branch and whether it was squashed. Exactly one of checkout, a path on this machine, and project with repository is
+# given, else InvalidParameter. Asks each known address whether its branch moved; writes nothing. submodules names the
+# submodules at the checkout's HEAD, which refuse a start beside a subtree. origin is the checkout's own address
+# without a credential, "" when it has none, and branch the one checked out, "" when none is.
+# x-mcp: false a checkout on the person's disk is the person's to read
+method Subtrees(checkout: ?string, project: ?string, repository: ?string)
+    -> (subtrees: []Subtree, submodules: []string, origin: string, branch: string)
+
+# Keeps where one subtree of a checkout comes from, on this machine and never in the repository: its address, its
+# branch and, where the project's builds do not read it, its build source. Replaces what was kept for it. Answers the
+# subtree as Subtrees then reads it.
+# x-mcp: false where work is pushed is the person's choice
+method KeepSubtreeSource(
+  checkout: ?string,
+  project: ?string,
+  repository: ?string,
+  directory: string,
+  # Read with the person's credential for its own host; refused as NotThatSource unless it holds the subtree's split
+  # commit.
+  address: string,
+  # Absent: the address's default branch.
+  branch: ?string,
+  build: ?SourceBuild
+) -> (subtree: Subtree)
+
+# Forgets what KeepSubtreeSource kept for one directory; forgotten is false when nothing was.
+# x-mcp: false where work is pushed is the person's choice
+method ForgetSubtreeSource(checkout: ?string, project: ?string, repository: ?string, directory: string)
+    -> (forgotten: bool)
+
+# Brings the named directories up to their sources' branches with git subtree pull --squash, in the checkout on this
+# machine. Each commit's message names the directory and the commit alone, never what the source's own commits say.
+# With "more" one reply for each directory's change of state; without, the last directory's end alone. A directory
+# that fails leaves the checkout as it was before it, and the rest are still pulled.
+# x-mcp: false changes the person's checkout
+method PullSubtrees(checkout: ?string, project: ?string, repository: ?string, directories: []string)
+    -> (directory: ?string, state: ?(pulling, pulled, unchanged, failed), detail: ?string, commit: ?string)
+
+error NoSuchCheckout(checkout: string)
+error NoSuchSubtree(checkout: string, directory: string)
+# The address does not hold the subtree's split commit or could not be asked; detail says which.
+error NotThatSource(address: string, detail: string)
+# PullSubtrees changes nothing while the checkout holds work that is not committed; files names it.
+error CheckoutNotClean(checkout: string, files: []string)
+
+# ---------------------------------------------------------------- what a new checkout can be made of
+
+# Every repository the person's forge credentials on this machine reach, by instance and full name, each instance
+# read through its adapter. An instance that cannot answer is named in refused, and the others still answer.
+#
+# A reading is kept for ten minutes. reading names the whole of it, and given again with another search it is searched
+# without asking a forge; one no longer kept answers ForgeReadingGone, and the caller asks without it. When the rows
+# do not fit one message, repositories holds the first and paged says how ForgeRepositoriesPage gives the rest.
+# x-mcp: false spends the person's forge identity
+method ForgeRepositories(
+  # One instance alone, as AdapterInstance.address spells it. Ignored with reading.
+  instance: ?string,
+  # Keeps the repositories whose full name holds it, case ignored.
+  search: ?string,
+  reading: ?string
+) -> (repositories: []ForgeRepository, refused: []ForgeRefusal, reading: string, paged: ?ForgePaged)
+
+# The rest of a ForgeRepositories answer, page by page, in its order.
+# x-mcp: false spends the person's forge identity
+method ForgeRepositoriesPage(reading: string, from: int) -> (repositories: []ForgeRepository, next: ?int)
+
+type ForgeRepository (
+  # As AdapterInstance.address spells it, and the adapter that read it.
+  instance: string,
+  adapter: string,
+  # Owner and name, as the forge spells them.
+  fullName: string,
+  # What ChosenSource.address takes; ssh absent where the forge gives none.
+  https: string,
+  ssh: ?string,
+  # Absent where the forge says the repository is empty. One that is present need not exist: RepositoryBranches
+  # answering no branches is what shows an empty repository.
+  defaultBranch: ?string,
+  private: bool,
+  # Whether the credential may push there; absent where the forge did not say.
+  push: ?bool
+)
+
+type ForgeRefusal (
+  instance: string,
+  # no-credential, vault-locked, credential-refused (renew it), not-supported (its adapter lists no repositories),
+  # rate-limited, unreachable, forge-answer (it could not be read) or bounds (more than 100 pages, never cut short).
+  # Show an unknown one by detail.
+  reason: string,
+  detail: string,
+  # With no-credential.
+  missing: ?MissingCredential
+)
+
+# How much of an answer there is when its reply holds only the first rows.
+type ForgePaged (
+  # What the Page call takes: these rows, a search already applied. Not the answer's own reading.
+  reading: string,
+  total: int,
+  # Where the next page starts, as the Page call's from.
+  next: int
+)
+
+# The reading named is no longer kept: ask anew without it.
+error ForgeReadingGone(reading: string)
+
+# The branches of one repository, as its address answers git, with the person's credential for it and never through a
+# forge's API. Exactly one of address and project with repository is given, else InvalidParameter. search, reading and
+# paged as in ForgeRepositories. An empty repository answers no branches. Refused as UnknownHostKey and
+# UpstreamUnreadable.
+# x-mcp: false reaches the person's forges
+method RepositoryBranches(
+  address: ?string,
+  project: ?string,
+  repository: ?string,
+  search: ?string,
+  reading: ?string
+) -> (branches: []BranchRow, defaultBranch: ?string, reading: string, paged: ?ForgePaged)
+
+# The rest of a RepositoryBranches answer, page by page, in its order.
+# x-mcp: false reaches the person's forges
+method RepositoryBranchesPage(reading: string, from: int) -> (branches: []BranchRow, next: ?int)
+
+type BranchRow (name: string, commit: string)

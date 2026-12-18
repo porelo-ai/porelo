@@ -77,6 +77,16 @@ public record ProjectPaths(PoreloPaths paths) {
         return paths.xdg().state().resolve("secrets-known").resolve(project + ".json");
     }
 
+    /**
+     * Returns where this account keeps where the subtrees of its checkouts come from, in a folder
+     * of its own, which no repository holds.
+     *
+     * @return The file, which need not exist.
+     */
+    public Path subtreeSources() {
+        return paths.xdg().state().resolve("subtree-sources").resolve("sources.json");
+    }
+
     public Path projectRegistry() {
         return paths.xdg().data().resolve("projects");
     }

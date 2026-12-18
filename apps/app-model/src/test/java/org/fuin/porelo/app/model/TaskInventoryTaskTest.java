@@ -16,6 +16,18 @@ import org.junit.jupiter.params.provider.MethodSource;
 /** Tests the one way a {@code TaskInventory.Task} is built. */
 class TaskInventoryTaskTest {
 
+    private static final TaskSources SOURCES =
+            new TaskSources(
+                    "c".repeat(40),
+                    List.of(
+                            new TaskSources.Source(
+                                    "lib",
+                                    "/srv/lib.git",
+                                    "porelo/t1",
+                                    false,
+                                    "a".repeat(40),
+                                    "b".repeat(40))));
+
     private static final RecordComponent[] COMPONENTS =
             TaskInventory.Task.class.getRecordComponents();
 
@@ -69,6 +81,7 @@ class TaskInventoryTaskTest {
                                 false))
                 .handIns(new HandIns.Summary("r1", 5L, List.of()))
                 .builds(new TaskBuilds.View("reader", "", List.of()))
+                .sources(SOURCES)
                 .parameters(Map.of("x", new TaskInventory.ParameterGiven(List.of("1"), "cli")))
                 .phase("build")
                 .lastWrote("2026-01-01T00:00:01Z")
@@ -176,6 +189,7 @@ class TaskInventoryTaskTest {
                                 null,
                                 HandIns.Summary.none(),
                                 TaskBuilds.View.none(),
+                                TaskSources.NONE,
                                 Map.of(),
                                 "",
                                 "",
@@ -332,6 +346,7 @@ class TaskInventoryTaskTest {
         assertThat(full.builds())
                 .as("builds")
                 .isEqualTo(new TaskBuilds.View("reader", "", List.of()));
+        assertThat(full.sources()).as("sources").isEqualTo(SOURCES);
         assertThat(full.parameters())
                 .as("parameters")
                 .isEqualTo(Map.of("x", new TaskInventory.ParameterGiven(List.of("1"), "cli")));
@@ -403,6 +418,7 @@ class TaskInventoryTaskTest {
         reversed.lastWrote("2026-01-01T00:00:01Z");
         reversed.phase("build");
         reversed.parameters(Map.of("x", new TaskInventory.ParameterGiven(List.of("1"), "cli")));
+        reversed.sources(SOURCES);
         reversed.builds(new TaskBuilds.View("reader", "", List.of()));
         reversed.handIns(new HandIns.Summary("r1", 5L, List.of()));
         reversed.agentEnded(

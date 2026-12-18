@@ -102,6 +102,7 @@ public final class TaskInventory {
      * @param phase The current start step's text, or empty when no start is active.
      * @param builds Which reader follows the builds of its pushes, and what they did, the newest
      *     push first.
+     * @param sources The source repositories it works on, as its start settled them.
      * @param lastWrote Last modification time of the agent's log, ISO-8601, or "".
      * @param inboxWaiting New messages waiting in the host-side inbox, including for a stopped
      *     task.
@@ -152,6 +153,7 @@ public final class TaskInventory {
             AgentEnding.@Nullable Ended agentEnded,
             HandIns.Summary handIns,
             TaskBuilds.View builds,
+            TaskSources sources,
             Map<String, ParameterGiven> parameters,
             String phase,
             String lastWrote,
@@ -360,6 +362,8 @@ public final class TaskInventory {
             if (builds.credential() != null) {
                 map.put("buildsCredential", builds.credential().asMap());
             }
+            // Where each directory that is a repository of its own sends its changes.
+            map.put("sources", sources.listed(Map.of()));
 
             map.put("phase", phase);
             return map;
@@ -410,6 +414,7 @@ public final class TaskInventory {
             builder.agentEnded = agentEnded;
             builder.handIns = handIns;
             builder.builds = builds;
+            builder.sources = sources;
             builder.parameters = parameters;
             builder.phase = phase;
             builder.lastWrote = lastWrote;
@@ -491,6 +496,7 @@ public final class TaskInventory {
             private AgentEnding.@Nullable Ended agentEnded;
             private HandIns.Summary handIns = HandIns.Summary.none();
             private TaskBuilds.View builds = TaskBuilds.View.none();
+            private TaskSources sources = TaskSources.NONE;
             private Map<String, ParameterGiven> parameters = Map.of();
             private String phase = "";
             private String lastWrote = "";
@@ -846,6 +852,18 @@ public final class TaskInventory {
             }
 
             /**
+             * Sets {@code sources}. Defaults to {@code TaskSources.NONE}.
+             *
+             * @param value The source repositories it works on.
+             * @return This builder.
+             */
+            public Builder sources(final TaskSources value) {
+                this.sources = java.util.Objects.requireNonNull(value, "sources");
+                supplied.add("sources");
+                return this;
+            }
+
+            /**
              * Sets {@code parameters}. Defaults to {@code Map.of()}.
              *
              * @param value The value of {@code parameters}.
@@ -1087,6 +1105,7 @@ public final class TaskInventory {
                         agentEnded,
                         handIns,
                         builds,
+                        sources,
                         parameters,
                         phase,
                         lastWrote,
@@ -1523,6 +1542,17 @@ public final class TaskInventory {
         final String within = String.valueOf(row.getOrDefault("task", ""));
         final String project = task.project();
         row.put("landed", landed(project, task.repository(), within));
+        if (project != null && !within.isEmpty() && !task.sources().all().isEmpty()) {
+            // What each source got is the gate's too.
+            row.put(
+                    "sources",
+                    task.sources()
+                            .listed(
+                                    SourceReleases.kept(
+                                            parts.mirror().apply(project, task.repository()),
+                                            within,
+                                            task.sources())));
+        }
         row.put(
                 "minutes",
                 RunLimit.minutes(parts.paths().get().tasks().containerState(task.name())));
@@ -1700,6 +1730,28 @@ public final class TaskInventory {
         return GitGate.landedIn(parts.mirror().apply(project, repository), task).stream()
                 .map(landed -> landed(task, landed))
                 .toList();
+    }
+
+    /**
+     * Returns the source repositories of a task and what each got, as a task's row answers them,
+     * read from the project's mirror, so they can be read for a task whose container is gone.
+     *
+     * @param project The project.
+     * @param repository The repository the task worked on, or {@code null}.
+     * @param task The task's name in its project.
+     * @return One entry for each source; empty for a task without, or whose record does not read.
+     */
+    public List<Map<String, Object>> sources(
+            final String project, final @Nullable String repository, final String task) {
+        final java.nio.file.Path mirror = parts.mirror().apply(project, repository);
+        final TaskSources sources;
+        try {
+            sources = TaskSources.waiting(mirror, task);
+        } catch (final org.fuin.porelo.core.project.ProjectException
+                | java.io.UncheckedIOException ex) {
+            return List.of();
+        }
+        return sources.listed(SourceReleases.kept(mirror, task, sources));
     }
 
     private static Map<String, Object> landed(String task, GitGate.Landed landed) {
@@ -1985,6 +2037,11 @@ public final class TaskInventory {
                                         ? summary.securityClass()
                                         : sidecar == null ? null : sidecar.securityClass(),
                                 summary.running()))
+                .sources(
+                        TaskSources.listed(
+                                restartTookIt
+                                        ? parts.paths().get().tasks().taskRecord(summary.name())
+                                        : state))
                 .parameters(
                         parametersGiven(
                                 restartTookIt

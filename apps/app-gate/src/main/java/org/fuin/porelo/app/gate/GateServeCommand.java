@@ -514,22 +514,56 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                 err.flush();
                 return 2;
             }
-            try (GitHttpServer server =
-                    pinned != null
-                            ? GitHttpServer.reviewing(
-                                    new InetSocketAddress(InetAddress.getByName(address), port),
-                                    java.util.Objects.requireNonNull(pinnedRepository),
-                                    token,
-                                    new GitSubprocess(context.limits()),
-                                    pinned)
-                            : new GitHttpServer(
-                                    new InetSocketAddress(InetAddress.getByName(address), port),
+            final SourcePassing sources =
+                    through == null
+                            ? null
+                            : SourceApproval.passing(
+                                    context,
+                                    project,
+                                    GateSupport.repository(project, repository).name(),
                                     gate.mirror(),
-                                    token,
-                                    new GitSubprocess(context.limits()),
-                                    ref,
+                                    java.util.Objects.requireNonNull(ref)
+                                            .substring(GitGate.INCOMING.length()),
+                                    passingOnWithin(project),
                                     through,
-                                    GitHttpServer.PACE)) {
+                                    commit ->
+                                            gate.forwarded(
+                                                            ref.substring(
+                                                                    GitGate.INCOMING.length()),
+                                                            java.util.Objects.requireNonNull(
+                                                                    branch, "a pass-on's branch"))
+                                                    .filter(commit::equals)
+                                                    .isPresent());
+            if (sources != null) {
+                // The task's end asks its gate to go, often right after the last push.
+                Runtime.getRuntime()
+                        .addShutdownHook(
+                                Thread.ofPlatform()
+                                        .unstarted(
+                                                () ->
+                                                        sources.finish(
+                                                                passingOnWithin(project)
+                                                                        .multipliedBy(2))));
+            }
+            try (sources;
+                    GitHttpServer server =
+                            pinned != null
+                                    ? GitHttpServer.reviewing(
+                                            new InetSocketAddress(
+                                                    InetAddress.getByName(address), port),
+                                            java.util.Objects.requireNonNull(pinnedRepository),
+                                            token,
+                                            new GitSubprocess(context.limits()),
+                                            pinned)
+                                    : new GitHttpServer(
+                                            new InetSocketAddress(
+                                                    InetAddress.getByName(address), port),
+                                            gate.mirror(),
+                                            token,
+                                            new GitSubprocess(context.limits()),
+                                            ref,
+                                            sources,
+                                            GitHttpServer.PACE)) {
                 server.limitedBy(context.limits());
 
                 if (ref != null && ref.startsWith(GitGate.INCOMING)) {

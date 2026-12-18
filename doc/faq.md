@@ -82,14 +82,15 @@ Only the checked-out tree is searched. A token removed in an earlier commit is s
 
 ## How do I work on several repositories at once in one task?
 
-A task works on one repository only. You have two choices when work spans more than one repository:
+You have two choices when work spans more than one repository:
 
-- **Bring the other repository in as a directory:** use `git subtree add`, then push changes back from the host after review with `git subtree push`:
+- **Bring the other repositories in as directories:** add each with `git subtree add --squash`, and one task works on all of them in one checkout:
 
 ```
-git subtree add --prefix=lib https://forge.example/you/lib.git main
-git subtree push --prefix=lib https://forge.example/you/lib.git the-agents-change
+git subtree add --squash --prefix=lib https://forge.example/you/lib.git main
 ```
+
+  When the task's work is released, each directory it changed goes to its own repository as the task's branch. Porelo asks you once to confirm which address a directory belongs to; see [a checkout made of several repositories](how-it-works-details.md#a-checkout-made-of-several-repositories).
 
 - **Keep the repositories separate:** list them all in `project.yml`, run one task per repository, and let the agents coordinate through their mailboxes (see [messages between tasks](messages.md)).
 

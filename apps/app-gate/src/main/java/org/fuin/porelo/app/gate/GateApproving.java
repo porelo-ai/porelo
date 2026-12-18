@@ -1,10 +1,12 @@
 package org.fuin.porelo.app.gate;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Objects;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.SourceReleases;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
@@ -35,6 +37,35 @@ public final class GateApproving {
          */
         @Nullable String forward(
                 GitGate gate, String name, String branch, String commit, boolean signed);
+
+        /**
+         * Sends work the gate passed on already to the sources that have not got it.
+         *
+         * @param project The project.
+         * @param gate The gate.
+         * @param name The push.
+         * @param commit The commit named.
+         * @param by Who asked for it.
+         * @return What each source got, or {@code null} when this commit is not one that went on
+         *     with a source still open.
+         */
+        @Nullable List<SourceReleases.Push> left(
+                String project, GitGate gate, String name, String commit, Caller by);
+
+        /**
+         * Sends the work to the source repositories its task works on.
+         *
+         * @param project The project.
+         * @param gate The gate.
+         * @param name The push.
+         * @param branch Where the checkout's own work goes next; nothing is sent while that is
+         *     refused.
+         * @param commit The commit the person reviewed.
+         * @param by Who approved it.
+         * @return What each source got; none for a task without sources.
+         */
+        List<SourceReleases.Push> sources(
+                String project, GitGate gate, String name, String branch, String commit, Caller by);
 
         /**
          * Records the approval in the account's event log.
@@ -99,8 +130,18 @@ public final class GateApproving {
      *
      * @param pullRequest The pull request it opened, or {@code null}.
      * @param endUnkept Why its end could not be kept for the task, or {@code null} when it was.
+     * @param sources What each source repository of the task got; none for a task without.
      */
-    public record Approved(@Nullable String pullRequest, @Nullable IOException endUnkept) {}
+    public record Approved(
+            @Nullable String pullRequest,
+            @Nullable IOException endUnkept,
+            List<SourceReleases.Push> sources) {
+
+        /** Constructor. */
+        public Approved {
+            sources = List.copyOf(sources);
+        }
+    }
 
     private final Parts parts;
 
@@ -130,6 +171,28 @@ public final class GateApproving {
                     }
 
                     @Override
+                    public @Nullable List<SourceReleases.Push> left(
+                            final String project,
+                            final GitGate gate,
+                            final String name,
+                            final String commit,
+                            final Caller by) {
+                        return SourceApproval.left(context, project, gate, name, commit, by);
+                    }
+
+                    @Override
+                    public List<SourceReleases.Push> sources(
+                            final String project,
+                            final GitGate gate,
+                            final String name,
+                            final String branch,
+                            final String commit,
+                            final Caller by) {
+                        return SourceApproval.release(
+                                context, project, gate, name, branch, commit, by);
+                    }
+
+                    @Override
                     public void recorded(
                             final String project,
                             final String name,
@@ -152,13 +215,37 @@ public final class GateApproving {
     }
 
     /**
-     * Forwards the push, records it and keeps its end.
+     * Forwards the push, records it and keeps its end. The task's source repositories get their
+     * part first: while one of them has not got it, the push stays pending and can be approved
+     * again.
      *
      * @param request The approval.
      * @return What it opened, and whether the end was kept.
+     * @throws SourcesNotReleased If a source did not get its part; the push stays pending.
      * @throws org.fuin.porelo.gate.GateException If the gate refused it; nothing was recorded.
      */
     public Approved approve(final Request request) {
+        final List<SourceReleases.Push> left =
+                parts.left(
+                        request.project(),
+                        request.gate(),
+                        request.name(),
+                        request.commit(),
+                        request.by());
+        if (left != null) {
+            // Its own branch went when the task pushed; nothing waits here to be forwarded.
+            return new Approved(null, null, complete(request, left));
+        }
+        final List<SourceReleases.Push> sources =
+                complete(
+                        request,
+                        parts.sources(
+                                request.project(),
+                                request.gate(),
+                                request.name(),
+                                request.branch(),
+                                request.commit(),
+                                request.by()));
         final String pullRequest =
                 parts.forward(
                         request.gate(),
@@ -186,6 +273,14 @@ public final class GateApproving {
         } catch (final IOException ex) {
             unkept = ex;
         }
-        return new Approved(pullRequest, unkept);
+        return new Approved(pullRequest, unkept, sources);
+    }
+
+    private static List<SourceReleases.Push> complete(
+            final Request request, final List<SourceReleases.Push> sources) {
+        if (!sources.stream().allMatch(SourceReleases.Push::complete)) {
+            throw new SourcesNotReleased(request.name(), sources);
+        }
+        return sources;
     }
 }

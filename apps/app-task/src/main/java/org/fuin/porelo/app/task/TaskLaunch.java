@@ -341,6 +341,12 @@ public final class TaskLaunch {
     /** The branch another task of this machine holds, when that refused the start. */
     private @Nullable BranchTaken heldElsewhere;
 
+    /** What the start found of the repositories its checkout is made of. */
+    private String sourcesStart = "";
+
+    private java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> sources =
+            java.util.List.of();
+
     /** The exit code of a start refused for its credentials without a typed refusal. */
     private int credentialCheckCode = 69;
 
@@ -3810,6 +3816,29 @@ public final class TaskLaunch {
                                                         "refs/heads/" + branch,
                                                         branch);
                                     }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public org.fuin.porelo.app.model.SourceStart.Found sources(
+                                            final TaskWorkspace workspace,
+                                            final Project project,
+                                            final org.fuin.porelo.core.project.Repository
+                                                    repository,
+                                            final TaskBase base) {
+                                        final org.fuin.porelo.app.model.SourceStart.Found found =
+                                                org.fuin.porelo.app.model.SourceStart.of(
+                                                        context,
+                                                        project,
+                                                        repository,
+                                                        workspace.gate().mirror(),
+                                                        base,
+                                                        java.util.Objects.requireNonNull(
+                                                                forgeBranch,
+                                                                "a gated task has a branch"));
+                                        sources = found.checks();
+                                        sourcesStart = found.start();
+                                        return found;
+                                    }
                                 })
                         .run(
                                 new WorkspaceToOpen(
@@ -4009,6 +4038,15 @@ public final class TaskLaunch {
                                         if (branch != null) {
                                             branch.writeTo(state);
                                             branch.writeForGate(
+                                                    workspace.gate().mirror(), request.task());
+                                            final org.fuin.porelo.app.model.TaskSources settled =
+                                                    org.fuin.porelo.app.model.TaskSources.of(
+                                                            sourcesStart,
+                                                            sources,
+                                                            java.util.Objects.requireNonNullElse(
+                                                                    forgeBranch, ""));
+                                            settled.writeTo(state);
+                                            settled.writeForGate(
                                                     workspace.gate().mirror(), request.task());
                                         }
                                     }
@@ -6109,6 +6147,16 @@ public final class TaskLaunch {
                             request.repository());
         }
         return gate;
+    }
+
+    /**
+     * Returns what the start found of the repositories its checkout is made of: which of them
+     * refused it, or those the task works on.
+     *
+     * @return One check for each; none for a repository without subtrees.
+     */
+    public java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> sources() {
+        return sources;
     }
 
     /**

@@ -188,6 +188,39 @@ checkout's task into that checkout as `porelo/<task>`, and `porelo gate approve`
 repository's work to its `upstream` - the immediate Git destination: the host's forge or a central or
 company forge, named in the project file.
 
+### A checkout made of several repositories
+
+A directory that `git subtree add --squash` brought into the checkout belongs to a repository of its own, its source.
+A task that starts on such a checkout sends its changes there too.
+
+- **The start asks every source first.** Porelo finds the directories in the history of the branch the task starts
+  from. Each needs an address you confirmed for this checkout, has to be readable with your credential, has to hold
+  the commit the directory was last taken at, and must not have the task's branch yet. If one cannot take part, the
+  start ends with exit 65 before anything is made and names each one and why.
+- **An address is never taken from a commit, a remote or `project.yml` without you.** Those only suggest one.
+- **The right to push is asked, not proven.** Where no installed forge adapter covers the address, the start says that
+  it could not be checked. A rule or hook there can still refuse the push later.
+- **The sources are recorded once, at the start.** A release reads nothing else, so nothing the agent writes can
+  change where work goes.
+- **Each changed directory becomes a branch `porelo/<task>` in its source.** In a guarded project that happens when you
+  approve, before the checkout's own branch is forwarded; in an online one right after the gate passed the push on. A
+  source whose directory did not change gets no branch. An offline project sends nothing and asks no source.
+- **Porelo makes the source's commits itself.** Each stands on the source's own history and holds that directory alone,
+  with the author and dates of the agent's commit. Its message goes along only when the commit changed nothing outside
+  the directory; otherwise the message is a fixed sentence, so one repository learns nothing of another. The commits
+  are not signed.
+- **Nothing is ever overwritten.** A branch is made only where there is none, and goes on only from a commit this task
+  put there. Work the agent rewrote after a release becomes one more commit on top.
+- **A submodule or a `.gitmodules` file in a source's directory is refused**, in any commit of the release.
+- **A source that refuses keeps an approval pending**, and the checkout's own branch is not forwarded; approve the same
+  commit again once it is put right. In an online project the agent's push stays accepted, and the source is tried
+  again at the next push, when the task's gate ends and when it starts again. What is still open, after a reboot for
+  instance, stands in `porelo task status` with the `porelo gate approve --commit` line that sends it.
+- **After you merged the branch in the source**, `git subtree pull --squash` brings it back into the checkout.
+
+An agent that may read several repositories can copy from one into another, which no split can tell apart: review what
+goes to each, and give a task only repositories it may mix.
+
 ### Reading landed work
 
 A task never sees another task's work, with one named exception: a task started to read it.

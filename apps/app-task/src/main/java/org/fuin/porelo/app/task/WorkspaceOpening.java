@@ -2,6 +2,8 @@ package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.app.model.SourceChecks;
+import org.fuin.porelo.app.model.SourceStart;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
@@ -137,6 +139,18 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
          */
         boolean secretsClean(
                 TaskWorkspace workspace, Project settled, String repository, String branch);
+
+        /**
+         * Checks the repositories the checkout is made of, keeping them for what reads them later.
+         *
+         * @param workspace The workspace.
+         * @param project The project.
+         * @param repository The repository.
+         * @param base The branch the task starts from.
+         * @return What was found.
+         */
+        SourceStart.Found sources(
+                TaskWorkspace workspace, Project project, Repository repository, TaskBase base);
     }
 
     private final Ports ports;
@@ -227,6 +241,19 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
                 }
             } catch (ProjectException ex) {
                 return refused(StartRefusal.WRONG_USE, String.valueOf(ex.getMessage()));
+            }
+            if (startingBranch != null) {
+                final SourceStart.Found found =
+                        ports.sources(workspace, project, repository, startingBranch);
+                found.warnings()
+                        .forEach(line -> TaskLaunch.warn(notices, StartLines.PREFIX + line));
+                if (!SourceChecks.ready(found.checks())) {
+                    return refused(
+                            StartRefusal.SOURCES_REFUSED, SourceLines.refused(found.checks()));
+                }
+                SourceLines.ready(found.checks()).forEach(line -> LaunchStep.say(notices, line));
+                SourceLines.unchecked(found.checks())
+                        .forEach(line -> TaskLaunch.warn(notices, StartLines.PREFIX + line));
             }
             // The tree the agent gets, read here before it can: a resume does not come this way,
             // its tree is in the agent's hands already. The check says what it found.

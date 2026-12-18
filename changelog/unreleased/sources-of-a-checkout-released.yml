@@ -1,0 +1,2 @@
+title: A task on a checkout with git subtrees checks their repositories at its start and sends each changed directory to its own repository as the task's branch
+type: added

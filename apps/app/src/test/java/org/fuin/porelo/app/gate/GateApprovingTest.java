@@ -11,11 +11,13 @@ import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.SourceReleases;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
+import org.fuin.porelo.gate.SubtreeRelease;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,7 +80,8 @@ class GateApprovingTest {
         final GateApproving.Approved approved =
                 new GateApproving(parts).approve(request(false, GateCaller.DAEMON));
 
-        assertThat(approved).isEqualTo(new GateApproving.Approved(parts.pullRequest, null));
+        assertThat(approved)
+                .isEqualTo(new GateApproving.Approved(parts.pullRequest, null, List.of()));
         assertThat(parts.calls)
                 .containsExactly(
                         "forward t onto porelo/t at c0ffee signed=false",
@@ -118,6 +121,54 @@ class GateApprovingTest {
         assertThat(parts.calls).containsExactly("forward t onto porelo/t at c0ffee signed=false");
     }
 
+    @Test
+    void theSourcesGetTheirPartBeforeTheCheckoutsOwnBranch() {
+        parts.sources = List.of(source("lib", SubtreeRelease.State.PUSHED));
+
+        assertThat(new GateApproving(parts).approve(request(false, GateCaller.DAEMON)).sources())
+                .isEqualTo(parts.sources);
+        assertThat(parts.calls)
+                .startsWith(
+                        "sources t at c0ffee", "forward t onto porelo/t at c0ffee signed=false");
+    }
+
+    @Test
+    void workThatWentOnAlreadyOnlyReachesTheSourcesLeft() {
+        parts.left = List.of(source("lib", SubtreeRelease.State.PUSHED));
+
+        assertThat(new GateApproving(parts).approve(request(false, GateCaller.TERMINAL)).sources())
+                .isEqualTo(parts.left);
+        assertThat(parts.calls).as("its own branch went before").isEmpty();
+    }
+
+    @Test
+    void aSourceThatDidNotGetItsPartKeepsTheApprovalPending() {
+        for (final SubtreeRelease.State state :
+                List.of(SubtreeRelease.State.REFUSED, SubtreeRelease.State.UNCERTAIN)) {
+            parts.calls.clear();
+            parts.sources =
+                    List.of(source("lib", SubtreeRelease.State.PUSHED), source("docs", state));
+
+            assertThatThrownBy(
+                            () ->
+                                    new GateApproving(parts)
+                                            .approve(request(false, GateCaller.DAEMON)))
+                    .isInstanceOfSatisfying(
+                            SourcesNotReleased.class,
+                            ex -> assertThat(ex.sources()).isEqualTo(parts.sources))
+                    .hasMessageContaining("1 of 2 sources");
+            assertThat(parts.calls)
+                    .as("nothing forwarded, recorded or ended")
+                    .containsExactly("sources t at c0ffee");
+        }
+    }
+
+    private static SourceReleases.Push source(
+            final String directory, final SubtreeRelease.State state) {
+        return new SourceReleases.Push(
+                directory, "/srv/" + directory + ".git", "porelo/t", state, "", "", "");
+    }
+
     private GateApproving.Request request(final boolean signed, final String through) {
         return new GateApproving.Request(
                 "uc",
@@ -137,6 +188,32 @@ class GateApprovingTest {
         private @Nullable String pullRequest;
         private @Nullable IOException unkept;
         private @Nullable GateException refused;
+        private List<SourceReleases.Push> sources = List.of();
+        private @Nullable List<SourceReleases.Push> left;
+
+        @Override
+        public @Nullable List<SourceReleases.Push> left(
+                final String project,
+                final GitGate gate,
+                final String name,
+                final String commit,
+                final org.fuin.porelo.wire.varlink.Caller by) {
+            return left;
+        }
+
+        @Override
+        public List<SourceReleases.Push> sources(
+                final String project,
+                final GitGate gate,
+                final String name,
+                final String branch,
+                final String commit,
+                final org.fuin.porelo.wire.varlink.Caller by) {
+            if (!sources.isEmpty()) {
+                calls.add("sources " + name + " at " + commit);
+            }
+            return sources;
+        }
 
         @Override
         public @Nullable String forward(

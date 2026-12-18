@@ -349,7 +349,10 @@ method Review(
   # Present when an installed forge adapter gave no usable describe, so what it declares (the CI files it
   # names) did not take part in the ranking; one line of text for a person for each. Absent when every
   # adapter answered.
-  warnings: ?[]string
+  warnings: ?[]string,
+  # In a checkout Porelo made, the changed files that lie in no source's directory, which no repository gets. Absent
+  # when there are none.
+  outsideSources: ?[]string
 )
 
 # Where a Review's diff was cut to fit one message.
@@ -440,6 +443,8 @@ method Approve(
   # accepts only signed with the project's key. The machine never holds the key; git signs. Refused as
   # Failed when the merge cannot be made or comes out unsigned. From the daemon an ssh-agent is reached only
   # if its socket is in the daemon's environment; 'porelo gate approve --signed' in a terminal always is.
+  # 'branch' and this are the checkout's own repository's alone: a source gets the branch its task's start
+  # recorded, as unsigned commits.
   signed: ?bool,
   # The full lowercase 40- or 64-digit commit the person reviewed, as Review.commit answers it.
   # Optional on the wire for compatibility; omitted or blank is refused as CommitNotNamed.
@@ -455,8 +460,22 @@ method Approve(
   pullRequest: ?string,
   # The push went, but its end could not be kept for the task that pushed it: a sentence for a
   # person, saying so. Absent when the end was kept or there was none to keep.
-  endUnkept: ?string
+  endUnkept: ?string,
+  # For a task with sources: what each got, by directory. They get theirs before the checkout's own repository, and
+  # only once it would take the work: after MovedSinceReview no source got anything, and after BranchExists only
+  # where the branch was made while the sources got theirs. The checkout's own repository gets the work as forwarded
+  # and branch say; a checkout Porelo made goes nowhere itself, and both are "". In an offline project no source gets
+  # anything, and this is absent.
+  sources: ?[]SourcePush,
+  # In a checkout Porelo made, the changed files that lie in no source's directory, which no repository gets. Absent
+  # when there are none.
+  outsideSources: ?[]string
 )
+
+# Some sources did not get the approved work - refused or uncertain - so the checkout's own repository got nothing;
+# those that did keep it, and the approval stays pending. Approve again
+# with the same commit: a source that already holds the work answers pushed.
+error SourcePushRefused(name: string, sources: []SourcePush)
 
 # Pending work as a git bundle, for a person who merges it on their own computer - signed with their own key -
 # and pushes it: what is on the pending ref and on no branch in the mirror (the whole history when the mirror

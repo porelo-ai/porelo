@@ -488,6 +488,14 @@ Each file passes the message filter before anything is made, as outside text. `-
 `given_unscreened`; the line names the file alone, never what it holds. Over the daemon, Start's `screenGiven`
 says the same, and a stopped start carries `givenRefused`.
 
+#### Sources of the checkout
+
+A repository whose branch holds directories added with `git subtree add --squash` has them asked before anything is
+made. Each gets a `source` line. If one cannot take part, the start exits 65, reason `sources_refused`, with one line
+for each that says why; an address nobody confirmed is confirmed with `porelo task subtree-source keep`. Over the
+daemon, `CanStart` answers every check as `sources`, and Start's refusal is `SourcesRefused`. `porelo task status --json`
+and `List` show each source's address, branch and last release as `sources`.
+
 #### Result file selection
 
 `--result NAME` names the one file the task hands back at its end: its agent writes it into
@@ -1402,6 +1410,8 @@ Forwards a push onto the task's branch, `porelo/<task>` unless its start named a
 Without it nothing is forwarded, at a terminal or in a script, with `--signed` too: it names the waiting commit and the bound command with `--commit` to run after reviewing it, and exits 70. A mistyped NAME, an offline project or one without an upstream is refused before any command is offered. A push that arrives while a signed approval fetches the upstream is refused as moved, naming both commits. `--signed` merges it as a commit signed with your own git key.
 
 When the push was forwarded and how it ended could not be kept for the task that pushed it, it says so on standard error and exits 74, the code `porelo approve` and `gate reject` give for the same case.
+
+For a task on [a checkout made of several repositories](how-it-works-details.md#a-checkout-made-of-several-repositories) it first sends each source its part and prints one `source` line for each: `pushed`, `unchanged`, `refused` or `uncertain`, with why. With one `refused` or `uncertain` nothing is forwarded, the push stays pending and it exits 70; the same command goes on from there. `--branch` and `--signed` concern the checkout's own repository alone. `Approve` answers the same as `sources`, or `SourcePushRefused`.
 
 All but `protect`, `check`, `held` and `decide` take `-p PROJECT` and `-r REPOSITORY`.
 

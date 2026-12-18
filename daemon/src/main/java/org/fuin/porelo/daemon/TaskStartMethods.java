@@ -311,8 +311,9 @@ final class TaskStartMethods {
             // Refused as Start refuses them, and before anything else is asked.
             canStartAt(context, request, named);
         }
-        final Map<String, Object> answer =
-                new LinkedHashMap<>(canStart(context, request, named).asMap());
+        final org.fuin.porelo.app.task.StartCheck.Result checked =
+                canStart(context, request, named);
+        final Map<String, Object> answer = new LinkedHashMap<>(checked.asMap());
         // What the host offers, asked only when it is the question: it reaches the
         // network.
         answer.put(
@@ -324,6 +325,7 @@ final class TaskStartMethods {
                                 .map(org.fuin.porelo.app.model.HostKeys.Offered::asMap)
                                 .toList()
                         : java.util.List.of());
+        answer.put("sources", withHostKeys(context, checked.sources()));
         // A repository's own settings: the fields stand before the logic,
         // which comes with the allowance and the signature check and answers here.
         answer.putIfAbsent("settingsToAllow", java.util.List.of());
@@ -479,6 +481,37 @@ final class TaskStartMethods {
     }
 
     /**
+     * Returns the checks of a checkout's sources as the contract's {@code SourceCheck}, a host this
+     * machine never met with the keys it offers now.
+     *
+     * @param context The machine.
+     * @param checks The checks.
+     * @return One entry for each.
+     */
+    static java.util.List<Map<String, Object>> withHostKeys(
+            final PoreloContext context,
+            final java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> checks) {
+        return checks.stream()
+                .map(
+                        check -> {
+                            final Map<String, Object> fields = check.asMap();
+                            if (check.host() != null) {
+                                fields.put(
+                                        "hostKeys",
+                                        org.fuin.porelo.app.model.HostKeys.offeredBy(
+                                                        context, check.host())
+                                                .stream()
+                                                .map(
+                                                        org.fuin.porelo.app.model.HostKeys.Offered
+                                                                ::asMap)
+                                                .toList());
+                            }
+                            return fields;
+                        })
+                .toList();
+    }
+
+    /**
      * An answer that asks nothing about a repository's own settings, in the fields that carry them.
      */
     static Map<String, Object> withoutSettings(final Map<String, Object> answer) {
@@ -488,6 +521,7 @@ final class TaskStartMethods {
         all.put("file", "");
         all.put("commit", "");
         all.put("missing", java.util.List.of());
+        all.put("sources", java.util.List.of());
         return all;
     }
 

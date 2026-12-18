@@ -263,13 +263,64 @@ public final class StartCheck {
             // As Start refuses every start on such a machine, whatever else it would answer.
             return refused(Outcome.HOST_UNREAD, String.valueOf(ex.getMessage()));
         }
-        return withBuilds(
-                context,
-                answer,
-                projectFile,
-                needsRepository,
-                onHost,
-                OrganizationProjects.of(context));
+        final Result built =
+                withBuilds(
+                        context,
+                        answer,
+                        projectFile,
+                        needsRepository,
+                        onHost,
+                        OrganizationProjects.of(context));
+        return needsRepository ? withSources(context, built, request) : built;
+    }
+
+    /**
+     * Refuses a start one of whose sources cannot take part, with what this machine has already.
+     *
+     * <p>Asked last and only when everything else is ready, as the upstream is: it reaches the
+     * network. The start asks again on the commit it really starts from.
+     */
+    private static Result withSources(
+            final PoreloContext context, final Result rest, final StartCheckRequest request) {
+        final @Nullable Path projectFile = request.projectFile();
+        final @Nullable String repository = request.repository();
+        if (rest.outcome() != Outcome.READY
+                || projectFile == null
+                || repository == null
+                || repository.isBlank()) {
+            return rest;
+        }
+        final org.fuin.porelo.core.project.Project project;
+        final org.fuin.porelo.core.project.Repository chosen;
+        final TaskBranch.Settled settled;
+        final @Nullable String taskName = request.taskName();
+        try {
+            project = context.projectReader().read(projectFile);
+            chosen = GateSupport.repository(project, repository);
+            final String task =
+                    taskName == null || taskName.isBlank()
+                            ? TaskNames.fromRepository(context, project.name(), chosen.name())
+                            : new TaskIdentities(context).taskOf(taskName, project.name());
+            if (new TaskIdentities(context).lookup(task, project.name())
+                    instanceof TaskIdentities.Found) {
+                // A task that is there keeps the sources its own start settled.
+                return rest;
+            }
+            settled =
+                    TaskBranch.settle(
+                            project,
+                            chosen.name(),
+                            task,
+                            project.parameters().resolve(request.parameters()),
+                            request.branch());
+        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
+            // Refused as itself by the checks before this one.
+            return rest;
+        }
+        return rest.sources(
+                org.fuin.porelo.app.model.SourceStart.before(
+                                context, project, chosen, request.from(), settled.name())
+                        .checks());
     }
 
     /**
@@ -294,6 +345,12 @@ public final class StartCheck {
          * declaration, or a required one is missing. {@code detail} names it and what is allowed.
          */
         PARAMETER_REFUSED,
+
+        /**
+         * A repository the checkout is made of cannot take part. {@code sources} says which and
+         * why.
+         */
+        SOURCES_REFUSED,
 
         /**
          * The task's branch at the forge, named outright or made by the project's scheme, is not
@@ -505,7 +562,74 @@ public final class StartCheck {
             String file,
             String commit,
             java.util.List<MissingCredential> missing,
-            java.util.List<String> loginCommand) {
+            java.util.List<String> loginCommand,
+            java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> sources) {
+
+        /** Creates an answer before the sources of its checkout have been checked. */
+        public Result(
+                Outcome outcome,
+                String agent,
+                String provider,
+                String credential,
+                String detail,
+                String host,
+                String agentSource,
+                String agentFoundIn,
+                java.util.List<String> signedIn,
+                java.util.List<String> importCommand,
+                java.util.List<Map<String, Object>> settingsToAllow,
+                String settingsHash,
+                String file,
+                String commit,
+                java.util.List<MissingCredential> missing,
+                java.util.List<String> loginCommand) {
+            this(
+                    outcome,
+                    agent,
+                    provider,
+                    credential,
+                    detail,
+                    host,
+                    agentSource,
+                    agentFoundIn,
+                    signedIn,
+                    importCommand,
+                    settingsToAllow,
+                    settingsHash,
+                    file,
+                    commit,
+                    missing,
+                    loginCommand,
+                    java.util.List.of());
+        }
+
+        /**
+         * Returns this answer with what was found of the repositories its checkout is made of.
+         *
+         * @param checks One check for each.
+         * @return The same answer, refused when one of them cannot take part.
+         */
+        Result sources(final java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> checks) {
+            final boolean ready = org.fuin.porelo.app.model.SourceChecks.ready(checks);
+            return new Result(
+                    ready ? outcome : Outcome.SOURCES_REFUSED,
+                    agent,
+                    provider,
+                    credential,
+                    ready ? detail : String.join("\n", SourceLines.refused(checks)),
+                    host,
+                    agentSource,
+                    agentFoundIn,
+                    signedIn,
+                    importCommand,
+                    settingsToAllow,
+                    settingsHash,
+                    file,
+                    commit,
+                    missing,
+                    loginCommand,
+                    checks);
+        }
 
         /** Creates an answer before optional services have been checked. */
         public Result(
@@ -775,6 +899,11 @@ public final class StartCheck {
             map.put("file", file);
             map.put("commit", commit);
             map.put("missing", missing.stream().map(MissingCredential::asMap).toList());
+            map.put(
+                    "sources",
+                    sources.stream()
+                            .map(org.fuin.porelo.app.model.SourceChecks.Check::asMap)
+                            .toList());
             return map;
         }
     }

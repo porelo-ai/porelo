@@ -197,7 +197,8 @@ public final class DefaultProject {
                             org.fuin.porelo.core.project.Project, String, List<LeftDeployKeys.Key>>
                     forgetKeys,
             java.util.function.Predicate<Entry> configured,
-            java.util.function.Supplier<ProjectReader> projectReader) {
+            java.util.function.Supplier<ProjectReader> projectReader,
+            java.util.function.Consumer<Entry> forgetSources) {
 
         /** Requires each dependency at the composition boundary without reading it. */
         public Parts {
@@ -205,6 +206,7 @@ public final class DefaultProject {
             java.util.Objects.requireNonNull(forgetKeys, "forgetKeys");
             java.util.Objects.requireNonNull(configured, "configured");
             java.util.Objects.requireNonNull(projectReader, "projectReader");
+            java.util.Objects.requireNonNull(forgetSources, "forgetSources");
         }
 
         /** Composes the built-in project's dependencies for a machine. */
@@ -215,7 +217,15 @@ public final class DefaultProject {
                     entry ->
                             !RepositoryOwnSettings.ownFiles(context, entry).isEmpty()
                                     || WorkOrigin.placedNaming(context, entry.upstream()) != null,
-                    context::projectReader);
+                    context::projectReader,
+                    entry ->
+                            new SubtreeSources(context)
+                                    .forgetAll(
+                                            SubtreeSources.place(
+                                                    context,
+                                                    NAME,
+                                                    entry.name(),
+                                                    entry.upstream())));
         }
     }
 
@@ -427,7 +437,7 @@ public final class DefaultProject {
     /**
      * Takes a repository out. The mirror of its work stays, so nothing reviewed or waiting is lost
      * by it; this machine's deploy key for it goes, and is answered, so whoever registered it at
-     * the forge removes it there.
+     * the forge removes it there. Where its subtrees come from is forgotten too.
      *
      * @param name The repository.
      * @return The deploy keys forgotten, or {@code null} when it was not there.
@@ -441,6 +451,8 @@ public final class DefaultProject {
         if (entries.stream().noneMatch(entry -> entry.name().equals(name))) {
             return null;
         }
+        // First: a record that does not read stops the removal while nothing is changed yet.
+        entries.stream().filter(entry -> entry.name().equals(name)).forEach(parts.forgetSources());
         // While the repository is still in the file the key is found by.
         final List<LeftDeployKeys.Key> forgotten =
                 parts.forgetKeys().apply(parts.projectReader().get().read(file()), name);

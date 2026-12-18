@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.SourceChecks;
+import org.fuin.porelo.app.model.SourceStart;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
@@ -61,6 +63,10 @@ class WorkspaceOpeningTest {
     private @Nullable TaskBase startsFrom;
 
     private boolean secretsClean = true;
+
+    private List<SourceChecks.Check> checks = List.of();
+
+    private List<String> sourceWarnings = List.of();
 
     private final Path mirror = Path.of("mirror.git");
 
@@ -186,6 +192,16 @@ class WorkspaceOpeningTest {
                                     final String branch) {
                                 seen.add("secrets " + repository + " " + branch);
                                 return secretsClean;
+                            }
+
+                            @Override
+                            public SourceStart.Found sources(
+                                    final TaskWorkspace workspace,
+                                    final Project project,
+                                    final Repository repository,
+                                    final TaskBase base) {
+                                seen.add("sources " + repository.name() + " " + base.branch());
+                                return new SourceStart.Found("", checks, sourceWarnings);
                             }
                         })
                 .run(
@@ -345,5 +361,73 @@ class WorkspaceOpeningTest {
 
         assertThat(((StepOutcome.GoOn<WorkspaceOpened>) outcome).value().startingBranch()).isNull();
         assertThat(seen).noneMatch(line -> line.startsWith("secrets"));
+    }
+
+    private static SourceChecks.Check source(
+            final String directory,
+            final SourceChecks.Outcome outcome,
+            final @Nullable Boolean pushChecked) {
+        return new SourceChecks.Check(
+                directory,
+                "/srv/" + directory + ".git",
+                "main",
+                outcome,
+                pushChecked,
+                "why " + directory,
+                null,
+                null,
+                "",
+                "");
+    }
+
+    @Test
+    void aSourceThatCannotTakePartRefusesTheStartBeforeAnyTreeIsRead() {
+        opens = true;
+        startsFrom = new TaskBase("main", "FROM");
+        checks =
+                List.of(
+                        source("lib", SourceChecks.Outcome.ADDRESS_UNCONFIRMED, null),
+                        source("ok", SourceChecks.Outcome.READY, false));
+
+        final StartResult.Refused refused = refusal(open(true, null, new RecordedNotices()));
+
+        assertThat(refused.reason()).isEqualTo(StartRefusal.SOURCES_REFUSED);
+        assertThat(refused.exitCode()).isEqualTo(65);
+        assertThat(refused.nothingCreated()).isTrue();
+        assertThat(refused.detail()).containsExactly("'lib' from /srv/lib.git: why lib");
+        assertThat(seen).contains("sources app main").noneMatch(line -> line.startsWith("secrets"));
+    }
+
+    @Test
+    void theSourcesATaskWorksOnAreNamedAndAnUncheckedPushIsWarnedOf() {
+        opens = true;
+        startsFrom = new TaskBase("main", "FROM");
+        checks =
+                List.of(
+                        source("lib", SourceChecks.Outcome.READY, true),
+                        source("docs", SourceChecks.Outcome.READY, false));
+        sourceWarnings = List.of("marker warning");
+        final RecordedNotices notices = new RecordedNotices();
+
+        assertThat(open(true, null, notices)).isInstanceOf(StepOutcome.GoOn.class);
+
+        assertThat(notices.lines)
+                .contains(
+                        "source         lib from /srv/lib.git",
+                        "source         docs from /srv/docs.git",
+                        StartLines.PREFIX + "marker warning",
+                        StartLines.PREFIX + "'docs': right to push not checked - why docs")
+                .noneMatch(line -> line.contains("'lib': right to push"));
+    }
+
+    @Test
+    void aRepositoryWithoutSubtreesSaysNothingMore() {
+        opens = true;
+        startsFrom = new TaskBase("main", "FROM");
+        final RecordedNotices notices = new RecordedNotices();
+
+        open(true, null, notices);
+
+        assertThat(notices.lines).hasSize(1).first().asString().startsWith("starts from    main");
     }
 }

@@ -55,6 +55,7 @@ public final class TaskState {
                     org.fuin.porelo.wire.Sidecar.RECORDED_ID,
                     "task.json",
                     TaskBase.FILE,
+                    TaskSources.FILE,
                     TaskInventory.CREDENTIALS_FILE,
                     TaskInventory.PARAMETERS_FILE,
                     TaskInventory.CALLER_KEY_FILE,

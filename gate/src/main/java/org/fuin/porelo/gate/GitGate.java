@@ -825,6 +825,19 @@ public class GitGate {
     }
 
     /**
+     * Refuses what an approval would refuse before it sends anything, for work that goes to more
+     * repositories than this one: none of them gets what this one cannot take.
+     *
+     * @param name Incoming ref name, without the namespace prefix.
+     * @param branch Upstream branch to push to.
+     * @param reviewed The full id of the commit the person reviewed.
+     * @throws GateException As {@link #approve} throws it.
+     */
+    public void refuseUnforwardable(final String name, final String branch, final String reviewed) {
+        forwarder.refuseUnforwardable(name, branch, reviewed);
+    }
+
+    /**
      * Returns the last commit this gate forwarded for a task to one branch of its upstream, as its
      * private record keeps it; reads only.
      *

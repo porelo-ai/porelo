@@ -275,6 +275,30 @@ class ForwarderTest extends GitGateFixture {
     }
 
     @Test
+    void workBoundForOtherRepositoriesGoesEvenWhereTheTaskPushesMeanwhile() throws IOException {
+        final Path upstream = upstreamWithMain();
+        final GitGate gate = gate(GateMode.GATEKEEPING, upstream.toString());
+        git(root, "clone", "--quiet", upstream.toString(), work.toString());
+        makeCommit("agent.txt", "reviewed");
+        git(work, "push", mirror.toString(), "HEAD:" + GitGate.INCOMING + "task-1");
+        final String reviewed = gate.pendingWork("task-1").commit();
+        gate.refuseUnforwardable("task-1", "porelo/task-1", reviewed);
+        makeCommit("later.txt", "not reviewed");
+        git(work, "push", mirror.toString(), "HEAD:" + GitGate.INCOMING + "task-1");
+        final String later = gate.pendingWork("task-1").commit();
+
+        gate.approve("task-1", "porelo/task-1", reviewed);
+
+        assertThat(git(upstream, "rev-parse", "porelo/task-1").standardOutput().strip())
+                .isEqualTo(reviewed);
+        assertThat(gate.pendingWork("task-1").commit()).isEqualTo(later).isNotEqualTo(reviewed);
+        assertThat(gate.resolves("refs/porelo/approving/task-1")).isFalse();
+        assertThatThrownBy(() -> gate.approve("task-1", "porelo/task-1", reviewed))
+                .as("bound once, for the approval that checked it")
+                .isInstanceOf(GateException.MovedSinceReview.class);
+    }
+
+    @Test
     void approvingForwardsToTheUpstreamAndClearsThePending() throws IOException {
 
         final Path upstream = root.resolve("upstream.git");

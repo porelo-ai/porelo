@@ -13,11 +13,12 @@ method Events(
 type Event (
   # When it was recorded, ISO-8601.
   at: string,
-  # approved, rejected, clearance, hand-in, credential, project-applied, stopped-all, arrived or
+  # approved, rejected, clearance, hand-in, credential, project-applied, stopped-all, arrived, passed-on or
   # started; unreadable for a line that cannot be read, its other fields "". started is a task another
   # task started through its MCP endpoint: task is the one started, detail names the parent.
   # rejected by a task holding the right reject: task is the one whose push was discarded, detail
-  # names the task that rejected it.
+  # names the task that rejected it. passed-on is one source's release: detail names its directory, address, branch
+  # and state.
   kind: string,
   # The project, or "".
   project: string,
