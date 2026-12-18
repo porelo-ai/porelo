@@ -41,6 +41,11 @@ final class McpMethods {
                     "PullRequests",
                     "PullRequestsPage",
                     "WatchPullRequests",
+                    // Read with the person's forge credentials: the names of private repositories.
+                    "ForgeRepositories",
+                    "ForgeRepositoriesPage",
+                    "RepositoryBranches",
+                    "RepositoryBranchesPage",
                     // A service asks who signed a request to it, on the person's socket alone.
                     "VerifySignature",
                     // The person's window judges a commit before its push, never a task.

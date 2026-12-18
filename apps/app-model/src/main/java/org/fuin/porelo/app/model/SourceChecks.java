@@ -18,9 +18,8 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
-import org.fuin.porelo.core.credential.Credential;
-import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialNeed;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.gate.SourceRemote;
@@ -135,28 +134,26 @@ public final class SourceChecks {
 
         private static @Nullable MissingCredential lacking(
                 final PoreloContext context, final String address) {
-            if (new NeedCredentials(context).checkGit(address).credential() != null) {
+            final NeedCredentials credentials = new NeedCredentials(context);
+            if (credentials.checkGit(address).credential() != null) {
                 return null;
             }
+            final CredentialNeed need;
             try {
-                final CredentialNeed need =
-                        new CredentialNeed(
-                                Credential.Instance.at("git", address),
-                                "git",
-                                null,
-                                NeedCredentials.PERSON,
-                                null,
-                                null);
-                return new MissingCredential(
-                        "git",
-                        null,
-                        need,
-                        "",
-                        List.of(GitCredentialNames.storeCommandFor(address).split(" ")),
-                        "ask-again");
-            } catch (final CredentialException ex) {
+                need = credentials.gitNeed(address, null);
+            } catch (final CredentialRefusal ex) {
+                // Two adapters claim the address: what git said about it stands.
                 return null;
             }
+            return need == null
+                    ? null
+                    : new MissingCredential(
+                            need.service(),
+                            null,
+                            need,
+                            "",
+                            List.of(GitCredentialNames.storeCommandFor(address).split(" ")),
+                            "ask-again");
         }
     }
 

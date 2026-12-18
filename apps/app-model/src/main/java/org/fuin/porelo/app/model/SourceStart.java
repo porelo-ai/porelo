@@ -9,7 +9,6 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
@@ -275,15 +274,7 @@ public final class SourceStart {
 
     private static String origin(final PoreloContext context, final Path place) {
         final CommandResult origin =
-                context.runner()
-                        .run(
-                                Command.of(
-                                        "git",
-                                        "-C",
-                                        place.toString(),
-                                        "config",
-                                        "--get",
-                                        "remote.origin.url"));
+                context.runner().run(LocalGit.config("remote.origin.url").in(place));
         return origin.successful()
                 ? RepositoryAddress.withoutCredential(origin.standardOutput().strip())
                 : "";

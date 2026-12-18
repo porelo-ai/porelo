@@ -787,12 +787,16 @@ class McpTaskSocketsTest {
                         "RemoveProject",
                         "Clear",
                         "DeployKey",
-                        "CheckProjectFile");
+                        "CheckProjectFile",
+                        "ForgeRepositories",
+                        "ForgeRepositoriesPage",
+                        "RepositoryBranches",
+                        "RepositoryBranchesPage");
         final Set<String> part = new TreeSet<>();
         ProjectRequests.ALL.forEach(type -> part.add(type.method()));
         final Set<String> named = new TreeSet<>(forTasks);
         named.addAll(ownersOnly);
-        assertThat(ownersOnly).hasSize(19);
+        assertThat(ownersOnly).hasSize(23);
         assertThat(part).as("the project part's methods").isEqualTo(named);
 
         final EveryMethod policy = new EveryMethod();

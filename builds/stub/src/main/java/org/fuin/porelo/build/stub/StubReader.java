@@ -72,6 +72,9 @@ import org.jspecify.annotations.Nullable;
  * when every log is asked for and the verdict is final, or no log for {@link Build.Logs#NONE} - as
  * a forge's reader does.
  *
+ * <p>{@code gitAddresses} lists where it describes its forge as hosting git; without it, it
+ * describes none.
+ *
  * <p>It answers the review contract from the same file:
  *
  * <pre>
@@ -294,12 +297,17 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
 
     private AdapterDescription describing() {
         final List<String> leftOut = new ArrayList<>();
+        final List<String> hosting = new ArrayList<>();
         final List<org.fuin.porelo.wire.adapter.ForgeFacts.KnownHost> known = new ArrayList<>();
         try {
             if (Json.parseExact(Files.readString(answers, StandardCharsets.UTF_8))
                     instanceof Map<?, ?> read) {
                 if (read.get("leaveOut") instanceof List<?> listed) {
                     listed.forEach(each -> leftOut.add(text(each)));
+                }
+                // Where the forge hosts git, so a test makes an instance this adapter's own.
+                if (read.get("gitAddresses") instanceof List<?> addresses) {
+                    addresses.forEach(each -> hosting.add(text(each)));
                 }
                 // A host the answers name as this forge's, so a test makes a host a forge's
                 // without an adapter of a real forge installed.
@@ -335,11 +343,11 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
                     AdapterDescription.Service.of(ForgeContracts.ADMIN, List.of("token"), admin));
         }
         return known.isEmpty()
-                ? new AdapterDescription(FORGE, services, List.of())
+                ? new AdapterDescription(FORGE, services, hosting)
                 : new AdapterDescription(
                         FORGE,
                         services,
-                        List.of(),
+                        hosting,
                         new org.fuin.porelo.wire.adapter.ForgeFacts(
                                 List.of(), List.of(), null, null, known));
     }

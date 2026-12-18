@@ -182,6 +182,14 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- test: a forge adapter that answers from a file. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-stub</artifactId>
+            <version>${porelo.version}</version>
+            <scope>test</scope>
+        </dependency>
+
         <!-- test: the egress rules a test's task loads, taken as the ones its start prepared. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>

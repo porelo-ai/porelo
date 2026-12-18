@@ -132,15 +132,18 @@ final class ProjectMethods {
      * @param context The machine.
      * @param inventory The daemon's one task inventory.
      * @param control The daemon's one task control.
+     * @param sweep Releases the kept readings once their keep time has passed.
      */
     @SuppressWarnings("unused")
     static void register(
             VarlinkServer server,
             PoreloContext context,
             TaskInventory inventory,
-            TaskControl control) {
+            TaskControl control,
+            ReadingSweep sweep) {
         registerProjectWatchesAndProposals(server, context);
         registerProposalTakingAndProjectFiles(server, context, inventory);
+        SourceListMethods.register(server, context, sweep);
     }
 
     private static void registerProjectWatchesAndProposals(

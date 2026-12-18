@@ -294,6 +294,149 @@ public final class UpstreamProbe {
         return answer(context, url, asked.standardError() + "\n" + asked.standardOutput());
     }
 
+    /** How long one listing of branches may take, times the services factor. */
+    private static final java.time.Duration LISTING = java.time.Duration.ofSeconds(30);
+
+    /** Branches that were not read, with why and what fixes it. */
+    public static final class Unread extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final transient Answer answer;
+
+        private final boolean unmet;
+
+        Unread(final Answer answer, final boolean unmet) {
+            super(answer.detail());
+            this.answer = answer;
+            this.unmet = unmet;
+        }
+
+        /**
+         * Returns why they were not read.
+         *
+         * @return The cause, the words and the fix.
+         */
+        public Answer answer() {
+            return answer;
+        }
+
+        /**
+         * Tells whether this machine never met the host, so its key can be confirmed; a key that
+         * changed is none to confirm.
+         *
+         * @return Whether it never did.
+         */
+        public boolean unmet() {
+            return unmet;
+        }
+    }
+
+    /**
+     * Reads the branches of a repository at its address, as the gate reaches it.
+     *
+     * @param context The machine.
+     * @param lending What lends the credential for the address.
+     * @param url The address.
+     * @param places The listings that may run at once; one more waits for a place within its time.
+     * @return The branches and the one {@code HEAD} names.
+     * @throws org.fuin.porelo.gate.SourceInputs.NotAllowed When the address is none git is told.
+     * @throws Unread When they cannot be read, or are more than are shown.
+     */
+    public static org.fuin.porelo.gate.RemoteBranches.Answer branches(
+            final PoreloContext context,
+            final GitCredentials lending,
+            final String url,
+            final java.util.concurrent.Semaphore places) {
+        return branches(context, lending, url, places, context.limits().services(LISTING));
+    }
+
+    /** The wait for a place counts against the listing's time, so a caller waits no longer. */
+    static org.fuin.porelo.gate.RemoteBranches.Answer branches(
+            final PoreloContext context,
+            final GitCredentials lending,
+            final String url,
+            final java.util.concurrent.Semaphore places,
+            final java.time.Duration limit) {
+        final long begun = System.nanoTime();
+        boolean placed = false;
+        try {
+            placed = places.tryAcquire(limit.toNanos(), java.util.concurrent.TimeUnit.NANOSECONDS);
+        } catch (final InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        if (!placed) {
+            throw new Unread(
+                    new Answer(
+                            Cause.UNREADABLE,
+                            "other listings of branches are still running; ask again in a moment",
+                            ""),
+                    false);
+        }
+        try {
+            final java.time.Duration left = limit.minusNanos(System.nanoTime() - begun);
+            return listed(
+                    context,
+                    lending,
+                    url,
+                    left.toMillis() > 0 ? left : java.time.Duration.ofMillis(1));
+        } finally {
+            places.release();
+        }
+    }
+
+    private static org.fuin.porelo.gate.RemoteBranches.Answer listed(
+            final PoreloContext context,
+            final GitCredentials lending,
+            final String url,
+            final java.time.Duration limit) {
+        final org.fuin.porelo.gate.RemoteBranches.Answer asked;
+        try {
+            asked =
+                    org.fuin.porelo.gate.RemoteBranches.read(
+                            context.runner(),
+                            lending,
+                            url,
+                            lent -> bounded(lent, context.limits()),
+                            limit);
+        } catch (final org.fuin.porelo.gate.SourceInputs.NotAllowed ex) {
+            throw ex;
+        } catch (final org.fuin.porelo.gate.RemoteBranches.NotShown ex) {
+            throw new Unread(
+                    new Answer(Cause.UNREADABLE, String.valueOf(ex.getMessage()), ""), false);
+        } catch (final org.fuin.porelo.core.net.GitTrustRefused ex) {
+            throw new Unread(trust(context, url, ex.reason()), false);
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            throw new Unread(
+                    ex.timedOut()
+                            ? new Answer(
+                                    Cause.UNREACHABLE,
+                                    HostKeys.nameOf(url) + " did not answer in time",
+                                    "")
+                            : new Answer(Cause.UNREADABLE, "git could not be run to the end", ""),
+                    false);
+        } catch (final RuntimeException ex) {
+            throw new Unread(
+                    new Answer(
+                            Cause.UNREADABLE,
+                            "the branches of "
+                                    + url
+                                    + " could not be read"
+                                    + unfinished(ex)
+                                    + ". Check the credential declaration and its source before"
+                                    + " retrying.",
+                            "porelo credentials list"),
+                    false);
+        }
+        if (asked.result().successful()) {
+            return asked;
+        }
+        final String said = asked.result().standardError();
+        final Answer answer = answer(context, url, said);
+        throw new Unread(
+                answer, answer.cause() == Cause.UNKNOWN_HOST_KEY && !HostKeys.changed(said));
+    }
+
     /**
      * Says which part of the account's TLS trust could not be set up, in fixed words and with the
      * file this account owns for that part, recomputed here: a lending can throw the refusal too,

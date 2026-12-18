@@ -90,6 +90,23 @@ final class KeptReadings<K, V> {
     }
 
     /**
+     * Returns a kept reading and keeps it as long again, as the newest: the one least used is the
+     * first to make room.
+     *
+     * @param key Its name.
+     * @return It, or {@code null} when it is not kept.
+     */
+    synchronized @Nullable V use(final K key) {
+        expire();
+        final Kept<V> found = readings.remove(key);
+        if (found == null) {
+            return null;
+        }
+        readings.put(key, new Kept<>(found.value(), clock.instant(), found.bytes()));
+        return found.value();
+    }
+
+    /**
      * Returns how many readings are kept now.
      *
      * @return The count.

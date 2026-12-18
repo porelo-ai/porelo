@@ -462,6 +462,9 @@ class ModuleRelationsTest {
                                     "porelo-clearance",
                                     "porelo-vault",
                                     "porelo-gate",
+                                    "porelo-build-api",
+                                    "porelo-wire-adapter",
+                                    "porelo-wire-varlink",
                                     "porelo-supervisor",
                                     "porelo-agent-api")),
                     Map.entry(

@@ -7,6 +7,8 @@ import org.fuin.porelo.app.project.CheckProjectFileRequest;
 import org.fuin.porelo.app.project.ClearRequest;
 import org.fuin.porelo.app.project.DeleteBackupRequest;
 import org.fuin.porelo.app.project.DeployKeyRequest;
+import org.fuin.porelo.app.project.ForgeRepositoriesPageRequest;
+import org.fuin.porelo.app.project.ForgeRepositoriesRequest;
 import org.fuin.porelo.app.project.HostKeysRequest;
 import org.fuin.porelo.app.project.LeaveDefaultRequest;
 import org.fuin.porelo.app.project.ProposeProjectRequest;
@@ -14,6 +16,8 @@ import org.fuin.porelo.app.project.ProviderModelsRequest;
 import org.fuin.porelo.app.project.PruneRequest;
 import org.fuin.porelo.app.project.RemoveFromDefaultRequest;
 import org.fuin.porelo.app.project.RemoveProjectRequest;
+import org.fuin.porelo.app.project.RepositoryBranchesPageRequest;
+import org.fuin.porelo.app.project.RepositoryBranchesRequest;
 import org.fuin.porelo.app.project.RestoreBackupRequest;
 import org.fuin.porelo.app.project.SyncUpstreamRequest;
 import org.fuin.porelo.app.project.TakeProjectRequest;
@@ -78,6 +82,34 @@ final class ProjectRequests {
             new RequestType<>(
                     "ProviderModels", ProviderModelsRequest.class, ProviderModelsRequest::from);
 
+    /** The repositories the person's credentials reach. */
+    static final RequestType<ForgeRepositoriesRequest> FORGE_REPOSITORIES =
+            new RequestType<>(
+                    "ForgeRepositories",
+                    ForgeRepositoriesRequest.class,
+                    ForgeRepositoriesRequest::from);
+
+    /** The rest of them. */
+    static final RequestType<ForgeRepositoriesPageRequest> FORGE_REPOSITORIES_PAGE =
+            new RequestType<>(
+                    "ForgeRepositoriesPage",
+                    ForgeRepositoriesPageRequest.class,
+                    ForgeRepositoriesPageRequest::from);
+
+    /** The branches of one repository. */
+    static final RequestType<RepositoryBranchesRequest> REPOSITORY_BRANCHES =
+            new RequestType<>(
+                    "RepositoryBranches",
+                    RepositoryBranchesRequest.class,
+                    RepositoryBranchesRequest::from);
+
+    /** The rest of them. */
+    static final RequestType<RepositoryBranchesPageRequest> REPOSITORY_BRANCHES_PAGE =
+            new RequestType<>(
+                    "RepositoryBranchesPage",
+                    RepositoryBranchesPageRequest.class,
+                    RepositoryBranchesPageRequest::from);
+
     /** Every method of the part, in the contract's order. */
     static final List<RequestType<?>> ALL =
             List.of(
@@ -103,7 +135,11 @@ final class ProjectRequests {
                     DEPLOY_KEY,
                     PROJECT_FILE_SCHEMA,
                     CHECK_PROJECT_FILE,
-                    PROVIDER_MODELS);
+                    PROVIDER_MODELS,
+                    FORGE_REPOSITORIES,
+                    FORGE_REPOSITORIES_PAGE,
+                    REPOSITORY_BRANCHES,
+                    REPOSITORY_BRANCHES_PAGE);
 
     private ProjectRequests() {}
 }

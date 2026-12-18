@@ -13,6 +13,7 @@ import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
 import org.fuin.porelo.build.api.InstalledDirectoryReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
+import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.ForgeDirectory;
@@ -153,6 +154,139 @@ public final class ForgeServices {
         } catch (final Refused ex) {
             return false;
         }
+    }
+
+    /**
+     * The directory service of each installed forge adapter at an instance a credential names, from
+     * one reading of what is installed.
+     */
+    public static final class Installed {
+
+        private final PoreloContext context;
+
+        private final ForgeAdapters adapters;
+
+        private final List<ForgeAdapters.Described> every;
+
+        private final List<ForgeAdapters.Described> described;
+
+        private Installed(
+                final PoreloContext context,
+                final ForgeAdapters adapters,
+                final List<ForgeAdapters.Described> every) {
+            this.context = context;
+            this.adapters = adapters;
+            this.every = List.copyOf(every);
+            this.described =
+                    every.stream().filter(each -> !each.builtIn() && each.servesForge()).toList();
+        }
+
+        /**
+         * Returns the installed forge adapters, a refused one among them.
+         *
+         * @return Them, without Porelo's own.
+         */
+        public List<ForgeAdapters.Described> adapters() {
+            return described;
+        }
+
+        /**
+         * Tells whether an adapter is on this machine, whatever it serves: Porelo's own ones are.
+         *
+         * @param adapter The adapter's name.
+         * @return Whether it is.
+         */
+        public boolean present(final String adapter) {
+            return every.stream().anyMatch(each -> each.name().equals(adapter));
+        }
+
+        /**
+         * Finds credentials by this one reading of what is installed, so that nothing is described
+         * again for it.
+         *
+         * @param registry The declared credentials.
+         * @return What finds and reads them.
+         */
+        public NeedCredentials needs(final CredentialRegistry registry) {
+            return new NeedCredentials(context, () -> registry, () -> every);
+        }
+
+        /**
+         * Tells whether an adapter is the one to ask at an instance: no other covers it more
+         * specifically. The credential names the adapter, so one that covers it equally is no
+         * reason to refuse.
+         *
+         * @param adapter The adapter's name.
+         * @param instance The instance's address.
+         * @return Whether a token for the instance may go to it.
+         */
+        public boolean covers(final String adapter, final String instance) {
+            return covering(
+                    described.stream()
+                            .map(ForgeAdapters.Described::description)
+                            .filter(java.util.Objects::nonNull)
+                            .toList(),
+                    adapter,
+                    instance);
+        }
+
+        private static boolean covering(
+                final List<org.fuin.porelo.wire.adapter.AdapterDescription> among,
+                final String adapter,
+                final String instance) {
+            // Any repository there: what is asked is of the instance, not of one repository.
+            final String any = instance + "owner/name";
+            final AddressInstance.Found all = AddressInstance.of(hosting(among), any);
+            final AddressInstance.Found own =
+                    AddressInstance.of(
+                            hosting(
+                                    among.stream()
+                                            .filter(each -> each.adapter().equals(adapter))
+                                            .toList()),
+                            any);
+            return all.candidates().contains(adapter) && instance.equals(own.address());
+        }
+
+        /**
+         * Starts an adapter for its directory service and asks it.
+         *
+         * @param <T> What is answered.
+         * @param adapter The adapter's name.
+         * @param instance The instance's address, which {@link #covers} says is its own.
+         * @param ask What is asked; the adapter is ended after it.
+         * @return The answer.
+         * @throws BuildReaderException When it cannot be started, or no longer covers the instance.
+         */
+        public <T> T ask(
+                final String adapter,
+                final String instance,
+                final Function<InstalledDirectoryReader, T> ask) {
+            final Path sockets = context.paths().xdg().runtime().resolve("porelo");
+            try {
+                Directories.create(sockets);
+            } catch (IOException ex) {
+                throw new BuildReaderException("the socket directory cannot be made", ex);
+            }
+            return new InstalledForgeAdapter(
+                            adapters.catalog(),
+                            adapter,
+                            sockets,
+                            context.limits(),
+                            each -> covering(List.of(each), adapter, instance))
+                    .directory(ask);
+        }
+    }
+
+    /**
+     * Returns the directory services of the forge adapters installed now.
+     *
+     * @param context The machine.
+     * @return Them.
+     * @throws BuildReaderException When the installed adapters cannot be listed.
+     */
+    public static Installed directories(final PoreloContext context) {
+        final ForgeAdapters adapters = ForgeAdapters.of(context);
+        return new Installed(context, adapters, adapters.described(DESCRIBE_WAIT));
     }
 
     private static ForgeAdapter required(

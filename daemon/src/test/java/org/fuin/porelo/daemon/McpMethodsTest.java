@@ -269,6 +269,22 @@ class McpMethodsTest {
     }
 
     @Test
+    void aTasksSocketIsNeverOfferedWhatThePersonsForgeCredentialsReach() {
+        // A task would read the names of private repositories and branches nobody gave it.
+        final List<String> methods =
+                List.of(
+                        "ForgeRepositories",
+                        "ForgeRepositoriesPage",
+                        "RepositoryBranches",
+                        "RepositoryBranchesPage");
+        assertThat(McpMethods.NEVER).as("never offered").containsAll(methods);
+        assertThat(TaskRightsPolicy.refusals(methods))
+                .as("a task's section naming one is refused")
+                .hasSize(4)
+                .allSatisfy(refusal -> assertThat(refusal).contains("is never offered to MCP"));
+    }
+
+    @Test
     void theReplyIsTheNeverListAlone() {
         final Map<String, Object> reply = McpMethods.answer();
 

@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -69,6 +70,40 @@ class UpstreamProbeTest {
                             assertThat(command.environment().get("GIT_CONFIG_VALUE_0"))
                                     .startsWith("Authorization: Basic ");
                         });
+    }
+
+    // Harm: every window a person opens starts one more git, or one waits without an end.
+    @Test
+    void aListingWithoutAPlaceWithinItsTimeIsRefusedBeforeGitRuns(@TempDir final Path dir) {
+        final var places = new java.util.concurrent.Semaphore(0);
+
+        assertThatThrownBy(() -> listed(dir, places, java.time.Duration.ofMillis(50)))
+                .as("while every place is taken")
+                .isInstanceOf(UpstreamProbe.Unread.class)
+                .hasMessageContaining("other listings");
+        assertThat(runner.lines()).as("commands run").isEmpty();
+
+        places.release();
+        runner.failing("ls-remote", 128, "said");
+        assertThatThrownBy(() -> listed(dir, places, java.time.Duration.ofSeconds(20)))
+                .as("git's own failure")
+                .isInstanceOf(UpstreamProbe.Unread.class);
+        assertThat(places.availablePermits()).as("places after it failed").isEqualTo(1);
+        assertThat(runner.only("ls-remote").timeout())
+                .as("what is left of its time")
+                .isLessThan(java.time.Duration.ofSeconds(20));
+    }
+
+    private void listed(
+            final Path dir,
+            final java.util.concurrent.Semaphore places,
+            final java.time.Duration limit) {
+        UpstreamProbe.branches(
+                context(dir),
+                org.fuin.porelo.gate.GitCredentials.NONE,
+                "git@forge.example:acme/shop.git",
+                places,
+                limit);
     }
 
     @Test

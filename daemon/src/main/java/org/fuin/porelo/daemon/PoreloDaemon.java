@@ -436,7 +436,7 @@ public final class PoreloDaemon {
         // Each area registers its own methods, from its own file.
         TaskMethods.register(
                 server, context, inventory, control, signIns, sweep, reviews, bringingBack);
-        ProjectMethods.register(server, context, inventory, control);
+        ProjectMethods.register(server, context, inventory, control, sweep);
         EgressMethods.register(server, context, inventory, control);
         VaultMethods.register(server, context, inventory, control);
         // The review's parts, the same the command line and a pass by hand use.

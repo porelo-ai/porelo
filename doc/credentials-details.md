@@ -1139,6 +1139,45 @@ See the example in [A program reading a private repository](credentials.md#a-pro
 - **`--for` states git's need:** the instance and the path git sends, `git` with no function, the person; it takes
   no `--entry`, `--env` or `--file`. Plain `http://` is answered on the loopback only, and refused elsewhere.
 
+### The repositories and branches a credential reaches
+
+`org.fuin.porelo.Tasks1.ForgeRepositories` lists every repository the person's credentials reach, for an interface
+that offers them. It asks each forge instance a person's credential names through that forge's installed adapter. The
+call's `instance` only chooses one of these and is never used as an address. The token goes to the adapter the
+credential names, and only when no other installed adapter covers the instance more specifically.
+
+An instance that does not answer with all its repositories is named in `refused`, and the others still answer:
+
+| Reason | Meaning |
+|---|---|
+| `no-credential` | nothing is held that answers; `missing` says what to store |
+| `vault-locked` | its credential lies in a vault that is locked |
+| `credential-refused` | the forge does not honor the credential, which has to be renewed |
+| `not-supported` | the adapter is not installed, lists no repositories, or is not the one for the instance |
+| `rate-limited` | the forge takes no more requests for now |
+| `unreachable` | the forge or its adapter did not answer, or the instance is not reached over https |
+| `forge-answer` | what came back could not be read |
+| `bounds` | the instance has more than 100 pages or more rows than one reading holds, and none of it is shown; or the detail counts repositories left out beside those shown |
+
+A repository is left out when its https address is at another host or port than the instance, when an address or the
+default branch is none a start takes, or when a name holds hidden characters. One reading holds at most 20,000
+repositories. Callers at the same time share one reading of an instance, which may take two minutes; past them the
+instance is `unreachable`. A refusal is answered again for five seconds without asking the forge, and one that names
+its own wait for that wait, ten minutes at most. Another credential or another value is asked with at once.
+
+`RepositoryBranches` lists the branches of one repository, named by its https or ssh address or as a project's
+repository. It asks the address itself with `git ls-remote` and the person's credential for it, never the forge's API.
+Git follows no redirect there and reads no Git configuration of the account, so a `url.<base>.insteadOf` or a
+`credential.helper` set there does not apply. More than 50,000 branches, or a branch whose name cannot be shown, is
+refused as `UpstreamUnreadable`. At most four such listings run at once; one more waits for a place for as long as a
+listing may take.
+
+Both answers name a `reading`, which the daemon keeps in memory for ten minutes after its last use. Given back with
+another `search`, it is searched without asking a forge. Rows that do not fit one message are paged: `paged` names
+them for `ForgeRepositoriesPage` and `RepositoryBranchesPage`. A new search takes the place of the rows the search
+before it found. A reading no longer kept answers `ForgeReadingGone`, and the caller asks again without it. No task
+can call these methods.
+
 ## An authority of your own
 
 Porelo checks every TLS connection it makes against the certificate authorities it was built with: to a model

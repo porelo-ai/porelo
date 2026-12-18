@@ -1174,7 +1174,7 @@ class InterfaceDescriptionTest {
         // The areas that keep readings release them on the server's sweep.
         final ReadingSweep sweep = new ReadingSweep(java.time.Duration.ofMinutes(1));
         try {
-            if (Set.of("Task", "Gate", "Messaging").contains(area)) {
+            if (Set.of("Task", "Project", "Gate", "Messaging").contains(area)) {
                 signature.add(ReadingSweep.class);
                 arguments.add(sweep);
             }
