@@ -155,6 +155,38 @@ final class TaskStopper {
         }
     }
 
+    /**
+     * Says why removing a task needs force, changing nothing: the same refusals {@link #remove}
+     * gives without it.
+     *
+     * @param container Container name.
+     * @return The answer, or {@code null} when the task would be removed.
+     */
+    @Nullable Stopped needsForce(String container) {
+        final String recorded = context.recordedId(container);
+        final ContainerState state =
+                context.containers().stateOf(recorded == null ? container : recorded);
+        if (state == ContainerState.UNCONFIRMED) {
+            return refused(Outcome.STILL_RUNNING, null);
+        }
+        final UnhandedWork.Held held = recordedOf(container);
+        if (state != ContainerState.ABSENT && !held.readable()) {
+            return refused(Outcome.NOTHING_KNOWS, null);
+        }
+        return held.phrase() == null ? null : refused(Outcome.HOLDS_WORK, held.phrase());
+    }
+
+    private static Stopped refused(Outcome outcome, @Nullable String work) {
+        return new Stopped(outcome, work, null, false, 0, List.of(), null, null, 0);
+    }
+
+    /** What a stopped task's note says it holds: the one saved from the runtime folder after it. */
+    private UnhandedWork.Held recordedOf(String container) {
+        final Path state = context.paths().tasks().containerState(container);
+        return UnhandedWork.read(
+                Files.isDirectory(state) ? state : context.paths().tasks().taskRecord(container));
+    }
+
     /** What either folder's note says the task held; the runtime folder's first. */
     private @Nullable String heldInRecord(final String container) {
         for (final Path folder :
@@ -420,13 +452,7 @@ final class TaskStopper {
         // After a reboot the runtime directory is gone, and the note saved from it is what knows
         // what the task held: without it every such task answered NOTHING_KNOWS, and a guard that
         // must always be forced is none.
-        final UnhandedWork.Held held =
-                running
-                        ? heldBy(container)
-                        : UnhandedWork.read(
-                                Files.isDirectory(state)
-                                        ? state
-                                        : context.paths().tasks().taskRecord(container));
+        final UnhandedWork.Held held = running ? heldBy(container) : recordedOf(container);
         final String work = held.phrase();
 
         // "nobody looked" rather than "held nothing": only the first is a reason to refuse.

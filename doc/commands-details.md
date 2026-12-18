@@ -2710,8 +2710,10 @@ earlier key is still forgotten here and named once.
 
 Removing it at the forge
 needs the forge's administration right, which your token for git does not need; changing
-`machine-signers` needs your signed commit. Clearing attempts neither. It refuses while work waits
-at the gate or tasks run; `--force` clears those too. Run again, it says there is nothing to clear.
+`machine-signers` needs your signed commit. Clearing attempts neither. It refuses, before it removes
+anything, while work waits at the gate, a task runs, or a stopped task of `default` holds work or left no record of
+what it holds; each is named with its reason, and `--force` clears those too. Run again, it says there is nothing to
+clear.
 With the vault locked, the earlier keys it cannot read are said to be unreadable, never answered as
 none.
 

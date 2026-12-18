@@ -646,12 +646,20 @@ final class ProjectMethods {
 
         final String project = request.project();
         final org.fuin.porelo.app.project.Clearing clearing =
-                new org.fuin.porelo.app.project.Clearing(context);
+                new org.fuin.porelo.app.project.Clearing(context, ProjectMethods::notRemoved);
         final org.fuin.porelo.app.project.Clearing.Result result =
                 project == null
                         ? clearing.account(request.previewed(), request.forced())
                         : clearing.project(project, request.previewed(), request.forced());
         replies.last(result.asMap());
+    }
+
+    /** Says in the daemon's journal what a clearing could not remove, with the exception. */
+    private static void notRemoved(String what, Exception ex) {
+        final java.io.StringWriter trace = new java.io.StringWriter();
+        ex.printStackTrace(new java.io.PrintWriter(trace, true));
+        System.err.println("porelod: Clear could not remove " + what + ": " + trace);
+        System.err.flush();
     }
 
     /** Answers {@code ProjectFileSchema}. */

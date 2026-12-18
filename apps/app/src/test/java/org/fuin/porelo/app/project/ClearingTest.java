@@ -1035,6 +1035,199 @@ class ClearingTest {
         assertThat(new Clearing(context).account(false, false).items()).isEmpty();
     }
 
+    private static final String STOPPED_ID = "d".repeat(64);
+
+    private static final String RUNNING_ID = "e".repeat(64);
+
+    /**
+     * Two tasks of the built-in project as a restart leaves them: one stopped with nothing recorded
+     * of what it holds, and one running.
+     */
+    private PoreloContext builtInTasks(final Path dir, final StoppingCommandRunner stopping)
+            throws Exception {
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("uc");
+        for (final String[] task : new String[][] {{"one", STOPPED_ID}, {"two", RUNNING_ID}}) {
+            final String container = "porelo-default_held-" + task[0];
+            final String name = "held-" + task[0];
+            try (var claim =
+                    new TaskReservations(context).reserve("default", name, container, "first")) {
+                TaskIdentityFixture.running(context.paths(), container, "default", name, task[1]);
+                claim.created(task[1]);
+            }
+        }
+        stopping.answering(
+                "ps --all --format {{.Names}}",
+                "porelo-default_held-one\nporelo-default_held-two\n");
+        stopping.answering(
+                "ps",
+                "porelo-default_held-one\tExited (143)\t\t\tdefault\tguarded\tr\t\t"
+                        + STOPPED_ID
+                        + "\theld-one\n"
+                        + "porelo-default_held-two\tUp 4 minutes\t\t\tdefault\tguarded\tr\t\t"
+                        + RUNNING_ID
+                        + "\theld-two\n");
+        stopping.answering("for-each-ref", "");
+        return context;
+    }
+
+    @Test
+    void theReasonOfAFailureIsNeverOnlyAPathAndNeverNull() {
+        assertThat(Clearing.reason(new java.nio.file.AccessDeniedException("/kept/file")))
+                .as("a file's exception carries the path as its message")
+                .isEqualTo("AccessDeniedException: /kept/file");
+        assertThat(
+                        Clearing.reason(
+                                new java.nio.file.FileSystemException(
+                                        "/kept/file", null, "Device or resource busy")))
+                .as("a reason it has is kept")
+                .isEqualTo("/kept/file: Device or resource busy");
+        assertThat(Clearing.reason(new IOException()))
+                .as("no message at all")
+                .isEqualTo("IOException");
+    }
+
+    private static boolean wouldGo(final Clearing.Item item, final String task) {
+        return item.kind().equals("task")
+                && item.what().equals(task)
+                && item.status() == Clearing.Status.WOULD_REMOVE;
+    }
+
+    @Test
+    void clearingTheAccountWithoutForceNamesEachBuiltInTaskThatNeedsItAndRemovesNothing(
+            @TempDir final Path dir) throws Exception {
+        // Seen from the window: the other projects went, both tasks stayed, and each said "null".
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = builtInTasks(dir, stopping);
+
+        final Clearing.Result listed = new Clearing(context).account(true, false);
+        final Clearing.Result cleared = new Clearing(context).account(false, false);
+
+        for (final Clearing.Result result : java.util.List.of(listed, cleared)) {
+            assertThat(result.refused()).as("%s", result.items()).isTrue();
+            assertThat(result.items())
+                    .as("each task is listed as force would take it")
+                    .anyMatch(item -> wouldGo(item, "porelo-default_held-one"))
+                    .anyMatch(item -> wouldGo(item, "porelo-default_held-two"));
+            assertThat(result.items())
+                    .filteredOn(item -> item.status() == Clearing.Status.NOT_REMOVED)
+                    .as("refused as any other project is, each reason naming its task")
+                    .allMatch(item -> item.kind().equals("project"))
+                    .allMatch(item -> item.what().equals("default"))
+                    .extracting(Clearing.Item::why)
+                    .containsExactly(
+                            "1 task(s) are still up: porelo-default_held-two"
+                                    + Clearing.FORCE_CLEARS,
+                            "task porelo-default_held-one was not removed: it is stopped and"
+                                    + " nothing recorded what it holds"
+                                    + Clearing.FORCE_CLEARS);
+        }
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git"))
+                .as("no other project goes while the built-in one refuses")
+                .exists();
+        assertThat(stopping.lines()).noneMatch(line -> line.startsWith("podman rm"));
+    }
+
+    @Test
+    void clearingTheAccountWithForceRemovesTheBuiltInTasksAndTheOtherProjects(
+            @TempDir final Path dir) throws Exception {
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = builtInTasks(dir, stopping);
+
+        final Clearing.Result cleared = new Clearing(context).account(false, true);
+
+        assertThat(cleared.items())
+                .as("nothing is left")
+                .noneMatch(item -> item.status() == Clearing.Status.NOT_REMOVED)
+                .filteredOn(item -> item.kind().equals("task"))
+                .extracting(Clearing.Item::what, Clearing.Item::status)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(
+                                "porelo-default_held-one", Clearing.Status.REMOVED),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "porelo-default_held-two", Clearing.Status.REMOVED));
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).doesNotExist();
+    }
+
+    @Test
+    void aRemovalThatThrowsNamesItsReasonAndHandsTheExceptionToTheLogAndTheOtherTaskGoes(
+            @TempDir final Path dir) throws Exception {
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        builtInTasks(dir, stopping);
+        final FakeCommandRunner failing =
+                new FakeCommandRunner() {
+                    @Override
+                    public org.fuin.porelo.core.process.CommandResult run(
+                            final org.fuin.porelo.core.process.Command command) {
+                        if (command.describe().startsWith("podman rm ")
+                                && command.arguments().getLast().equals(STOPPED_ID)) {
+                            throw new IllegalStateException();
+                        }
+                        return stopping.run(command);
+                    }
+                };
+        final java.util.Map<String, Exception> logged = new java.util.HashMap<>();
+
+        final Clearing.Result cleared =
+                new Clearing(context(dir, failing).recognizingTasks(), logged::put)
+                        .account(false, true);
+
+        assertThat(cleared.items())
+                .as("an exception without a message still gives a reason")
+                .anyMatch(
+                        item ->
+                                item.what().equals("porelo-default_held-one")
+                                        && item.status() == Clearing.Status.NOT_REMOVED
+                                        && item.why().equals("IllegalStateException"))
+                .as("the other task goes on")
+                .anyMatch(
+                        item ->
+                                item.what().equals("porelo-default_held-two")
+                                        && item.status() == Clearing.Status.REMOVED);
+        assertThat(logged)
+                .as("the exception reaches the log")
+                .containsOnlyKeys("task porelo-default_held-one")
+                .hasEntrySatisfying(
+                        "task porelo-default_held-one",
+                        ex -> assertThat(ex).isInstanceOf(IllegalStateException.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "running,true",
+        "paused,false",
+        "created,true",
+        "created,false",
+        "exited,true",
+        "exited,false",
+        "gone,true",
+        "gone,false"
+    })
+    void whatTheListingSaysNeedsForceIsWhatTheRemovalRefuses(
+            final String state, final boolean noted, @TempDir final Path dir) throws Exception {
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = builtInTasks(dir, stopping);
+        final String task = "porelo-default_held-one";
+        if (state.equals("gone")) {
+            stopping.failing("container inspect", 125, "Error: no such container\n");
+        } else {
+            stopping.initially(state);
+        }
+        if (noted) {
+            org.fuin.porelo.app.model.UnhandedWork.note(
+                    context.paths().tasks().containerState(task),
+                    new org.fuin.porelo.app.model.UnhandedWork.Held(true, 0, 2, null));
+        }
+        final org.fuin.porelo.app.task.TaskControl tasks =
+                new org.fuin.porelo.app.task.TaskControl(context);
+
+        final boolean needsForce = tasks.needsForce(task) != null;
+
+        assertThat(tasks.remove(task, false, false).removed())
+                .as("removed without force, of a task %s with work noted: %s", state, noted)
+                .isEqualTo(!needsForce);
+    }
+
     @Test
     void anAccountWithWorkWaitingInOneProjectClearsNothingAndItsListingStillNamesEverything(
             @TempDir final Path dir) throws Exception {

@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import org.fuin.porelo.app.agents.AgentStaging;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.MachineName;
@@ -180,15 +181,48 @@ public final class Clearing {
         }
     }
 
+    /** Ends the reason of each refusal that force clears past. */
+    static final String FORCE_CLEARS =
+            "; nothing was removed - clear it with --force to remove that too";
+
     private final PoreloContext context;
+
+    private final BiConsumer<String, Exception> failures;
+
+    /**
+     * Constructor for a caller that shows the answer alone.
+     *
+     * @param context The machine.
+     */
+    public Clearing(final PoreloContext context) {
+        this(context, (what, ex) -> {});
+    }
 
     /**
      * Constructor.
      *
      * @param context The machine.
+     * @param failures Takes what could not be removed and the exception behind it, for a log: the
+     *     answer names only its reason.
      */
-    public Clearing(final PoreloContext context) {
+    public Clearing(final PoreloContext context, final BiConsumer<String, Exception> failures) {
         this.context = context;
+        this.failures = failures;
+    }
+
+    /**
+     * The reason an exception gives, with its kind where the message alone says none: it has no
+     * message, or is a file's and names only the path.
+     */
+    static String reason(final Exception ex) {
+        final String message = ex.getMessage();
+        final String kind = ex.getClass().getSimpleName();
+        if (message == null || message.isBlank()) {
+            return kind;
+        }
+        return ex instanceof java.nio.file.FileSystemException file && file.getReason() == null
+                ? kind + ": " + message
+                : message;
     }
 
     /**
@@ -219,7 +253,7 @@ public final class Clearing {
         final List<ConversationSettings> settings =
                 known == null ? List.of() : conversationSettings(known, dryRun);
         final ProjectDeletion.Result deleted =
-                new ProjectDeletion(context).delete(name, dryRun, force);
+                new ProjectDeletion(context, failures).delete(name, dryRun, force);
         boolean refusedListing = false;
         switch (deleted.outcome()) {
             case BUILT_IN -> {
@@ -240,8 +274,7 @@ public final class Clearing {
                                 "project",
                                 name,
                                 Status.NOT_REMOVED,
-                                String.valueOf(deleted.detail())
-                                        + "; nothing was removed - clear it with --force to remove that too"));
+                                String.valueOf(deleted.detail()) + FORCE_CLEARS));
                 if (!dryRun) {
                     return new Result(items, List.of(), "", true);
                 }
@@ -345,22 +378,22 @@ public final class Clearing {
         if (refused && !dryRun) {
             return new Result(List.copyOf(items), List.copyOf(keys), signer, true);
         }
+        final List<String> builtIn = new ArrayList<>();
         for (final TaskInventory.Task task : new TaskInventory(context).tasks()) {
             if (!DefaultProject.NAME.equals(task.project())) {
                 continue;
             }
             if (dryRun) {
                 items.add(new Item("task", task.name(), Status.WOULD_REMOVE, ""));
+                builtIn.add(task.name());
                 continue;
             }
-            final TaskControl.Stopped stopped =
-                    new TaskControl(context).remove(task.name(), false, force);
-            items.add(
-                    new Item(
-                            "task",
-                            task.name(),
-                            stopped.removed() ? Status.REMOVED : Status.NOT_REMOVED,
-                            stopped.removed() ? "" : String.valueOf(stopped.detail())));
+            items.add(removed(task.name(), force));
+        }
+        if (dryRun && !force) {
+            final List<Item> refusals = builtInRefusals(builtIn);
+            refused |= !refusals.isEmpty();
+            items.addAll(refusals);
         }
         if (!dryRun && items.stream().anyMatch(item -> item.status() == Status.NOT_REMOVED)) {
             items.add(
@@ -373,6 +406,51 @@ public final class Clearing {
             transports(dryRun, items, transports);
         }
         return new Result(List.copyOf(items), List.copyOf(keys), signer, refused);
+    }
+
+    /**
+     * Why the built-in project's tasks are not cleared without force, in the shape of any other
+     * project's refusal: the running ones in one item, as that reason stands in the list already,
+     * and each other task in its own.
+     */
+    private List<Item> builtInRefusals(final List<String> tasks) {
+        final List<String> running = new ArrayList<>();
+        final List<String> reasons = new ArrayList<>();
+        for (final String task : tasks) {
+            final TaskControl.Stopped refusal = new TaskControl(context).needsForce(task);
+            if (refusal == null) continue;
+            if (refusal.outcome() == TaskControl.Outcome.STILL_RUNNING) {
+                running.add(task);
+            } else {
+                reasons.add("task " + task + " was not removed: " + refusal.why());
+            }
+        }
+        if (!running.isEmpty()) {
+            reasons.addFirst(
+                    running.size() + " task(s) are still up: " + String.join(", ", running));
+        }
+        return reasons.stream()
+                .map(
+                        why ->
+                                new Item(
+                                        "project",
+                                        DefaultProject.NAME,
+                                        Status.NOT_REMOVED,
+                                        why + FORCE_CLEARS))
+                .toList();
+    }
+
+    /** Removes a task of the built-in project; one that fails leaves the others to go on. */
+    private Item removed(final String task, final boolean force) {
+        try {
+            final TaskControl.Stopped stopped = new TaskControl(context).remove(task, false, force);
+            return stopped.removed()
+                    ? new Item("task", task, Status.REMOVED, "")
+                    : new Item("task", task, Status.NOT_REMOVED, stopped.why());
+        } catch (final RuntimeException ex) {
+            failures.accept("task " + task, ex);
+            return new Item("task", task, Status.NOT_REMOVED, reason(ex));
+        }
     }
 
     /**
@@ -400,12 +478,8 @@ public final class Clearing {
                 found.filter(Files::isDirectory)
                         .forEach(each -> schemes.add(each.getFileName().toString()));
             } catch (final IOException ex) {
-                items.add(
-                        new Item(
-                                "transport",
-                                kept.toString(),
-                                Status.NOT_REMOVED,
-                                String.valueOf(ex.getMessage())));
+                failures.accept(kept.toString(), ex);
+                items.add(new Item("transport", kept.toString(), Status.NOT_REMOVED, reason(ex)));
             }
         }
         for (final String scheme : schemes) {
@@ -437,12 +511,13 @@ public final class Clearing {
                                                             Status.REMOVED,
                                                             "")));
                 } catch (final TransportLifecycle.Refused ex) {
+                    failures.accept("what the " + scheme + " transport keeps", ex);
                     items.add(
                             new Item(
                                     "transport",
                                     "what the " + scheme + " transport keeps for this account",
                                     Status.NOT_REMOVED,
-                                    String.valueOf(ex.getMessage())));
+                                    reason(ex)));
                 }
             }
             if (Files.isDirectory(files)) {
@@ -458,12 +533,10 @@ public final class Clearing {
                                     Status.REMOVED,
                                     ""));
                 } catch (final IOException ex) {
+                    failures.accept(files.toString(), ex);
                     items.add(
                             new Item(
-                                    "transport",
-                                    files.toString(),
-                                    Status.NOT_REMOVED,
-                                    String.valueOf(ex.getMessage())));
+                                    "transport", files.toString(), Status.NOT_REMOVED, reason(ex)));
                 }
             }
         }
@@ -487,9 +560,7 @@ public final class Clearing {
                 // Its tasks started with no conversation: there is none to clear.
                 continue;
             } catch (final ProjectMembers.Withheld ex) {
-                settings.add(
-                        new ConversationSettings(
-                                scheme, Map.of(), String.valueOf(ex.getMessage())));
+                settings.add(new ConversationSettings(scheme, Map.of(), reason(ex)));
             }
         }
         return settings;
@@ -544,12 +615,13 @@ public final class Clearing {
                 items.add(
                         new Item("conversation", what, Status.REMOVED, "", scheme, project.name()));
             } catch (final TransportLifecycle.Refused ex) {
+                failures.accept(what, ex);
                 items.add(
                         new Item(
                                 "conversation",
                                 what,
                                 Status.NOT_REMOVED,
-                                String.valueOf(ex.getMessage()),
+                                reason(ex),
                                 scheme,
                                 project.name()));
             }
@@ -610,7 +682,7 @@ public final class Clearing {
                             "signer",
                             machine,
                             Status.NOT_REMOVED,
-                            "this machine's message key cannot be read: " + ex.getMessage()));
+                            "this machine's message key cannot be read: " + reason(ex)));
             return "";
         }
         items.add(

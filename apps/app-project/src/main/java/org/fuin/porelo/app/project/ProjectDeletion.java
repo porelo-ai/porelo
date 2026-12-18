@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.FileLocks;
@@ -163,13 +164,26 @@ public final class ProjectDeletion {
 
     private final PoreloContext context;
 
+    private final BiConsumer<String, Exception> failures;
+
     /**
      * Constructor with the context to act through.
      *
      * @param context Where the paths, the runtime and the registry come from.
      */
     public ProjectDeletion(PoreloContext context) {
+        this(context, (what, ex) -> {});
+    }
+
+    /**
+     * Constructor for a caller that logs what fails.
+     *
+     * @param context Where the paths, the runtime and the registry come from.
+     * @param failures Takes what could not be removed and the exception behind it.
+     */
+    public ProjectDeletion(PoreloContext context, BiConsumer<String, Exception> failures) {
         this.context = context;
+        this.failures = failures;
     }
 
     /**
@@ -202,13 +216,14 @@ public final class ProjectDeletion {
                         return deleteHeld(project, dryRun, force, gone);
                     });
         } catch (IOException ex) {
+            failures.accept("project " + project, ex);
             return new Result(
                     Outcome.FAILED,
                     List.of(),
                     List.of(),
                     List.of(),
                     List.of(),
-                    "cannot check task reservations: " + ex.getMessage());
+                    "cannot check task reservations: " + Clearing.reason(ex));
         }
     }
 
@@ -228,7 +243,8 @@ public final class ProjectDeletion {
             return FileLocks.holding(
                     lock, () -> finishRemoval(project, remove(project, prepared, force)));
         } catch (IOException ex) {
-            return failed(checked, "could not lock the placed clone: " + ex.getMessage());
+            failures.accept("project " + project, ex);
+            return failed(checked, "could not lock the placed clone: " + Clearing.reason(ex));
         }
     }
 
@@ -465,7 +481,7 @@ public final class ProjectDeletion {
                             keeps,
                             unreviewed,
                             running,
-                            "task " + task.name() + " was not removed: " + removal.detail());
+                            "task " + task.name() + " was not removed: " + removal.why());
                 }
                 if (!removal.removed()) {
                     return new Result(
@@ -559,13 +575,14 @@ public final class ProjectDeletion {
                 records.remove(record.getFileName().toString());
             }
         } catch (IOException | RuntimeException ex) {
+            failures.accept("project " + project, ex);
             return new Result(
                     Outcome.FAILED,
                     removes,
                     keeps,
                     unreviewed,
                     running,
-                    "could not finish removing " + project + ": " + ex.getMessage());
+                    "could not finish removing " + project + ": " + Clearing.reason(ex));
         }
         return new Result(Outcome.DELETED, removes, keeps, unreviewed, running, null);
     }
@@ -575,7 +592,8 @@ public final class ProjectDeletion {
             return FileLocks.holdingThenRemoving(
                     context.paths().projects().organizationCloneLock(project), () -> result);
         } catch (IOException ex) {
-            return failedAfter(result, "could not remove the clone lock: " + ex.getMessage());
+            failures.accept("project " + project, ex);
+            return failedAfter(result, "could not remove the clone lock: " + Clearing.reason(ex));
         }
     }
 
@@ -683,10 +701,11 @@ public final class ProjectDeletion {
                             + " is left";
                 }
             } catch (IOException | RuntimeException ex) {
+                failures.accept("records of container " + name, ex);
                 return "container "
                         + name
                         + " was removed, but its records were not taken: "
-                        + ex.getMessage();
+                        + Clearing.reason(ex);
             }
         }
         return null;

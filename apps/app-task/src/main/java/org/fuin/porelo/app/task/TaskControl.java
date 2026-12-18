@@ -202,6 +202,24 @@ public final class TaskControl {
             return unrecorded == null;
         }
 
+        /**
+         * Says why the task was not removed, for a caller that lists it: never {@code null}, as not
+         * every outcome carries a detail.
+         *
+         * @return Why, in words.
+         */
+        public String why() {
+            if (detail != null) return detail;
+            return switch (outcome) {
+                case NOT_A_TASK -> "nothing here records it as a task Porelo created";
+                case NOTHING_TO_STOP -> "there is no such task";
+                case STILL_RUNNING -> "it is running";
+                case NOTHING_KNOWS -> "it is stopped and nothing recorded what it holds";
+                case HOLDS_WORK -> "it holds " + work + " that never reached the gate";
+                default -> outcome.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
+            };
+        }
+
         /** A result whose end write did not fail. */
         public Stopped(
                 Outcome outcome,
@@ -352,6 +370,17 @@ public final class TaskControl {
      */
     public Stopped remove(String container, boolean rescue, boolean force) {
         return stopper().remove(container, rescue, force);
+    }
+
+    /**
+     * Says why removing a task needs force, changing nothing.
+     *
+     * @param container Container name.
+     * @return The answer a removal without force would give, or {@code null} when it would remove
+     *     the task.
+     */
+    public @Nullable Stopped needsForce(String container) {
+        return stopper().needsForce(container);
     }
 
     /**
