@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -29,9 +30,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>One question at a time on its one connection: a caller that asks while another's {@link #call}
  * or {@link #callMore} is out waits until that call has its answer or has failed, and is then
- * asked, on an adapter started again when the call before ended it. The wait has no limit of its
- * own, since the call it waits for is bounded by its own limit; {@link #close()} does not wait, and
- * a caller still waiting then is refused.
+ * asked, on an adapter started again when the call before ended it, as it does while no {@link
+ * Line} was opened. The wait has no limit of its own, since the call it waits for is bounded by its
+ * own limit; {@link #close()} does not wait, and a caller still waiting then is refused. A caller
+ * whose questions must not wait for each other opens a {@link Line} for each row of them ({@link
+ * #line()}); from then on a call that breaks off ends its own connection, not the adapter.
  *
  * <p>Lookup: of the usable adapters in the catalog whose describe names the service, the one named
  * by {@code implementation} is taken; with none named, the only one is taken. Refused, before
@@ -47,10 +50,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The token: each call lends it in that call's parameters ({@link #parameters}) and names it
  * beside them; every message this class or its subclass builds from an adapter's answer has it
- * scrubbed. The last 16 distinct tokens lent are remembered while the adapter runs, only so that
- * each of them in a line the adapter writes reaches the caller's log as {@code [token]}. A call
- * lending a token to a service whose describe names no credential kind {@code token} is refused
- * before it is sent.
+ * scrubbed. The last 16 distinct tokens lent are remembered while the adapter runs, and beside them
+ * those of questions under way or broken off, only so that each of them in a line the adapter
+ * writes reaches the caller's log as {@code [token]}. A call lending a token to a service whose
+ * describe names no credential kind {@code token} is refused before it is sent.
  */
 public abstract class InstalledService implements AutoCloseable {
 
@@ -302,26 +305,7 @@ public abstract class InstalledService implements AutoCloseable {
             final Map<String, Object> parameters,
             final @Nullable String token,
             final boolean write) {
-        if (token != null) {
-            description().requireTakes(service, "token");
-        }
-        try {
-            return process.call(method, parameters, token);
-        } catch (VarlinkTimeoutException ex) {
-            if (write) {
-                throw outcomeUnknown();
-            }
-            throw new BuildReaderException(
-                    executable
-                            + " did not answer within "
-                            + AdapterProcess.seconds(process.callLimit()),
-                    ex);
-        } catch (VarlinkException ex) {
-            if (write && ex.getErrorName() == null) {
-                throw outcomeUnknown();
-            }
-            throw refusal(ex, token);
-        }
+        return call(process.first(), method, parameters, token, write);
     }
 
     /**
@@ -329,10 +313,11 @@ public abstract class InstalledService implements AutoCloseable {
      * again first when its process has ended. A write is sent once, as {@link #call} sends it.
      *
      * <p>At most {@code mostReplies} replies are taken: at a reply beyond them reading stops and
-     * the adapter's process is ended, since the rest of the stream is left unread on the
-     * connection; the next call starts it again. For a write, that, a reply that does not come in
-     * time and a connection broken with the request out are {@link #outcomeUnknown()}, since the
-     * adapter may have acted; an error the adapter named is its refusal, as for a read.
+     * the adapter's process is ended, or the connection alone once a {@link Line} was opened, since
+     * the rest of the stream is left unread on it; the next call starts or connects again. For a
+     * write, that, a reply that does not come in time and a connection broken with the request out
+     * are {@link #outcomeUnknown()}, since the adapter may have acted; an error the adapter named
+     * is its refusal, as for a read.
      *
      * @param method The fully qualified method.
      * @param parameters Its parameters, the lent token among them, at the top or nested, when there
@@ -363,33 +348,172 @@ public abstract class InstalledService implements AutoCloseable {
             final boolean write,
             final Duration eachReply,
             final int mostReplies) {
+        return callMore(
+                process.first(), method, parameters, token, write, eachReply, null, mostReplies);
+    }
+
+    /**
+     * Opens a line of its own to the adapter's one process, for questions that must not wait for
+     * those of others. Nothing is sent: the line connects at its first question.
+     *
+     * <p>From then on a question that breaks off, on this line, another or the service's own {@link
+     * #call} and {@link #callMore}, closes the connection it was asked on only and leaves the
+     * process and the other lines whole.
+     *
+     * @return The line; {@link #close()} of this service closes it too.
+     */
+    protected final Line line() {
+        return new Line(this, process.line());
+    }
+
+    /**
+     * A connection of its own to the adapter's one process. It asks one question at a time, a
+     * second caller waiting for the first; questions on different lines do not wait for each other.
+     *
+     * <p>At its first question, and at the next one after a break, the line connects and asks the
+     * adapter's describe. An adapter that does not answer it within the start limit is ended and
+     * started again, and questions under way on other lines then fail, a write among them as {@link
+     * #outcomeUnknown()}.
+     *
+     * <p>A question breaks off when its answer does not come in time, has too many replies, cannot
+     * be read, or its line is closed. <b>The adapter may go on working on it</b>, beside the line's
+     * next question too: the adapter has to bound its own calls and keep apart those that must not
+     * run together, and a write repeated after {@link #outcomeUnknown()} may be made twice.
+     */
+    public static final class Line implements AutoCloseable {
+
+        private final InstalledService service;
+
+        private final AdapterProcess.Line line;
+
+        private Line(final InstalledService service, final AdapterProcess.Line line) {
+            this.service = service;
+            this.line = line;
+        }
+
+        /**
+         * Asks once on this line, as {@link InstalledService#call} asks.
+         *
+         * @param method The fully qualified method.
+         * @param parameters Its parameters, the lent token among them when there is one.
+         * @param token The lent token, so that it is scrubbed from every message, or {@code null}.
+         * @param write Whether the call changes something outside.
+         * @return The answer's parameters.
+         * @throws AdapterRefused As {@link InstalledService#call}.
+         * @throws FunctionNotSupported As {@link InstalledService#call}.
+         * @throws BuildReaderException As {@link InstalledService#call}; for a write too when it
+         *     was never sent, since the line was closed or the adapter could not be reached.
+         * @throws RuntimeException {@link #outcomeUnknown()}'s exception for a write whose answer
+         *     did not come.
+         */
+        public Map<String, Object> call(
+                final String method,
+                final Map<String, Object> parameters,
+                final @Nullable String token,
+                final boolean write) {
+            return service.call(line, method, parameters, token, write);
+        }
+
+        /**
+         * Asks once on this line with {@code more}, as {@link InstalledService#callMore} asks, with
+         * a limit for the whole answer beside the one for each reply.
+         *
+         * @param method The fully qualified method.
+         * @param parameters Its parameters, as {@link InstalledService#callMore} takes them.
+         * @param token The lent token, or {@code null}, as {@link InstalledService#callMore} takes
+         *     it.
+         * @param write Whether the call changes something outside.
+         * @param eachReply How long each reply may take, counted again after each one.
+         * @param total How long the replies may take together, counted from sending the call, or
+         *     {@code null} for no limit. It is looked at when a reply comes, the last one too, so
+         *     the call ends at the latest one {@code eachReply} after it, as one not answered in
+         *     time.
+         * @param mostReplies The most replies taken; at least 1.
+         * @return Every reply's parameters in the order they came.
+         * @throws IllegalArgumentException When {@code mostReplies} is below 1 or {@code total} is
+         *     not positive; nothing is sent.
+         * @throws AdapterRefused As {@link InstalledService#callMore}.
+         * @throws FunctionNotSupported As {@link InstalledService#callMore}.
+         * @throws BuildReaderException As {@link InstalledService#callMore}; for a write too when
+         *     it was never sent, since the line was closed or the adapter could not be reached.
+         * @throws RuntimeException {@link #outcomeUnknown()}'s exception for a write whose answer
+         *     did not come whole.
+         */
+        public List<Map<String, Object>> callMore(
+                final String method,
+                final Map<String, Object> parameters,
+                final @Nullable String token,
+                final boolean write,
+                final Duration eachReply,
+                final @Nullable Duration total,
+                final int mostReplies) {
+            return service.callMore(
+                    line, method, parameters, token, write, eachReply, total, mostReplies);
+        }
+
+        /**
+         * Closes this line's connection alone, without waiting. A question under way on it breaks
+         * off; a later one is refused with a {@link BuildReaderException} before it is sent.
+         */
+        @Override
+        public void close() {
+            line.close();
+        }
+    }
+
+    private Map<String, Object> call(
+            final AdapterProcess.Line line,
+            final String method,
+            final Map<String, Object> parameters,
+            final @Nullable String token,
+            final boolean write) {
+        return asked(token, write, () -> line.call(method, parameters, token));
+    }
+
+    private List<Map<String, Object>> callMore(
+            final AdapterProcess.Line line,
+            final String method,
+            final Map<String, Object> parameters,
+            final @Nullable String token,
+            final boolean write,
+            final Duration eachReply,
+            final @Nullable Duration total,
+            final int mostReplies) {
         if (mostReplies < 1) {
             throw new IllegalArgumentException(
                     "At least one reply must be taken, not " + mostReplies);
         }
+        if (total != null && !total.isPositive()) {
+            throw new IllegalArgumentException("The whole answer needs time, not " + total);
+        }
+        return asked(
+                token,
+                write,
+                () -> line.callMore(method, parameters, token, eachReply, total, mostReplies));
+    }
+
+    /** Checks the token, asks, and gives a question that failed the shape its caller is told. */
+    private <T> T asked(
+            final @Nullable String token, final boolean write, final Supplier<T> question) {
         if (token != null) {
             description().requireTakes(service, "token");
         }
         try {
-            return process.callMore(method, parameters, token, eachReply, mostReplies);
+            return question.get();
         } catch (AdapterProcess.TooManyReplies ex) {
             if (write) {
                 throw outcomeUnknown();
             }
-            throw new BuildReaderException(
-                    executable
-                            + " answered "
-                            + method
-                            + " with more than "
-                            + mostReplies
-                            + " replies",
-                    ex);
+            throw new BuildReaderException(executable + " " + ex.getMessage(), ex);
         } catch (VarlinkTimeoutException ex) {
             if (write) {
                 throw outcomeUnknown();
             }
             throw new BuildReaderException(
-                    executable + " did not answer within " + AdapterProcess.seconds(eachReply), ex);
+                    executable
+                            + " did not answer within "
+                            + AdapterProcess.seconds(ex.getDeadline()),
+                    ex);
         } catch (VarlinkException ex) {
             if (write && ex.getErrorName() == null) {
                 throw outcomeUnknown();

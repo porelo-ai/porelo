@@ -1,0 +1,2 @@
+title: A client of an installed adapter can open several lines to its one process, so questions on different lines do not wait for each other and one that breaks off leaves the others whole
+type: added

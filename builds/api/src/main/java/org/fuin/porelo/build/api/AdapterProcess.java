@@ -3,15 +3,19 @@ package org.fuin.porelo.build.api;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,13 +35,18 @@ import org.jspecify.annotations.Nullable;
  * One adapter executable as Porelo runs it: started on an owner-only socket, handshaken, asked, and
  * started again at the next question once its process has ended.
  *
- * <p>Shared by the build and the review client, so both start, bound and end an adapter alike. One
- * question at a time: a question and its answer share one connection, so a second caller waits
- * until the first has its answer or has failed, and is then asked, on an adapter started again when
- * the first ended it. The wait has no limit of its own: the call it waits for is bounded by its own
- * limit, and an adapter that does not answer is ended at it. {@link #close()} does not wait, so an
- * adapter whose call hangs can still be ended; that call then fails as a broken connection, and a
- * caller waiting behind it is refused the same way rather than starting the adapter again.
+ * <p>Shared by the build and the review client, so both start, bound and end an adapter alike. A
+ * question is asked on a {@link Line}, a connection of its own to the one process: one question at
+ * a time on each, and none waits for a question on another. A second caller of a line waits until
+ * the first has its answer or has failed, and is then asked; that wait has no limit of its own, as
+ * the call it waits for is bounded by its own limit. {@link #close()} does not wait, so an adapter
+ * whose call hangs can still be ended; that call then fails as a broken connection, and a caller
+ * waiting behind it is refused rather than starting the adapter again.
+ *
+ * <p>Until {@link #line()} is called there is the {@link #first()} line alone, and an answer that
+ * breaks off there ends the process, which no other caller uses. From then on, for good, a break
+ * closes the connection of its own line only. The process is started again only when it has ended,
+ * or when it does not answer the handshake on a new connection.
  */
 final class AdapterProcess implements AutoCloseable {
 
@@ -57,6 +66,9 @@ final class AdapterProcess implements AutoCloseable {
     /** The most tokens remembered as lent, the most recently lent kept. */
     static final int MOST_LENT = 16;
 
+    /** The most tokens of questions broken off that are kept beside them, the latest kept. */
+    static final int MOST_BROKEN_OFF = 64;
+
     private final Path executable;
 
     private final Path socket;
@@ -71,29 +83,47 @@ final class AdapterProcess implements AutoCloseable {
 
     private final Handshake handshake;
 
-    /**
-     * Held across a question, from the check whether the adapter must be started again to its last
-     * reply read; a {@link ReentrantLock}, since a caller may run on a virtual thread.
-     */
-    private final ReentrantLock asking = new ReentrantLock();
+    /** Held while the process is started or replaced, never while a question is out. */
+    private final ReentrantLock starting = new ReentrantLock();
 
-    /** Replaced only under {@link #asking}; read without it by {@link #close()}. */
+    /** The process of the last start; replaced only under {@link #starting}. */
     private volatile Running running;
 
-    /**
-     * Set when an answer broke off or could not be read: the connection holds no next answer.
-     * Guarded by {@link #asking}.
-     */
-    private boolean dead;
+    /** How many starts failed; with {@link #failure}, written only under {@link #starting}. */
+    private volatile int failures;
+
+    private @Nullable BuildReaderException failure;
 
     /**
-     * Set first by {@link #close()}: a caller that waited for the lock while the adapter was closed
-     * is refused rather than starting it again, so no process outlives the close.
+     * Set first by {@link #close()}: whoever starts or connects looks at it again afterwards, so
+     * that no process and no connection outlives the close.
      */
     private volatile boolean closed;
 
+    /** The line of the callers that open none. */
+    private final Line first;
+
+    /** The lines not closed, the first among them. */
+    private final Set<Line> lines = ConcurrentHashMap.newKeySet();
+
+    /** Guards {@link #shared}, so that no line is opened while a break ends the process. */
+    private final Object sharing = new Object();
+
+    /** Whether a line beside the first was ever opened; guarded by {@link #sharing}. */
+    private boolean shared;
+
     /** The distinct tokens lent to the adapter, the oldest first; guarded by itself. */
     private final LinkedHashSet<String> lent = new LinkedHashSet<>();
+
+    /** How many questions under way lend each token; guarded by {@link #lent}. */
+    private final Map<String, Integer> underWay = new HashMap<>();
+
+    /**
+     * The tokens of questions that broke off, the oldest first, kept until the process is started
+     * again: the adapter may still work on such a question, and write its token. At most {@link
+     * #MOST_BROKEN_OFF}; guarded by {@link #lent}.
+     */
+    private final LinkedHashSet<String> brokenOff = new LinkedHashSet<>();
 
     /** The tokens of {@link #lent}, longest first, as the output's reader scrubs them. */
     private volatile List<String> scrubbed = List.of();
@@ -104,12 +134,29 @@ final class AdapterProcess implements AutoCloseable {
         private static final long serialVersionUID = 1L;
 
         TooManyReplies(final String method, final int mostReplies) {
-            super(method + " answered with more than " + mostReplies + " replies");
+            super("answered " + method + " with more than " + mostReplies + " replies");
         }
     }
 
-    /** The adapter's process and the connection to it. */
-    private record Running(Process process, VarlinkClient client) {}
+    /** One start of the adapter's process. */
+    private static final class Running {
+
+        private final Process process;
+
+        /** Set before it is killed, so that it never reads as alive again. */
+        private volatile boolean given;
+
+        Running(final Process process) {
+            this.process = process;
+        }
+
+        boolean alive() {
+            return !given && process.isAlive();
+        }
+    }
+
+    /** A connection whose handshake is done, and the start of the process it leads to. */
+    private record Connected(Running running, VarlinkClient client) {}
 
     /**
      * Starts an adapter and completes its handshake.
@@ -132,90 +179,354 @@ final class AdapterProcess implements AutoCloseable {
         this.callLimit = InstalledBuildReader.callLimit(limits);
         this.endWait = InstalledBuildReader.endWait(limits);
         this.handshake = handshake;
-        this.running = start();
+        final Connected started = start();
+        this.running = started.running();
+        this.first = new Line(started);
+        this.lines.add(first);
     }
 
     /**
-     * Returns how long one question may take.
+     * Returns the line of the callers that open none.
      *
-     * @return The limit.
+     * @return The line, the same at every call.
      */
-    Duration callLimit() {
-        return callLimit;
+    Line first() {
+        return first;
     }
 
     /**
-     * Asks one question, starting the adapter again first when its process has ended or its last
-     * answer broke off.
+     * Opens a line beside the others. It connects at its first question.
      *
-     * @param method The fully qualified method.
-     * @param parameters Its parameters.
-     * @param token The token lent in them, or {@code null}: remembered, so that the adapter's
-     *     output reaches the log without it.
-     * @return The answer.
-     * @throws BuildReaderException When the adapter had to be started again and would not start:
-     *     the question was never sent.
-     * @throws VarlinkTimeoutException When it did not answer in time; its process is ended.
-     * @throws VarlinkException When the call failed: with an error name as the adapter answered,
-     *     without one when the connection failed or the answer could not be read, its process then
-     *     ended.
+     * @return The line, to be closed by its caller; {@link #close()} closes it too.
      */
-    Map<String, Object> call(
-            final String method,
-            final Map<String, Object> parameters,
-            final @Nullable String token) {
-        lend(token);
-        return ask(method, client -> client.call(method, parameters, callLimit));
+    Line line() {
+        synchronized (sharing) {
+            shared = true;
+        }
+        final Line line = new Line(null);
+        lines.add(line);
+        return line;
     }
 
-    /**
-     * Asks one question with {@code more}, as {@link #call} asks, and collects its replies.
-     *
-     * @param method The fully qualified method.
-     * @param parameters Its parameters.
-     * @param token The token lent in them, or {@code null}, as {@link #call} takes it.
-     * @param eachReply How long each reply may take, the first counted from sending the call.
-     * @param mostReplies The most replies taken.
-     * @return Every reply's parameters in order, the last the one that said no more follow.
-     * @throws BuildReaderException As {@link #call}.
-     * @throws TooManyReplies When a reply beyond {@code mostReplies} came; reading stopped there
-     *     and its process is ended, since the rest of the stream is unread on the connection.
-     * @throws VarlinkTimeoutException When a reply did not come in time; its process is ended.
-     * @throws VarlinkException As {@link #call}.
-     */
-    List<Map<String, Object>> callMore(
-            final String method,
-            final Map<String, Object> parameters,
-            final @Nullable String token,
-            final Duration eachReply,
-            final int mostReplies) {
-        lend(token);
-        return ask(
-                method,
-                client -> {
-                    final List<Map<String, Object>> replies = new ArrayList<>();
-                    final boolean[] beyond = {false};
-                    client.callMore(
-                            method,
-                            parameters,
-                            reply -> {
-                                if (replies.size() >= mostReplies) {
-                                    beyond[0] = true;
-                                    return false;
-                                }
-                                replies.add(reply);
-                                return true;
-                            },
-                            eachReply);
-                    if (beyond[0]) {
-                        throw new TooManyReplies(method, mostReplies);
+    /** A connection of its own to the adapter's process, with one question at a time on it. */
+    final class Line implements AutoCloseable {
+
+        /**
+         * Held across a question, from the check whether the line must connect again to the last
+         * reply read; a {@link ReentrantLock}, since a caller may run on a virtual thread.
+         */
+        private final ReentrantLock asking = new ReentrantLock();
+
+        /**
+         * The connection, or {@code null} when the next question opens one. Written only under
+         * {@link #asking}; read without it by {@link #close()}.
+         */
+        private volatile @Nullable Connected connected;
+
+        /** Set first by {@link #close()}, and looked at again once a connection is opened. */
+        private volatile boolean ended;
+
+        private Line(final @Nullable Connected connected) {
+            this.connected = connected;
+        }
+
+        /**
+         * Asks one question, connecting first when the line has no connection, and starting the
+         * adapter again when its process has ended or does not answer the handshake.
+         *
+         * @param method The fully qualified method.
+         * @param parameters Its parameters.
+         * @param token The token lent in them, or {@code null}: remembered, so that the adapter's
+         *     output reaches the log without it.
+         * @return The answer.
+         * @throws BuildReaderException When the question was never sent: the adapter would not
+         *     start again or could not be reached, or the line, opened by {@link
+         *     AdapterProcess#line()}, was closed.
+         * @throws VarlinkTimeoutException When it did not answer in time; the connection is closed.
+         * @throws VarlinkException When the call failed: with an error name as the adapter
+         *     answered, without one when the connection failed or the answer could not be read, the
+         *     connection then closed, or when the adapter was closed before the first line asked.
+         */
+        Map<String, Object> call(
+                final String method,
+                final Map<String, Object> parameters,
+                final @Nullable String token) {
+            return ask(method, token, client -> client.call(method, parameters, callLimit));
+        }
+
+        /**
+         * Asks one question with {@code more}, as {@link #call} asks, and collects its replies.
+         *
+         * @param method The fully qualified method.
+         * @param parameters Its parameters.
+         * @param token The token lent in them, or {@code null}, as {@link #call} takes it.
+         * @param eachReply How long each reply may take, the first counted from sending the call.
+         * @param total How long all replies may take together, looked at when one comes, or {@code
+         *     null} for no limit.
+         * @param mostReplies The most replies taken.
+         * @return Every reply's parameters in order, the last the one that said no more follow.
+         * @throws BuildReaderException As {@link #call}.
+         * @throws TooManyReplies When a reply beyond {@code mostReplies} came; reading stopped
+         *     there and the connection is closed, since the rest of the stream is unread on it.
+         * @throws VarlinkTimeoutException When a reply did not come in time, or one came after
+         *     {@code total}; the connection is closed.
+         * @throws VarlinkException As {@link #call}.
+         */
+        List<Map<String, Object>> callMore(
+                final String method,
+                final Map<String, Object> parameters,
+                final @Nullable String token,
+                final Duration eachReply,
+                final @Nullable Duration total,
+                final int mostReplies) {
+            return ask(
+                    method,
+                    token,
+                    client -> {
+                        final long since = System.nanoTime();
+                        final List<Map<String, Object>> replies = new ArrayList<>();
+                        client.callMore(
+                                method,
+                                parameters,
+                                reply -> {
+                                    if (total != null
+                                            && System.nanoTime() - since > total.toNanos()) {
+                                        throw new VarlinkTimeoutException(method, total);
+                                    }
+                                    if (replies.size() >= mostReplies) {
+                                        throw new TooManyReplies(method, mostReplies);
+                                    }
+                                    replies.add(reply);
+                                    return true;
+                                },
+                                eachReply);
+                        return replies;
+                    });
+        }
+
+        /** Puts one question to the adapter; a caller waits while another's on this line is out. */
+        private <T> T ask(
+                final String method,
+                final @Nullable String token,
+                final Function<VarlinkClient, T> question) {
+            boolean left = false;
+            lend(token);
+            try {
+                asking.lock();
+                try {
+                    final Connected asked = connect(method);
+                    try {
+                        return question.apply(asked.client());
+                    } catch (VarlinkTimeoutException | TooManyReplies ex) {
+                        left = true;
+                        broken(asked);
+                        throw ex;
+                    } catch (VarlinkException ex) {
+                        if (ex.getErrorName() == null) {
+                            // The connection failed, not the question.
+                            left = true;
+                            broken(asked);
+                        }
+                        throw ex;
+                    } catch (RuntimeException ex) {
+                        // A frame that is no varlink answer, or a call cut short: what is left
+                        // unread could be taken as the next question's answer.
+                        left = true;
+                        broken(asked);
+                        throw new VarlinkException(
+                                "the answer of " + method + " could not be read", ex);
                     }
-                    return replies;
-                });
+                } finally {
+                    asking.unlock();
+                }
+            } finally {
+                returned(token, left);
+            }
+        }
+
+        /** Returns this line's connection to the running process, opening one when needed. */
+        private Connected connect(final String method) {
+            refuseClosed(method);
+            final Connected before = connected;
+            if (before != null && before.running() == running && before.running().alive()) {
+                return before;
+            }
+            if (before != null) {
+                connected = null;
+                closeQuietly(before.client());
+            }
+            final Connected now;
+            try {
+                now = open();
+            } catch (BuildReaderException ex) {
+                // A close while it connected reads as the close, not as what the close broke.
+                refuseClosed(method);
+                throw ex;
+            }
+            connected = now;
+            if (closed || ended) {
+                // The close may have looked before this connection was there.
+                connected = null;
+                closeQuietly(now.client());
+                refuseClosed(method);
+            }
+            return now;
+        }
+
+        /** Refuses a question on a closed line or adapter, before it is sent. */
+        private void refuseClosed(final String method) {
+            if (!closed && !ended) {
+                return;
+            }
+            if (this == first) {
+                throw new VarlinkException(
+                        "the adapter was closed before " + method + " was asked",
+                        new IllegalStateException("closed"));
+            }
+            throw new BuildReaderException(
+                    "The line to " + executable + " was closed before " + method + " was asked");
+        }
+
+        /**
+         * Closes the connection an answer broke off on, so the next question opens a new one. While
+         * the first line is the only one, the process is ended with it.
+         */
+        private void broken(final Connected asked) {
+            connected = null;
+            closeQuietly(asked.client());
+            synchronized (sharing) {
+                if (!shared) {
+                    ended(asked.running());
+                }
+            }
+        }
+
+        /**
+         * Closes this line's connection alone, without waiting: a question under way on it fails as
+         * a broken connection, and a later one is refused.
+         */
+        @Override
+        public void close() {
+            ended = true;
+            lines.remove(this);
+            final Connected open = connected;
+            if (open != null) {
+                closeQuietly(open.client());
+            }
+        }
     }
 
     /**
-     * Remembers a token lent to the adapter, keeping the {@link #MOST_LENT} most recently lent.
+     * Opens a connection to the running process and completes the handshake on it, starting the
+     * process again when it has ended or leaves the handshake unanswered.
+     */
+    private Connected open() {
+        BuildReaderException last = null;
+        // Twice: another line may have started it again meanwhile.
+        for (int attempt = 0; attempt < 2; attempt++) {
+            final int failed = failures;
+            final Running now = running;
+            if (now.alive()) {
+                VarlinkClient opened = null;
+                try {
+                    opened = new VarlinkClient(socket, readyLimit);
+                    handshake.check(opened);
+                    return new Connected(now, opened);
+                } catch (RuntimeException ex) {
+                    closeQuietly(opened);
+                    last =
+                            ex instanceof BuildReaderException reader
+                                    ? reader
+                                    : new BuildReaderException(
+                                            executable
+                                                    + " could not be reached: "
+                                                    + ex.getMessage(),
+                                            ex);
+                    if (Thread.currentThread().isInterrupted()
+                            || (!unanswered(ex) && !endsSoon(now))) {
+                        // This caller's fault, or a refusal: other lines may be at work in it.
+                        throw last;
+                    }
+                }
+            }
+            final Connected again = startAgain(now, failed);
+            if (again != null) {
+                return again;
+            }
+        }
+        throw last != null
+                ? last
+                : new BuildReaderException(executable + " ended again before it was asked");
+    }
+
+    /** Tells whether a connection or its handshake failed because no answer came in time. */
+    private static boolean unanswered(final Throwable failure) {
+        for (Throwable each = failure; each != null; each = each.getCause()) {
+            if (each instanceof VarlinkTimeoutException || each instanceof SocketTimeoutException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Tells whether a process whose connection broke is ending, waiting for it a moment. */
+    private boolean endsSoon(final Running now) {
+        try {
+            return !now.alive() || now.process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /**
+     * Ends a process and starts the adapter again, once for all lines that found it gone.
+     *
+     * @param gone The start that ended or does not answer.
+     * @param failed How many starts had failed when the caller found that.
+     * @return The new process's first connection, or {@code null} when another line started it.
+     * @throws BuildReaderException When it does not start, also for each line that waited
+     *     meanwhile.
+     */
+    private @Nullable Connected startAgain(final Running gone, final int failed) {
+        starting.lock();
+        try {
+            if (closed) {
+                throw new BuildReaderException(executable + " was closed");
+            }
+            if (running != gone) {
+                return null;
+            }
+            final BuildReaderException before = failure;
+            if (failures != failed && before != null) {
+                throw new BuildReaderException(String.valueOf(before.getMessage()), before);
+            }
+            ended(gone);
+            final Connected again;
+            try {
+                again = start();
+            } catch (BuildReaderException ex) {
+                failure = ex;
+                failures = failed + 1;
+                throw ex;
+            }
+            forgetBrokenOff();
+            running = again.running();
+            if (closed) {
+                // Closed while it started: the close ended the process before this one.
+                closeQuietly(again.client());
+                ended(again.running());
+                deleteSocket();
+                throw new BuildReaderException(executable + " was closed");
+            }
+            return again;
+        } finally {
+            starting.unlock();
+        }
+    }
+
+    /**
+     * Remembers a token a question lends, until {@link #returned} at least.
      *
      * @param token The token, or {@code null} for none.
      */
@@ -224,91 +535,65 @@ final class AdapterProcess implements AutoCloseable {
             return;
         }
         synchronized (lent) {
-            lent.remove(token);
-            lent.add(token);
-            if (lent.size() > MOST_LENT) {
-                lent.remove(lent.iterator().next());
-            }
-            final List<String> longestFirst = new ArrayList<>(lent);
-            longestFirst.sort(Comparator.comparingInt(String::length).reversed());
-            scrubbed = List.copyOf(longestFirst);
+            underWay.merge(token, 1, Integer::sum);
+            remember(token);
         }
     }
 
     /**
-     * Puts one question to the adapter, ending it when the connection holds no next answer; a
-     * caller waits here while another's question is out.
+     * Ends a question's hold on its token, which stays among the most recently lent.
+     *
+     * @param token The token, or {@code null} for none.
+     * @param left Whether the question broke off, so the adapter may still work on it.
      */
-    private <T> T ask(final String method, final Function<VarlinkClient, T> question) {
-        asking.lock();
-        try {
-            return askAlone(method, question);
-        } finally {
-            asking.unlock();
+    private void returned(final @Nullable String token, final boolean left) {
+        if (token == null || token.isEmpty()) {
+            return;
+        }
+        synchronized (lent) {
+            underWay.computeIfPresent(token, (each, count) -> count == 1 ? null : count - 1);
+            if (left) {
+                brokenOff.remove(token);
+                brokenOff.add(token);
+                if (brokenOff.size() > MOST_BROKEN_OFF) {
+                    brokenOff.remove(brokenOff.iterator().next());
+                }
+            }
+            remember(token);
         }
     }
 
-    /** As {@link #ask}, with {@link #asking} held. */
-    private <T> T askAlone(final String method, final Function<VarlinkClient, T> question) {
-        if (closed) {
-            throw new VarlinkException(
-                    "the adapter was closed before " + method + " was asked",
-                    new IllegalStateException("closed"));
-        }
-        if (dead || !running.process().isAlive()) {
-            // Killed for not answering in time, gone by itself, or left mid-answer: one that cannot
-            // answer now must not leave every later question unanswered or read a stale answer.
-            closeQuietly(running.client());
-            ended(running.process());
-            running = start();
-            dead = false;
-            if (closed) {
-                // Closed while it started: the close ended the process before this one.
-                broken(running);
-                closeQuietly(running.client());
-                throw new VarlinkException(
-                        "the adapter was closed before " + method + " was asked",
-                        new IllegalStateException("closed"));
-            }
-        }
-        final Running asked = running;
-        try {
-            return question.apply(asked.client());
-        } catch (VarlinkTimeoutException ex) {
-            // Killed, so the next question starts it again rather than reading this answer late.
-            broken(asked);
-            throw ex;
-        } catch (TooManyReplies ex) {
-            // The rest of the stream is unread: the next question starts the adapter again.
-            broken(asked);
-            throw ex;
-        } catch (VarlinkException ex) {
-            if (ex.getErrorName() == null) {
-                // The connection failed, not the question: the reader is gone or going. It is
-                // ended here, so the next question starts it again rather than asking it.
-                broken(asked);
-            }
-            throw ex;
-        } catch (RuntimeException ex) {
-            // A frame that is no varlink answer, or a call cut short: what is left unread on the
-            // connection could be taken as the next question's answer.
-            broken(asked);
-            throw new VarlinkException("the answer of " + method + " could not be read", ex);
+    /** Forgets which questions broke off: the process that may work on them has ended. */
+    private void forgetBrokenOff() {
+        synchronized (lent) {
+            brokenOff.clear();
         }
     }
 
-    /** Marks the adapter dead and ends its process, so the next question starts it again. */
-    private void broken(final Running asked) {
-        dead = true;
-        ended(asked.process());
+    /**
+     * Puts a token among the most recently lent and forgets the oldest beyond {@link #MOST_LENT},
+     * never counting one in use; with {@link #lent} held.
+     */
+    private void remember(final String token) {
+        lent.remove(token);
+        lent.add(token);
+        final List<String> free = new ArrayList<>(lent);
+        free.removeIf(each -> underWay.containsKey(each) || brokenOff.contains(each));
+        for (int n = 0; n < free.size() - MOST_LENT; n++) {
+            lent.remove(free.get(n));
+        }
+        final List<String> longestFirst = new ArrayList<>(lent);
+        longestFirst.sort(Comparator.comparingInt(String::length).reversed());
+        scrubbed = List.copyOf(longestFirst);
     }
 
     @Override
     public void close() {
         closed = true;
-        final Running ending = running;
-        final Process process = ending.process();
-        closeQuietly(ending.client());
+        final Process process = running.process;
+        for (final Line each : lines) {
+            each.close();
+        }
         process.destroy();
         try {
             if (!process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS)) {
@@ -318,11 +603,21 @@ final class AdapterProcess implements AutoCloseable {
             Thread.currentThread().interrupt();
             process.destroyForcibly();
         }
+        deleteSocket();
+    }
+
+    private void deleteSocket() {
         try {
             Files.deleteIfExists(socket);
         } catch (IOException ex) {
             // The socket is this adapter's alone, in a directory that goes with the task.
         }
+    }
+
+    /** Ends one start of the process for good. */
+    private void ended(final Running ending) {
+        ending.given = true;
+        ended(ending.process);
     }
 
     /**
@@ -339,7 +634,7 @@ final class AdapterProcess implements AutoCloseable {
     }
 
     /** Starts the adapter, waits for it to listen, and completes the handshake. */
-    private Running start() {
+    private Connected start() {
         final Process process;
         try {
             Files.deleteIfExists(socket);
@@ -357,7 +652,7 @@ final class AdapterProcess implements AutoCloseable {
             awaitReady(process);
             opened = new VarlinkClient(socket, limits);
             handshake.check(opened);
-            return new Running(process, opened);
+            return new Connected(new Running(process), opened);
         } catch (RuntimeException ex) {
             ended(process);
             closeQuietly(opened);

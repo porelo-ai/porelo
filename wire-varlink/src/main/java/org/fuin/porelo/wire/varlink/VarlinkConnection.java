@@ -36,6 +36,9 @@ public class VarlinkConnection implements AutoCloseable {
 
     private final ByteBuffer reading = ByteBuffer.allocate(8192);
 
+    /** What a bounded send or receive waits on: closing a channel does not end that wait. */
+    private volatile @Nullable Selector waitingOn;
+
     private final Object watchLock = new Object();
 
     /**
@@ -97,6 +100,7 @@ public class VarlinkConnection implements AutoCloseable {
                 return;
             }
             try (Selector selector = Selector.open()) {
+                waitingOn = selector;
                 channel.register(selector, SelectionKey.OP_WRITE);
                 while (true) {
                     final long left = deadline - System.nanoTime();
@@ -199,6 +203,7 @@ public class VarlinkConnection implements AutoCloseable {
         channel.configureBlocking(false);
         try {
             try (Selector selector = Selector.open()) {
+                waitingOn = selector;
                 channel.register(selector, SelectionKey.OP_READ);
                 while (true) {
                     // What is there is read before the clock is looked at, so an answer that came
@@ -414,8 +419,13 @@ public class VarlinkConnection implements AutoCloseable {
         return (Map<String, Object>) map;
     }
 
+    /** Closes the channel; a send or receive waiting on another thread ends at once. */
     @Override
     public void close() throws IOException {
         channel.close();
+        final Selector selector = waitingOn;
+        if (selector != null) {
+            selector.wakeup();
+        }
     }
 }

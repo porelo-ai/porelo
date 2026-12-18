@@ -325,4 +325,44 @@ class VarlinkDeadlineTest {
             }
         }
     }
+
+    // Harm: a caller whose connection is closed for it goes on waiting until its deadline.
+    @Test
+    @Timeout(20)
+    void closingTheClientEndsACallWaitingOnAnotherThreadAtOnce(@TempDir Path dir) throws Exception {
+        final CountDownLatch asked = new CountDownLatch(1);
+        final CountDownLatch released = new CountDownLatch(1);
+        try (var service =
+                        peer(
+                                dir.resolve("held.sock"),
+                                client -> {
+                                    client.read(ByteBuffer.allocate(8192));
+                                    asked.countDown();
+                                    released.await();
+                                });
+                VarlinkClient client = new VarlinkClient(dir.resolve("held.sock"))) {
+            final var call =
+                    new java.util.concurrent.FutureTask<>(
+                            () ->
+                                    client.call(
+                                            INTERFACE + ".Held", Map.of(), Duration.ofSeconds(60)));
+            final Thread caller = Thread.ofPlatform().daemon().start(call);
+            asked.await();
+            while (caller.getState() != Thread.State.RUNNABLE
+                    || java.util.Arrays.stream(caller.getStackTrace())
+                            .noneMatch(each -> each.getMethodName().equals("select"))) {
+                Thread.sleep(10);
+            }
+
+            client.close();
+
+            assertThatThrownBy(() -> call.get(5, java.util.concurrent.TimeUnit.SECONDS))
+                    .isInstanceOf(java.util.concurrent.ExecutionException.class)
+                    .cause()
+                    .isInstanceOf(VarlinkException.class)
+                    .isNotInstanceOf(VarlinkTimeoutException.class);
+        } finally {
+            released.countDown();
+        }
+    }
 }

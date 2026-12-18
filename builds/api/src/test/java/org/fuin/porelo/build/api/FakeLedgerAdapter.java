@@ -11,6 +11,7 @@ import java.util.Map;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.Allowed;
+import org.fuin.porelo.wire.varlink.VarlinkConnection;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -26,7 +27,8 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
  * each {@code pad} times {@code x} and {@code times} times {@code text}, the last without its line
  * end when {@code end} is false; {@code Hold} writes {@code <pid> received <tag>} to the file
  * {@code journal}, waits until the file {@code gate} exists (at once when {@code gate} is empty),
- * writes {@code <pid> answered <tag>} and answers its {@code tag}.
+ * writes {@code <pid> answered <tag>} and answers its {@code tag}; {@code Flood} answers with more
+ * than one message may hold.
  */
 public final class FakeLedgerAdapter implements BuildReader {
 
@@ -59,6 +61,7 @@ public final class FakeLedgerAdapter implements BuildReader {
                     + " lines: int, end: bool) -> ()\n"
                     + "method Hold(api: string, token: ?string, tag: string, gate: string,"
                     + " journal: string) -> (tag: string)\n"
+                    + "method Flood(api: string) -> (text: string)\n"
                     + "error Broken(detail: string)\n";
 
     /** The service as an adapter's kit would register it. */
@@ -169,6 +172,15 @@ public final class FakeLedgerAdapter implements BuildReader {
                                 journal(journal, "answered " + tag);
                                 replies.last(Map.of("tag", tag));
                             });
+                    server.method(
+                            LEDGER.varlinkInterface(),
+                            "Flood",
+                            Allowed.OWNER,
+                            (caller, parameters, replies) ->
+                                    replies.last(
+                                            Map.of(
+                                                    "text",
+                                                    "x".repeat(VarlinkConnection.MAX_MESSAGE))));
                 }
             };
 

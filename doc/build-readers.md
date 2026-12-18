@@ -227,6 +227,15 @@ extra one.
   checked only for naming the service, and its describe is handed back; whether it serves the caller's forge or
   instance is the caller's check. The token is lent to each call and never held; a message built from an adapter's
   answer is passed through `AdapterText.shown`, which replaces the token with `[token]`.
+- **Several lines:** The service asks one question at a time. A client whose questions must not wait for each other
+  opens a line for each row of them with `line()`: a connection of its own to the one process, again with one question
+  at a time. `callMore` on a line also takes a limit for the whole answer.
+  - A question that comes late, answers too much or cannot be read closes its own line's connection, and the next one
+    connects again. Until a first line is opened, it ends the process.
+  - A new connection asks the describe first. An adapter that leaves it unanswered within the start limit (10
+    seconds) is ended and started again, and the questions under way on it fail.
+  - The adapter may go on with a question whose line broke off, beside that line's next one. It has to bound its own
+    calls and keep apart those that must not run together.
 - **Unserved functions:** A call to a function the describe leaves out is answered `NotSupported`, through
   `BuildServer.serving` and `BuildServer.notSupported`, without calling the adapter's code.
 

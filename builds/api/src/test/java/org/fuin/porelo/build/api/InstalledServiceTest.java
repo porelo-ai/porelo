@@ -205,6 +205,10 @@ class InstalledServiceTest {
             return parameters;
         }
 
+        Line open() {
+            return line();
+        }
+
         @Override
         protected RuntimeException outcomeUnknown() {
             return new IllegalStateException("unknown");
@@ -790,6 +794,368 @@ class InstalledServiceTest {
         }
     }
 
+    // Harm: a short question of one caller waits until the long one of another has ended.
+    @Test
+    void aQuestionOnAnotherLineIsAnsweredByTheSameProcessWhileOneIsHeld() throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final Path gate = directory.resolve("gate");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line one = ledger.open();
+                InstalledService.Line two = ledger.open()) {
+            final FutureTask<Map<String, Object>> held =
+                    asking(() -> hold(one, "held", gate.toString(), journal, false));
+            awaitJournal(journal, "received held");
+
+            assertThat(hold(two, "other", "", journal, false)).containsEntry("tag", "other");
+            assertThat(ledger.hold("own", "", journal)).containsEntry("tag", "own");
+            assertThat(held.isDone()).as("the first question is still held").isFalse();
+            Files.createFile(gate);
+
+            assertThat(held.get(60, TimeUnit.SECONDS)).containsEntry("tag", "held");
+            assertThat(pids(journal)).as("one process answered all").hasSize(1);
+        }
+    }
+
+    // Harm: a break on one line ends the process under a write of another, whose outcome is then
+    // unknown.
+    @Test
+    void aLineThatBreaksLeavesAnotherLinesQuestionWholeAndAsksTheSameProcessNext()
+            throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final Path gate = directory.resolve("gate");
+        final String never = directory.resolve("never-opened").toString();
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line one = ledger.open();
+                InstalledService.Line two = ledger.open()) {
+            final FutureTask<Map<String, Object>> held =
+                    asking(() -> hold(one, "held", gate.toString(), journal, true));
+            awaitJournal(journal, "received held");
+
+            assertThatThrownBy(() -> count(two, 5_000, 3, Duration.ofMillis(500), null, 3))
+                    .as("a reply that does not come in time")
+                    .isInstanceOf(BuildReaderException.class)
+                    .hasMessageContaining("did not answer within 0.5 seconds");
+            assertThat(hold(two, "after a time-out", "", journal, false)).hasSize(1);
+            assertThatThrownBy(() -> count(two, 0, 5, Duration.ofSeconds(10), null, 3))
+                    .as("more replies than are taken")
+                    .isInstanceOf(BuildReaderException.class)
+                    .hasMessageContaining("more than 3 replies");
+            assertThat(hold(two, "after too many", "", journal, false)).hasSize(1);
+            assertThatThrownBy(
+                            () ->
+                                    two.call(
+                                            "org.fuin.porelo.Ledger1.Flood",
+                                            Map.of("api", API),
+                                            null,
+                                            true))
+                    .as("a write whose answer cannot be read")
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("unknown");
+            assertThat(hold(two, "after an unreadable one", "", journal, false)).hasSize(1);
+            assertThatThrownBy(
+                            () ->
+                                    ledger.holdMore(
+                                            "own", never, journal, false, Duration.ofMillis(500)))
+                    .as("a break on the service's own line, once a line was opened")
+                    .isInstanceOf(BuildReaderException.class);
+            assertThat(ledger.hold("own after", "", journal)).hasSize(1);
+            Files.createFile(gate);
+
+            assertThat(held.get(60, TimeUnit.SECONDS)).containsEntry("tag", "held");
+            assertThat(pids(journal)).as("the process was never ended").hasSize(1);
+        }
+    }
+
+    // Harm: each line that finds the process gone starts one of its own and ends the others'.
+    @Test
+    void linesThatFindTheProcessEndedStartItAgainOnce() throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            final List<InstalledService.Line> lines =
+                    java.util.stream.Stream.generate(ledger::open).limit(4).toList();
+            for (final InstalledService.Line each : lines) {
+                hold(each, "before", "", journal, false);
+            }
+            final long first = Long.parseLong(pids(journal).iterator().next());
+            final ProcessHandle process = ProcessHandle.of(first).orElseThrow();
+            process.destroyForcibly();
+            process.onExit().get(60, TimeUnit.SECONDS);
+
+            final List<FutureTask<Map<String, Object>>> asked =
+                    lines.stream()
+                            .map(each -> asking(() -> hold(each, "after", "", journal, true)))
+                            .toList();
+            for (final FutureTask<Map<String, Object>> each : asked) {
+                assertThat(each.get(60, TimeUnit.SECONDS)).containsEntry("tag", "after");
+            }
+            assertThat(pids(journal)).as("started again once for all").hasSize(2);
+        }
+    }
+
+    // Harm: an adapter that hangs holds every later question until its limit, for good.
+    @Test
+    void aProcessThatAnswersNoDescribeIsStartedAgainAndAWriteUnderWayOnItIsUnknown()
+            throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final Path gate = directory.resolve("never-opened");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line one = ledger.open();
+                InstalledService.Line two = ledger.open()) {
+            final FutureTask<Map<String, Object>> write =
+                    asking(() -> hold(one, "write", gate.toString(), journal, true));
+            awaitJournal(journal, "received write");
+            final String first = pids(journal).iterator().next();
+            assertThat(new ProcessBuilder("kill", "-STOP", first).start().waitFor()).isZero();
+
+            assertThat(hold(two, "next", "", journal, true))
+                    .as("sent to the process started again, and answered")
+                    .containsEntry("tag", "next");
+            assertThatThrownBy(() -> write.get(60, TimeUnit.SECONDS))
+                    .isInstanceOf(ExecutionException.class)
+                    .cause()
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("unknown");
+            assertThat(pids(journal)).hasSize(2);
+        }
+    }
+
+    // Harm: an adapter that keeps sending replies holds its caller without end.
+    @Test
+    void aStreamWhoseRepliesKeepComingEndsAtItsTotalLimit() throws Exception {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line one = ledger.open()) {
+            final long since = System.nanoTime();
+            assertThatThrownBy(
+                            () ->
+                                    count(
+                                            one,
+                                            100,
+                                            600,
+                                            Duration.ofSeconds(10),
+                                            Duration.ofSeconds(1),
+                                            600))
+                    .isInstanceOf(BuildReaderException.class)
+                    .hasMessageContaining("did not answer within 1 seconds");
+            assertThat(Duration.ofNanos(System.nanoTime() - since))
+                    .as("long before the 60 seconds the stream would take")
+                    .isLessThan(Duration.ofSeconds(30));
+            assertThat(count(one, 0, 3, Duration.ofSeconds(10), Duration.ofSeconds(60), 3))
+                    .as("within its limit the stream is whole")
+                    .hasSize(3);
+            assertThatThrownBy(() -> count(one, 0, 3, Duration.ofSeconds(10), Duration.ZERO, 3))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    // Harm: a token in use is pushed out by those of other lines and reaches the log in clear.
+    @Test
+    void theTokensOfAQuestionUnderWayAndOfOneBrokenOffStayScrubbedHoweverManyFollow()
+            throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final Path gate = directory.resolve("gate");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line one = ledger.open();
+                InstalledService.Line two = ledger.open()) {
+            final Map<String, Object> parameters = Ledger.held("held", gate.toString(), journal);
+            assertThatThrownBy(
+                            () ->
+                                    two.callMore(
+                                            "org.fuin.porelo.Ledger1.Hold",
+                                            parameters,
+                                            "marker-broken-off",
+                                            false,
+                                            Duration.ofMillis(500),
+                                            null,
+                                            1))
+                    .isInstanceOf(BuildReaderException.class);
+            final FutureTask<Map<String, Object>> held =
+                    asking(
+                            () ->
+                                    one.call(
+                                            "org.fuin.porelo.Ledger1.Hold",
+                                            Ledger.held("under way", gate.toString(), journal),
+                                            "marker-under-way",
+                                            false));
+            awaitJournal(journal, "received under way");
+            for (int n = 1; n <= AdapterProcess.MOST_LENT + 1; n++) {
+                ledger.tally("marker-a%02d".formatted(n));
+            }
+            ledger.echo(null, "said marker-broken-off marker-under-way", 0, 1, 1, true);
+
+            assertThat(awaitLogged(each -> each.contains("said ")))
+                    .endsWith(": said [token] [token]");
+            Files.createFile(gate);
+            held.get(60, TimeUnit.SECONDS);
+        }
+    }
+
+    // Harm: an adapter that runs for weeks keeps the token of every question that ever broke off.
+    @Test
+    void theTokensOfQuestionsBrokenOffAreKeptUpToTheirBound() throws Exception {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line one = ledger.open()) {
+            final int broken = AdapterProcess.MOST_BROKEN_OFF + AdapterProcess.MOST_LENT + 1;
+            for (int n = 1; n <= broken; n++) {
+                final String token = "marker-b%02d".formatted(n);
+                assertThatThrownBy(
+                                () ->
+                                        one.callMore(
+                                                "org.fuin.porelo.Ledger1.Count",
+                                                Map.of("api", API, "pause", 0, "replies", 3),
+                                                token,
+                                                false,
+                                                Duration.ofSeconds(10),
+                                                null,
+                                                1))
+                        .isInstanceOf(BuildReaderException.class);
+            }
+            ledger.echo(null, "first marker-b01 next marker-b18", 0, 1, 1, true);
+
+            assertThat(awaitLogged(each -> each.contains("first ")))
+                    .as("the oldest is forgotten, one within the bound scrubbed")
+                    .endsWith(": first marker-b01 next [token]");
+        }
+    }
+
+    // Harm: a closed service leaves a caller waiting, or a line starts the adapter again.
+    @Test
+    void closingTheServiceEndsTheHeldQuestionOfEveryLineAndNoneStartsItAgain() throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final String never = directory.resolve("never-opened").toString();
+        final Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+        try {
+            final InstalledService.Line one = ledger.open();
+            final InstalledService.Line two = ledger.open();
+            final List<FutureTask<Map<String, Object>>> held =
+                    List.of(
+                            asking(() -> hold(one, "one", never, journal, true)),
+                            asking(() -> hold(two, "two", never, journal, true)));
+            awaitJournal(journal, "received one");
+            awaitJournal(journal, "received two");
+
+            ledger.close();
+
+            for (final FutureTask<Map<String, Object>> each : held) {
+                assertThatThrownBy(() -> each.get(20, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .cause()
+                        .hasMessage("unknown");
+            }
+            for (final InstalledService.Line each : List.of(one, two, ledger.open())) {
+                assertThatThrownBy(() -> hold(each, "late", "", journal, true))
+                        .as("a write never sent is refused, not unknown")
+                        .isInstanceOf(BuildReaderException.class)
+                        .hasMessageContaining("was closed before");
+            }
+            assertThat(journal(journal)).containsExactlyInAnyOrder("received one", "received two");
+        } finally {
+            ledger.close();
+        }
+    }
+
+    // Harm: closing one line cuts the write of another, or leaves its own caller waiting.
+    @Test
+    void closingALineEndsItsOwnQuestionAloneAndRefusesTheNext() throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final Path gate = directory.resolve("gate");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line other = ledger.open()) {
+            final InstalledService.Line closing = ledger.open();
+            final FutureTask<Map<String, Object>> whole =
+                    asking(() -> hold(other, "whole", gate.toString(), journal, true));
+            final FutureTask<Map<String, Object>> cut =
+                    asking(() -> hold(closing, "cut", gate.toString(), journal, true));
+            awaitJournal(journal, "received whole");
+            awaitJournal(journal, "received cut");
+
+            closing.close();
+
+            assertThatThrownBy(() -> cut.get(10, TimeUnit.SECONDS))
+                    .as("the write was sent, so its outcome is unknown")
+                    .isInstanceOf(ExecutionException.class)
+                    .cause()
+                    .hasMessage("unknown");
+            assertThatThrownBy(() -> hold(closing, "late", "", journal, true))
+                    .isInstanceOf(BuildReaderException.class)
+                    .hasMessageContaining("was closed before");
+            Files.createFile(gate);
+            assertThat(whole.get(60, TimeUnit.SECONDS)).containsEntry("tag", "whole");
+            assertThat(pids(journal)).hasSize(1);
+        }
+    }
+
+    // Harm: a caller cancelled while its line connects ends the process under every other line.
+    @Test
+    void anInterruptedCallerLeavesTheProcessToTheOtherLines() throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        final Path gate = directory.resolve("gate");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line one = ledger.open();
+                InstalledService.Line two = ledger.open()) {
+            final FutureTask<Map<String, Object>> held =
+                    asking(() -> hold(one, "held", gate.toString(), journal, true));
+            awaitJournal(journal, "received held");
+            final FutureTask<Map<String, Object>> cancelled =
+                    asking(
+                            () -> {
+                                Thread.currentThread().interrupt();
+                                return hold(two, "cancelled", "", journal, true);
+                            });
+
+            assertThatThrownBy(() -> cancelled.get(60, TimeUnit.SECONDS))
+                    .as("the write was never sent")
+                    .isInstanceOf(ExecutionException.class)
+                    .cause()
+                    .isInstanceOf(BuildReaderException.class);
+            Files.createFile(gate);
+            assertThat(held.get(60, TimeUnit.SECONDS)).containsEntry("tag", "held");
+            assertThat(pids(journal)).hasSize(1);
+        }
+    }
+
+    private static <T> FutureTask<T> asking(final java.util.concurrent.Callable<T> question) {
+        final FutureTask<T> task = new FutureTask<>(question);
+        Thread.ofVirtual().start(task);
+        return task;
+    }
+
+    private static Map<String, Object> hold(
+            final InstalledService.Line line,
+            final String tag,
+            final String gate,
+            final Path journal,
+            final boolean write) {
+        return line.call(
+                "org.fuin.porelo.Ledger1.Hold", Ledger.held(tag, gate, journal), null, write);
+    }
+
+    private static List<Map<String, Object>> count(
+            final InstalledService.Line line,
+            final long pause,
+            final int replies,
+            final Duration eachReply,
+            final @Nullable Duration total,
+            final int mostReplies) {
+        return line.callMore(
+                "org.fuin.porelo.Ledger1.Count",
+                Map.of("api", API, "pause", pause, "replies", replies),
+                null,
+                false,
+                eachReply,
+                total,
+                mostReplies);
+    }
+
     /** The journal's lines without the process id that heads each. */
     private static List<String> journal(final Path journal) throws IOException {
         if (!Files.exists(journal)) {
@@ -884,6 +1250,27 @@ class InstalledServiceTest {
                                         .getModifiers()))
                 .as("a caller outside this package streams through the started adapter")
                 .isTrue();
+        assertThat(
+                        Modifier.isProtected(
+                                InstalledService.class.getDeclaredMethod("line").getModifiers()))
+                .as("a subclass opens the lines")
+                .isTrue();
+        assertThat(Modifier.isPublic(InstalledService.Line.class.getModifiers())).isTrue();
+        assertThat(
+                        InstalledService.Line.class.getMethod(
+                                "call", String.class, Map.class, String.class, boolean.class))
+                .isNotNull();
+        assertThat(
+                        InstalledService.Line.class.getMethod(
+                                "callMore",
+                                String.class,
+                                Map.class,
+                                String.class,
+                                boolean.class,
+                                Duration.class,
+                                Duration.class,
+                                int.class))
+                .isNotNull();
         assertThat(Modifier.isPublic(AdapterText.class.getModifiers())).isTrue();
         assertThat(
                         Modifier.isPublic(
