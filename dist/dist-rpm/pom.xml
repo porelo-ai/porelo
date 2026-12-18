@@ -114,7 +114,7 @@ Where SELinux is enforcing, a task container cannot reach porelo's sockets until
                             <!-- Recommended, not required: they require porelo, so requiring them would
                                  be a cycle. dnf installs a weak dependency by default, which is what a
                                  machine without the setup script needs - without the filter nothing
-                                 leaves a task. -->
+                                 leaves a task. The host collection the deb recommends is built as no rpm. -->
                             <recommends>
                                 <recommend>porelo-message-filter</recommend>
                                 <recommend>porelo-ecosystem-maven</recommend>

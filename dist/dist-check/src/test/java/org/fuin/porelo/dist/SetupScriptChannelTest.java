@@ -261,7 +261,8 @@ class SetupScriptChannelTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "ubuntu|apt-get install -y -qq --no-install-recommends porelo porelo-ecosystem-maven",
+                "ubuntu|apt-get install -y -qq --no-install-recommends porelo porelo-ecosystem-maven"
+                        + " porelo-host-collection",
                 "fedora|dnf install -y -q --setopt=install_weak_deps=False porelo"
                         + " porelo-ecosystem-maven"
             })
@@ -274,6 +275,21 @@ class SetupScriptChannelTest {
                 .contains("$ " + install);
         assertThat(said).doesNotContain("porelo-message-filter\n");
         assertThat(standardOutput.strip().lines().toList().getLast()).doesNotContain("filter");
+    }
+
+    @Test
+    void aChannelWithoutTheHostCollectionLeavesItOutAndGoesOn() throws Exception {
+        collectionOffered = false;
+
+        final String said =
+                prepared("ubuntu", false, false, "--without", "filter", "--unsafe-confirmed");
+
+        assertThat(said.lines().map(String::strip))
+                .as("apt refuses a whole install that names a package the channel lacks")
+                .contains(
+                        "$ apt-get install -y -qq --no-install-recommends porelo"
+                                + " porelo-ecosystem-maven");
+        assertThat(said).doesNotContain("porelo-host-collection");
     }
 
     @Test
@@ -310,6 +326,8 @@ class SetupScriptChannelTest {
     private boolean comesWithPorelo;
 
     private boolean systemDnsmasq = true;
+
+    private boolean collectionOffered = true;
 
     private int expectedExit;
 
@@ -406,8 +424,14 @@ class SetupScriptChannelTest {
         standIn(
                 stand.resolve("apt-cache"),
                 "case \"$*\" in *podman*) echo '  Candidate: 5.0' ;;\n"
-                        // The message filter is offered as a package that provides its name.
-                        + "*showpkg*) printf 'Package: x\\nReverse Provides: \\na-message-filter 1.0\\n' ;;\n"
+                        // The message filter is offered as a package that provides its name; a
+                        // package of its own name has no provider and is named by its candidate.
+                        + "*showpkg*message-filter*) printf 'Package: x\\nReverse Provides: \\na-message-filter 1.0\\n' ;;\n"
+                        + "*showpkg*) printf 'Package: x\\nReverse Provides: \\n' ;;\n"
+                        + "*message-filter*) echo '  Candidate: (none)' ;;\n"
+                        + (collectionOffered
+                                ? ""
+                                : "*host-collection*) echo '  Candidate: (none)' ;;\n")
                         + "*) echo 'porelo-dist-deb'; echo '  Candidate: "
                         + (older ? "2.0" : "1.0")
                         + "' ;; esac\n");

@@ -167,6 +167,9 @@ is_installed() { # package
 # name such as the message filter's is.
 offered() { # package-or-virtual
     if [ "$FAMILY" = apt ]; then
+        # A package of that very name has a candidate and no provider; a virtual name only providers.
+        LC_ALL=C apt-cache policy "$1" 2>/dev/null |
+            grep -Eq '^ *Candidate: *[^( ]' && return 0
         apt-cache showpkg "$1" 2>/dev/null | sed -n '/^Reverse Provides:/,$p' | tail -n +2 | grep -q .
     else
         dnf repoquery --whatprovides "$1" 2>/dev/null | grep -q .
@@ -541,14 +544,21 @@ FILTER_WAS=no
 is_installed "$FILTER_PACKAGE" && FILTER_WAS=yes
 if [ "$FILTER_WANTED" = no ]; then
     # porelo recommends the filter, so the confirmed choice installs it without its recommendations
-    # and names the one other it recommends in the same install: only the filter stays out.
+    # and names the others it recommends in the same install: only the filter stays out.
     WHOLE="$INSTALL"
     if [ "$FAMILY" = apt ]; then
         INSTALL="$INSTALL --no-install-recommends"
     else
         INSTALL="$INSTALL --setopt=install_weak_deps=False"
     fi
-    ensure porelo porelo porelo-ecosystem-maven
+    RECOMMENDED=porelo-ecosystem-maven
+    # Only the deb recommends the host collection, which is built as no rpm; apt refuses the whole
+    # install over a name the channel does not have.
+    if [ "$FAMILY" = apt ] && offered porelo-host-collection; then
+        RECOMMENDED="$RECOMMENDED porelo-host-collection"
+    fi
+    # shellcheck disable=SC2086
+    ensure porelo porelo $RECOMMENDED
     INSTALL="$WHOLE"
 else
     ensure porelo porelo

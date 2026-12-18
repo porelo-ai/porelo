@@ -77,10 +77,15 @@ runtime, so a new agent needs no new release of Porelo.
 - **Dearmor the key.** `apt` wants the binary form at `/usr/share/keyrings/porelo.gpg`. The armored `.asc` fails
   with a verification error that never mentions the format.
 
+- **What Porelo recommends comes along**: the message filter, the Maven adapter `porelo-ecosystem-maven`, and
+  `porelo-host-collection`, the program a window's Installation runs to add or take out a feature such as KVM.
+  The package itself sets up no feature. `--no-install-recommends` leaves all three out.
+
 ### Fedora and RHEL 10
 
 - **What Porelo recommends comes along**, as with `apt`: the message filter, and the Maven adapter,
-  `porelo-ecosystem-maven`, which is in the snapshots repository only.
+  `porelo-ecosystem-maven`, which is in the snapshots repository only. `porelo-host-collection` is not among them,
+  since it is built as no rpm.
   `--setopt=install_weak_deps=False` leaves them out.
 
 - **`gpgcheck=0` disables RPM signature checks.** The repository metadata is signed; the RPMs
