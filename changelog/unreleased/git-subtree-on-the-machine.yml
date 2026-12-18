@@ -1,0 +1,2 @@
+title: The rpm requires git-subtree, and `porelo doctor` reports a machine as not ready and names the package where `git subtree` does not answer
+type: added

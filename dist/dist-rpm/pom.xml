@@ -101,6 +101,8 @@ Where SELinux is enforcing, a task container cannot reach porelo's sockets until
                                 <require>nftables</require>
                                 <require>dnsmasq</require>
                                 <require>git</require>
+                                <!-- A package of its own in Fedora; Debian and Ubuntu ship it with git. -->
+                                <require>git-subtree</require>
                                 <require>util-linux</require>
                                 <!-- The C library and zlib at the floor the binaries were measured to need: the
                                      plugin does not read them. -->

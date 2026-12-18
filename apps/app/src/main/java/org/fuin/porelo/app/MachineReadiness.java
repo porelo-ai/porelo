@@ -1040,6 +1040,21 @@ public final class MachineReadiness {
     }
 
     /**
+     * Reports whether git has its subtree command.
+     *
+     * @return Missing where git does not show that it has it.
+     */
+    private Probe gitSubtree() {
+        return GitSubtree.installed(context.runner())
+                ? Probe.ok(GitSubtree.NAME, "installed")
+                : Probe.missing(
+                        GitSubtree.NAME,
+                        "git does not answer 'git subtree', so no repository can be kept as a"
+                                + " directory of another",
+                        GitSubtree.INSTALL);
+    }
+
+    /**
      * Reports the OpenSSH version, and whether Porelo will run on it.
      *
      * <p>Below the floor a task start refuses, so this is missing; one that cannot be read refuses
@@ -1382,6 +1397,7 @@ public final class MachineReadiness {
                         "git",
                         "git",
                         "the gate has no mirror to serve and no push can be reviewed"));
+        finished.accept(gitSubtree());
         finished.accept(openSsh());
         finished.accept(systemd());
         finished.accept(transports());

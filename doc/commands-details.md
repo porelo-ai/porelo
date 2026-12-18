@@ -2507,7 +2507,7 @@ journal holds, and exits 1 when a line was changed or removed afterward; see
 
 `porelo doctor` reports paths, the daemon's hardening and whether this machine can run a task. Each
 dependency is checked by name: podman, the hook registration, podman's rootless network, dnsmasq's
-`nftset` support, `nft`, `git`, `nsenter`, the SELinux policy and the kernel keyring, beside the vault,
+`nftset` support, `nft`, `git`, `git subtree`, `nsenter`, the SELinux policy and the kernel keyring, beside the vault,
 the daemon and each project, and what `--keepassxc` needs with an answering ssh-agent, none of which
 makes a machine not ready. Each line has one of four states:
 

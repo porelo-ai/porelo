@@ -112,6 +112,9 @@ class ProcessStartScanTest {
     private static final String VERSION =
             "a read of an installed program's version, which the readiness report asks";
 
+    private static final String SUBTREE =
+            "git only prints its subtree command's usage, which tells the readiness report it is there";
+
     private static final String COMMIT_OBJECT =
             "a read of one commit object: git cat-file, for the key it was signed with";
 
@@ -196,6 +199,7 @@ class ProcessStartScanTest {
                     Map.entry(
                             "apps/app" + MAIN + "org/fuin/porelo/app/MachineReadiness.java",
                             VERSION),
+                    Map.entry("apps/app" + MAIN + "org/fuin/porelo/app/GitSubtree.java", SUBTREE),
                     Map.entry(app("gate", "CheckoutApproval"), APPROVAL_READ),
                     Map.entry(app("gate", "GateCheckCommand"), CHECKOUT_READ),
                     Map.entry(app("gate", "GateProtectCommand"), HOOK_READ),

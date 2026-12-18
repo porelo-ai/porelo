@@ -58,6 +58,10 @@ configuration before preparing a task: a missing configured `init_path` is named
 names the `catatonit` package to install. Configured helper directories and `$PATH` are searched as well.
 If the configuration cannot be read or interpreted with certainty, Porelo leaves the decision to Podman.
 
+Git must have its `git subtree` command. Fedora ships it as the package `git-subtree`, which the rpm requires;
+on Debian and Ubuntu it is part of the package `git`. Where `git subtree` does not answer, `porelo doctor` reports
+it as `MISSING`, names the package and says the machine is not ready.
+
 ## Installation
 
 Two packages: `porelo` is the tool, `porelo-agent-<name>` is one agent. Porelo finds agents at
