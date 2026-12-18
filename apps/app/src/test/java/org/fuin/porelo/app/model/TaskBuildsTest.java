@@ -295,4 +295,92 @@ class TaskBuildsTest {
             final String commit, final String verdict, final String run) {
         return new TaskBuilds.Seen(commit, verdict, List.of(), "2026-10-06T12:00:00Z", "", run);
     }
+
+    @Test
+    void theCheckoutsOwnBuildsAreKeptAsTheyWereWithoutASource() throws IOException {
+        builds.write(TASK, seen("success"));
+        builds.reader(TASK, "host-forge", "");
+
+        assertThat(Files.readString(dir.resolve("state/porelo/builds/" + TASK + ".jsonl")))
+                .isEqualTo(
+                        "{\"commit\":\""
+                                + COMMIT
+                                + "\",\"verdict\":\"success\",\"jobs\":[],\"since\":\"2026-01-01T00:00:00Z\","
+                                + "\"detail\":\"\",\"runs\":[],\"run\":\"0123456789ab\"}\n");
+        assertThat(Files.readString(paths.containerState(TASK).resolve(TaskBuilds.READER_FILE)))
+                .isEqualTo("{\"reader\":\"host-forge\",\"problem\":\"\"}\n");
+        assertThat(TaskBuilds.fileName(TaskBuilds.OWN, COMMIT)).isEqualTo("build-cccccccccccc");
+    }
+
+    @Test
+    void aRecordAnotherHelperMakesMeanwhileIsWrittenToAndNotMadeAgain() throws IOException {
+        final Path records = Files.createDirectories(dir.resolve("state/porelo/builds"));
+        // A link to a file that is not there: asked for, the record does not exist; made, it does.
+        // That is what a helper sees when another makes the record between the two.
+        final Path kept = dir.resolve("kept.jsonl");
+        final Path record = records.resolve(TASK + ".jsonl");
+        Files.createSymbolicLink(record, kept);
+
+        builds.write(TASK, "lib", seen("failure"));
+
+        assertThat(builds.record(TASK, "lib")).hasSize(1);
+        assertThat(Files.getPosixFilePermissions(kept))
+                .as("made for its owner alone")
+                .isEqualTo(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+    }
+
+    @Test
+    void helpersThatWriteAtOnceLoseNothingOfEachOther() throws Exception {
+        final List<Thread> writers = new java.util.ArrayList<>();
+        final List<Throwable> failed =
+                java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        for (int i = 0; i < 8; i++) {
+            final String source = "source-" + i;
+            writers.add(
+                    Thread.ofVirtual()
+                            .start(
+                                    () -> {
+                                        try {
+                                            builds.source(
+                                                    TASK,
+                                                    source,
+                                                    new TaskBuilds.SourceView(
+                                                            source, "", false, List.of(), null));
+                                            builds.write(TASK, source, seen("failure"));
+                                            builds.reader(TASK, "host-forge", "");
+                                        } catch (IOException | RuntimeException ex) {
+                                            failed.add(ex);
+                                        }
+                                    }));
+        }
+        for (final Thread writer : writers) {
+            writer.join();
+        }
+
+        assertThat(failed).isEmpty();
+        for (int i = 0; i < 8; i++) {
+            final TaskBuilds.SourceView view = builds.source(TASK, "source-" + i);
+            assertThat(view.reader()).isEqualTo("source-" + i);
+            assertThat(view.builds()).hasSize(1);
+        }
+        assertThat(builds.view(TASK).reader()).isEqualTo("host-forge");
+        assertThat(builds.view(TASK).builds()).as("no source's is the checkout's own").isEmpty();
+    }
+
+    @Test
+    void aSourcesWriterNeverMakesARemovedTasksStateAgain() throws IOException {
+        Files.delete(paths.containerState(TASK).resolve("container.id"));
+        Files.delete(paths.containerState(TASK));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> builds.source(TASK, "lib", TaskBuilds.SourceView.NONE))
+                .isInstanceOf(IOException.class);
+
+        assertThat(paths.containerState(TASK)).doesNotExist();
+    }
+
+    private static TaskBuilds.Seen seen(final String verdict) {
+        return new TaskBuilds.Seen(
+                COMMIT, verdict, List.of(), "2026-01-01T00:00:00Z", "", "0123456789ab");
+    }
 }

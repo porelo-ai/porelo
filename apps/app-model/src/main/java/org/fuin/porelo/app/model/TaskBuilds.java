@@ -4,12 +4,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.wire.BuildFields;
 import org.fuin.porelo.wire.Directories;
@@ -22,8 +24,20 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The record holds what was delivered - commit, verdict, job, the log's name, size and hash -
  * and never a line of a log: the log is kept only in the task it was handed to, and goes with it.
+ *
+ * <p>Everything is kept by the source it is of: a directory of the checkout whose work goes to a
+ * repository of its own, or {@link #OWN} for the checkout's own repository, whose entries name no
+ * source. Each has a helper of its own, so several processes write here.
  */
 public final class TaskBuilds {
+
+    /** The checkout's own repository, as the source a build is of. */
+    public static final String OWN = "";
+
+    /** The key of the sources in the reader's file, and of one entry's source in the record. */
+    private static final String SOURCES = "sources";
+
+    private static final String SOURCE = "source";
 
     private final TaskPaths paths;
 
@@ -283,6 +297,31 @@ public final class TaskBuilds {
     }
 
     /**
+     * What is known of the builds of one source.
+     *
+     * @param reader The adapter that reads them; "" when none is named.
+     * @param problem Why they are not followed, or not now; "" while they are.
+     * @param unread Whether nothing can read them until a person acts: no reader, or no credential.
+     * @param builds Each push's newest verdict, the newest push first.
+     * @param credential The missing entry that prevents following them, or {@code null}.
+     */
+    public record SourceView(
+            String reader,
+            String problem,
+            boolean unread,
+            List<Seen> builds,
+            @Nullable MissingCredential credential) {
+
+        /** A source nothing was said of. */
+        public static final SourceView NONE = new SourceView("", "", false, List.of(), null);
+
+        /** Keeps a copy. */
+        public SourceView {
+            builds = List.copyOf(builds);
+        }
+    }
+
+    /**
      * The helper that follows a task's builds: its pid file, its log and its entry in the resume
      * record.
      */
@@ -294,6 +333,9 @@ public final class TaskBuilds {
      */
     static final String READER_FILE = "builds.json";
 
+    /** Held while the reader's file is written, which every helper of the task does. */
+    private static final String READER_LOCK = "builds.lock";
+
     /**
      * Constructor.
      *
@@ -304,23 +346,30 @@ public final class TaskBuilds {
     }
 
     /**
-     * Writes a verdict down.
+     * Writes a verdict of the checkout's own repository down.
      *
      * @param container The task.
      * @param seen What was handed in.
      * @throws IOException When it cannot be written.
      */
     public void write(final String container, final Seen seen) throws IOException {
+        write(container, OWN, seen);
+    }
+
+    /**
+     * Writes a verdict down.
+     *
+     * @param container The task.
+     * @param source The source's directory, or {@link #OWN}.
+     * @param seen What was handed in.
+     * @throws IOException When it cannot be written.
+     */
+    public void write(final String container, final String source, final Seen seen)
+            throws IOException {
         final Path record = recordOf(container);
         Directories.create(
                 record.getParent(),
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-        if (!Files.exists(record)) {
-            Files.createFile(
-                    record,
-                    PosixFilePermissions.asFileAttribute(
-                            PosixFilePermissions.fromString("rw-------")));
-        }
         final Map<String, Object> line = new LinkedHashMap<>(seen.asMap());
         // The record keeps each log's size and hash beside its name: what was delivered, never a
         // line of it.
@@ -346,25 +395,55 @@ public final class TaskBuilds {
                                 })
                         .toList());
         line.put("run", seen.run());
-        Files.writeString(
-                record, Json.write(line) + "\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        if (!source.isEmpty()) {
+            line.put(SOURCE, source);
+        }
+        // A task's helpers append to the same record: made in the call that opens it, since two can
+        // be the first, and one write for the whole line.
+        try (java.nio.channels.FileChannel appended =
+                java.nio.channels.FileChannel.open(
+                        record,
+                        java.util.Set.of(StandardOpenOption.CREATE, StandardOpenOption.APPEND),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rw-------")))) {
+            final java.nio.ByteBuffer bytes =
+                    StandardCharsets.UTF_8.encode(Json.write(line) + "\n");
+            while (bytes.hasRemaining()) {
+                appended.write(bytes);
+            }
+        }
     }
 
     /**
-     * Returns every verdict written for a task name, oldest first: of every run that had it.
+     * Returns every verdict of the checkout's own repository written for a task name, oldest first:
+     * of every run that had it.
      *
      * @param container The task's name.
      * @return The record, empty when nothing was written.
      * @throws IOException When it cannot be read.
      */
     public List<Seen> record(final String container) throws IOException {
+        return record(container, OWN);
+    }
+
+    /**
+     * Returns every verdict of one source written for a task name, oldest first.
+     *
+     * @param container The task's name.
+     * @param source The source's directory, or {@link #OWN}.
+     * @return The record, empty when nothing was written.
+     * @throws IOException When it cannot be read.
+     */
+    public List<Seen> record(final String container, final String source) throws IOException {
         final Path file = recordOf(container);
         if (!Files.isRegularFile(file)) {
             return List.of();
         }
         final List<Seen> seen = new ArrayList<>();
         for (final String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-            if (!line.isBlank() && Json.parse(line) instanceof Map<?, ?> map) {
+            if (!line.isBlank()
+                    && Json.parse(line) instanceof Map<?, ?> map
+                    && source.equals(text(map.get(SOURCE)))) {
                 final List<Job> jobs = new ArrayList<>();
                 if (map.get("jobs") instanceof List<?> listed) {
                     for (final Object entry : listed) {
@@ -442,17 +521,29 @@ public final class TaskBuilds {
     }
 
     /**
-     * Returns the builds of a task's current run, each commit's newest verdict, the newest commit
-     * first.
+     * Returns the builds of a task's current run in the checkout's own repository, each commit's
+     * newest verdict, the newest commit first.
      *
      * @param container The task.
      * @return The builds; empty before the first push and where nothing can be read.
      */
     public List<Seen> current(final String container) {
+        return current(container, OWN);
+    }
+
+    /**
+     * Returns one source's builds of a task's current run, each commit's newest verdict, the newest
+     * commit first.
+     *
+     * @param container The task.
+     * @param source The source's directory, or {@link #OWN}.
+     * @return The builds; empty before the first push and where nothing can be read.
+     */
+    public List<Seen> current(final String container, final String source) {
         final String run = HandIns.runOf(paths, container);
         final Map<String, Seen> newest = new LinkedHashMap<>();
         try {
-            for (final Seen seen : record(container)) {
+            for (final Seen seen : record(container, source)) {
                 if (seen.run().equals(run)) {
                     // A commit keeps the place it was first seen at, so the order is the order of
                     // the pushes.
@@ -500,20 +591,75 @@ public final class TaskBuilds {
             final @Nullable MissingCredential credential,
             final List<String> deferred)
             throws IOException {
-        final Map<String, Object> said = said(container);
-        if (deferred.isEmpty()) {
-            said.remove("deferred");
-        } else {
-            said.put("deferred", List.copyOf(deferred));
+        changed(
+                container,
+                said -> {
+                    if (deferred.isEmpty()) {
+                        said.remove("deferred");
+                    } else {
+                        said.put("deferred", List.copyOf(deferred));
+                    }
+                    said.put("reader", reader);
+                    said.put("problem", problem);
+                    if (credential == null) {
+                        said.remove("credential");
+                    } else {
+                        said.put("credential", credential.asMap());
+                    }
+                });
+    }
+
+    /**
+     * Writes down which reader follows the builds of one source, and why it does not when it does
+     * not; what is said of the others and of the checkout's own repository stays.
+     *
+     * @param container The task, whose state must still be there.
+     * @param source The source's directory.
+     * @param said What is known; its builds are the record's and not written here.
+     * @throws IOException When it cannot be written, or the task's state is gone.
+     */
+    public void source(final String container, final String source, final SourceView said)
+            throws IOException {
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("reader", said.reader());
+        entry.put("problem", said.problem());
+        entry.put("unread", said.unread());
+        if (said.credential() != null) {
+            entry.put("credential", said.credential().asMap());
         }
-        said.put("reader", reader);
-        said.put("problem", problem);
-        if (credential == null) {
-            said.remove("credential");
-        } else {
-            said.put("credential", credential.asMap());
-        }
-        write(container, said);
+        FileLocks.holdingInside(
+                paths.containerState(container).resolve(READER_LOCK),
+                () -> {
+                    final Map<String, Object> all = said(container);
+                    final Map<String, Object> sources = new LinkedHashMap<>();
+                    if (all.get(SOURCES) instanceof Map<?, ?> before) {
+                        before.forEach((key, value) -> sources.put(String.valueOf(key), value));
+                    }
+                    sources.put(source, entry);
+                    all.put(SOURCES, sources);
+                    write(container, all);
+                    return entry;
+                });
+    }
+
+    /**
+     * Returns what is known of the builds of one source.
+     *
+     * @param container The task.
+     * @param source The source's directory.
+     * @return It; a task whose state is gone has its record's verdicts alone.
+     */
+    public SourceView source(final String container, final String source) {
+        final List<Seen> builds = current(container, source);
+        return said(container).get(SOURCES) instanceof Map<?, ?> sources
+                        && sources.get(source) instanceof Map<?, ?> entry
+                ? new SourceView(
+                        text(entry.get("reader")),
+                        text(entry.get("problem")),
+                        Boolean.TRUE.equals(entry.get("unread")),
+                        builds,
+                        MissingCredential.read(entry.get("credential")))
+                : new SourceView("", "", false, builds, null);
     }
 
     /** Returns the reader command a start deferred, empty for an older or unreadable record. */
@@ -536,12 +682,27 @@ public final class TaskBuilds {
      */
     public void pullRequest(final String container, final String url, final String problem)
             throws IOException {
-        final Map<String, Object> said = said(container);
-        said.putIfAbsent("reader", "");
-        said.putIfAbsent("problem", "");
-        said.put("pull_request", url);
-        said.put("pull_request_problem", problem);
-        write(container, said);
+        changed(
+                container,
+                said -> {
+                    said.putIfAbsent("reader", "");
+                    said.putIfAbsent("problem", "");
+                    said.put("pull_request", url);
+                    said.put("pull_request_problem", problem);
+                });
+    }
+
+    private void changed(
+            final String container, final java.util.function.Consumer<Map<String, Object>> change)
+            throws IOException {
+        FileLocks.holding(
+                paths.containerState(container).resolve(READER_LOCK),
+                () -> {
+                    final Map<String, Object> said = said(container);
+                    change.accept(said);
+                    write(container, said);
+                    return said;
+                });
     }
 
     /** What the task's reader file says now, so one writer keeps what the other wrote. */
@@ -562,9 +723,14 @@ public final class TaskBuilds {
 
     private void write(final String container, final Map<String, Object> said) throws IOException {
         final Path state = paths.containerState(container);
-        Directories.create(state);
-        Files.writeString(
-                state.resolve(READER_FILE), Json.write(said) + "\n", StandardCharsets.UTF_8);
+        // Moved into place whole: a listing reads it without the lock.
+        final Path written = state.resolve(READER_FILE + ".next");
+        Files.writeString(written, Json.write(said) + "\n", StandardCharsets.UTF_8);
+        Files.move(
+                written,
+                state.resolve(READER_FILE),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
     }
 
     /**
@@ -605,6 +771,33 @@ public final class TaskBuilds {
         return "build-" + commit.substring(0, Math.min(12, commit.length()));
     }
 
+    /** How much of a directory a file's name repeats: a name has 255 bytes, a character up to 4. */
+    private static final int NAMED = 40;
+
+    /**
+     * Returns the name the build of a source's commit is handed in under, without its extension.
+     *
+     * @param source The source's directory, or {@link #OWN}.
+     * @param commit The sha.
+     * @return {@code build-}, the directory with {@code -} for what is neither letter, digit, dot
+     *     nor underscore, {@code -} and the commit's first 12 characters.
+     */
+    public static String fileName(final String source, final String commit) {
+        if (source.isEmpty()) {
+            return fileName(commit);
+        }
+        final StringBuilder named = new StringBuilder();
+        source.codePoints()
+                .limit(NAMED)
+                .map(
+                        each ->
+                                Character.isLetterOrDigit(each) || each == '.' || each == '_'
+                                        ? each
+                                        : '-')
+                .forEach(named::appendCodePoint);
+        return "build-" + named + "-" + commit.substring(0, Math.min(12, commit.length()));
+    }
+
     /**
      * Returns what the task reads about one build, in {@code build-<commit>.txt}.
      *
@@ -612,7 +805,21 @@ public final class TaskBuilds {
      * @return Lines of {@code key: value}.
      */
     public static String file(final Seen seen) {
+        return file(OWN, seen);
+    }
+
+    /**
+     * Returns what the task reads about one build of a source.
+     *
+     * @param source The source's directory, named in a line of its own, or {@link #OWN}.
+     * @param seen The verdict.
+     * @return Lines of {@code key: value}.
+     */
+    public static String file(final String source, final Seen seen) {
         final StringBuilder text = new StringBuilder();
+        if (!source.isEmpty()) {
+            text.append("directory: ").append(source).append('\n');
+        }
         text.append("commit: ").append(seen.commit()).append('\n');
         text.append("verdict: ").append(seen.verdict()).append('\n');
         for (final Run each : seen.runs()) {

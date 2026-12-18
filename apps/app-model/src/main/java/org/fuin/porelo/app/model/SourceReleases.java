@@ -69,6 +69,8 @@ public final class SourceReleases {
      * @param commit The commit split out, or "" unless pushed.
      * @param at When it was pushed, ISO-8601 UTC, or "" unless pushed.
      * @param detail Why, for a person, or "".
+     * @param held Whether its branch holds a commit of the task, put there by this release or by an
+     *     earlier one whatever became of this; not in the contract's fields.
      */
     public record Push(
             String directory,
@@ -77,7 +79,20 @@ public final class SourceReleases {
             SubtreeRelease.State state,
             String commit,
             String at,
-            String detail) {
+            String detail,
+            boolean held) {
+
+        /** One whose branch holds what this release put there, or nothing. */
+        public Push(
+                final String directory,
+                final String address,
+                final String branch,
+                final SubtreeRelease.State state,
+                final String commit,
+                final String at,
+                final String detail) {
+            this(directory, address, branch, state, commit, at, detail, !commit.isEmpty());
+        }
 
         /** Never the address, which can name a private repository. */
         @Override
@@ -144,9 +159,20 @@ public final class SourceReleases {
 
     private final Clock clock;
 
+    /** Told each source that holds what was pushed there, with its task. */
+    private final java.util.function.BiConsumer<String, TaskSources.Source> pushed;
+
     SourceReleases(final Sender sender, final Clock clock) {
+        this(sender, clock, (task, source) -> {});
+    }
+
+    SourceReleases(
+            final Sender sender,
+            final Clock clock,
+            final java.util.function.BiConsumer<String, TaskSources.Source> pushed) {
         this.sender = sender;
         this.clock = clock;
+        this.pushed = pushed;
     }
 
     /**
@@ -157,6 +183,8 @@ public final class SourceReleases {
      * @param repository The repository's name.
      * @param mirror Its mirror.
      * @param limit How long one command that reaches a source may take.
+     * @param pushed Told each source that holds what was pushed there, with its task; what it
+     *     throws never fails the release.
      * @return The service.
      */
     public static SourceReleases of(
@@ -164,7 +192,8 @@ public final class SourceReleases {
             final String project,
             final String repository,
             final Path mirror,
-            final Duration limit) {
+            final Duration limit,
+            final java.util.function.BiConsumer<String, TaskSources.Source> pushed) {
         final SubtreeRelease release =
                 new SubtreeRelease(
                         UnattendedGit.runner(context),
@@ -174,7 +203,7 @@ public final class SourceReleases {
                                 GateSupport.credentials(context, project, repository),
                                 lent -> UpstreamProbe.bounded(lent, context.limits()),
                                 limit));
-        return new SourceReleases(release::release, Clock.systemUTC());
+        return new SourceReleases(release::release, Clock.systemUTC(), pushed);
     }
 
     /**
@@ -403,8 +432,24 @@ public final class SourceReleases {
             final Entry after = released(mirror, task, sources, source, commit, before);
             keep(mirror, task, sources, source.directory(), after);
             pushes.add(push(source, after));
+            if (after.state() == SubtreeRelease.State.PUSHED) {
+                followed(task, source);
+            }
         }
         return pushes;
+    }
+
+    /** The work is out whether or not its builds can be followed. */
+    private void followed(final String task, final TaskSources.Source source) {
+        try {
+            pushed.accept(task, source);
+        } catch (final RuntimeException ex) {
+            System.err.println(
+                    "porelo: the builds of a source of "
+                            + task
+                            + " are not followed: "
+                            + ex.getClass().getSimpleName());
+        }
     }
 
     private Entry released(
@@ -557,7 +602,8 @@ public final class SourceReleases {
                 entry.state(),
                 went ? entry.commit() : "",
                 went ? entry.at() : "",
-                entry.detail());
+                entry.detail(),
+                !entry.commit().isEmpty());
     }
 
     private static Path folder(final Path mirror, final String task) {

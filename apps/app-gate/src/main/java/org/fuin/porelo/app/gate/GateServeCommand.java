@@ -617,7 +617,9 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                     server.signing(signing(context, project.name(), task));
                 }
                 final String unbuilt =
-                        UnbuiltPush.why(through != null, !noBuilds, !buildsUnwatched);
+                        through != null && SourceApproval.made(context, project.name(), gate)
+                                ? UnbuiltPush.SOURCES_ALONE
+                                : UnbuiltPush.why(through != null, !noBuilds, !buildsUnwatched);
                 if (ref != null && ref.startsWith(GitGate.INCOMING) && unbuilt != null) {
                     // No build report comes while the task runs: said at the push, so the agent
                     // does not wait for one.

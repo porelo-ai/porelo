@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -363,7 +364,7 @@ public final class TaskInventory {
                 map.put("buildsCredential", builds.credential().asMap());
             }
             // Where each directory that is a repository of its own sends its changes.
-            map.put("sources", sources.listed(Map.of()));
+            map.put("sources", sources.listed(Map.of(), Map.of()));
 
             map.put("phase", phase);
             return map;
@@ -1547,6 +1548,74 @@ public final class TaskInventory {
         }
     }
 
+    /** The class its project has now, which is what starts a helper, or {@code null}. */
+    private org.fuin.porelo.core.project.@Nullable SecurityClass classNow(
+            final @Nullable String project) {
+        final org.fuin.porelo.core.project.Project named = projectNow(project);
+        return named == null ? null : named.securityClass();
+    }
+
+    /**
+     * Returns what is known of the builds of each source, with why nothing follows those of one it
+     * was released to: its helper did not start, or has ended while the task runs.
+     */
+    private Map<String, TaskBuilds.SourceView> sourceBuilds(
+            final String container,
+            final boolean running,
+            final TaskSources sources,
+            final Map<String, SourceReleases.Push> pushes) {
+        final TaskBuilds builds = new TaskBuilds(parts.paths().get().tasks());
+        final Path state = parts.paths().get().tasks().containerState(container);
+        final Map<String, TaskBuilds.SourceView> views = new LinkedHashMap<>();
+        for (final TaskSources.Source source : sources.all()) {
+            final TaskBuilds.SourceView view = builds.source(container, source.directory());
+            final SourceReleases.Push push = pushes.get(source.directory());
+            final boolean expected =
+                    running && push != null && push.held() && view.problem().isEmpty();
+            views.put(
+                    source.directory(),
+                    expected
+                                    && org.fuin.porelo.wire.HelperPid.verified(
+                                                    state.resolve(
+                                                            SourceBuilds.helper(sources, source)
+                                                                    + ".pid"))
+                                            .isEmpty()
+                            ? new TaskBuilds.SourceView(
+                                    view.reader(),
+                                    "the helper that follows its builds is not running; the task's"
+                                            + " next push or start brings it back",
+                                    false,
+                                    view.builds(),
+                                    null)
+                            : view);
+        }
+        return views;
+    }
+
+    /**
+     * Returns the verdict of the newest commit of the checkout's own repository, "" while it has
+     * none, or {@code null} where no helper follows its builds.
+     */
+    private @Nullable String ownVerdict(final Task task, final String within) {
+        final TaskPaths tasks = parts.paths().get().tasks();
+        final Path live = tasks.containerState(task.name());
+        final boolean helped =
+                TaskHelpers.readFrom(Files.isDirectory(live) ? live : tasks.taskRecord(task.name()))
+                        .helpers()
+                        .stream()
+                        .anyMatch(helper -> TaskBuilds.HELPER.equals(helper.name()));
+        if (!helped) {
+            return null;
+        }
+        final List<TaskBuilds.Seen> builds = task.builds().builds();
+        final String branch = task.sources().all().getFirst().branch();
+        return landed(task.project(), task.repository(), within).stream()
+                .filter(each -> branch.equals(each.get("branch")))
+                .map(each -> SourceBuilds.verdict(builds, String.valueOf(each.get("commit"))))
+                .findFirst()
+                .orElseGet(() -> builds.isEmpty() ? "" : builds.getFirst().verdict());
+    }
+
     private Map<String, Object> row(
             Task task,
             long reports,
@@ -1558,17 +1627,28 @@ public final class TaskInventory {
         row.put("landed", landed(project, task.repository(), within));
         if (project != null && !within.isEmpty() && !task.sources().all().isEmpty()) {
             // What each source got is the gate's too.
-            row.put(
-                    "sources",
-                    task.sources()
-                            .listed(
-                                    SourceReleases.kept(
-                                            parts.mirror().apply(project, task.repository()),
-                                            within,
-                                            task.sources())));
+            final Map<String, SourceReleases.Push> pushes =
+                    SourceReleases.kept(
+                            parts.mirror().apply(project, task.repository()),
+                            within,
+                            task.sources());
+            final boolean followed = SourceBuilds.follows(classNow(project));
+            final Map<String, TaskBuilds.SourceView> views =
+                    followed
+                            ? sourceBuilds(task.name(), task.running(), task.sources(), pushes)
+                            : Map.of();
+            row.put("sources", task.sources().listed(pushes, views));
             final MadeCheckouts.Made made = made(project, task.repository());
             if (made != null) {
                 row.put("checkoutMade", made.asMap());
+            }
+            final String built =
+                    followed
+                            ? SourceBuilds.built(
+                                    pushes, views, made == null ? ownVerdict(task, within) : null)
+                            : null;
+            if (built != null) {
+                row.put("built", built);
             }
         }
         row.put(
@@ -1769,7 +1849,30 @@ public final class TaskInventory {
                 | java.io.UncheckedIOException ex) {
             return List.of();
         }
-        return sources.listed(SourceReleases.kept(mirror, task, sources));
+        final Map<String, SourceReleases.Push> pushes = SourceReleases.kept(mirror, task, sources);
+        return sources.listed(pushes, retained(project, task, sources, pushes));
+    }
+
+    /** The builds its record keeps of a task's sources; none where it does not read. */
+    private Map<String, TaskBuilds.SourceView> retained(
+            final String project,
+            final String task,
+            final TaskSources sources,
+            final Map<String, SourceReleases.Push> pushes) {
+        if (sources.all().isEmpty()) {
+            return Map.of();
+        }
+        try {
+            final org.fuin.porelo.app.kernel.TaskIdentity found =
+                    org.fuin.porelo.app.taskstate.TaskHistory.find(
+                            parts.paths().get(), project, task);
+            return found == null
+                    ? Map.of()
+                    : sourceBuilds(found.container(), false, sources, pushes);
+        } catch (final org.fuin.porelo.core.project.ProjectException
+                | java.io.UncheckedIOException ex) {
+            return Map.of();
+        }
     }
 
     private static Map<String, Object> landed(String task, GitGate.Landed landed) {
@@ -2051,6 +2154,7 @@ public final class TaskInventory {
                                 summary.project() != null
                                         ? summary.project()
                                         : sidecar == null ? null : sidecar.project(),
+                                summary.repository(),
                                 summary.securityClass() != null
                                         ? summary.securityClass()
                                         : sidecar == null ? null : sidecar.securityClass(),
@@ -2169,6 +2273,7 @@ public final class TaskInventory {
     private TaskBuilds.View buildsOf(
             final String container,
             final @Nullable String project,
+            final @Nullable String repository,
             final @Nullable String securityClass,
             final boolean running) {
         final TaskBuilds.View view = new TaskBuilds(parts.paths().get().tasks()).view(container);
@@ -2180,7 +2285,8 @@ public final class TaskInventory {
         }
         if (view.reader().isEmpty()) {
             final org.fuin.porelo.core.project.Builds named = buildsNamedBy(project);
-            return named == null
+            // A checkout Porelo made is no repository a forge builds: its sources are.
+            return named == null || project == null || made(project, repository) != null
                     ? view
                     : new TaskBuilds.View(
                             named.adapter(),
@@ -2214,12 +2320,19 @@ public final class TaskInventory {
      */
     private org.fuin.porelo.core.project.@Nullable Builds buildsNamedBy(
             final @Nullable String project) {
+        final org.fuin.porelo.core.project.Project named = projectNow(project);
+        return named == null ? null : named.builds();
+    }
+
+    /** A project as its file reads now, or {@code null} when there is none that does. */
+    private org.fuin.porelo.core.project.@Nullable Project projectNow(
+            final @Nullable String project) {
         if (project == null) {
             return null;
         }
         try {
             final java.nio.file.Path file = parts.projectFile().apply(project);
-            return file == null ? null : parts.projectReader().get().read(file).builds();
+            return file == null ? null : parts.projectReader().get().read(file);
         } catch (RuntimeException ex) {
             return null;
         }

@@ -271,7 +271,7 @@ public final class SourceStart {
             for (final Path place : places) {
                 final SubtreeSources.Kept kept = sources.kept(place, directory);
                 if (kept != null) {
-                    return new SourceChecks.Confirmed(kept.address(), kept.branch());
+                    return new SourceChecks.Confirmed(kept.address(), kept.branch(), kept.build());
                 }
             }
             return null;

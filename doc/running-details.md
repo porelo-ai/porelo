@@ -351,6 +351,23 @@ See the example in [Being told what the build of a push did](running.md#being-to
   GitHub, `sudo apt install porelo-adapter-github` or `sudo dnf install porelo-adapter-github`, which puts it at
   `/usr/libexec/porelo/adapters/github/adapter`. Writing one is in [writing a build reader](build-readers.md).
 
+### Builds of a checkout's sources
+
+- **In an `online` project, each source a task's work was pushed to is followed**, beside the checkout's own repository.
+  In `guarded` and `offline` none is: its row shows its push alone.
+- **Its files name its directory:** `build-<directory>-<first 12 of commit>.txt`, with a `directory` line, and
+  `build-<directory>-<first 12 of commit>-<n>.log` for each failed job. In `<directory>` every character that is neither
+  a letter, a digit, a dot nor an underscore is `-`, and 40 characters are kept.
+- **The helper that follows a source starts when it is first pushed to**, not with the task. A resume starts it again
+  for each source that holds a commit of the task, and goes on without one that does not come up. It ends with the task.
+- **A source nothing can read is named**, in its `buildProblem` and in `porelo task status TASK`: no build reader serves
+  its address, or its credential is missing. The others are followed. Once that is put right, the task's next push or
+  start follows it.
+- **The task counts as built** (`built` in its row) once the newest commit of each followed source, and of the checkout's
+  own repository where its builds are followed, is `success`. One `failure` or `cancelled` makes it `failure`; anything
+  else is `pending`, a source the newest work did not reach included. A source without changes is left out, and so is one
+  that nothing can read, which its `buildProblem` names.
+
 ### Missing build credentials on a host
 
 - On a host, a project without its own `builds` declaration can use the builds named in the host's current

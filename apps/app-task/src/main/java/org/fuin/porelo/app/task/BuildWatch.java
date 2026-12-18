@@ -104,6 +104,9 @@ public final class BuildWatch {
 
     private boolean opensPullRequests = true;
 
+    /** The directory whose source is watched, or the checkout's own repository. */
+    private String source = TaskBuilds.OWN;
+
     /** {@link #POLL} under the account's factors. */
     private Duration poll = POLL;
 
@@ -328,6 +331,19 @@ public final class BuildWatch {
     }
 
     /**
+     * Watches the branch of one of the task's sources: its verdicts are kept and handed in under
+     * its directory, and where its branch points first is a push already, since a release is what
+     * starts this watch.
+     *
+     * @param directory The source's directory.
+     * @return This watch.
+     */
+    public BuildWatch ofSource(final String directory) {
+        source = directory;
+        return withoutPullRequests();
+    }
+
+    /**
      * Watches until the task stops.
      *
      * @param running Whether the task still runs, asked before every round.
@@ -389,7 +405,7 @@ public final class BuildWatch {
     private void resume() {
         String last = null;
         try {
-            for (final TaskBuilds.Seen seen : builds.record(container)) {
+            for (final TaskBuilds.Seen seen : builds.record(container, source)) {
                 if (!seen.run().equals(run)) {
                     continue;
                 }
@@ -437,7 +453,7 @@ public final class BuildWatch {
      * anything.
      */
     private void follow(final String now) {
-        if (head == null) {
+        if (head == null && source.isEmpty()) {
             head = now;
             return;
         }
@@ -643,7 +659,7 @@ public final class BuildWatch {
                                 seen.run(),
                                 runs(build));
                 try {
-                    builds.write(container, moved);
+                    builds.write(container, source, moved);
                     each.seen = moved;
                     each.told =
                             new Build(
@@ -663,7 +679,7 @@ public final class BuildWatch {
         if (each.told == null || !each.told.verdict().equals(build.verdict())) {
             each.since = now;
         }
-        final String base = TaskBuilds.fileName(commit);
+        final String base = TaskBuilds.fileName(source, commit);
         try {
             Directories.create(scratch);
             final List<TaskBuilds.Job> jobs = new java.util.ArrayList<>();
@@ -693,8 +709,8 @@ public final class BuildWatch {
                             build.detail(),
                             run,
                             runs(build));
-            handIn(base + ".txt", text(seen).getBytes(StandardCharsets.UTF_8));
-            builds.write(container, seen);
+            handIn(base + ".txt", TaskBuilds.file(source, seen).getBytes(StandardCharsets.UTF_8));
+            builds.write(container, source, seen);
             each.seen = seen;
             each.told = build;
             each.changed = clock.instant();
@@ -736,15 +752,5 @@ public final class BuildWatch {
         } finally {
             Files.deleteIfExists(file);
         }
-    }
-
-    /**
-     * Returns what the task reads about one build.
-     *
-     * @param seen The verdict.
-     * @return Lines of {@code key: value}.
-     */
-    static String text(final TaskBuilds.Seen seen) {
-        return TaskBuilds.file(seen);
     }
 }

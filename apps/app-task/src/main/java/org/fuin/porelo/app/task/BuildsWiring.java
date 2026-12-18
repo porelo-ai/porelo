@@ -118,7 +118,8 @@ public final class BuildsWiring {
             final PrintWriter err) {
         final Builds own = project.builds();
         final Builds selected = own == null ? hostBuilds : own;
-        if (selected == null || !follows(project, hostBuilds)) {
+        // A checkout Porelo made is no repository a forge builds: its sources are.
+        if (selected == null || repository.made() || !follows(project, hostBuilds)) {
             return false;
         }
         // A guarded task gains only the failed logs it needs to repair its work.

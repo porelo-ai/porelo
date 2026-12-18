@@ -8,6 +8,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.SourceReleases;
+import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSources;
 import org.fuin.porelo.gate.SourceInputs;
@@ -76,6 +77,39 @@ final class SourceLines {
                 task.sources(),
                 SourceReleases.kept(mirror, name, task.sources()),
                 SourceReleases.open(mirror, name, task.sources()));
+    }
+
+    /**
+     * Says what the newest build at each of a task's sources did, and what keeps one from being
+     * read.
+     *
+     * @param context The machine.
+     * @param task The task.
+     * @return One line for each source whose builds are followed or should be.
+     */
+    static List<String> builds(final PoreloContext context, final TaskInventory.Task task) {
+        final TaskBuilds builds = new TaskBuilds(context.paths().tasks());
+        final List<String> lines = new ArrayList<>();
+        for (final TaskSources.Source source : task.sources().all()) {
+            final TaskBuilds.SourceView view = builds.source(task.name(), source.directory());
+            final String shown = SourceInputs.shown(source.directory());
+            if (!view.problem().isEmpty()) {
+                lines.add(shown + "  " + view.problem());
+            }
+            if (!view.builds().isEmpty()) {
+                final TaskBuilds.Seen seen = view.builds().getFirst();
+                lines.add(
+                        shown
+                                + " "
+                                + seen.commit().substring(0, Math.min(12, seen.commit().length()))
+                                + "  "
+                                + seen.verdict()
+                                + " since "
+                                + seen.since()
+                                + (seen.detail().isEmpty() ? "" : " - " + seen.detail()));
+            }
+        }
+        return lines;
     }
 
     /** As {@link #status(PoreloContext, TaskInventory.Task)}, of what was read. */

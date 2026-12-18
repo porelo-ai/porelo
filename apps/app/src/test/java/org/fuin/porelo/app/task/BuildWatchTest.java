@@ -1142,4 +1142,49 @@ class BuildWatchTest {
             return false;
         }
     }
+
+    @Test
+    void aSourcesFirstHeadIsAPushAndOpensNoPullRequest() throws IOException {
+        // The release that starts its watch is the push: waiting for the branch to move would
+        // never report that one.
+        head = FIRST;
+        forge.put(FIRST, new Build(Build.SUCCESS, ""));
+        pullRequest = OPENED;
+        final BuildWatch watch = watch().ofSource("docs/with space");
+
+        watch.round();
+
+        assertThat(files.get("build-docs-with-space-111111111111.txt"))
+                .startsWith("directory: docs/with space\n")
+                .contains("verdict: success");
+        assertThat(opening).isEmpty();
+        assertThat(builds.current(TASK)).as("the checkout's own has none of it").isEmpty();
+        assertThat(builds.current(TASK, "docs/with space"))
+                .extracting(TaskBuilds.Seen::verdict)
+                .containsExactly("success");
+    }
+
+    @Test
+    void afterARestartEachSourcesWatchTakesUpItsOwnCommitsAlone() throws Exception {
+        // Taken up by the other's watch, a red verdict became unknown: that forge knows no such
+        // commit.
+        builds.write(TASK, "a", verdict(FIRST, "failure"));
+        builds.write(TASK, "b", verdict(SECOND, "success"));
+        forge.put(SECOND, new Build(Build.SUCCESS, ""));
+        head = SECOND;
+        now = now.plus(Duration.ofHours(1));
+        final int[] rounds = {0};
+
+        watch().ofSource("b").run(() -> rounds[0]++ < 20);
+
+        assertThat(looked).isNotEmpty().containsOnly(SECOND);
+        assertThat(builds.current(TASK, "a"))
+                .extracting(TaskBuilds.Seen::verdict)
+                .containsExactly("failure");
+        assertThat(files).isEmpty();
+    }
+
+    private static TaskBuilds.Seen verdict(final String commit, final String verdict) {
+        return new TaskBuilds.Seen(commit, verdict, List.of(), "2026-10-06T11:00:00Z", "", RUN);
+    }
 }

@@ -455,6 +455,9 @@ public final class TaskGuideText {
                   when one was handed in: `build-<commit>-<n>.log`. A failed job's log always is, when the
                   forge has one.
                 - The file is replaced each time the verdict changes.
+                - A directory whose changes go to a repository of its own has files of its own in an online
+                  project: `build-<directory>-<commit>.txt`, with a `directory` line, and `<commit>` the commit
+                  Porelo pushed there. Your work is built once each of them is final too.
 
                 **After you push, read `build-<commit>.txt` until its verdict is final, before you call the work
                 done.** The final verdicts are `success`, `failure`, `cancelled` and `none`. `unknown` is not final:

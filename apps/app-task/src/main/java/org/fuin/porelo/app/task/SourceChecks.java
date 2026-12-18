@@ -24,6 +24,7 @@ import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.RepositoryAddress;
+import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.app.model.TaskSources;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.CredentialNeed;
@@ -84,8 +85,15 @@ public final class SourceChecks {
      *
      * @param address The address.
      * @param branch The branch it is pulled from, or {@code null} for its default one.
+     * @param build Where the person keeps that its builds are read, or {@code null}.
      */
-    public record Confirmed(String address, @Nullable String branch) {
+    public record Confirmed(
+            String address, @Nullable String branch, SubtreeSources.@Nullable Build build) {
+
+        /** An address no build source is kept for. */
+        public Confirmed(final String address, final @Nullable String branch) {
+            this(address, branch, null);
+        }
 
         /** Never the address, which can name a private repository. */
         @Override
@@ -201,6 +209,8 @@ public final class SourceChecks {
      * @param host With {@link Outcome#UNKNOWN_HOST_KEY}, the host.
      * @param split The source's commit it was last added or pulled at, or "".
      * @param commit The checkout's commit that says so, or "".
+     * @param build Where the person keeps that its builds are read, or {@code null}; not part of
+     *     the answer, which {@code Subtree} gives.
      */
     public record Check(
             String directory,
@@ -212,7 +222,34 @@ public final class SourceChecks {
             @Nullable MissingCredential missing,
             @Nullable String host,
             String split,
-            String commit) {
+            String commit,
+            SubtreeSources.@Nullable Build build) {
+
+        /** A check of a source no build source is kept for. */
+        public Check(
+                final String directory,
+                final @Nullable String address,
+                final @Nullable String branch,
+                final Outcome outcome,
+                final @Nullable Boolean pushChecked,
+                final String detail,
+                final @Nullable MissingCredential missing,
+                final @Nullable String host,
+                final String split,
+                final String commit) {
+            this(
+                    directory,
+                    address,
+                    branch,
+                    outcome,
+                    pushChecked,
+                    detail,
+                    missing,
+                    host,
+                    split,
+                    commit,
+                    null);
+        }
 
         /** Never the address, which can name a private repository. */
         @Override
@@ -293,7 +330,8 @@ public final class SourceChecks {
                     missing,
                     host,
                     found.split(),
-                    found.commit());
+                    found.commit(),
+                    confirmed == null ? null : confirmed.build());
         }
     }
 
@@ -639,7 +677,7 @@ public final class SourceChecks {
                 return source.answer(
                         Outcome.UNKNOWN_BRANCH, "its address names no default branch: choose one");
             }
-            confirmed = new Confirmed(address, branches.defaultBranch());
+            confirmed = new Confirmed(address, branches.defaultBranch(), confirmed.build());
             source = new Source(source.found(), confirmed);
             if (!branches.commits().containsKey(confirmed.branch())
                     && parts.remote()
@@ -763,13 +801,15 @@ public final class SourceChecks {
                         .map(
                                 check ->
                                         new TaskSources.Source(
-                                                check.directory(),
-                                                java.util.Objects.requireNonNull(
-                                                        check.address(), "a ready source's"),
-                                                branch,
-                                                Boolean.TRUE.equals(check.pushChecked()),
-                                                check.split(),
-                                                check.commit()))
+                                                        check.directory(),
+                                                        java.util.Objects.requireNonNull(
+                                                                check.address(),
+                                                                "a ready source's"),
+                                                        branch,
+                                                        Boolean.TRUE.equals(check.pushChecked()),
+                                                        check.split(),
+                                                        check.commit())
+                                                .readBy(check.build()))
                         .toList());
     }
 }

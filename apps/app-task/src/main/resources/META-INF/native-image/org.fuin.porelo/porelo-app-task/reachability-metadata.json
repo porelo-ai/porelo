@@ -886,6 +886,9 @@
           "name": "pidFile"
         },
         {
+          "name": "source"
+        },
+        {
           "name": "spec"
         },
         {

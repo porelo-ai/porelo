@@ -11,6 +11,7 @@ import org.fuin.porelo.app.model.BuildsNeed;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.RunLimit;
+import org.fuin.porelo.app.model.SourceBuilds;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
@@ -438,6 +439,24 @@ final class TaskResumer {
                         container, state, recorded, own, started, drift, logs, problems, false);
         if (refused != null) {
             return refused;
+        }
+        if (identity instanceof TaskIdentities.Found found) {
+            try {
+                SourceBuilds.resumed(
+                        context,
+                        found.identity().project(),
+                        context.containers().poreloTasks().stream()
+                                .filter(each -> each.name().equals(container))
+                                .map(org.fuin.porelo.runtime.ContainerSummary::repository)
+                                .filter(java.util.Objects::nonNull)
+                                .findFirst()
+                                .orElse(null),
+                        found.identity().task(),
+                        container);
+            } catch (RuntimeException ex) {
+                // The task works without them, as at its first start.
+                problems.add("its sources' builds are not followed: " + ex.getMessage());
+            }
         }
         // What the source gained while the task was down reaches its gate now, and its agent hears
         // of it; before, only a new task's start brought it in.

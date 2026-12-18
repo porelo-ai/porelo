@@ -37,6 +37,11 @@ public final class UnbuiltPush implements GitHttpServer.Taken {
     public static final String NO_BUILDS =
             "this project follows no builds; no build of this push is reported";
 
+    /** Why a push from a checkout Porelo made is not reported on itself. */
+    public static final String SOURCES_ALONE =
+            "this checkout is no repository of its own; what its sources build is reported in files"
+                    + " that name their directories, where something reads their builds";
+
     /**
      * Why a push passed on at once is not reported on although the project follows its builds: the
      * task's build watch did not start, or has ended since.

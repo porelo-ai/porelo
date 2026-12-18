@@ -84,4 +84,27 @@ class TaskSourcesTest {
             assertThat(TaskSources.listed(dir)).isEqualTo(TaskSources.NONE);
         }
     }
+
+    @Test
+    void aKeptBuildSourceIsReadBackAndOneWithoutIsWrittenAsBefore() throws IOException {
+        final TaskSources.Source plain =
+                new TaskSources.Source("lib", "/srv/lib.git", "b", true, SPLIT, COMMIT);
+        final TaskSources.Source built =
+                new TaskSources.Source(
+                        "web",
+                        "https://forge.example/web.git",
+                        "b",
+                        true,
+                        SPLIT,
+                        COMMIT,
+                        new SubtreeSources.Build(
+                                "stub-ci", "https://forge.example/", null, "ci-entry", null));
+        final TaskSources sources = new TaskSources(COMMIT, List.of(plain, built));
+
+        sources.writeTo(dir);
+
+        assertThat(TaskSources.readFrom(dir)).isEqualTo(sources);
+        new TaskSources(COMMIT, List.of(plain)).writeTo(dir);
+        assertThat(Files.readString(dir.resolve(TaskSources.FILE))).doesNotContain("build");
+    }
 }

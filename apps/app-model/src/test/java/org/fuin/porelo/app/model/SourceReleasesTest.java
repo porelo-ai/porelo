@@ -280,4 +280,41 @@ class SourceReleasesTest {
         return new TaskSources.Source(
                 directory, "/srv/" + directory + ".git", "porelo/t", true, SPLIT, "b".repeat(40));
     }
+
+    @Test
+    void onlyAPushedSourceIsToldOnAndOnlyOnceItIsKept() {
+        final List<String> told = new ArrayList<>();
+        final SourceReleases.Sender works = sender;
+        sender =
+                (source, reviewed, sent, journal) ->
+                        source.directory().equals("docs")
+                                ? new SubtreeRelease.Result(SubtreeRelease.State.UNCHANGED, "", "")
+                                : works.send(source, reviewed, sent, journal);
+
+        new SourceReleases(
+                        sender,
+                        Clock.fixed(now, ZoneOffset.UTC),
+                        (task, source) -> {
+                            assertThat(SourceReleases.kept(mirror, task, SOURCES))
+                                    .containsKey(source.directory());
+                            told.add(task + " " + source.directory());
+                        })
+                .release(mirror, "t", C1);
+
+        assertThat(told).containsExactly("t lib");
+    }
+
+    @Test
+    void aBuildThatCannotBeFollowedNeverFailsTheRelease() {
+        final List<SourceReleases.Push> pushes =
+                new SourceReleases(
+                                sender,
+                                Clock.fixed(now, ZoneOffset.UTC),
+                                (task, source) -> {
+                                    throw new ProjectException("marker");
+                                })
+                        .release(mirror, "t", C1);
+
+        assertThat(pushes).hasSize(2).allMatch(SourceReleases.Push::complete);
+    }
 }

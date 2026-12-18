@@ -6,14 +6,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Teardown;
 import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.app.messaging.AgentWake;
+import org.fuin.porelo.app.model.BuildsNeed;
 import org.fuin.porelo.app.model.HandIns;
+import org.fuin.porelo.app.model.HostCentral;
+import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.TaskBuilds;
+import org.fuin.porelo.app.model.TaskSources;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.InstalledBuildReader;
@@ -21,6 +27,7 @@ import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.core.project.Builds;
+import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -92,6 +99,14 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
     private boolean buildsOnly;
 
     @Option(
+            names = "--source",
+            paramLabel = "<directory>",
+            description =
+                    "Follows the builds of the task's source in this directory, as its start"
+                            + " recorded it, instead of the checkout's own repository.")
+    private String source = TaskBuilds.OWN;
+
+    @Option(
             names = "--from-host",
             description =
                     "The builds come from the host's file: the pull request is opened as the task.")
@@ -129,9 +144,66 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         this.context = context;
     }
 
+    /** Whether nothing can read the builds until a person acts, as the last question found. */
+    private boolean unread;
+
     @Override
     public Integer call() {
         final PrintWriter err = spec.commandLine().getErr();
+        if (source.isEmpty()) {
+            return watch(err, "builds", () -> true);
+        }
+        final Path state = context.paths().tasks().containerState(container);
+        final TaskSources.Source recorded;
+        final int index;
+        try {
+            final TaskSources sources = TaskSources.recorded(context, container);
+            recorded =
+                    sources.all().stream()
+                            .filter(each -> each.directory().equals(source))
+                            .findFirst()
+                            .orElse(null);
+            index = recorded == null ? -1 : sources.all().indexOf(recorded);
+        } catch (org.fuin.porelo.core.project.ProjectException ex) {
+            err.println("porelo: " + ex.getMessage());
+            return 1;
+        }
+        if (recorded == null
+                || !recorded.address().equals(upstream)
+                || !recorded.branch().equals(branch)) {
+            err.println("porelo: the task's start recorded no such source");
+            return 1;
+        }
+        final TaskPid process = context.processes().processOf(container).orElse(null);
+        if (process == null || !Files.isDirectory(state)) {
+            // The task ended while this helper came up.
+            return 0;
+        }
+        final String name = "b" + index;
+        try {
+            // One for one source: a release and a resume can each start it at the same moment.
+            return FileLocks.holdingIfFree(
+                            state.resolve(name + ".lock"),
+                            context.limits(),
+                            () -> watch(err, name, () -> context.processes().holds(process)))
+                    .orElse(0);
+        } catch (IOException ex) {
+            err.println("porelo: " + ex.getMessage());
+            return 1;
+        }
+    }
+
+    /**
+     * Watches until the task ends.
+     *
+     * @param name Names the reader's socket and the folder its files are made in: short, since a
+     *     socket's whole path is.
+     * @param runs Whether the task this was started for still runs.
+     */
+    private int watch(
+            final PrintWriter err,
+            final String name,
+            final java.util.function.BooleanSupplier runs) {
         if (pidFile != null) {
             try {
                 org.fuin.porelo.wire.HelperPid.record(pidFile);
@@ -151,6 +223,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
             InstalledBuildReader.find(forge, context.paths().adapterRoots());
         } catch (RuntimeException ex) {
             err.println("porelo: " + ex.getMessage());
+            unread = true;
             said(paths, String.valueOf(ex.getMessage()));
             return 1;
         }
@@ -167,7 +240,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                         context.limits());
         try (InstalledBuildReader reader =
                         new InstalledBuildReader(
-                                forge, catalog, state.resolve("builds.sock"), context.limits());
+                                forge, catalog, state.resolve(name + ".sock"), context.limits());
                 ReviewSide closingReview = review;
                 Teardown closing =
                         Teardown.arm(
@@ -178,8 +251,8 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
             final BuildWatch.Forge asked =
                     new BuildWatch.Forge() {
                         @Override
-                        public String head(final String name) {
-                            return reader.head(target(), name);
+                        public String head(final String asked) {
+                            return reader.head(target(), asked);
                         }
 
                         @Override
@@ -188,25 +261,26 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                         }
 
                         @Override
-                        public @Nullable PullRequest openPullRequest(final String name) {
+                        public @Nullable PullRequest openPullRequest(final String from) {
                             return fromHost
                                     ? openedThrough(
                                             reader.description(),
                                             review::opening,
                                             pullRequestTarget(),
-                                            name)
-                                    : projectPullRequest(name, state);
+                                            from)
+                                    : projectPullRequest(from, state);
                         }
                     };
             final BuildWatch watch =
                     new BuildWatch(
                             asked,
-                            (name, file) -> handIns.give(container, name, file, HandIns.PORELO),
+                            (file, content) ->
+                                    handIns.give(container, file, content, HandIns.PORELO),
                             new TaskBuilds(paths),
                             container,
                             HandIns.runOf(paths, container),
                             branch,
-                            state.resolve("builds"),
+                            state.resolve(name),
                             Clock.systemUTC(),
                             duration -> {
                                 // After each round, so a verdict and the logs it names arrive
@@ -230,7 +304,10 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
             if (buildsOnly) {
                 watch.withoutPullRequests();
             }
-            watch.run(() -> Files.isDirectory(state));
+            if (!source.isEmpty()) {
+                watch.ofSource(source);
+            }
+            watch.run(() -> Files.isDirectory(state) && runs.getAsBoolean());
             return 0;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -239,6 +316,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
             // A reader that will not start or speaks another version: said where a person looks,
             // not only here.
             err.println("porelo: " + ex.getMessage());
+            unread = true;
             said(paths, String.valueOf(ex.getMessage()));
             return 1;
         }
@@ -421,9 +499,32 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         }
     }
 
+    /** What a person has to store, when that is what keeps the builds from being read. */
+    private @Nullable MissingCredential missing() {
+        try {
+            return BuildsNeed.missing(context, builds(), "restart", HostCentral.ATTRIBUTES);
+        } catch (RuntimeException ex) {
+            // Said in the sentence beside it.
+            return null;
+        }
+    }
+
     private void said(final TaskPaths paths, final String problem) {
         try {
-            new TaskBuilds(paths).reader(container, forge, problem);
+            final TaskBuilds builds = new TaskBuilds(paths);
+            if (source.isEmpty()) {
+                builds.reader(container, forge, problem);
+            } else {
+                builds.source(
+                        container,
+                        source,
+                        new TaskBuilds.SourceView(
+                                forge,
+                                problem,
+                                unread && !problem.isEmpty(),
+                                List.of(),
+                                unread && !problem.isEmpty() ? missing() : null));
+            }
         } catch (IOException ex) {
             // Only the view is missing it; the log above has it.
         }
@@ -443,8 +544,15 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
      */
     private Target target() {
         try {
-            return BuildTarget.of(context, upstream, api, builds());
+            final Target target = BuildTarget.of(context, upstream, api, builds());
+            unread = false;
+            return target;
+        } catch (BuildWatch.NotNow ex) {
+            // A shut vault is opened by itself sooner or later; an entry is not stored by itself.
+            unread = ex.reason() != BuildWatch.NotNow.Reason.VAULT_SHUT;
+            throw ex;
         } catch (org.fuin.porelo.core.project.ProjectException ex) {
+            unread = true;
             throw new BuildWatch.NotNow(
                     BuildWatch.NotNow.Reason.API_REFUSED, String.valueOf(ex.getMessage()));
         }

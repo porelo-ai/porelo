@@ -459,8 +459,10 @@ type Task (
   # repository without subtrees, whose builds are in builds alone.
   sources: []TaskSource,
   # Whether the work counts as built, over the pushed sources and the checkout's own repository where it has builds:
-  # success only once each one's newest verdict is, failure when any is failure or cancelled, else pending. Absent for
-  # a task without sources, before the first release, and where no build is followed.
+  # success only once each one's newest verdict is, failure when any is failure or cancelled, else pending. A source
+  # without changes is left out, and one whose builds nothing can read, whose buildProblem says why; one the newest
+  # work did not reach is pending. Absent for a task without sources, before the first release, and where no build is
+  # followed.
   built: ?(pending, success, failure),
   # The checkout, when Porelo made it.
   checkoutMade: ?MadeCheckout

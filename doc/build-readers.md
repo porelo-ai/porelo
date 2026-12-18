@@ -6,6 +6,16 @@ standalone executable installed on the host that Porelo starts and asks over a s
 What a task sees of it is in [being told what the build did](running.md#being-told-what-the-build-of-a-push-did).
 This page is for writing a reader for a forge Porelo does not read yet.
 
+## Which repositories it is asked about
+
+- **The checkout's own repository**, by the project's `builds:` or its host's. A checkout Porelo made is no repository
+  of its own, so nothing is asked about it.
+- **Each source of a task in an `online` project**: a directory of the checkout whose changes go to a repository of its
+  own. The project's `builds:` serve it where their address is the source's host; otherwise the build source kept for it
+  does, which must be at the source's host too.
+- **One reader process for each source**, started on the source's first push. It is asked about the branch the task's
+  start recorded, always with `logs` as `failure`, and never opens a pull request.
+
 ## Manual status queries
 
 [`porelo build status`](commands.md#build) asks the same installed reader by hand for a branch or a full commit.

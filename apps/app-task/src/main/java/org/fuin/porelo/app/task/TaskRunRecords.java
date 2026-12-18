@@ -417,7 +417,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             record.remove("sources");
         }
         if (row != null && (replace || !row.isEmpty())) {
-            for (final String field : List.of("agentEnded", "ended", "checkoutMade")) {
+            for (final String field : List.of("agentEnded", "ended", "checkoutMade", "built")) {
                 if (row.get(field) != null) {
                     record.put(field, row.get(field));
                 } else if (replace) {
@@ -428,6 +428,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             record.remove("agentEnded");
             record.remove("ended");
             record.remove("checkoutMade");
+            record.remove("built");
         }
         final List<Map<String, Object>> landed = seen.landed();
         if (landed != null && !landed.isEmpty()) {
@@ -606,6 +607,10 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                 if (!sources.isEmpty()) {
                     record.put("sources", sources);
                 }
+                // A build may end after the run whose push it is of.
+                reader.row(task)
+                        .map(row -> row.get("built"))
+                        .ifPresent(built -> record.put("built", built));
             }
         } catch (RuntimeException unreadable) {
             // What the record keeps stands.

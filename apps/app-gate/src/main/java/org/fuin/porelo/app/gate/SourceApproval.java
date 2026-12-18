@@ -8,6 +8,7 @@ import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.SourceBuilds;
 import org.fuin.porelo.app.model.SourceReleases;
 import org.fuin.porelo.app.model.TaskSources;
 import org.fuin.porelo.core.project.Project;
@@ -122,7 +123,8 @@ final class SourceApproval {
                 project,
                 repositoryOf(context, known, mirror),
                 mirror,
-                known.limits().passOn());
+                known.limits().passOn(),
+                (task, source) -> SourceBuilds.follow(context, project, task, source));
     }
 
     private static void record(
@@ -226,7 +228,14 @@ final class SourceApproval {
             final GitHttpServer.Upstream upstream,
             final java.util.function.Predicate<String> went) {
         final SourceReleases releases =
-                SourceReleases.of(context, project.name(), repository, mirror, limit);
+                SourceReleases.of(
+                        context,
+                        project.name(),
+                        repository,
+                        mirror,
+                        limit,
+                        (pushed, source) ->
+                                SourceBuilds.follow(context, project.name(), pushed, source));
         return new SourcePassing(
                 upstream,
                 commit -> SourceReleases.prepare(mirror, task, commit),

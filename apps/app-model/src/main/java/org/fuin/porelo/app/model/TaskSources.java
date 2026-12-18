@@ -45,6 +45,7 @@ public record TaskSources(String start, List<Source> all) {
      * @param pushChecked Whether its forge said at the start that the person may push.
      * @param split The source's commit the directory was last taken at.
      * @param commit The checkout's commit that took it.
+     * @param build Where a person keeps that its builds are read, or {@code null} for none.
      */
     public record Source(
             String directory,
@@ -52,7 +53,29 @@ public record TaskSources(String start, List<Source> all) {
             String branch,
             boolean pushChecked,
             String split,
-            String commit) {
+            String commit,
+            SubtreeSources.@Nullable Build build) {
+
+        /** A source with no build source of its own. */
+        public Source(
+                final String directory,
+                final String address,
+                final String branch,
+                final boolean pushChecked,
+                final String split,
+                final String commit) {
+            this(directory, address, branch, pushChecked, split, commit, null);
+        }
+
+        /**
+         * Returns this source with where its builds are read.
+         *
+         * @param kept What a person keeps, or {@code null} for nothing.
+         * @return The source.
+         */
+        public Source readBy(final SubtreeSources.@Nullable Build kept) {
+            return new Source(directory, address, branch, pushChecked, split, commit, kept);
+        }
 
         /** Judges each value again: a record is a file. */
         public Source {
@@ -77,6 +100,15 @@ public record TaskSources(String start, List<Source> all) {
             fields.put("pushChecked", pushChecked);
             fields.put("split", split);
             fields.put("commit", commit);
+            if (build != null) {
+                final Map<String, Object> read = new LinkedHashMap<>();
+                read.put("adapter", build.adapter());
+                read.put("address", build.address());
+                read.put("api", build.api());
+                read.put("credential", build.credential());
+                read.put("logs", build.logs());
+                fields.put("build", read);
+            }
             return fields;
         }
     }
@@ -93,9 +125,12 @@ public record TaskSources(String start, List<Source> all) {
      * Returns the contract's {@code TaskSource} of each.
      *
      * @param pushes What each got so far, by directory.
+     * @param builds What is known of each one's builds, by directory.
      * @return One entry for each source.
      */
-    public List<Map<String, Object>> listed(final Map<String, SourceReleases.Push> pushes) {
+    public List<Map<String, Object>> listed(
+            final Map<String, SourceReleases.Push> pushes,
+            final Map<String, TaskBuilds.SourceView> builds) {
         return all.stream()
                 .map(
                         source -> {
@@ -108,9 +143,17 @@ public record TaskSources(String start, List<Source> all) {
                             if (push != null) {
                                 fields.put("push", push.asMap());
                             }
-                            fields.put("builds", List.of());
-                            fields.put("buildReader", "");
-                            fields.put("buildProblem", "");
+                            final TaskBuilds.SourceView seen =
+                                    builds.getOrDefault(
+                                            source.directory(), TaskBuilds.SourceView.NONE);
+                            fields.put(
+                                    "builds",
+                                    seen.builds().stream().map(TaskBuilds.Seen::asMap).toList());
+                            fields.put("buildReader", seen.reader());
+                            fields.put("buildProblem", seen.problem());
+                            if (seen.credential() != null) {
+                                fields.put("buildsCredential", seen.credential().asMap());
+                            }
                             return fields;
                         })
                 .toList();
@@ -222,8 +265,36 @@ public record TaskSources(String start, List<Source> all) {
                         && map.get("pushChecked") instanceof Boolean pushChecked
                         && map.get("split") instanceof String split
                         && map.get("commit") instanceof String commit
-                ? new Source(directory, address, branch, pushChecked, split, commit)
+                ? new Source(
+                        directory,
+                        address,
+                        branch,
+                        pushChecked,
+                        split,
+                        commit,
+                        build(map.get("build")))
                 : null;
+    }
+
+    private static SubtreeSources.@Nullable Build build(final @Nullable Object written) {
+        if (written == null) {
+            return null;
+        }
+        if (written instanceof Map<?, ?> map
+                && map.get("adapter") instanceof String adapter
+                && map.get("address") instanceof String address) {
+            return new SubtreeSources.Build(
+                    adapter,
+                    address,
+                    text(map.get("api")),
+                    text(map.get("credential")),
+                    text(map.get("logs")));
+        }
+        throw unreadable();
+    }
+
+    private static @Nullable String text(final @Nullable Object value) {
+        return value instanceof String text ? text : null;
     }
 
     /** Reads live state first, then its durable copy after a restart. */
