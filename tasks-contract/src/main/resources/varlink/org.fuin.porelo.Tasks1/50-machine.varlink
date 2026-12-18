@@ -132,9 +132,11 @@ method AccountSettings() -> (
 # x-mcp: true
 method McpMethods() -> (never: []string)
 
-# What this machine carries of Porelo: the installation's kind and each feature's state, as the
-# installation records them under /etc/porelo-host, with every holder of an installed feature. A read:
-# it runs the package database's own query for the filter and changes nothing. Refused with
+# What this machine carries of Porelo: the installation's kind and each feature's state, with every
+# holder of an installed feature. Where the installation's entry is installed (porelo-host-collection),
+# it alone says how the features stand, asked with the account's own rights; without it they are read
+# from the installation's records under /etc/porelo-host and, for the filter, the package database. A
+# read: it changes nothing. Refused with
 # InstallationUnread when host.yml is there and cannot be read, is not root's alone, or names no kind
 # the installation writes: never answered as minimal.
 # x-mcp: false the machine's own paths, packages and probes are the person's to read
@@ -142,31 +144,30 @@ method Installation() -> (
   # minimal (no host.yml), local or host.
   kind: string,
   # matrix, forge, kvm, vm-pool and filter, always all five and in this order.
-  features: []InstalledFeature,
-  # Under minimal only: one sentence naming the step to the full installation, for a window to
-  # show as it stands.
-  step: ?string,
-  # Under minimal only: the console command for that step, the installation's root entry run as
-  # root for the account the daemon runs for.
-  command: ?string
+  features: []InstalledFeature
 )
 
 # One feature of the installation.
 type InstalledFeature (
   name: string,
-  # installed   its install ended
-  # absent      no record: never installed, or its removal ended
+  # installed   all of it is there (before says whether Porelo set it up)
+  # absent      not there: never installed, or its removal ended
   # installing  a run that holds the installation lock is installing it
   # removing    a run that holds the installation lock is taking it out
-  # partial     a run stopped halfway (stopped says where), or the filter's package stands in a state
-  #             the package database names other than installed
-  # unread      its record, its holders or the package database could not be read (reason says why);
-  #             never taken for absent
+  # partial     part of it is there: a run stopped halfway (stopped says where), or, without stopped,
+  #             Porelo set nothing up there yet or the filter's package is not wholly installed
+  # unread      it cannot be known: the entry failed, or a record, the holders or the package database
+  #             could not be read (reason says why); never taken for absent
   state: string,
-  # For partial from a record: installing or removing, what the stopped run was doing.
+  # For partial after a run that stopped halfway: installing or removing, what the stopped run was doing.
   stopped: ?string,
   # For unread: why, naming what could not be read.
   reason: ?string,
+  # Whether every part of it stood on this machine before Porelo, which then takes nothing of it out.
+  # Always false where no entry is installed.
+  before: bool,
+  # For partial: the parts that are not there, in words to show; empty for every other state.
+  missing: []string,
   # Every process that holds the feature's lock, as porelo feature holders --json gives them; empty
   # unless installed.
   holders: []FeatureHolder

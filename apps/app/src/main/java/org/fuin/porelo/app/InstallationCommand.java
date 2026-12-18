@@ -58,9 +58,6 @@ public class InstallationCommand implements Callable<Integer>, PoreloFactory.Con
             out.println(Json.write(AnswerText.printable(answer.json())));
         } else {
             out.println("installation: " + answer.kind());
-            if (answer.step() != null) out.println(AnswerText.printable(answer.step()));
-            if (answer.command() != null)
-                out.println("  " + AnswerText.printable(answer.command()));
             for (final MachineInstallation.Feature feature : answer.features()) {
                 out.println(AnswerText.printable(line(feature)));
                 for (final FeatureHolder holder : feature.holders()) {
@@ -72,12 +69,21 @@ public class InstallationCommand implements Callable<Integer>, PoreloFactory.Con
         return 0;
     }
 
-    /** One feature's line: its name and state, where a run stopped or why it is unread. */
+    /**
+     * One feature's line: its name and state, whether it stood before Porelo, where a run stopped,
+     * what is missing or why it is unread.
+     */
     static String line(final MachineInstallation.Feature feature) {
         final StringBuilder line =
                 new StringBuilder(feature.name()).append(": ").append(feature.state());
         if (feature.stopped() != null) {
             line.append(" (stopped while ").append(feature.stopped()).append(')');
+        }
+        if (feature.before()) {
+            line.append(" (already on this machine)");
+        }
+        if (!feature.missing().isEmpty()) {
+            line.append(", missing: ").append(String.join(", ", feature.missing()));
         }
         if (feature.reason() != null) {
             line.append(": ").append(feature.reason());

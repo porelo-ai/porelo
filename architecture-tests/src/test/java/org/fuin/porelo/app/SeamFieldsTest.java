@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 class SeamFieldsTest {
 
     /** The list's size, lowered with each entry taken off. */
-    private static final int BOUND = 118;
+    private static final int BOUND = 116;
 
     /** Each such field today, as {@code <class>#<field>}. */
     static final List<String> SEAMS =
@@ -41,8 +41,6 @@ class SeamFieldsTest {
                     "org.fuin.porelo.app.gate.GateApproveCommand#asker",
                     "org.fuin.porelo.app.model.HostCentralStateCommand#attributes",
                     "org.fuin.porelo.app.model.HostCentralStateCommand#directory",
-                    "org.fuin.porelo.app.model.MachineInstallation#login",
-                    "org.fuin.porelo.app.model.MachineInstallation#rootEntry",
                     "org.fuin.porelo.app.organization.HostGiveUpCommand#forge",
                     "org.fuin.porelo.app.organization.OrgCreateCommand#asker",
                     "org.fuin.porelo.app.organization.OrgCreateCommand#founder",

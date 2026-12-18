@@ -27,7 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** The installation's kind and its features, read from root's records alone. */
+/** The installation's kind and its features, as its entry says or root's records hold them. */
 class MachineInstallationTest {
 
     private static final String UBUNTU = "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n";
@@ -37,6 +37,7 @@ class MachineInstallationTest {
 
     private Path host;
     private Path osRelease;
+    private Path entry;
     private final Map<Path, Map<String, Object>> overrides = new HashMap<>();
     private final List<Command> asked = new ArrayList<>();
     private CommandRunner runner = command -> answer(command, 1, "", "no packages found");
@@ -64,6 +65,7 @@ class MachineInstallationTest {
     void setUp() throws IOException {
         host = Files.createDirectory(directory.resolve("porelo-host"));
         osRelease = Files.writeString(directory.resolve("os-release"), UBUNTU);
+        entry = Files.createDirectory(directory.resolve("libexec")).resolve("installation");
     }
 
     private MachineInstallation reader() {
@@ -78,7 +80,8 @@ class MachineInstallationTest {
                 osRelease,
                 feature -> Optional.ofNullable(holders.get(feature)),
                 file -> lockHeld,
-                directory.resolve("installation.lock"));
+                directory.resolve("installation.lock"),
+                entry);
     }
 
     private static CommandResult answer(Command command, int code, String out, String err) {
@@ -110,36 +113,272 @@ class MachineInstallationTest {
                 .containsOnly("absent");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"minimal", "local", "host"})
+    void noKindNamesAStepOrACommand(String kind) throws IOException {
+        if (!kind.equals("minimal")) {
+            Files.writeString(host.resolve("host.yml"), "installation: " + kind + "\n");
+        }
+        assertThat(reader().read().json())
+                .as("there is no full installation to step to")
+                .containsOnlyKeys("kind", "features")
+                .containsEntry("kind", kind);
+    }
+
+    /** The entry answers this line for its call, exit 0. */
+    private void entryAnswers(String line) throws IOException {
+        Files.writeString(entry, "");
+        runner = command -> answer(command, 0, line + "\n", "");
+    }
+
+    /** The entry's line with one feature's object in place of its absent one. */
+    private static String features(String name, String object) {
+        final List<String> all = new ArrayList<>();
+        for (final String each : MachineInstallation.FEATURE_ORDER) {
+            all.add(
+                    each.equals(name)
+                            ? object
+                            : "{\"feature\":\""
+                                    + each
+                                    + "\",\"state\":\"absent\",\"before\":false,\"missing\":[]}");
+        }
+        return "{\"v\":1,\"state\":\"features\",\"kind\":\"minimal\",\"setup\":\"absent\","
+                + "\"features\":["
+                + String.join(",", all)
+                + "]}";
+    }
+
+    private void everyFeatureIsUnread(String why) {
+        assertThat(reader().read().features())
+                .as("never absent and never the records instead")
+                .hasSize(5)
+                .allSatisfy(
+                        found -> {
+                            assertThat(found.state()).isEqualTo("unread");
+                            assertThat(found.reason()).contains(entry.toString()).contains(why);
+                        });
+    }
+
     @Test
-    void aMinimalInstallationNamesTheStepToTheFullOneAndItsCommand() throws IOException {
-        final MachineInstallation missing = reader();
-        missing.rootEntry = directory.resolve("no-entry");
-        missing.login = "alice";
-        final MachineInstallation.Answer before = missing.read();
-        assertThat(before.command())
-                .isEqualTo("sudo " + directory.resolve("no-entry") + " full --person alice");
-        assertThat(before.step()).contains("porelo-host-collection").contains("alice");
-        assertThat(before.json()).containsKeys("step", "command");
-        final Path entry = Files.createFile(directory.resolve("entry"));
-        Files.setPosixFilePermissions(
-                entry, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
-        final MachineInstallation installed = reader();
-        installed.rootEntry = entry;
-        installed.login = "alice";
-        assertThat(installed.read().step())
-                .as("the entry is there: no package to name")
-                .doesNotContain("porelo-host-collection")
-                .contains("alice");
+    void whatStoodBeforePoreloReadsInstalledWithoutARecord() throws IOException {
+        entryAnswers(
+                features(
+                        "kvm",
+                        "{\"feature\":\"kvm\",\"state\":\"installed\",\"before\":true,\"missing\":[]}"));
+        final MachineInstallation.Feature kvm = feature("kvm");
+        assertThat(kvm.state()).isEqualTo("installed");
+        assertThat(kvm.json())
+                .containsEntry("before", true)
+                .containsEntry("missing", List.of())
+                .containsEntry("holders", List.of());
+        assertThat(feature("forge").json())
+                .as("both fields stand on every feature")
+                .containsEntry("state", "absent")
+                .containsEntry("before", false)
+                .containsEntry("missing", List.of());
+    }
+
+    @Test
+    void theEntryIsRunAsTheAccountWithAFixedEnvironmentAndALimit() throws IOException {
+        entryAnswers(features("", ""));
+        reader().read();
+        assertThat(asked).as("one program says every state, the filter's too").hasSize(1);
+        final Command command = asked.getFirst();
+        assertThat(command.arguments()).containsExactly(entry.toString(), "features");
+        assertThat(command.inheritsEnvironment()).isFalse();
+        assertThat(command.environment()).isEqualTo(HostForgeLending.HOST_ENVIRONMENT);
+        assertThat(command.timeout()).isEqualTo(Duration.ofSeconds(10));
+    }
+
+    @Test
+    void anInstalledFeatureOfTheEntryCarriesTheHoldersPoreloReads() throws IOException {
+        entryAnswers(
+                features(
+                        "forge",
+                        "{\"feature\":\"forge\",\"state\":\"installed\",\"before\":false,\"missing\":[]}"));
+        final FeatureHolder holder = new FeatureHolder(4242, "alice", 17L, "porelod", null);
+        holders.put("forge", List.of(holder));
+        holders.put("kvm", List.of(holder));
+        assertThat(feature("forge").holders()).containsExactly(holder);
+        assertThat(feature("kvm").holders()).as("holders only for an installed feature").isEmpty();
+    }
+
+    @Test
+    void aPartialFeatureNamesWhatIsMissingAndWhereARunStopped() throws IOException {
+        entryAnswers(
+                features(
+                        "matrix",
+                        "{\"feature\":\"matrix\",\"state\":\"partial\",\"before\":false,"
+                                + "\"missing\":[\"the gate\",\"the group\"]}"));
+        assertThat(feature("matrix").json())
+                .containsEntry("state", "partial")
+                .containsEntry("missing", List.of("the gate", "the group"))
+                .doesNotContainKeys("stopped", "reason");
+        entryAnswers(
+                features(
+                        "matrix",
+                        "{\"feature\":\"matrix\",\"state\":\"partial\",\"stopped\":\"installing\","
+                                + "\"before\":false,\"missing\":[]}"));
+        assertThat(feature("matrix").stopped()).isEqualTo("installing");
+    }
+
+    @Test
+    void aFeatureTheEntryCannotReadIsUnreadWithItsReasonAndTheOthersStand() throws IOException {
+        entryAnswers(
+                features(
+                        "kvm",
+                        "{\"feature\":\"kvm\",\"state\":\"unread\",\"msg\":\"the package database is"
+                                + " locked\",\"before\":false,\"missing\":[]}"));
+        assertThat(feature("kvm").reason()).isEqualTo("the package database is locked");
+        assertThat(feature("forge").state()).isEqualTo("absent");
+    }
+
+    @Test
+    void anEntryThatFailsOrDoesNotEndMakesEveryFeatureUnreadDespiteItsRecord() throws IOException {
+        record("forge", "{\"feature\":\"forge\",\"state\":\"installed\"}\n");
+        Files.writeString(entry, "");
+        runner = command -> answer(command, 3, "", "Traceback: no module named x\n");
+        everyFeatureIsUnread("no module named x");
+        runner = command -> answer(command, 3, "", "x\u001b[31m\n".repeat(100_000) + "the end\n");
+        everyFeatureIsUnread("the end");
+        assertThat(feature("kvm").reason())
+                .as("one short printable line, however much the entry said")
+                .hasSizeLessThan(600)
+                .doesNotContainPattern("\\p{Cntrl}");
+        runner =
+                command -> {
+                    throw CommandException.timedOut(command, Duration.ofSeconds(10), "");
+                };
+        everyFeatureIsUnread("10");
+    }
+
+    @Test
+    void anEntryThatRefusesOnStandardOutputIsQuoted() throws IOException {
+        Files.writeString(entry, "");
+        runner =
+                command ->
+                        answer(command, 64, "{\"state\":\"refused\",\"msg\":\"no such call\"}", "");
+        everyFeatureIsUnread("no such call");
+    }
+
+    @Test
+    void anEntryThatCannotBeLookedAtIsUnreadDespiteTheRecords() throws IOException {
+        record("forge", "{\"feature\":\"forge\",\"state\":\"installed\"}\n");
+        final MachineInstallation reader =
+                new MachineInstallation(
+                        host,
+                        path -> {
+                            if (path.equals(entry)) throw new IOException("permission denied");
+                            return attributes.read(path);
+                        },
+                        runner,
+                        Duration.ofSeconds(10),
+                        osRelease,
+                        feature -> Optional.empty(),
+                        file -> false,
+                        directory.resolve("installation.lock"),
+                        entry);
+        assertThat(reader.read().features())
+                .extracting(MachineInstallation.Feature::reason)
+                .as("an entry that may be there is never taken for none")
+                .hasSize(5)
+                .containsOnly(entry + " cannot be read: permission denied");
+    }
+
+    @Test
+    void anAnswerCutShortOrTooLongIsNotRead() throws IOException {
+        final String line = features("", "");
+        Files.writeString(entry, "");
+        runner = command -> new CommandResult(command, 0, line, "", true);
+        everyFeatureIsUnread("more than");
+        runner = command -> answer(command, 0, line + " ".repeat(64 * 1024), "");
+        everyFeatureIsUnread("more than");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"local", "host"})
-    void aFullInstallationNamesNoStep(String kind) throws IOException {
-        Files.writeString(host.resolve("host.yml"), "installation: " + kind + "\n");
-        final MachineInstallation.Answer answer = reader().read();
-        assertThat(answer.step()).isNull();
-        assertThat(answer.command()).isNull();
-        assertThat(answer.json()).doesNotContainKeys("step", "command");
+    @ValueSource(strings = {"installing", "removing"})
+    void aRunTheEntryNamesIsShownRunningOrStopped(String state) throws IOException {
+        entryAnswers(
+                features(
+                        "forge",
+                        "{\"feature\":\"forge\",\"state\":\""
+                                + state
+                                + "\",\"before\":false,\"missing\":[]}"));
+        assertThat(feature("forge").state()).isEqualTo(state);
+        entryAnswers(
+                features(
+                        "forge",
+                        "{\"feature\":\"forge\",\"state\":\"partial\",\"stopped\":\""
+                                + state
+                                + "\",\"before\":false,\"missing\":[]}"));
+        assertThat(feature("forge").stopped()).isEqualTo(state);
+    }
+
+    @Test
+    void theFilterIsNeverSaidToHaveStoodBefore() throws IOException {
+        entryAnswers(
+                features(
+                        "filter",
+                        "{\"feature\":\"filter\",\"state\":\"installed\",\"before\":true,\"missing\":[]}"));
+        everyFeatureIsUnread("does not understand");
+    }
+
+    @Test
+    void anEntryOthersCanWriteIsNeverRun() throws IOException {
+        entryAnswers(features("", ""));
+        overrides.put(entry, Map.of("uid", 0, "mode", 0100757));
+        everyFeatureIsUnread("writable by group or others");
+        overrides.clear();
+        overrides.put(entry.getParent(), Map.of("uid", 1000, "mode", 0040755));
+        everyFeatureIsUnread("not owned by root");
+        assertThat(asked).as("no program somebody else could have placed is started").isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "",
+                "not json",
+                "[]",
+                "{\"v\":2,\"state\":\"features\",\"features\":[]}",
+                "{\"v\":1,\"state\":\"plan\",\"features\":[]}",
+                "{\"v\":1,\"state\":\"features\"}",
+                "{\"v\":1,\"state\":\"features\",\"features\":[]}"
+            })
+    void anAnswerThatIsNotTheFeaturesLineMakesEveryFeatureUnread(String line) throws IOException {
+        entryAnswers(line);
+        everyFeatureIsUnread("does not understand");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"feature\":\"forge\",\"state\":\"installed\",\"before\":false,\"missing\":[]}",
+                "{\"feature\":\"kvm\",\"state\":\"gone\",\"before\":false,\"missing\":[]}",
+                "{\"feature\":\"kvm\",\"state\":\"installed\",\"missing\":[]}",
+                "{\"feature\":\"kvm\",\"state\":\"installed\",\"before\":\"yes\",\"missing\":[]}",
+                "{\"feature\":\"kvm\",\"state\":\"installed\",\"before\":false}",
+                "{\"feature\":\"kvm\",\"state\":\"partial\",\"before\":false,\"missing\":[1]}",
+                "{\"feature\":\"kvm\",\"state\":\"absent\",\"before\":false,\"missing\":[\"x\"]}",
+                "{\"feature\":\"kvm\",\"state\":\"absent\",\"stopped\":\"removing\",\"before\":false,\"missing\":[]}",
+                "{\"feature\":\"kvm\",\"state\":\"partial\",\"stopped\":\"paused\",\"before\":false,\"missing\":[]}",
+                "{\"feature\":\"kvm\",\"state\":\"unread\",\"before\":false,\"missing\":[]}",
+                "{\"feature\":\"kvm\",\"state\":\"unread\",\"msg\":\" \",\"before\":false,\"missing\":[]}",
+                "{\"feature\":\"kvm\",\"state\":\"absent\",\"before\":true,\"missing\":[]}",
+                "{\"feature\":\"kvm\",\"state\":\"partial\",\"before\":false,\"missing\":[\" \"]}"
+            })
+    void aFeatureTheEntryNamesWronglyMakesEveryFeatureUnread(String kvm) throws IOException {
+        entryAnswers(features("kvm", kvm));
+        everyFeatureIsUnread("does not understand");
+    }
+
+    @Test
+    void withoutTheEntryTheRecordsAreReadWithNothingBeforeOrMissing() throws IOException {
+        record("kvm", "{\"feature\":\"kvm\",\"state\":\"installed\"}\n");
+        assertThat(feature("kvm").json())
+                .containsEntry("state", "installed")
+                .containsEntry("before", false)
+                .containsEntry("missing", List.of());
     }
 
     @ParameterizedTest
@@ -292,7 +531,8 @@ class MachineInstallationTest {
                             throw new IOException("/proc/locks is not there");
                         },
                         file -> false,
-                        directory.resolve("installation.lock"));
+                        directory.resolve("installation.lock"),
+                        entry);
         final MachineInstallation.Feature kvm = reader.read().features().get(2);
         assertThat(kvm.state()).isEqualTo("unread");
         assertThat(kvm.reason()).contains("holders").contains("/proc/locks");
@@ -365,7 +605,8 @@ class MachineInstallationTest {
                         file -> {
                             throw new IOException("/proc/locks is not there");
                         },
-                        directory.resolve("installation.lock"));
+                        directory.resolve("installation.lock"),
+                        entry);
         assertThat(reader.read().features().get(1).state()).isEqualTo("unread");
     }
 
@@ -464,7 +705,8 @@ class MachineInstallationTest {
                         osRelease,
                         feature -> Optional.of(List.of()),
                         file -> asks.incrementAndGet() == 1,
-                        directory.resolve("installation.lock"));
+                        directory.resolve("installation.lock"),
+                        entry);
         assertThat(reader.read().features().get(1).state()).isEqualTo("installed");
         assertThat(asks)
                 .as("held, then free: the records are read again between two free reads")

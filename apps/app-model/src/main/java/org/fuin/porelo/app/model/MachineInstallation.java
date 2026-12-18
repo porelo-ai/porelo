@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.feature.FeatureHolder;
 import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.core.process.Command;
@@ -31,9 +32,13 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
 
 /**
- * Reads what this machine carries of Porelo: the installation's kind and each feature's state, as
- * the installation records them ({@code doc/feature-locks.md} and porelo-host's installation
- * contract), with every holder of an installed feature.
+ * Reads what this machine carries of Porelo: the installation's kind and each feature's state, with
+ * every holder of an installed feature.
+ *
+ * <p>Where the installation's entry is installed, it alone says how each feature stands, so one
+ * program decides what stood before Porelo and what is missing; an entry that fails leaves every
+ * feature {@code unread}, never read from the records instead. Only without an entry are the
+ * installation's own records read.
  *
  * <p>Every record is read only when it and every directory above it are root's and nobody else may
  * write them, as the host's other files are read ({@link HostCentral#ATTRIBUTES}). A feature whose
@@ -54,11 +59,8 @@ public final class MachineInstallation {
     /** The package that is the filter's record. */
     static final String FILTER_PACKAGE = "porelo-message-sluice-filter";
 
-    /** The installation's root entry, which porelo-host-collection installs. */
-    static final Path ROOT_ENTRY = Path.of("/usr/libexec/porelo-host/installation");
-
-    /** The package that installs the root entry. */
-    static final String COLLECTION_PACKAGE = "porelo-host-collection";
+    /** The installation's entry, asked for the features with the account's own rights. */
+    static final Path ENTRY = Path.of("/usr/libexec/porelo-host/installation");
 
     /** The system's description of itself, which says which package database it keeps. */
     static final Path OS_RELEASE = Path.of("/etc/os-release");
@@ -74,6 +76,13 @@ public final class MachineInstallation {
     private static final Set<String> KINDS = Set.of("local", "host");
 
     private static final Set<String> RECORD_STATES = Set.of("installing", "installed", "removing");
+
+    private static final Set<String> ENTRY_STATES =
+            Set.of("installed", "absent", "installing", "removing", "partial", "unread");
+
+    private static final Set<String> STOPPED_STATES = Set.of("installing", "removing");
+
+    private static final int MOST_SAID = 300;
 
     private static final List<String> RECORD_KEYS = List.of("feature", "state");
 
@@ -112,14 +121,17 @@ public final class MachineInstallation {
     }
 
     /**
-     * One feature as the installation records it.
+     * One feature as the installation says it stands.
      *
      * @param name The feature.
      * @param state {@code installed}, {@code absent}, {@code installing}, {@code removing}, {@code
      *     partial} or {@code unread}.
-     * @param stopped For {@code partial} from a record, the state the stopped run left: {@code
-     *     installing} or {@code removing}; otherwise {@code null}.
+     * @param stopped For {@code partial} after a run that stopped halfway, what it was doing:
+     *     {@code installing} or {@code removing}; otherwise {@code null}.
      * @param reason For {@code unread}, why, naming what could not be read; otherwise {@code null}.
+     * @param before Whether every part of it stood on this machine before Porelo.
+     * @param missing For {@code partial}, the parts that are not there, in words to show; empty for
+     *     every other state.
      * @param holders Every holder of an installed feature; empty for every other state.
      */
     public record Feature(
@@ -127,17 +139,21 @@ public final class MachineInstallation {
             String state,
             @Nullable String stopped,
             @Nullable String reason,
+            boolean before,
+            List<String> missing,
             List<FeatureHolder> holders) {
 
-        /** Copies the holders. */
+        /** Copies the missing parts and the holders. */
         public Feature {
+            missing = List.copyOf(missing);
             holders = List.copyOf(holders);
         }
 
         /**
          * The feature as the daemon's {@code Installation} answers it.
          *
-         * @return Its name, state, {@code stopped} and {@code reason} where set, and its holders.
+         * @return Its name, state, {@code stopped} and {@code reason} where set, {@code before},
+         *     {@code missing} and its holders.
          */
         public Map<String, Object> json() {
             final Map<String, Object> json = new LinkedHashMap<>();
@@ -149,6 +165,8 @@ public final class MachineInstallation {
             if (reason != null) {
                 json.put("reason", reason);
             }
+            json.put("before", before);
+            json.put("missing", missing);
             json.put("holders", holders.stream().map(FeatureHolder::json).toList());
             return json;
         }
@@ -159,26 +177,12 @@ public final class MachineInstallation {
      *
      * @param kind {@code minimal}, {@code local} or {@code host}.
      * @param features The five features, in {@link #FEATURE_ORDER}.
-     * @param step Under {@code minimal} only: one sentence naming the step to the full
-     *     installation.
-     * @param command Under {@code minimal} only: the console command for that step.
      */
-    public record Answer(
-            String kind, List<Feature> features, @Nullable String step, @Nullable String command) {
+    public record Answer(String kind, List<Feature> features) {
 
         /** Copies the features. */
         public Answer {
             features = List.copyOf(features);
-        }
-
-        /**
-         * An answer that names no step.
-         *
-         * @param kind The kind.
-         * @param features The features.
-         */
-        public Answer(final String kind, final List<Feature> features) {
-            this(kind, features, null, null);
         }
 
         /**
@@ -190,8 +194,6 @@ public final class MachineInstallation {
             final Map<String, Object> json = new LinkedHashMap<>();
             json.put("kind", kind);
             json.put("features", features.stream().map(Feature::json).toList());
-            if (step != null) json.put("step", step);
-            if (command != null) json.put("command", command);
             return json;
         }
     }
@@ -224,12 +226,7 @@ public final class MachineInstallation {
     private final Holders holders;
     private final LockReader locks;
     private final Path installationLock;
-
-    /** The installation's root entry, C2's; a test names another. */
-    Path rootEntry = ROOT_ENTRY;
-
-    /** The account the step is for: the one this process runs as; a test names another. */
-    String login = System.getProperty("user.name");
+    private final Path entry;
 
     /**
      * Reads this machine's installation, each record and its directories checked to be root's.
@@ -247,7 +244,8 @@ public final class MachineInstallation {
                 OS_RELEASE,
                 system::holders,
                 system::flockHeld,
-                INSTALLATION_LOCK);
+                INSTALLATION_LOCK,
+                PoreloPaths.packaged(ENTRY));
     }
 
     MachineInstallation(
@@ -258,7 +256,8 @@ public final class MachineInstallation {
             final Path osRelease,
             final Holders holders,
             final LockReader locks,
-            final Path installationLock) {
+            final Path installationLock,
+            final Path entry) {
         this.hostDirectory = hostDirectory;
         this.attributes = attributes;
         this.runner = runner;
@@ -267,6 +266,7 @@ public final class MachineInstallation {
         this.holders = holders;
         this.locks = locks;
         this.installationLock = installationLock;
+        this.entry = entry;
     }
 
     /**
@@ -278,6 +278,8 @@ public final class MachineInstallation {
      */
     public Answer read() {
         final String kind = kind();
+        final Optional<List<Feature>> said = entryFeatures();
+        if (said.isPresent()) return new Answer(kind, said.get());
         // The installation lock is read before and after the records: a change that starts or ends
         // between them is read once more, so no record is judged by a lock read at another moment.
         List<Feature> features = List.of();
@@ -286,19 +288,141 @@ public final class MachineInstallation {
             features = features(before);
             if (before.equals(running())) break;
         }
-        if (!"minimal".equals(kind)) return new Answer(kind, features);
-        final String command = "sudo " + rootEntry + " full --person " + login;
-        final String step =
-                java.nio.file.Files.isExecutable(rootEntry)
-                        ? "The full installation is one step: run its entry as root for "
-                                + login
-                                + "."
-                        : "The full installation needs the package "
-                                + COLLECTION_PACKAGE
-                                + " first, then one step: run its entry as root for "
-                                + login
-                                + ".";
-        return new Answer(kind, features, step, command);
+        return new Answer(kind, features);
+    }
+
+    /** The entry's answer does not follow its contract. */
+    private static final class NotUnderstood extends Exception {
+
+        private static final long serialVersionUID = 1L;
+
+        NotUnderstood(final String what) {
+            super(what);
+        }
+    }
+
+    /** Every feature as the entry says it stands, or empty where no entry is installed. */
+    private Optional<List<Feature>> entryFeatures() {
+        try {
+            attributes.read(entry);
+        } catch (NoSuchFileException ex) {
+            return Optional.empty();
+        } catch (IOException | RuntimeException ex) {
+            return Optional.of(everyUnread(entry + " cannot be read: " + why(ex)));
+        }
+        try {
+            RootOwnedFile.checkPath(entry, attributes, 0);
+        } catch (IOException | RuntimeException ex) {
+            return Optional.of(everyUnread(entry + " is not run: " + why(ex)));
+        }
+        final CommandResult result;
+        try {
+            result = ask(entry.toString(), "features");
+        } catch (RuntimeException ex) {
+            return Optional.of(everyUnread(entry + " did not answer: " + why(ex)));
+        }
+        if (!result.successful()) {
+            return Optional.of(
+                    everyUnread(
+                            entry
+                                    + " did not answer (exit "
+                                    + result.exitCode()
+                                    + "): "
+                                    + lastOf(
+                                            result.standardError().isBlank()
+                                                    ? result.standardOutput()
+                                                    : result.standardError())));
+        }
+        try {
+            final List<Feature> features = new ArrayList<>();
+            for (final Feature found : understood(result)) {
+                features.add(found.state().equals("installed") ? withHolders(found) : found);
+            }
+            return Optional.of(features);
+        } catch (NotUnderstood ex) {
+            return Optional.of(
+                    everyUnread(
+                            entry
+                                    + " answered what this porelo does not understand: "
+                                    + ex.getMessage()));
+        }
+    }
+
+    private static List<Feature> everyUnread(final String reason) {
+        return FEATURE_ORDER.stream().map(name -> unread(name, reason)).toList();
+    }
+
+    /** The end of what a program said, where its reason stands, as one short printable line. */
+    private static String lastOf(final String said) {
+        final String text = said.replaceAll("[\\p{C}\\s]+", " ").strip();
+        if (text.isEmpty()) return "it said nothing";
+        return text.length() <= MOST_SAID ? text : text.substring(text.length() - MOST_SAID);
+    }
+
+    private static List<Feature> understood(final CommandResult result) throws NotUnderstood {
+        if (result.standardOutputCut() || result.standardOutput().length() > MOST_BYTES) {
+            throw new NotUnderstood("more than " + MOST_BYTES + " characters");
+        }
+        final Object document;
+        try {
+            document = Json.parse(result.trimmedOutput());
+        } catch (JsonException ex) {
+            throw new NotUnderstood("no JSON");
+        }
+        if (!(document instanceof Map<?, ?> line)
+                || !Double.valueOf(1).equals(line.get("v"))
+                || !"features".equals(line.get("state"))
+                || !(line.get("features") instanceof List<?> listed)) {
+            throw new NotUnderstood("no features line of version 1");
+        }
+        if (listed.size() != FEATURE_ORDER.size()) {
+            throw new NotUnderstood(listed.size() + " features, not " + FEATURE_ORDER);
+        }
+        final List<Feature> features = new ArrayList<>();
+        for (int at = 0; at < FEATURE_ORDER.size(); at++) {
+            features.add(understood(FEATURE_ORDER.get(at), listed.get(at)));
+        }
+        return features;
+    }
+
+    private static Feature understood(final String name, final @Nullable Object said)
+            throws NotUnderstood {
+        if (!(said instanceof Map<?, ?> map) || !name.equals(map.get("feature"))) {
+            throw new NotUnderstood("no feature " + name + " in its place");
+        }
+        if (!(map.get("state") instanceof String state) || !ENTRY_STATES.contains(state)) {
+            throw new NotUnderstood(name + " in the state " + map.get("state"));
+        }
+        if (!(map.get("before") instanceof Boolean before)) {
+            throw new NotUnderstood(name + " without saying whether it stood before");
+        }
+        if (before && (state.equals("absent") || FILTER.equals(name))) {
+            throw new NotUnderstood(name + ", " + state + ", said to have stood before");
+        }
+        final boolean partial = state.equals("partial");
+        final List<String> missing = new ArrayList<>();
+        if (!(map.get("missing") instanceof List<?> parts) || !partial && !parts.isEmpty()) {
+            throw new NotUnderstood(name + ", " + state + ", missing " + map.get("missing"));
+        }
+        for (final Object part : parts) {
+            if (!(part instanceof String text) || text.isBlank()) {
+                throw new NotUnderstood(name + " missing " + part);
+            }
+            missing.add(text);
+        }
+        final Object stopped = map.get("stopped");
+        if (stopped != null && !(partial && STOPPED_STATES.contains(stopped))) {
+            throw new NotUnderstood(name + ", " + state + ", stopped while " + stopped);
+        }
+        final @Nullable String reason = state.equals("unread") ? reason(name, map) : null;
+        return new Feature(name, state, (String) stopped, reason, before, missing, List.of());
+    }
+
+    private static String reason(final String name, final Map<?, ?> map) throws NotUnderstood {
+        if (!(map.get("msg") instanceof String reason) || reason.isBlank()) {
+            throw new NotUnderstood(name + " unread without a reason");
+        }
+        return reason;
     }
 
     private List<Feature> features(final Running running) {
@@ -428,7 +552,7 @@ public final class MachineInstallation {
         if (unsaid != null) return unread(name, unsaid);
         return running.held()
                 ? state(name, recorded)
-                : new Feature(name, "partial", recorded, null, List.of());
+                : new Feature(name, "partial", recorded, null, false, List.of(), List.of());
     }
 
     private Feature filter() {
@@ -537,7 +661,14 @@ public final class MachineInstallation {
         } catch (IOException | RuntimeException ex) {
             return unread(installed.name(), "its holders cannot be read: " + why(ex));
         }
-        return new Feature(installed.name(), "installed", null, null, found.orElse(List.of()));
+        return new Feature(
+                installed.name(),
+                "installed",
+                null,
+                null,
+                installed.before(),
+                List.of(),
+                found.orElse(List.of()));
     }
 
     private String rootsText(final Path file) throws IOException {
@@ -559,11 +690,11 @@ public final class MachineInstallation {
     }
 
     private static Feature state(final String name, final String state) {
-        return new Feature(name, state, null, null, List.of());
+        return new Feature(name, state, null, null, false, List.of(), List.of());
     }
 
     private static Feature unread(final String name, final String reason) {
-        return new Feature(name, "unread", null, reason, List.of());
+        return new Feature(name, "unread", null, reason, false, List.of(), List.of());
     }
 
     private static String why(final Exception ex) {

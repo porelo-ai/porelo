@@ -188,10 +188,7 @@ class MachineRequestsPinTest {
         serving(
                 client -> {
                     final Map<String, Object> reply = call(client, "Installation", Map.of());
-                    assertThat(reply).containsOnlyKeys("kind", "features", "step", "command");
-                    assertThat((String) reply.get("command"))
-                            .startsWith(
-                                    "sudo /usr/libexec/porelo-host/installation full --person ");
+                    assertThat(reply).containsOnlyKeys("kind", "features");
                     assertThat(reply).containsEntry("kind", "minimal");
                     assertThat(
                                     ((List<?>) reply.get("features"))

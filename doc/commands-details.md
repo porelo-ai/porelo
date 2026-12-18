@@ -2616,30 +2616,35 @@ porelo installation [--json]
 
 Prints the installation's kind, then one line per feature in the installation's order, `matrix`, `forge`, `kvm`,
 `vm-pool`, `filter`, each with its state, and under an installed feature one line per program that
-[holds it](feature-locks.md). It reads the installation's records under `/etc/porelo-host` as Tasks1's
-`Installation` answers them, and needs neither the daemon nor an open vault. Every record is read only when it and
-every directory above it are root's and nobody else may write them.
+[holds it](feature-locks.md). It reads them as Tasks1's `Installation` answers them, and needs neither the daemon nor
+an open vault.
+
+- **How the features stand is said by the installation's entry**, `/usr/libexec/porelo-host/installation`, where
+  `porelo-host-collection` installed it. It is asked with the account's own rights, and only when it and every
+  directory above it are root's and nobody else may write them. An entry that may not be run, fails, does not end in
+  time or answers what this Porelo does not understand makes every feature `unread` with that reason; the records
+  are not read in its place.
+- **Without an entry the installation's records under `/etc/porelo-host` are read**, each only when it and every
+  directory above it are root's and nobody else may write them. What stood before Porelo and what is missing is then
+  not known and not shown.
 
 - **The kind** is `installation` in `/etc/porelo-host/host.yml`, `local` or `host`; with no such file it is `minimal`.
 - **A feature's state** is `installed`, `absent`, `installing` or `removing` while a run holds the installation lock,
-  `partial` for a run that stopped halfway (the line names what it was doing), or `unread`, naming what could not be
-  read: a record that is not root's, holds a key or a state the installation never writes, or a package database
-  that does not answer. An unread feature is never shown as absent.
-- **The filter** has no record: its package `porelo-message-sluice-filter` is asked of the package database,
+  `partial`, or `unread`, naming what could not be read. An unread feature is never shown as absent.
+- **`already on this machine`** stands behind a feature whose every part was there before Porelo: Porelo uses it and
+  takes nothing of it out.
+- **A partial feature names its missing parts**, and what a run that stopped halfway was doing. One that names no such
+  run was never set up by Porelo; for the filter it is a package not wholly installed.
+- **Without the entry, the filter** has no record: its package `porelo-message-sluice-filter` is asked of the package database,
   `dpkg-query` on Debian and Ubuntu, `rpm` on Fedora and the distributions like it. A package removed with its
   configuration files left counts as absent. The setup script asks for the virtual package
   `porelo-message-filter` instead, so another package providing it is a filter to the script and absent here.
-- **Whether a run holds the installation lock** is read from `/proc/locks` before and after the records, and the
+- **Without the entry, whether a run holds the installation lock** is read from `/proc/locks` before and after the records, and the
   records are read again when the two differ. The lock file is not checked for its owner: anybody who holds a lock on
   it changes only whether a stopped run shows as running.
 
-Under a minimal installation it also prints the step to the full one and its console command,
-`sudo /usr/libexec/porelo-host/installation full --person <login>` for the account it runs as; where that entry is not
-installed, the step names the package `porelo-host-collection` first. Every window shows the same words.
-
 `--json` prints the object Tasks1's `Installation` answers: `kind` and `features`, each with `name`, `state`,
-`stopped` or `reason` where set, and `holders` as `porelo feature holders --json` gives them; under minimal also
-`step` and `command`.
+`stopped` or `reason` where set, `before`, `missing`, and `holders` as `porelo feature holders --json` gives them.
 
 Exit 0 with the answer; 69 when `host.yml` is there and cannot be read, is not root's alone or names no kind the
 installation writes, with the reason on standard error and nothing on standard output; 64 for wrong use.
