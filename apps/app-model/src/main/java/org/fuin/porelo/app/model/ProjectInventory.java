@@ -282,20 +282,23 @@ public final class ProjectInventory {
             final int[] counted = counts.getOrDefault(repository.name(), new int[2]);
             found.add(
                     new ProjectRepositorySummary(
-                            repository.name(),
-                            repository.name().equals(project.name()),
-                            repository.upstream() == null ? "" : repository.upstream(),
-                            MirrorFile.present(mirror) ? mirror.toString() : "",
-                            usage.pendingInMirror(mirror),
-                            upstream.get(UpstreamRecords.key(project.name(), repository.name())),
-                            grantsOf(project, repository),
-                            limitsOf(project, repository),
-                            repository.agent() == null ? "" : repository.agent(),
-                            repository.nickname() == null ? "" : repository.nickname(),
-                            repository.goesBy(),
-                            carriedHere(project, repository, host),
-                            counted[0],
-                            counted[1]));
+                                    repository.name(),
+                                    repository.name().equals(project.name()),
+                                    repository.upstream() == null ? "" : repository.upstream(),
+                                    MirrorFile.present(mirror) ? mirror.toString() : "",
+                                    usage.pendingInMirror(mirror),
+                                    upstream.get(
+                                            UpstreamRecords.key(project.name(), repository.name())),
+                                    grantsOf(project, repository),
+                                    limitsOf(project, repository),
+                                    repository.agent() == null ? "" : repository.agent(),
+                                    repository.nickname() == null ? "" : repository.nickname(),
+                                    repository.goesBy(),
+                                    carriedHere(project, repository, host),
+                                    counted[0],
+                                    counted[1])
+                            // The default project's file names its own.
+                            .madeHere(repository.made() && !DefaultProject.is(project.name())));
         }
         return List.copyOf(found);
     }

@@ -66,6 +66,30 @@ public final class StartSteps implements TaskRunner.StartProgress {
     }
 
     /**
+     * Reports one source of a new checkout: each is begun, then done or failed on its own.
+     *
+     * @param state What it is doing.
+     * @param directory The source's directory.
+     * @param cause With a failure, why.
+     */
+    public void checkout(final StartStep.State state, final String directory, final String cause) {
+        final String shown = StartStep.cleanWaitingOn(directory);
+        final StartStep event =
+                new StartStep(
+                        StartStep.Step.CHECKOUT,
+                        state,
+                        "Adding '" + shown + "' to the checkout",
+                        "",
+                        StartStep.cleanCause(cause),
+                        container,
+                        directory);
+        refusal = "";
+        // A source that is added or failed ended its own step: nothing is left for the next stage.
+        current = state == StartStep.State.STARTED ? event : null;
+        consumer.accept(event);
+    }
+
+    /**
      * Begins enrollment on a transport.
      *
      * @param scheme The transport scheme.
@@ -256,6 +280,7 @@ public final class StartSteps implements TaskRunner.StartProgress {
             StartStep.Step step, StartStep.State state, String waitingOn, String cause) {
         final String text =
                 switch (step) {
+                    case CHECKOUT -> "Making the checkout";
                     case SOURCE -> "Reading the project and its source";
                     case CHECKS -> "Checking the machine, the egress and the upstream";
                     case CREDENTIALS -> "Opening the vault and the task's credentials";

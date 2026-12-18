@@ -333,6 +333,24 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     private boolean noGate;
 
     @Option(
+            names = "--source",
+            paramLabel = "<address>[@<branch>][=<directory>]",
+            description =
+                    "A repository the task works on, in a new checkout of all that are named: its"
+                            + " address, or with -p its name in the project. Its default branch and"
+                            + " its own name unless others are given; can be given several times,"
+                            + " with --checkout.")
+    private java.util.List<String> sources = new java.util.ArrayList<>();
+
+    @Option(
+            names = "--checkout",
+            paramLabel = "[<folder>/]<name>",
+            description =
+                    "Where the checkout of the repositories --source names is made. The folder has"
+                            + " to be there; without one it is the account's place for checkouts.")
+    private @Nullable String checkout;
+
+    @Option(
             names = "--all-repositories",
             description =
                     "Gives the task every repository of the project, its own among them, each at its"
@@ -1524,6 +1542,34 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             }
         }
 
+        final java.util.List<ChosenSource> chosenSources;
+        final NewCheckout newCheckout;
+        try {
+            chosenSources = CheckoutOptions.sources(sources);
+            newCheckout = CheckoutOptions.checkout(checkout, standing);
+        } catch (final ProjectException ex) {
+            // An option parse, which the start never makes.
+            return refused(err, StartRefusal.WRONG_USE, String.valueOf(ex.getMessage()));
+        }
+        final String notTogether =
+                LaunchRequest.checkoutRefusal(
+                        chosenSources,
+                        newCheckout,
+                        repository,
+                        upstream,
+                        allRepositories,
+                        readOnly,
+                        noGate,
+                        from != null);
+        if (notTogether != null) {
+            // Before any question; the start refuses the same, but only after them.
+            return refused(err, StartRefusal.WRONG_USE, notTogether);
+        }
+        if (newCheckout != null && projectName == null) {
+            // The checkout stood in says nothing of one that is made of other repositories.
+            projectName = org.fuin.porelo.app.model.DefaultProject.NAME;
+        }
+
         // Before --restarted: a start meant for a host never restarts this machine's tasks.
         if (host != null) {
             return onHost(out, err);
@@ -1671,8 +1717,17 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             // A task made to read its whole project is brought back as it was made: the
             // checkout's repository names nothing for it, and none is asked for; only one given
             // outright is a start of the other kind, which the launch refuses.
+            if (newCheckout != null
+                    && !spec.commandLine().getParseResult().hasMatchedPositional(0)) {
+                task = named(projectName, newCheckout.name());
+                said().println(
+                                "task           "
+                                        + task
+                                        + " - named after its checkout; give a name to choose another");
+            }
             final boolean bringsBackAReader =
                     !allRepositories
+                            && newCheckout == null
                             && spec.commandLine().getParseResult().hasMatchedPositional(0)
                             && !spec.commandLine().getParseResult().hasMatchedOption("--repository")
                             && reads(context.projectReader().read(projectFile));
@@ -1681,6 +1736,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             }
             if ((repository == null || repository.isBlank())
                     && !allRepositories
+                    && newCheckout == null
                     && !bringsBackAReader
                     && !noGate
                     && !dryRun
@@ -1939,6 +1995,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         .effort(effort)
                         .stopOnExit(stopOnExit)
                         .endWithAgent(endWithAgent)
+                        .sources(chosenSources)
+                        .checkout(newCheckout)
                         .build();
         final LaunchOptions.Builder options =
                 LaunchOptions.builder(request)

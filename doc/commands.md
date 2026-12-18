@@ -82,6 +82,7 @@ Choose start options for the job:
 | See all findings at a first start | `--notes` |
 | Supply declared values | `--set NAME=VALUE`, `--set NAME`, `--set-file FILE`, `--set-env` |
 | Name the forge branch or starting branch | `--branch NAME`, `--from` |
+| Work on several repositories in a new checkout | `--source ADDRESS[@BRANCH][=DIRECTORY]`, `--checkout [FOLDER/]NAME` |
 | Read all project repositories | `--all-repositories` |
 | Read one repository | `--read-only` |
 | Give text files at the start | `--given <name>=<file>` |

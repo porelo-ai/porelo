@@ -131,7 +131,8 @@ public final class HostForgeAddress {
                         .filter(each -> each.name().equals(repository))
                         .findFirst()
                         .orElse(null);
-        if (row == null) {
+        if (row == null || row.made()) {
+            // One made here stands in no forge: its sources are asked each by its own address.
             return null;
         }
         final String uncarried = uncarried(project, repository);

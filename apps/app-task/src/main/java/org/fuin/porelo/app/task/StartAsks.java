@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.task;
 
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.core.project.Parameters;
@@ -32,6 +33,20 @@ public sealed interface StartAsks permits StartRequest, CanStartRequest {
      * @return Its key or full name, "" when the call named none or sent no string.
      */
     String repositoryNamed();
+
+    /**
+     * Returns the repositories a new checkout is made of.
+     *
+     * @return Them in the call's order, empty when the call sent none.
+     */
+    List<ChosenSource> chosenSources();
+
+    /**
+     * Returns where the new checkout is made.
+     *
+     * @return It, or {@code null} when the call sent none.
+     */
+    @Nullable NewCheckout newCheckout();
 
     /**
      * Returns whether the task reads every repository of its project.

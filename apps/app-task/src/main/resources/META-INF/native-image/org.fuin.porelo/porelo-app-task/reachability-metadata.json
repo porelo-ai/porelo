@@ -627,6 +627,9 @@
           "name": "certifyStdin"
         },
         {
+          "name": "checkout"
+        },
+        {
           "name": "clearance"
         },
         {
@@ -733,6 +736,9 @@
         },
         {
           "name": "shortName"
+        },
+        {
+          "name": "sources"
         },
         {
           "name": "spec"

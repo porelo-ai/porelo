@@ -2,14 +2,9 @@ package org.fuin.porelo.app.model;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.FileAttribute;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -17,7 +12,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -25,7 +19,6 @@ import org.fuin.porelo.app.kernel.ProjectPaths;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.SourceInputs;
-import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.JsonException;
 import org.jspecify.annotations.Nullable;
@@ -47,12 +40,6 @@ import org.jspecify.annotations.Nullable;
 public final class SubtreeSources {
 
     private static final int VERSION = 1;
-
-    private static final Set<PosixFilePermission> FILE =
-            PosixFilePermissions.fromString("rw-------");
-
-    private static final Set<PosixFilePermission> FOLDER =
-            PosixFilePermissions.fromString("rwx------");
 
     /** Where the record is kept. */
     public record Parts(Supplier<ProjectPaths> paths) {
@@ -396,26 +383,10 @@ public final class SubtreeSources {
     }
 
     private void write(final List<Row> rows) throws IOException {
-        final Path file = record();
-        final Path staged =
-                Files.createTempFile(
-                        file.getParent(),
-                        ".sources.",
-                        ".new",
-                        PosixFilePermissions.asFileAttribute(FILE));
-        try {
-            final Map<String, Object> all = new LinkedHashMap<>();
-            all.put("version", VERSION);
-            all.put("sources", rows.stream().map(SubtreeSources::recorded).toList());
-            Files.writeString(staged, Json.write(all) + "\n", StandardCharsets.UTF_8);
-            Files.move(
-                    staged,
-                    file,
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(staged);
-        }
+        final Map<String, Object> all = new LinkedHashMap<>();
+        all.put("version", VERSION);
+        all.put("sources", rows.stream().map(SubtreeSources::recorded).toList());
+        AccountRecord.write(record(), all);
     }
 
     private static Map<String, Object> recorded(final Row row) {
@@ -447,11 +418,8 @@ public final class SubtreeSources {
     }
 
     private boolean locked(final FileLocks.Locked<Boolean> body) {
-        final Path lock = record().resolveSibling(".sources.lock");
         try {
-            ownFolder(Objects.requireNonNull(lock.getParent(), "the record has a folder"));
-            own(lock);
-            return FileLocks.holding(lock, body);
+            return AccountRecord.changing(record(), body);
         } catch (final IOException ex) {
             // A file's message names its path alone, but another cause's need not.
             throw new Unusable(
@@ -461,27 +429,5 @@ public final class SubtreeSources {
                             + ex.getClass().getSimpleName()
                             + ")");
         }
-    }
-
-    /** Makes the record's folder the account's alone, whatever the umask and whoever made it. */
-    private static void ownFolder(final Path folder) throws IOException {
-        Directories.create(folder.getParent());
-        final FileAttribute<Set<PosixFilePermission>> alone =
-                PosixFilePermissions.asFileAttribute(FOLDER);
-        try {
-            Files.createDirectory(folder, alone);
-        } catch (final FileAlreadyExistsException ex) {
-            // Made before.
-        }
-        Files.setPosixFilePermissions(folder, FOLDER);
-    }
-
-    private static void own(final Path lock) throws IOException {
-        try {
-            Files.createFile(lock, PosixFilePermissions.asFileAttribute(FILE));
-        } catch (final FileAlreadyExistsException ex) {
-            // Made before.
-        }
-        Files.setPosixFilePermissions(lock, FILE);
     }
 }

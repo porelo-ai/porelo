@@ -81,7 +81,9 @@ class GateApprovingTest {
                 new GateApproving(parts).approve(request(false, GateCaller.DAEMON));
 
         assertThat(approved)
-                .isEqualTo(new GateApproving.Approved(parts.pullRequest, null, List.of()));
+                .isEqualTo(
+                        new GateApproving.Approved(
+                                parts.pullRequest, null, List.of(), true, List.of()));
         assertThat(parts.calls)
                 .containsExactly(
                         "forward t onto porelo/t at c0ffee signed=false",
@@ -133,12 +135,56 @@ class GateApprovingTest {
     }
 
     @Test
+    void aMadeCheckoutsWorkGoesToItsSourcesAloneAndSaysWhatNoneOfThemGets() {
+        parts.alone = true;
+        parts.sources = List.of(source("lib", SubtreeRelease.State.PUSHED));
+
+        final GateApproving.Approved approved =
+                new GateApproving(parts).approve(request(false, GateCaller.DAEMON));
+
+        assertThat(approved.forwarded()).isFalse();
+        assertThat(approved.outside()).containsExactly("notes.txt");
+        assertThat(parts.calls)
+                .containsExactly(
+                        "sources t at c0ffee",
+                        "released t on porelo/t at c0ffee",
+                        "recorded uc t: released to its sources, reviewed at c0ffee, through the"
+                                + " daemon, by person",
+                        "ended uc t c0ffee porelo/t");
+    }
+
+    @Test
+    void aMadeCheckoutHasNoMergeToSign() {
+        parts.alone = true;
+        parts.sources = List.of(source("lib", SubtreeRelease.State.PUSHED));
+
+        assertThatThrownBy(
+                        () -> new GateApproving(parts).approve(request(true, GateCaller.TERMINAL)))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("unsigned");
+        assertThat(parts.calls).isEmpty();
+    }
+
+    @Test
     void workThatWentOnAlreadyOnlyReachesTheSourcesLeft() {
         parts.left = List.of(source("lib", SubtreeRelease.State.PUSHED));
 
         assertThat(new GateApproving(parts).approve(request(false, GateCaller.TERMINAL)).sources())
                 .isEqualTo(parts.left);
         assertThat(parts.calls).as("its own branch went before").isEmpty();
+    }
+
+    @Test
+    void aMadeCheckoutsWorkLeftOpenIsNotCalledForwardedEither() {
+        parts.alone = true;
+        parts.left = List.of(source("lib", SubtreeRelease.State.PUSHED));
+
+        final GateApproving.Approved approved =
+                new GateApproving(parts).approve(request(false, GateCaller.DAEMON));
+
+        assertThat(approved.forwarded()).isFalse();
+        assertThat(approved.outside()).containsExactly("notes.txt");
+        assertThat(approved.sources()).isEqualTo(parts.left);
     }
 
     @Test
@@ -190,6 +236,24 @@ class GateApprovingTest {
         private @Nullable GateException refused;
         private List<SourceReleases.Push> sources = List.of();
         private @Nullable List<SourceReleases.Push> left;
+        private boolean alone;
+
+        @Override
+        public boolean sourcesAlone(final String project, final GitGate gate) {
+            return alone;
+        }
+
+        @Override
+        public List<String> outside(
+                final String project, final GitGate gate, final String name, final String commit) {
+            return List.of("notes.txt");
+        }
+
+        @Override
+        public void released(
+                final GitGate gate, final String name, final String branch, final String commit) {
+            calls.add("released " + name + " on " + branch + " at " + commit);
+        }
 
         @Override
         public @Nullable List<SourceReleases.Push> left(

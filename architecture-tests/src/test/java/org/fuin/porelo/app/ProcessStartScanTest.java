@@ -178,6 +178,7 @@ class ProcessStartScanTest {
                     gate("SignedArrivals"),
                     gate("SourceRemote"),
                     gate("SubtreeHistory"),
+                    gate("SubtreeCheckout"),
                     gate("UpstreamDistance"),
                     Map.entry(app("model", "MirrorFile"), MIRROR),
                     Map.entry(app("model", "MirrorTree"), MIRROR),

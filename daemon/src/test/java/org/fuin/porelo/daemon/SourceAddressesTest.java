@@ -50,6 +50,61 @@ class SourceAddressesTest {
     }
 
     @Test
+    void noTextRepeatsAnAddressTheAnswerHolds() {
+        final Map<String, Object> answer =
+                SourceAddresses.hidden(
+                        Map.of(
+                                "detail",
+                                "'lib' from /srv/" + SECRET + ": it cannot be read",
+                                "sources",
+                                List.of(
+                                        Map.of(
+                                                "directory",
+                                                "lib",
+                                                "outcome",
+                                                "UNREADABLE",
+                                                "address",
+                                                "/srv/" + SECRET,
+                                                "detail",
+                                                "nothing at /srv/" + SECRET))));
+
+        assertThat(answer.toString()).doesNotContain(SECRET);
+        assertThat(answer.get("detail")).isEqualTo("'lib' from its address: it cannot be read");
+    }
+
+    @Test
+    void aStartsLineNamesNoAddressTheStartKnows() throws Exception {
+        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
+        final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
+                new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
+                    @Override
+                    public void more(final Map<String, Object> parameters) {
+                        sent.add(parameters);
+                    }
+
+                    @Override
+                    public void last(final Map<String, Object> parameters) {
+                        sent.add(parameters);
+                    }
+
+                    @Override
+                    public boolean streaming() {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean open() {
+                        return true;
+                    }
+                };
+
+        SourceAddresses.hidden(replies, () -> List.of("/srv/" + SECRET))
+                .more(Map.of("line", "source         lib from /srv/" + SECRET));
+
+        assertThat(sent).containsExactly(Map.of("line", "source         lib from its address"));
+    }
+
+    @Test
     void whereTheContractLetsTheAddressBeAbsentItIs() {
         assertThat(
                         SourceAddresses.hidden(

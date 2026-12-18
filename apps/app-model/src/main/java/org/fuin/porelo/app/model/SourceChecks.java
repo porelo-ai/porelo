@@ -176,6 +176,12 @@ public final class SourceChecks {
         public Asked {
             own = List.copyOf(own);
         }
+
+        /** Never an address. */
+        @Override
+        public String toString() {
+            return "Asked[" + branch + "]";
+        }
     }
 
     /**
@@ -336,21 +342,93 @@ public final class SourceChecks {
                             "",
                             ""));
         }
+        return settled(asked, checks, sources);
+    }
+
+    /**
+     * A repository chosen for a checkout that is not made yet.
+     *
+     * @param directory The directory it is to have.
+     * @param address Its address, which the person named.
+     * @param branch Its branch, or {@code null} for its default one.
+     */
+    public record Chosen(String directory, String address, @Nullable String branch) {
+
+        /** Never the address, which can name a private repository. */
+        @Override
+        public String toString() {
+            return "Chosen[" + directory + "]";
+        }
+    }
+
+    /**
+     * Checks the repositories chosen for a checkout before it is made.
+     *
+     * @param chosen Them.
+     * @param branch The task's branch, or {@code null} while the task has no name.
+     * @return One check for each; one that is ready names its branch.
+     */
+    public List<Check> chosen(final List<Chosen> chosen, final @Nullable String branch) {
+        final Set<String> twice =
+                SourceInputs.takenTwice(chosen.stream().map(Chosen::directory).toList());
+        final List<Check> taken = new ArrayList<>();
+        final Map<String, Check> checks = new TreeMap<>();
+        final Map<String, Source> sources = new TreeMap<>();
+        for (final Chosen each : chosen) {
+            final Source source =
+                    new Source(
+                            new SubtreeHistory.Found(each.directory(), "", "", true, List.of()),
+                            new Confirmed(each.address(), each.branch()));
+            if (twice.contains(each.directory().toLowerCase(java.util.Locale.ROOT))) {
+                taken.add(
+                        source.answer(
+                                Outcome.DIRECTORY_TAKEN,
+                                "another chosen repository has this directory: name one"
+                                        + " differently"));
+                continue;
+            }
+            sources.put(each.directory(), source);
+            try {
+                SourceInputs.directory(each.directory());
+            } catch (final SourceInputs.NotAllowed ex) {
+                checks.put(
+                        each.directory(),
+                        source.answer(Outcome.NOT_ALLOWED, String.valueOf(ex.getMessage())));
+            }
+        }
+        if (!taken.isEmpty()) {
+            sources.forEach(
+                    (directory, source) ->
+                            taken.add(checks.getOrDefault(directory, unasked(source))));
+            return List.copyOf(taken);
+        }
+        return settled(
+                new Asked(
+                        new SubtreeHistory.Reading("", List.of(), List.of(), List.of(), false),
+                        null,
+                        List.of(),
+                        branch),
+                checks,
+                sources);
+    }
+
+    private static Check unasked(final Source source) {
+        return source.with(
+                Outcome.READY,
+                false,
+                "not asked yet, since another source refuses the start",
+                null,
+                null);
+    }
+
+    private List<Check> settled(
+            final Asked asked, final Map<String, Check> checks, final Map<String, Source> sources) {
         judged(asked, sources).forEach(checks::putIfAbsent);
         final Map<String, Source> open = new TreeMap<>(sources);
         open.keySet().removeAll(checks.keySet());
         // Nothing is asked of a network while something here refuses the start already.
         if (!checks.isEmpty()) {
-            open.forEach(
-                    (directory, source) ->
-                            checks.put(
-                                    directory,
-                                    source.with(
-                                            Outcome.READY,
-                                            false,
-                                            "not asked yet, since another source refuses the start",
-                                            null,
-                                            null)));
+            open.forEach((directory, source) -> checks.put(directory, unasked(source)));
             return List.copyOf(checks.values());
         }
         checks.putAll(answered(asked, open));
@@ -439,9 +517,9 @@ public final class SourceChecks {
     private Check unconfirmed(final Source source) {
         final List<SubtreeHistory.Remote> remotes = source.found().remotes();
         final String keep =
-                "porelo task subtree-source keep '"
-                        + SourceInputs.shown(source.found().directory())
-                        + "' --address ";
+                "porelo task subtree-source keep "
+                        + SourceInputs.word(source.found().directory())
+                        + " --address ";
         final boolean one =
                 !remotes.isEmpty()
                         && remotes.stream()
@@ -472,7 +550,7 @@ public final class SourceChecks {
                         + SourceInputs.shown(remote.name())
                         + "' holds its commit; confirm once that the work goes there: "
                         + keep
-                        + SourceInputs.shown(remote.address()),
+                        + SourceInputs.word(remote.address()),
                 null,
                 null,
                 source.found().split(),
@@ -496,26 +574,49 @@ public final class SourceChecks {
                         Thread.currentThread().interrupt();
                         throw new GateException("the check of the sources was interrupted", ex);
                     } catch (final ExecutionException ex) {
+                        final Source refused =
+                                java.util.Objects.requireNonNull(sources.get(directory), "asked");
+                        final MissingCredential missing =
+                                ex.getCause() instanceof CredentialRefusal
+                                        ? parts.missing()
+                                                .apply(
+                                                        java.util.Objects.requireNonNull(
+                                                                        refused.confirmed(),
+                                                                        "only confirmed are asked")
+                                                                .address())
+                                        : null;
+                        if (missing != null) {
+                            checks.put(
+                                    directory,
+                                    refused.with(
+                                            Outcome.CREDENTIAL_MISSING,
+                                            null,
+                                            "no credential of yours could be lent to it",
+                                            missing,
+                                            null));
+                            return;
+                        }
                         // Its kind alone: a lease's or git's words can hold anything.
                         checks.put(
                                 directory,
-                                java.util.Objects.requireNonNull(sources.get(directory), "asked")
-                                        .answer(
-                                                Outcome.UNREADABLE,
-                                                "it could not be asked ("
-                                                        + java.util.Objects.requireNonNullElse(
-                                                                        ex.getCause(), ex)
-                                                                .getClass()
-                                                                .getSimpleName()
-                                                        + ")"));
+                                refused.answer(
+                                        Outcome.UNREADABLE,
+                                        "it could not be asked ("
+                                                + java.util.Objects.requireNonNullElse(
+                                                                ex.getCause(), ex)
+                                                        .getClass()
+                                                        .getSimpleName()
+                                                + ")"));
                     }
                 });
         return checks;
     }
 
-    private Check answered(final Asked asked, final Source source) {
-        final Confirmed confirmed =
+    private Check answered(final Asked asked, final Source given) {
+        Source source = given;
+        Confirmed confirmed =
                 java.util.Objects.requireNonNull(source.confirmed(), "only confirmed are asked");
+        final boolean fresh = source.found().split().isEmpty();
         final String address = confirmed.address();
         final Set<String> names = new HashSet<>();
         if (confirmed.branch() != null) {
@@ -529,7 +630,23 @@ public final class SourceChecks {
         if (!branches.reply().answered()) {
             return unread(source, address, branches.reply());
         }
-        if (confirmed.branch() != null && !branches.commits().containsKey(confirmed.branch())) {
+        if (fresh && confirmed.branch() == null) {
+            if (branches.defaultBranch() == null) {
+                return source.answer(
+                        Outcome.UNKNOWN_BRANCH, "its address names no default branch: choose one");
+            }
+            confirmed = new Confirmed(address, branches.defaultBranch());
+            source = new Source(source.found(), confirmed);
+            if (!branches.commits().containsKey(confirmed.branch())
+                    && parts.remote()
+                            .branches(address, List.of(branches.defaultBranch()))
+                            .commits()
+                            .isEmpty()) {
+                return source.answer(
+                        Outcome.UNKNOWN_BRANCH, "it has no commit on its default branch yet");
+            }
+        } else if (confirmed.branch() != null
+                && !branches.commits().containsKey(confirmed.branch())) {
             return source.answer(
                     Outcome.UNKNOWN_BRANCH,
                     "its address has no branch '" + SourceInputs.shown(confirmed.branch()) + "'");
@@ -543,7 +660,9 @@ public final class SourceChecks {
         }
         // Asked at every start: a path can be another checkout by now, and a history rewritten.
         final SourceRemote.Holding holding =
-                parts.remote().holds(address, confirmed.branch(), source.found().split());
+                fresh
+                        ? SourceRemote.Holding.HOLDS
+                        : parts.remote().holds(address, confirmed.branch(), source.found().split());
         if (holding == SourceRemote.Holding.UNASKED) {
             return source.answer(
                     Outcome.UNREADABLE, "its address answered, but its history could not be read");
@@ -552,9 +671,9 @@ public final class SourceChecks {
             return source.answer(
                     Outcome.ADDRESS_UNKNOWN,
                     "the address kept for it does not hold the commit it was taken at: keep the"
-                            + " right one with porelo task subtree-source keep '"
-                            + SourceInputs.shown(source.found().directory())
-                            + "' --address <address>");
+                            + " right one with porelo task subtree-source keep "
+                            + SourceInputs.word(source.found().directory())
+                            + " --address <address>");
         }
         if (SourceInputs.isLocal(address)) {
             return unchecked(source);

@@ -217,14 +217,25 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
                                             AccountOwner.current()));
             out.println(
                     TerminalText.line(
-                            signed
-                                    ? "merged    "
-                                            + name
-                                            + " onto "
-                                            + onto
-                                            + ", signed, and forwarded"
-                                    : "forwarded " + name + " to " + onto));
+                            !approved.forwarded()
+                                    ? "released  " + name + " to its sources"
+                                    : signed
+                                            ? "merged    "
+                                                    + name
+                                                    + " onto "
+                                                    + onto
+                                                    + ", signed, and forwarded"
+                                            : "forwarded " + name + " to " + onto));
             approved.sources().forEach(push -> out.println(SourceApproval.line(push)));
+            approved.outside()
+                    .forEach(
+                            path ->
+                                    out.println(
+                                            TerminalText.line(
+                                                    "left out  "
+                                                            + path
+                                                            + ": it lies in no source's"
+                                                            + " directory")));
             if (approved.pullRequest() != null) {
                 out.println("pull request " + TerminalText.line(approved.pullRequest()));
             }

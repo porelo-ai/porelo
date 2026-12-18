@@ -28,6 +28,8 @@ import org.jspecify.annotations.Nullable;
  *     list is {@link StartCheck.Outcome#EFFORT_REFUSED}.
  * @param from The explicit starting branch, or {@code null}.
  * @param upstream The upstream override, or {@code null}.
+ * @param sources The repositories a new checkout would be made of; none for a start on one there.
+ * @param checkout Where it would be made, or {@code null}.
  */
 public record StartCheckRequest(
         @Nullable Path projectFile,
@@ -46,7 +48,9 @@ public record StartCheckRequest(
         Map<String, String> given,
         @Nullable String effort,
         @Nullable String from,
-        @Nullable String upstream) {
+        @Nullable String upstream,
+        java.util.List<ChosenSource> sources,
+        @Nullable NewCheckout checkout) {
 
     /**
      * Returns a builder that demands every component in {@link Builder#REQUIRED} and gives the
@@ -82,6 +86,8 @@ public record StartCheckRequest(
         builder.effort = effort;
         builder.from = from;
         builder.upstream = upstream;
+        builder.sources = sources;
+        builder.checkout = checkout;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -118,6 +124,8 @@ public record StartCheckRequest(
         private @Nullable String effort;
         private @Nullable String from;
         private @Nullable String upstream;
+        private java.util.List<ChosenSource> sources = java.util.List.of();
+        private @Nullable NewCheckout checkout;
 
         private Builder() {}
 
@@ -327,6 +335,30 @@ public record StartCheckRequest(
         }
 
         /**
+         * Sets {@code sources}. Defaults to none.
+         *
+         * @param value The repositories a new checkout would be made of.
+         * @return This builder.
+         */
+        public Builder sources(final java.util.List<ChosenSource> value) {
+            this.sources = value;
+            supplied.add("sources");
+            return this;
+        }
+
+        /**
+         * Sets {@code checkout}. Defaults to {@code null}.
+         *
+         * @param value Where it would be made, or {@code null}.
+         * @return This builder.
+         */
+        public Builder checkout(final @Nullable NewCheckout value) {
+            this.checkout = value;
+            supplied.add("checkout");
+            return this;
+        }
+
+        /**
          * Builds the StartCheckRequest.
          *
          * @return The StartCheckRequest.
@@ -356,7 +388,9 @@ public record StartCheckRequest(
                     given,
                     effort,
                     from,
-                    upstream);
+                    upstream,
+                    sources,
+                    checkout);
         }
     }
 }

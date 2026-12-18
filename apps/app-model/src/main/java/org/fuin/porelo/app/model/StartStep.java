@@ -12,9 +12,31 @@ import java.util.Map;
  * @param waitingOn The outside dependency, or empty.
  * @param cause The failure's last diagnostic, or empty.
  * @param container The task's container once it exists, or empty before.
+ * @param directory The source a new checkout gets, or empty for every other stage.
  */
 public record StartStep(
-        Step step, State state, String text, String waitingOn, String cause, String container) {
+        Step step,
+        State state,
+        String text,
+        String waitingOn,
+        String cause,
+        String container,
+        String directory) {
+
+    /**
+     * A transition of a stage that adds no source.
+     *
+     * @param step The stable stage.
+     * @param state What it is doing.
+     * @param text The words every surface shows.
+     * @param waitingOn The outside dependency, or empty.
+     * @param cause The failure's last diagnostic, or empty.
+     * @param container The task's container once it exists, or empty before.
+     */
+    public StartStep(
+            Step step, State state, String text, String waitingOn, String cause, String container) {
+        this(step, state, text, waitingOn, cause, container, "");
+    }
 
     /**
      * A transition before the task's container exists.
@@ -31,6 +53,7 @@ public record StartStep(
 
     /** The stable stages of starting a task. */
     public enum Step {
+        CHECKOUT,
         SOURCE,
         CHECKS,
         CREDENTIALS,
@@ -64,6 +87,9 @@ public record StartStep(
         map.put("cause", cause);
         if (!container.isEmpty()) {
             map.put("container", container);
+        }
+        if (!directory.isEmpty()) {
+            map.put("directory", directory);
         }
         return map;
     }

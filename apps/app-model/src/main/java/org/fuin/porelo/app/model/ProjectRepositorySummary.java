@@ -47,7 +47,8 @@ public record ProjectRepositorySummary(
         int tasks,
         int running,
         @Nullable String hostState,
-        @Nullable String hostWhy) {
+        @Nullable String hostWhy,
+        boolean keptHere) {
 
     public ProjectRepositorySummary(
             String name,
@@ -80,7 +81,30 @@ public record ProjectRepositorySummary(
                 tasks,
                 running,
                 null,
-                null);
+                null,
+                false);
+    }
+
+    /** This row for a checkout Porelo made for the project on this machine. */
+    ProjectRepositorySummary madeHere(final boolean made) {
+        return new ProjectRepositorySummary(
+                name,
+                own,
+                upstream,
+                mirror,
+                pending,
+                behind,
+                egress,
+                limits,
+                agent,
+                nickname,
+                goesBy,
+                carriedHere,
+                tasks,
+                running,
+                hostState,
+                hostWhy,
+                made);
     }
 
     ProjectRepositorySummary hostStatus(HostCentral.Status status) {
@@ -110,7 +134,8 @@ public record ProjectRepositorySummary(
                 tasks,
                 running,
                 progress.state().isEmpty() ? null : progress.state(),
-                progress.why());
+                progress.why(),
+                keptHere);
     }
 
     /**
@@ -193,6 +218,7 @@ public record ProjectRepositorySummary(
         map.put("agent", agent);
         map.put("nickname", nickname);
         map.put("goesBy", goesBy);
+        if (keptHere) map.put("keptHere", true);
         return map;
     }
 }

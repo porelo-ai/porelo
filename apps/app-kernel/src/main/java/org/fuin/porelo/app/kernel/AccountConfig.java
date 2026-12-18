@@ -40,6 +40,8 @@ import org.yaml.snakeyaml.resolver.Resolver;
  * @param keptDays How long a task's run records are kept.
  * @param signInClients The client id a forge instance's sign-in is made with, by the instance's
  *     address, where an administrator registered an app there: {@code sign_in.clients}.
+ * @param checkouts The folder a new checkout is made in when its start names none, an absolute
+ *     path: {@code checkouts.dir}. {@code null} for the account's own place.
  */
 public record AccountConfig(
         LimitFactors limits,
@@ -48,14 +50,15 @@ public record AccountConfig(
         int renewNoticeDays,
         int askedAboutDays,
         int keptDays,
-        Map<String, String> signInClients) {
+        Map<String, String> signInClients,
+        @Nullable Path checkouts) {
 
     /** The file's name in the account's configuration directory. */
     public static final String FILE = "config.yml";
 
     /** Every setting at its default. */
     public static final AccountConfig DEFAULT =
-            new AccountConfig(LimitFactors.DEFAULT, 7, 30, 7, 7, 30, Map.of());
+            new AccountConfig(LimitFactors.DEFAULT, 7, 30, 7, 7, 30, Map.of(), null);
 
     private static final int MOST_DAYS = 3650;
 
@@ -67,10 +70,11 @@ public record AccountConfig(
                     "identity", Set.of("card_days", "renew_notice_days"),
                     "messages", Set.of("asked_about_days"),
                     "records", Set.of("kept_days"),
-                    "sign_in", Set.of("clients"));
+                    "sign_in", Set.of("clients"),
+                    "checkouts", Set.of("dir"));
 
     /**
-     * Constructor for an account that names no sign-in client.
+     * Constructor for an account that names no sign-in client and no place for checkouts.
      *
      * @param limits The four factors.
      * @param certificateDays How long the person's certification of a task holds.
@@ -93,7 +97,8 @@ public record AccountConfig(
                 renewNoticeDays,
                 askedAboutDays,
                 keptDays,
-                Map.of());
+                Map.of(),
+                null);
     }
 
     /**
@@ -106,7 +111,9 @@ public record AccountConfig(
      * @param askedAboutDays How long a sent message is asked about.
      * @param keptDays How long a task's run records are kept.
      * @param signInClients The client id of a sign-in by instance address.
-     * @throws IllegalArgumentException When a number of days lies outside 1 to 3650.
+     * @param checkouts The folder a new checkout is made in, or {@code null}.
+     * @throws IllegalArgumentException When a number of days lies outside 1 to 3650, or the folder
+     *     is no absolute path.
      */
     public AccountConfig {
         signInClients = Map.copyOf(signInClients);
@@ -115,6 +122,9 @@ public record AccountConfig(
         days("identity.renew_notice_days", renewNoticeDays);
         days("messages.asked_about_days", askedAboutDays);
         days("records.kept_days", keptDays);
+        if (checkouts != null && !checkouts.isAbsolute()) {
+            throw new IllegalArgumentException("checkouts.dir is no absolute path");
+        }
     }
 
     /**
@@ -197,10 +207,24 @@ public record AccountConfig(
                     days(sections, "identity", "renew_notice_days", DEFAULT.renewNoticeDays),
                     days(sections, "messages", "asked_about_days", DEFAULT.askedAboutDays),
                     days(sections, "records", "kept_days", DEFAULT.keptDays),
-                    clients(sections.get("sign_in")));
+                    clients(sections.get("sign_in")),
+                    folder(sections.get("checkouts")));
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException(origin + ": " + ex.getMessage(), ex);
         }
+    }
+
+    private static @Nullable Path folder(final @Nullable Map<?, ?> given) {
+        if (given == null || given.get("dir") == null) {
+            return null;
+        }
+        if (!(given.get("dir") instanceof String named)
+                || !named.startsWith("/")
+                || named.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException(
+                    "checkouts.dir is a folder's absolute path, written out in full");
+        }
+        return Path.of(named).normalize();
     }
 
     private static Map<String, String> clients(@Nullable Map<?, ?> given) {

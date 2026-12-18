@@ -1,0 +1,2 @@
+title: '`porelo task start --source ADDRESS --source ADDRESS --checkout NAME` makes one checkout of several repositories and starts a task in it; an approval sends each changed directory to its repository and names changed files no repository gets, and `checkouts.dir` says where such checkouts go'
+type: added

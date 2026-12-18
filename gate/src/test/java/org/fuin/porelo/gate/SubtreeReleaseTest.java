@@ -202,6 +202,25 @@ class SubtreeReleaseTest {
     }
 
     @Test
+    void aChangedFileInNoSourcesDirectoryIsNamed() throws IOException {
+        write("lib/new", "x");
+        write("notes.txt", "x");
+        write("library/near", "x");
+        commit("Change");
+
+        releasing(real);
+
+        assertThat(
+                        SubtreeRelease.outside(
+                                real,
+                                dir.resolve("mirror.git"),
+                                start,
+                                git(checkout, "rev-parse", "HEAD"),
+                                List.of("lib")))
+                .containsExactlyInAnyOrder("notes.txt", "library/near");
+    }
+
+    @Test
     void aListOfChangesThatWasCutOffIsNeverJudged() throws IOException {
         write("lib/new", "x");
         commit("Change");
@@ -326,24 +345,28 @@ class SubtreeReleaseTest {
     }
 
     private SubtreeRelease.Result release(final CommandRunner runner) {
+        return releasing(runner)
+                .release(
+                        new SubtreeRelease.Source("lib", lib.toString(), BRANCH, split, start),
+                        git(checkout, "rev-parse", "HEAD"),
+                        List.copyOf(sent),
+                        sent::add);
+    }
+
+    private SubtreeRelease releasing(final CommandRunner runner) {
         final Path mirror = dir.resolve("mirror.git");
         if (!Files.exists(mirror)) {
             git(dir, "init", "-q", "--bare", mirror.toString());
         }
         git(mirror, "fetch", "-q", checkout.toString(), "+HEAD:refs/heads/reviewed");
         return new SubtreeRelease(
+                runner,
+                mirror,
+                new SourceRemote(
                         runner,
-                        mirror,
-                        new SourceRemote(
-                                runner,
-                                url -> GitCredentials.Lease.EMPTY,
-                                UnaryOperator.identity(),
-                                Duration.ofSeconds(30)))
-                .release(
-                        new SubtreeRelease.Source("lib", lib.toString(), BRANCH, split, start),
-                        git(checkout, "rev-parse", "HEAD"),
-                        List.copyOf(sent),
-                        sent::add);
+                        url -> GitCredentials.Lease.EMPTY,
+                        UnaryOperator.identity(),
+                        Duration.ofSeconds(30)));
     }
 
     private Path source(final String name) throws IOException {

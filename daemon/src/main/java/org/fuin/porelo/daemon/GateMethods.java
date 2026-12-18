@@ -730,6 +730,12 @@ final class GateMethods {
         if (!warnings.isEmpty()) {
             reply.put("warnings", warnings);
         }
+        final List<String> outside =
+                org.fuin.porelo.app.gate.GateApproving.outside(
+                        context, request.project(), gate, name, head.commit());
+        if (!outside.isEmpty()) {
+            reply.put("outsideSources", outside);
+        }
         replies.last(
                 ReviewCut.fitted(
                         reply,
@@ -805,8 +811,9 @@ final class GateMethods {
             throw GateRefusals.branchExists(ex);
         }
         final Map<String, Object> reply = new java.util.LinkedHashMap<>();
-        reply.put("forwarded", name);
-        reply.put("branch", branch);
+        reply.put("forwarded", approved.forwarded() ? name : "");
+        reply.put("branch", approved.forwarded() ? branch : "");
+        if (!approved.outside().isEmpty()) reply.put("outsideSources", approved.outside());
         if (approved.pullRequest() != null) reply.put("pullRequest", approved.pullRequest());
         final java.io.IOException notKept = approved.endUnkept();
         if (notKept != null) reply.put("endUnkept", unkept("forwarded " + name, notKept));

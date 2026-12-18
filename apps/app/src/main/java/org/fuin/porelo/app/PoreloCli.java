@@ -19,7 +19,6 @@ import org.fuin.porelo.app.gate.ScannerImportWorker;
 import org.fuin.porelo.app.gate.TaskReviewReplies;
 import org.fuin.porelo.app.messaging.TalkCommand;
 import org.fuin.porelo.app.messaging.TalkPassCommand;
-import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.OldForgeEntries;
 import org.fuin.porelo.app.organization.EcosystemsCommand;
 import org.fuin.porelo.app.organization.HostGiveUpCommand;
@@ -263,7 +262,7 @@ public class PoreloCli implements Callable<Integer> {
                                     OldForgeEntries.hook(),
                                     Composition.RUNTIMES,
                                     org.fuin.porelo.core.project.file.ProjectReader.placing(
-                                            new HostForgeAddress()::placed)));
+                                            Composition.placement())));
         } catch (final IllegalArgumentException ex) {
             System.err.println("porelo: " + ex.getMessage());
             System.exit(64);

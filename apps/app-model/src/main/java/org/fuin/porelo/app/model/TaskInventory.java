@@ -1533,6 +1533,20 @@ public final class TaskInventory {
         return rows(List.of(task)).getFirst();
     }
 
+    /** The checkout Porelo made for a task, or none where its record does not read. */
+    private MadeCheckouts.@Nullable Made made(
+            final String project, final @Nullable String repository) {
+        if (repository == null) {
+            return null;
+        }
+        try {
+            return new MadeCheckouts(() -> parts.paths().get().projects()).of(project, repository);
+        } catch (final org.fuin.porelo.core.project.ProjectException
+                | java.io.UncheckedIOException ex) {
+            return null;
+        }
+    }
+
     private Map<String, Object> row(
             Task task,
             long reports,
@@ -1552,6 +1566,10 @@ public final class TaskInventory {
                                             parts.mirror().apply(project, task.repository()),
                                             within,
                                             task.sources())));
+            final MadeCheckouts.Made made = made(project, task.repository());
+            if (made != null) {
+                row.put("checkoutMade", made.asMap());
+            }
         }
         row.put(
                 "minutes",

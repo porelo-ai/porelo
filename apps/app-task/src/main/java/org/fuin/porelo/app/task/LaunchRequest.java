@@ -47,6 +47,8 @@ import org.jspecify.annotations.Nullable;
  *     lists, or {@code null} to pass none and leave it to the agent; fixed when the task is made.
  * @param stopOnExit Whether a normal session end stops and keeps the task.
  * @param endWithAgent Whether the agent ending ends the session too; implies stopOnExit.
+ * @param sources The repositories a new checkout is made of; none for a start on a repository.
+ * @param checkout Where it is made, or {@code null}.
  */
 public record LaunchRequest(
         String task,
@@ -81,12 +83,15 @@ public record LaunchRequest(
         java.util.Map<String, String> given,
         @Nullable String effort,
         boolean stopOnExit,
-        boolean endWithAgent) {
+        boolean endWithAgent,
+        java.util.List<ChosenSource> sources,
+        @Nullable NewCheckout checkout) {
 
     /** Keeps the files in the order they were given, and unchangeable. */
     public LaunchRequest {
         stopOnExit = stopOnExit || endWithAgent;
         given = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(given));
+        sources = java.util.List.copyOf(sources);
     }
 
     /**
@@ -260,6 +265,8 @@ public record LaunchRequest(
         builder.effort = effort;
         builder.stopOnExit = stopOnExit;
         builder.endWithAgent = endWithAgent;
+        builder.sources = sources;
+        builder.checkout = checkout;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -324,6 +331,8 @@ public record LaunchRequest(
         private @Nullable String effort;
         private boolean stopOnExit;
         private boolean endWithAgent;
+        private java.util.List<ChosenSource> sources = java.util.List.of();
+        private @Nullable NewCheckout checkout;
 
         private Builder() {}
 
@@ -741,6 +750,30 @@ public record LaunchRequest(
         }
 
         /**
+         * Sets {@code sources}. Defaults to none.
+         *
+         * @param value The repositories a new checkout is made of.
+         * @return This builder.
+         */
+        public Builder sources(final java.util.List<ChosenSource> value) {
+            this.sources = java.util.Objects.requireNonNull(value, "sources");
+            supplied.add("sources");
+            return this;
+        }
+
+        /**
+         * Sets {@code checkout}. Defaults to {@code null}.
+         *
+         * @param value Where the new checkout is made, or {@code null} for none.
+         * @return This builder.
+         */
+        public Builder checkout(final @Nullable NewCheckout value) {
+            this.checkout = value;
+            supplied.add("checkout");
+            return this;
+        }
+
+        /**
          * Builds the LaunchRequest.
          *
          * @return The LaunchRequest.
@@ -786,8 +819,71 @@ public record LaunchRequest(
                     given,
                     effort,
                     stopOnExit,
-                    endWithAgent);
+                    endWithAgent,
+                    sources,
+                    checkout);
         }
+    }
+
+    /**
+     * Refuses a new checkout beside what names another place to work.
+     *
+     * @return The refusal, a usage error; {@code null} when there is none.
+     */
+    public @Nullable String checkoutRefusal() {
+        return checkoutRefusal(
+                sources,
+                checkout,
+                repository,
+                upstream,
+                allRepositories,
+                readOnly,
+                noGate,
+                base != null && "FROM".equals(base.source()));
+    }
+
+    /** As {@link #checkoutRefusal()}, checked alike by a launch and its preflight. */
+    static @Nullable String checkoutRefusal(
+            final java.util.List<ChosenSource> sources,
+            final @Nullable NewCheckout checkout,
+            final @Nullable String repository,
+            final @Nullable String upstream,
+            final boolean allRepositories,
+            final boolean readOnly,
+            final boolean noGate,
+            final boolean from) {
+        if (sources.isEmpty() && checkout == null) {
+            return null;
+        }
+        if (sources.isEmpty()) {
+            return "--checkout makes a checkout of the repositories --source names: name one";
+        }
+        if (checkout == null) {
+            return "--source needs --checkout with the name of the checkout to make";
+        }
+        final java.util.List<String> named = new java.util.ArrayList<>();
+        if (repository != null && !repository.isBlank()) {
+            named.add("--repository");
+        }
+        if (upstream != null) {
+            named.add("--upstream");
+        }
+        if (allRepositories) {
+            named.add("--all-repositories");
+        }
+        if (readOnly) {
+            named.add("--read-only");
+        }
+        if (noGate) {
+            named.add("--no-gate");
+        }
+        if (from) {
+            named.add("--from");
+        }
+        return named.isEmpty()
+                ? null
+                : "--source starts in a checkout made for it, so it takes no "
+                        + String.join(", ", named);
     }
 
     /** The incompatible read-only options, checked alike by a launch and its preflight. */

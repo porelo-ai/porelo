@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.jspecify.annotations.Nullable;
@@ -420,9 +421,52 @@ public final class SubtreeRelease {
         }
     }
 
+    /**
+     * Names the files a task changed in no source's directory.
+     *
+     * @param runner Runs git.
+     * @param mirror The mirror that holds the work.
+     * @param start The commit the task started from.
+     * @param reviewed Its work.
+     * @param directories The sources' directories.
+     * @return The files, by path; none for work that does not reach beyond its sources.
+     * @throws GateException When git lists more than can be read.
+     */
+    public static List<String> outside(
+            final CommandRunner runner,
+            final Path mirror,
+            final String start,
+            final String reviewed,
+            final List<String> directories) {
+        final List<String> line =
+                new ArrayList<>(
+                        List.of(
+                                "git",
+                                "--git-dir",
+                                mirror.toString(),
+                                "diff-tree",
+                                "-r",
+                                "-z",
+                                "--name-only",
+                                "--no-renames",
+                                SourceInputs.commit(start),
+                                SourceInputs.commit(reviewed),
+                                "--",
+                                ":/"));
+        directories.forEach(
+                directory -> line.add(":(top,exclude,literal)" + SourceInputs.prefix(directory)));
+        final CommandResult listed = runner.runOrFail(Command.of(line));
+        if (listed.standardOutputCut()) {
+            throw new GateException("the task changed more files than can be listed");
+        }
+        return java.util.Arrays.stream(listed.standardOutput().split("\0"))
+                .filter(path -> !path.isEmpty())
+                .toList();
+    }
+
     private void refuseSubmodule(
             final SourceRemote.Scratch scratch, final String parent, final String commit) {
-        final org.fuin.porelo.core.process.CommandResult listed =
+        final CommandResult listed =
                 runner.runOrFail(
                         scratch.own(
                                 "diff-tree",

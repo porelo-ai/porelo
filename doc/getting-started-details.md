@@ -221,6 +221,19 @@ The start reports these security properties:
 
 - **`gate`**: where the agent pushes, on your own machine.
 
+### Several repositories in one new checkout
+
+To work on repositories you have no common checkout of, name them at the start:
+
+```sh
+porelo task start --source https://forge.example/you/app.git --source https://forge.example/you/lib.git@main=lib \
+    --checkout both
+```
+
+Porelo makes the checkout `both` with a directory for each, and the task works in it. Approved work goes to each
+repository as a branch of its own; see
+[a checkout made of several repositories](how-it-works-details.md#a-checkout-made-of-several-repositories).
+
 ### Committed history
 
 **Commit before you start.** The task takes your checkout's committed history, local commits

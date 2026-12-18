@@ -175,6 +175,51 @@ class SubtreeHistoryTest {
     }
 
     @Test
+    void aForgedSquashThatStandsOnWorkMakesNoSourceThoughItsCommitIsUnknown() {
+        mkdirCommit("src");
+        git(
+                checkout,
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "Squashed 'src/' content from commit 1234567",
+                "-m",
+                lines("src", "1".repeat(40)));
+
+        assertThat(read().subtrees()).isEmpty();
+        assertThat(read().unproven()).containsExactly("src");
+    }
+
+    @Test
+    void aMergeThatNamesAnotherCommitThanItJoinedMakesNoSource() {
+        mkdirCommit("src");
+        git(
+                checkout,
+                "merge",
+                "-q",
+                "--no-ff",
+                "--allow-unrelated-histories",
+                "-s",
+                "ours",
+                "-m",
+                "Add 'src/'",
+                "-m",
+                lines("src", "1".repeat(40)) + "\ngit-subtree-mainline: " + head(checkout),
+                "one/main");
+
+        assertThat(read().subtrees()).isEmpty();
+        assertThat(read().unproven()).containsExactly("src");
+    }
+
+    @Test
+    void aRepositoryThatCannotBeReadIsNoRepositoryWithoutSubtrees() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> new SubtreeHistory(runner, dir.resolve("none")).read("HEAD"))
+                .isInstanceOf(org.fuin.porelo.core.process.CommandException.class);
+    }
+
+    @Test
     void aDirectoryRemovedSinceIsNoSourceAndNoFault() {
         add("lib", "one", true);
         git(checkout, "rm", "-q", "-r", "lib");

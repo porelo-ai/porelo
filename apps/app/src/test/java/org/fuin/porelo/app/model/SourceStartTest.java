@@ -100,15 +100,48 @@ class SourceStartTest {
     }
 
     @Test
+    void aStartAsksAnewWhatTheQuestionBeforeItRemembers() throws IOException {
+        final Path checkout = checkoutWithLib();
+        new SubtreeSources(context)
+                .keep(
+                        checkout,
+                        new SubtreeSources.Kept(
+                                "lib", dir.resolve("lib").toString(), "main", false, null));
+        assertThat(SourceChecks.ready(before(checkout.toString(), "guarded").checks())).isTrue();
+        Files.move(dir.resolve("lib"), dir.resolve("gone"));
+
+        assertThat(SourceChecks.ready(before(checkout.toString(), "guarded").checks()))
+                .as("a window's question, a moment later")
+                .isTrue();
+        final Project project = project(checkout.toString(), "guarded");
+        assertThat(
+                        SourceStart.of(
+                                        context,
+                                        project,
+                                        GateSupport.repository(project, "app"),
+                                        checkout,
+                                        new TaskBase("main", "FROM"),
+                                        "porelo/t")
+                                .checks())
+                .extracting(SourceChecks.Check::outcome)
+                .containsExactly(SourceChecks.Outcome.UNREADABLE);
+    }
+
+    @Test
     void anOfflineProjectAsksNoSource() throws IOException {
         assertThat(before(checkoutWithLib().toString(), "offline").checks()).isEmpty();
     }
 
     private SourceStart.Found before(final String upstream, final String securityClass) {
-        final Project project =
-                ProjectReader.read(
-                        new java.io.StringReader(
-                                """
+        final Project project = project(upstream, securityClass);
+        return SourceStart.before(
+                context, project, GateSupport.repository(project, "app"), "main", "porelo/t");
+    }
+
+    private static Project project(final String upstream, final String securityClass) {
+        return ProjectReader.read(
+                new java.io.StringReader(
+                        """
                                 project:
                                   name: shop
                                   security_class: %s
@@ -116,12 +149,15 @@ class SourceStartTest {
                                   from: ubuntu:24.04
                                 repositories:
                                   app:
-                                    upstream: "%s"
+                                    %s
                                 """
-                                        .formatted(securityClass, upstream)),
-                        "project.yml");
-        return SourceStart.before(
-                context, project, GateSupport.repository(project, "app"), "main", "porelo/t");
+                                .formatted(
+                                        securityClass,
+                                        // An offline project takes no address at all.
+                                        securityClass.equals("offline")
+                                                ? "nickname: App"
+                                                : "upstream: \"" + upstream + "\"")),
+                "project.yml");
     }
 
     private Path checkoutWithLib() throws IOException {

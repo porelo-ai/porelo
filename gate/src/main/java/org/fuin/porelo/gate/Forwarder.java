@@ -125,10 +125,34 @@ final class Forwarder {
         try (GitCredentials.Lease lease = lending.get().forPush(upstream)) {
             refuseEarlierWork(lease, upstream, branch, commit, name);
         }
+        bind(name, commit);
+    }
+
+    /** Binds the next approval to reviewed work that goes to other repositories alone. */
+    void bindReviewed(final String name, final String reviewed) {
+        bind(name, checked(name, reviewed));
+    }
+
+    private void bind(final String name, final String commit) {
         // Other repositories get this work next, so a push that comes meanwhile no longer stops
         // it: it stays waiting for a review of its own.
         access.gitIn("update-ref", BOUND + name, commit);
         bound = new Bound(name, commit);
+    }
+
+    /** Clears work that other repositories got, and that has no upstream of its own to go to. */
+    void releasedElsewhere(final String name, final String branch, final String reviewed) {
+        final String commit = forwardable(name, reviewed);
+        landedRefs.recordLanded(name, branch, commit);
+        cleared(name, commit);
+    }
+
+    private void cleared(final String name, final String commit) {
+        removeIfStill(name, commit);
+        if (isBound(name, commit)) {
+            bound = null;
+            access.gitIn("update-ref", "-d", BOUND + name);
+        }
     }
 
     /** Where the work an approval is bound to stands while other repositories get it. */
@@ -157,11 +181,7 @@ final class Forwarder {
                                 access.gitIn("show", "-s", "--format=%s", pushed)
                                         .standardOutput()
                                         .strip());
-        removeIfStill(name, reviewed);
-        if (isBound(name, reviewed)) {
-            bound = null;
-            access.gitIn("update-ref", "-d", BOUND + name);
-        }
+        cleared(name, reviewed);
         return url;
     }
 

@@ -417,7 +417,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             record.remove("sources");
         }
         if (row != null && (replace || !row.isEmpty())) {
-            for (final String field : List.of("agentEnded", "ended")) {
+            for (final String field : List.of("agentEnded", "ended", "checkoutMade")) {
                 if (row.get(field) != null) {
                     record.put(field, row.get(field));
                 } else if (replace) {
@@ -427,6 +427,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
         } else if (replace) {
             record.remove("agentEnded");
             record.remove("ended");
+            record.remove("checkoutMade");
         }
         final List<Map<String, Object>> landed = seen.landed();
         if (landed != null && !landed.isEmpty()) {

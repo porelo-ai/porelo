@@ -36,6 +36,8 @@ import org.jspecify.annotations.Nullable;
  * @param review Whether a merge on the host's forge needs another person's approval: {@link
  *     #REVIEW_REQUIRED} or {@link #REVIEW_OPTIONAL}.
  * @param central Where a host takes the repository from, or {@code null} for nowhere.
+ * @param made Whether it is a checkout Porelo made on this machine, whose approved work goes to the
+ *     repositories it is made of and never into it; no file says so.
  */
 public record Repository(
         String name,
@@ -45,7 +47,8 @@ public record Repository(
         @Nullable String nickname,
         @Nullable BranchScheme branch,
         String review,
-        @Nullable String central) {
+        @Nullable String central,
+        boolean made) {
 
     /** A merge needs another person's approval; only where a file says so. */
     public static final String REVIEW_REQUIRED = "required";
@@ -81,7 +84,42 @@ public record Repository(
      * @return The repository.
      */
     public Repository reachedAt(final String address) {
-        return new Repository(name, address, description, agent, nickname, branch, review, central);
+        return new Repository(
+                name, address, description, agent, nickname, branch, review, central, made);
+    }
+
+    /**
+     * Returns this repository as a checkout Porelo made on this machine.
+     *
+     * @return The repository.
+     */
+    public Repository madeHere() {
+        return new Repository(
+                name, upstream, description, agent, nickname, branch, review, central, true);
+    }
+
+    /**
+     * Constructor for a repository as a file names it.
+     *
+     * @param name Its name.
+     * @param upstream Where approved work goes, or {@code null}.
+     * @param description What it is.
+     * @param agent The agent it is worked with, or {@code null}.
+     * @param nickname The name its agent is addressed by, or {@code null}.
+     * @param branch How its tasks' branches are named, or {@code null}.
+     * @param review Whether a merge needs another person's approval.
+     * @param central Where a host takes it from, or {@code null}.
+     */
+    public Repository(
+            String name,
+            @Nullable String upstream,
+            String description,
+            @Nullable String agent,
+            @Nullable String nickname,
+            @Nullable BranchScheme branch,
+            String review,
+            @Nullable String central) {
+        this(name, upstream, description, agent, nickname, branch, review, central, false);
     }
 
     /**

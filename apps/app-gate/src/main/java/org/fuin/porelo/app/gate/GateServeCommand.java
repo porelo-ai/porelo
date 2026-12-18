@@ -223,6 +223,51 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
         };
     }
 
+    /** Whether an online task's work reached its own branch, or has none to reach. */
+    private boolean arrived(
+            final Project project,
+            final GitGate gate,
+            final String ref,
+            final @Nullable String branch,
+            final String commit) {
+        final String task = ref.substring(GitGate.INCOMING.length());
+        return SourceApproval.made(context, project.name(), gate)
+                || gate.forwarded(
+                                task,
+                                java.util.Objects.requireNonNull(branch, "a pass-on's branch"))
+                        .filter(commit::equals)
+                        .isPresent();
+    }
+
+    /**
+     * A pass-on that sends nothing of a checkout Porelo made: its sources get the work, and it goes
+     * nowhere else. Asked at each push, since a gate may serve before its task's start is recorded.
+     */
+    private GitHttpServer.Upstream unlessMade(
+            final Project project,
+            final GitGate gate,
+            final @Nullable String ref,
+            final GitHttpServer.Upstream own) {
+        if (ref == null) {
+            return own;
+        }
+        final String task = ref.substring(GitGate.INCOMING.length());
+        return new GitHttpServer.Upstream() {
+            @Override
+            public void refresh() {
+                own.refresh();
+            }
+
+            @Override
+            public @Nullable String passOn(String taken, String commit) {
+                if (!SourceApproval.made(context, project.name(), gate)) {
+                    return own.passOn(taken, commit);
+                }
+                return SourceApproval.sourced(gate, task) ? null : SourceApproval.NO_SOURCES;
+            }
+        };
+    }
+
     /** The pass-on of a task's gate to its upstream, which the service holds. */
     private GitHttpServer.Upstream passingOn(
             final GitGate gate, final @Nullable String ref, final String branch) {
@@ -503,7 +548,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                             project,
                                             java.util.Objects.requireNonNull(ref),
                                             hostPush)
-                                    : passingOn(gate, ref, branch);
+                                    : unlessMade(project, gate, ref, passingOn(gate, ref, branch));
             if (pinned != null && (ref != null || passOn)) {
                 err.println("porelo: a reviewer's gate (--pinned) takes no --ref or --pass-on");
                 err.flush();
@@ -527,13 +572,12 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                     passingOnWithin(project),
                                     through,
                                     commit ->
-                                            gate.forwarded(
-                                                            ref.substring(
-                                                                    GitGate.INCOMING.length()),
-                                                            java.util.Objects.requireNonNull(
-                                                                    branch, "a pass-on's branch"))
-                                                    .filter(commit::equals)
-                                                    .isPresent());
+                                            arrived(
+                                                    project,
+                                                    gate,
+                                                    java.util.Objects.requireNonNull(ref),
+                                                    branch,
+                                                    commit));
             if (sources != null) {
                 // The task's end asks its gate to go, often right after the last push.
                 Runtime.getRuntime()

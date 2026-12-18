@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.AddressForm;
@@ -66,7 +68,14 @@ public final class SubtreeHistory {
      * @param branch The branch of it that holds the commit: its default branch, else the only one,
      *     or {@code null} when several others do.
      */
-    public record Remote(String name, String address, @Nullable String branch) {}
+    public record Remote(String name, String address, @Nullable String branch) {
+
+        /** Never the address, which can name a private repository. */
+        @Override
+        public String toString() {
+            return "Remote[" + name + "]";
+        }
+    }
 
     /**
      * A subtree.
@@ -117,7 +126,7 @@ public final class SubtreeHistory {
     private record Named(
             String commit,
             String tree,
-            int parents,
+            List<String> parents,
             String subject,
             List<String> directories,
             List<String> splits,
@@ -130,10 +139,15 @@ public final class SubtreeHistory {
                     && COMMIT.matcher(splits.getFirst()).matches();
         }
 
+        /** Whether it is the merge that joined the history it names. */
+        boolean joins() {
+            return mainline && parents.size() == 2 && parents.get(1).equals(splits.getFirst());
+        }
+
         /** Whether it is shaped as the commit a squash makes. */
         boolean squash() {
             return !mainline
-                    && parents <= 1
+                    && parents.size() <= 1
                     && subject.startsWith("Squashed '" + directories.getFirst() + "/' ");
         }
     }
@@ -146,14 +160,13 @@ public final class SubtreeHistory {
      * @throws org.fuin.porelo.core.process.CommandException When git cannot read it.
      */
     public Reading read(final String revision) {
-        final CommandResult resolved =
-                runner.run(
-                        git(
-                                "rev-parse",
-                                "--verify",
-                                "--quiet",
-                                "--end-of-options",
-                                revision + "^{commit}"));
+        final Command asked =
+                git("rev-parse", "--verify", "--quiet", "--end-of-options", revision + "^{commit}");
+        final CommandResult resolved = runner.run(asked);
+        if (!resolved.successful() && resolved.exitCode() != 1) {
+            // 1 says there is no such commit; anything else is no answer about its subtrees.
+            throw new CommandException(asked, resolved);
+        }
         final String commit = resolved.standardOutput().strip();
         if (!resolved.successful() || !COMMIT.matcher(commit).matches()) {
             return new Reading("", List.of(), List.of(), List.of(), false);
@@ -250,7 +263,7 @@ public final class SubtreeHistory {
         return new Named(
                 ids[0],
                 ids[1],
-                ids.length - 2,
+                List.of(ids).subList(2, ids.length),
                 lines.size() > 1 ? lines.get(1) : "",
                 directories,
                 splits,
@@ -271,14 +284,29 @@ public final class SubtreeHistory {
             }
         }
         final Map<String, String> trees = trees(List.copyOf(asked));
+        // A squash stands on nothing, or on the squash before it: never on anybody's work.
+        final Map<String, String> squashes = new HashMap<>();
+        for (final Named each : named) {
+            if (each.single() && each.squash()) {
+                squashes.put(each.commit(), each.directories().getFirst());
+            }
+        }
         for (final Named each : named) {
             final String sourceTree =
                     each.single() ? trees.get(each.splits().getFirst() + "^{tree}") : null;
             final boolean genuine =
                     each.single()
                             && (each.mainline()
-                                    ? each.parents() == 2
+                                    ? each.joins()
                                     : each.squash()
+                                            && each.parents().stream()
+                                                    .allMatch(
+                                                            parent ->
+                                                                    each.directories()
+                                                                            .getFirst()
+                                                                            .equals(
+                                                                                    squashes.get(
+                                                                                            parent)))
                                             // The source's commit is here only with its remote.
                                             && (sourceTree == null
                                                     || sourceTree.equals(each.tree())));

@@ -51,6 +51,18 @@ final class TaskStart {
 
     private final AtomicReference<String> started = new AtomicReference<>("");
 
+    /** The launch under way, which knows the addresses its lines name. */
+    private final AtomicReference<@Nullable TaskLaunch> launching = new AtomicReference<>();
+
+    private static List<String> addresses(final @Nullable TaskLaunch launch) {
+        return launch == null
+                ? List.of()
+                : launch.sources().stream()
+                        .map(org.fuin.porelo.app.model.SourceChecks.Check::address)
+                        .filter(java.util.Objects::nonNull)
+                        .toList();
+    }
+
     private TaskStart(
             final PoreloContext context,
             final org.fuin.porelo.app.vault.AgentSignInRuns signIns,
@@ -65,10 +77,14 @@ final class TaskStart {
         this.reviews = reviews;
         this.certificates = certificates;
         this.request = request;
-        this.replies = replies;
+        // A task that starts another is told nothing of where the sources lie, its lines included.
+        this.replies =
+                caller instanceof org.fuin.porelo.wire.varlink.Caller.Task
+                        ? SourceAddresses.hidden(replies, () -> addresses(launching.get()))
+                        : replies;
         this.caller = caller;
         this.begun = begun;
-        this.progress = new StartReplies(replies, on(request.steps()));
+        this.progress = new StartReplies(this.replies, on(request.steps()));
         this.answer =
                 replies.streaming()
                         // Streamed as it happens: building an image takes minutes, and an
@@ -151,6 +167,7 @@ final class TaskStart {
         final org.fuin.porelo.app.task.TaskNames.Chosen unnamed = unnamed(request, context);
         final LaunchRequest asked = request(request, context, unnamed, caller);
         final TaskLaunch launch = launchOf(asked, unnamed, callerKey);
+        launching.set(launch);
         // A task that already exists is brought back, not created again - the same call the CLI
         // makes first, so a stopped task answers the same over the socket as at a terminal.
         final LaunchExisting existing = launch.startExisting(answer, false);
@@ -337,6 +354,7 @@ final class TaskStart {
                 || asked.readOnlyRefusal() != null
                 || asked.resultRefusal() != null
                 || asked.givenRefusal() != null
+                || asked.checkoutRefusal() != null
                 || asked.sessionEndRefusal() != null) {
             return false;
         }
@@ -553,6 +571,13 @@ final class TaskStart {
                             ? SourceAddresses.hidden(refusedSources(launch))
                             : refusedSources(launch));
         }
+        final TaskLaunch.CheckoutRefused unmade = launch.checkoutRefused();
+        if (unmade != null) {
+            System.out.println(startLine(request.named(), "", code));
+            throw new VarlinkException(
+                    INTERFACE + ".CheckoutRefused",
+                    Map.of("reason", unmade.reason(), "detail", unmade.detail()));
+        }
         final org.fuin.porelo.app.model.UpstreamProbe.Answer unreadable =
                 launch.unreadableUpstream();
         if (unreadable != null) {
@@ -574,18 +599,16 @@ final class TaskStart {
     }
 
     /**
-     * What Start did, or the refusal it answered with - on the final reply, as the contract says.
-     */
-    /**
-     * A source a task works on as the contract's {@code Subtree}; the start used a kept address.
+     * A source a task works on as the contract's {@code Subtree}; the start used the address kept
+     * for its checkout, which a checkout Porelo made has from its making.
      */
     private static Map<String, Object> subtree(
-            final org.fuin.porelo.app.model.SourceChecks.Check source) {
+            final org.fuin.porelo.app.model.SourceChecks.Check source, final boolean made) {
         final Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("directory", source.directory());
         if (source.address() != null) {
             fields.put("address", source.address());
-            fields.put("addressFrom", "kept");
+            fields.put("addressFrom", made ? "made" : "kept");
         }
         if (source.branch() != null) {
             fields.put("branch", source.branch());
@@ -595,6 +618,9 @@ final class TaskStart {
         return fields;
     }
 
+    /**
+     * What Start did, or the refusal it answered with - on the final reply, as the contract says.
+     */
     private void reply(
             final @Nullable LaunchExisting existing, final int code, final TaskLaunch launch)
             throws IOException {
@@ -613,7 +639,14 @@ final class TaskStart {
             reply.put("baseSource", launch.startingBranch().source());
         }
         if (existing == null && code == 0 && !launch.sources().isEmpty()) {
-            reply.put("sources", launch.sources().stream().map(TaskStart::subtree).toList());
+            final boolean made = launch.checkoutMade() != null;
+            reply.put(
+                    "sources",
+                    launch.sources().stream().map(source -> subtree(source, made)).toList());
+        }
+        final org.fuin.porelo.app.model.MadeCheckouts.Made made = launch.checkoutMade();
+        if (made != null) {
+            reply.put("checkoutMade", made.asMap());
         }
         reply.put("output", answer.output());
         final String action = existing == null ? "CREATE" : existing.action();

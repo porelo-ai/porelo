@@ -33,11 +33,15 @@ final class TaskRequestMapper {
         if (!asked.named().isEmpty()) {
             return null;
         }
+        final org.fuin.porelo.app.task.NewCheckout checkout = asked.newCheckout();
+        // A checkout that is not there yet names its task as the repository it becomes.
         final String repository =
-                key(
-                        context.projectReader(),
-                        projectFile(asked.projectNamed(), context),
-                        asked.repositoryNamed());
+                checkout != null && !asked.chosenSources().isEmpty()
+                        ? checkout.name()
+                        : key(
+                                context.projectReader(),
+                                projectFile(asked.projectNamed(), context),
+                                asked.repositoryNamed());
         if (asked.everyRepository() && repository.isEmpty()) {
             return org.fuin.porelo.app.task.TaskNames.choose(
                     context, asked.projectNamed(), TaskLaunch.ALL_REPOSITORIES_TASK);
@@ -146,6 +150,8 @@ final class TaskRequestMapper {
                 .effort(asked.effortAsked())
                 .stopOnExit(on(asked.stopOnExit()))
                 .endWithAgent(on(asked.endWithAgent()))
+                .sources(asked.chosenSources())
+                .checkout(asked.newCheckout())
                 .build();
     }
 

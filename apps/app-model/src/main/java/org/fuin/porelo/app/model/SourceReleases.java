@@ -178,6 +178,28 @@ public final class SourceReleases {
     }
 
     /**
+     * Names the files a task changed in no source's directory.
+     *
+     * @param context The machine.
+     * @param mirror The mirror that holds the work.
+     * @param sources The task's sources.
+     * @param commit The work.
+     * @return The files.
+     */
+    public static List<String> outside(
+            final PoreloContext context,
+            final Path mirror,
+            final TaskSources sources,
+            final String commit) {
+        return SubtreeRelease.outside(
+                UnattendedGit.runner(context),
+                mirror,
+                sources.start(),
+                commit,
+                sources.all().stream().map(TaskSources.Source::directory).toList());
+    }
+
+    /**
      * Keeps that the gate is about to pass a commit on, so that its release is not lost when the
      * gate ends, or its disk is full, right after the upstream took it.
      *

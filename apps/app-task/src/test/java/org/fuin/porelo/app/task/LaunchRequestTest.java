@@ -57,6 +57,8 @@ class LaunchRequestTest {
                 .effort("high")
                 .stopOnExit(true)
                 .endWithAgent(true)
+                .sources(List.of(new ChosenSource("s", "main", "dir")))
+                .checkout(new NewCheckout("/f", "c"))
                 .build();
     }
 
@@ -144,7 +146,9 @@ class LaunchRequestTest {
                                 java.util.Map.of(),
                                 null,
                                 false,
-                                false));
+                                false,
+                                List.of(),
+                                null));
     }
 
     @ParameterizedTest
@@ -256,6 +260,8 @@ class LaunchRequestTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final LaunchRequest.Builder reversed = LaunchRequest.builder();
+        reversed.checkout(new NewCheckout("/f", "c"));
+        reversed.sources(List.of(new ChosenSource("s", "main", "dir")));
         reversed.endWithAgent(true);
         reversed.stopOnExit(true);
         reversed.effort("high");

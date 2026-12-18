@@ -173,7 +173,7 @@ public final class RepositoryAddress {
      * @param address Its address.
      * @return A repository name, lowercased, with anything a name cannot hold made a dash.
      */
-    static String nameOf(final String address) {
+    public static String nameOf(final String address) {
         String path = address.strip();
         while (path.endsWith("/")) {
             path = path.substring(0, path.length() - 1);

@@ -344,6 +344,15 @@ public final class TaskLaunch {
     /** What the start found of the repositories its checkout is made of. */
     private String sourcesStart = "";
 
+    /** The checkout this start made, or {@code null}. */
+    private org.fuin.porelo.app.model.MadeCheckouts.@Nullable Made checkoutMade;
+
+    /** Why the checkout could not be made, or {@code null}. */
+    private NewCheckouts.@Nullable Refused checkoutRefused;
+
+    /** Whether the task's container was made, so that what it works on stays. */
+    private boolean taskMade;
+
     private java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> sources =
             java.util.List.of();
 
@@ -2317,7 +2326,12 @@ public final class TaskLaunch {
         credentialRefusal = null;
         callerKeyUsed = null;
         noCertifiedKey = null;
-        steps.started(StartStep.Step.SOURCE);
+        checkoutMade = null;
+        checkoutRefused = null;
+        taskMade = false;
+        if (request.checkout() == null) {
+            steps.started(StartStep.Step.SOURCE);
+        }
         final StartNotices fed = new StepsFed(notices, steps);
         final NoticeWriter out = NoticeWriter.of(fed, Notice.Stream.OUT);
         final NoticeWriter err = NoticeWriter.of(fed, Notice.Stream.ERR);
@@ -2477,7 +2491,11 @@ public final class TaskLaunch {
                     container, project.name(), request.task(), project.name(), request.task());
         }
         runner.reserving(reservation);
-        runner.onCreated(cleanup::created);
+        runner.onCreated(
+                id -> {
+                    taskMade = true;
+                    cleanup.created(id);
+                });
         // Until the task is handed on, a failure is a start that failed, which leaves nothing
         // running whether or not the task was to be kept.
         cleanup.begin();
@@ -2498,6 +2516,7 @@ public final class TaskLaunch {
                         this::refusedUnreadHost,
                         this::heldStart,
                         this::readProject,
+                        this::makeCheckout,
                         this::settleRepository,
                         this::sayTaskAndImage,
                         this::settleValuesAndBranch,
@@ -2626,6 +2645,156 @@ public final class TaskLaunch {
         }
         return ended(outcome);
     }
+
+    /** Makes the checkout the start names its repositories for, or goes on without one. */
+    private java.util.Optional<StartResult> makeCheckout(final LaunchReporter reporter) {
+        if (request.checkout() == null) {
+            return CARRY_ON;
+        }
+        final Underway at = underway;
+        final NewCheckouts checkouts = new NewCheckouts(context, this::onHost);
+        final StepOutcome<ProjectRead> outcome =
+                new CheckoutMaking(
+                                new CheckoutMaking.Ports() {
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public Path place(
+                                            final Project project, final NewCheckout asked) {
+                                        return checkouts.place(project, asked);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public java.util.List<
+                                                    org.fuin.porelo.app.model.SourceChecks.Check>
+                                            checks(
+                                                    final Project project,
+                                                    final String checkout,
+                                                    final java.util.List<ChosenSource> chosen) {
+                                        return checkouts.checks(
+                                                project,
+                                                checkout,
+                                                chosen,
+                                                TaskBranch.settle(
+                                                                project,
+                                                                checkout,
+                                                                request.task(),
+                                                                project.parameters()
+                                                                        .resolve(
+                                                                                request
+                                                                                        .parameters()),
+                                                                request.branch())
+                                                        .name());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void checked(
+                                            final java.util.List<
+                                                            org.fuin.porelo.app.model.SourceChecks
+                                                                    .Check>
+                                                    checks) {
+                                        sources = checks;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void refused(final NewCheckouts.Refused refused) {
+                                        checkoutRefused = refused;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public org.fuin.porelo.app.model.MadeCheckouts.Made make(
+                                            final Project project,
+                                            final Path place,
+                                            final java.util.List<
+                                                            org.fuin.porelo.app.model.SourceChecks
+                                                                    .Check>
+                                                    checks,
+                                            final org.fuin.porelo.gate.SubtreeCheckout.Progress
+                                                    progress) {
+                                        return checkouts.make(project, place, checks, progress);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public void made(
+                                            final org.fuin.porelo.app.model.MadeCheckouts.Made
+                                                    made) {
+                                        checkoutMade = made;
+                                        undo.add(
+                                                () -> {
+                                                    if (!taskMade) {
+                                                        checkoutMade = null;
+                                                        takeBack(checkouts, made, reporter);
+                                                    }
+                                                });
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public Project again(final Path projectFile) {
+                                        return context.projectReader().read(projectFile);
+                                    }
+                                },
+                                steps)
+                        .run(
+                                new ProjectRead(
+                                        request, at.project(), at.projectFile(), verifiedAt),
+                                reporter.notices());
+        if (outcome instanceof StepOutcome.GoOn<ProjectRead> goOn) {
+            request = goOn.value().request();
+            at.project(goOn.value().project());
+            steps.started(StartStep.Step.SOURCE);
+            return CARRY_ON;
+        }
+        return ended(outcome);
+    }
+
+    /** Takes a checkout back; a failure is said and never replaces what the start answers. */
+    private static void takeBack(
+            final NewCheckouts checkouts,
+            final org.fuin.porelo.app.model.MadeCheckouts.Made made,
+            final LaunchReporter reporter) {
+        try {
+            checkouts.takeBack(made);
+        } catch (final RuntimeException ex) {
+            LaunchStep.say(
+                    reporter.notices(),
+                    "checkout       "
+                            + made.path()
+                            + " could not be taken back whole: remove it by hand");
+        }
+    }
+
+    /**
+     * Returns the checkout this start made.
+     *
+     * @return It, or {@code null} when it made none, or took it back.
+     */
+    public org.fuin.porelo.app.model.MadeCheckouts.@Nullable Made checkoutMade() {
+        return checkoutMade;
+    }
+
+    /**
+     * Returns why the checkout this start names could not be made.
+     *
+     * @return The contract's reason and the detail, or {@code null} when it was not refused for it.
+     */
+    public @Nullable CheckoutRefused checkoutRefused() {
+        return checkoutRefused == null
+                ? null
+                : new CheckoutRefused(checkoutRefused.reason().name(), checkoutRefused.detail());
+    }
+
+    /**
+     * Why a checkout could not be made.
+     *
+     * @param reason The contract's {@code CheckoutReason}.
+     * @param detail It, for a person.
+     */
+    public record CheckoutRefused(String reason, String detail) {}
 
     /** Maps a step's outcome that does not go on onto the start's end. */
     private static java.util.Optional<StartResult> ended(final StepOutcome<?> outcome) {
@@ -6226,6 +6395,11 @@ public final class TaskLaunch {
      */
     private org.fuin.porelo.core.project.Repository chosenRepository(Project project) {
         if (request.repository() == null || request.repository().isBlank()) {
+            if (request.checkout() != null) {
+                // Asked before the checkout is made: what it will be has the project's own agent,
+                // image and egress.
+                return project.ownRepository();
+            }
             // A task that reads them all takes its agent, image and egress from the project's own,
             // as one without a gate does: it works in none of them.
             if (request.noGate() || request.allRepositories() || request.dryRun()) {

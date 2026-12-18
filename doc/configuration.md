@@ -27,6 +27,8 @@ messages:
   asked_about_days: 7
 records:
   kept_days: 30
+checkouts:
+  dir: /home/you/porelo-checkouts
 ```
 
 To apply a change:
@@ -63,4 +65,5 @@ You want to choose which key to change.
 | `identity.renew_notice_days` | 7 | How many days before its end a card is shown as due |
 | `messages.asked_about_days` | 7 | How long a sent message is asked about |
 | `records.kept_days` | 30 | How many days a task's recorded terminal session is read back; older ones count as gone |
+| `checkouts.dir` | `porelo-checkouts` in your home | The folder a new checkout of several repositories is made in when its start names none |
 | `sign_in.clients` | none | The client id of the app registered at a forge instance, by the instance's address, for `porelo credentials sign-in` |

@@ -369,7 +369,8 @@ public record PoreloContext(
                     read.renewNoticeDays(),
                     read.askedAboutDays(),
                     read.keptDays(),
-                    read.signInClients());
+                    read.signInClients(),
+                    read.checkouts());
         }
     }
 

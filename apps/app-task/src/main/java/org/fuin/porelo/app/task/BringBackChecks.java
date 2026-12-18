@@ -349,6 +349,11 @@ final class BringBackChecks {
      * @return The refusal, a usage error, or {@code null} when the start asks for its own kind.
      */
     private @Nullable String otherKind(final LaunchRequest request, final String container) {
+        if (request.checkout() != null) {
+            return container
+                    + " is there already and keeps the repositories it was made with; start it again"
+                    + " without --source and --checkout, or start a new task under another name";
+        }
         final TaskRepositories made = new TaskRepositories(context.paths(), container);
         final boolean reads = made.exists();
         if (request.reads() && !reads) {

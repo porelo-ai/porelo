@@ -496,6 +496,22 @@ for each that says why; an address nobody confirmed is confirmed with `porelo ta
 daemon, `CanStart` answers every check as `sources`, and Start's refusal is `SourcesRefused`. `porelo task status --json`
 and `List` show each source's address, branch and last release as `sources`.
 
+#### A new checkout of several repositories
+
+`--source <address>[@<branch>][=<directory>]`, repeatable, with `--checkout [<folder>/]<name>` makes one checkout of
+the repositories named and starts the task in it. With `-p PROJECT` a source may be a repository's name in that
+project. Without a branch it is the repository's default branch, and without a directory its own name. Without a folder
+the checkout goes to the account's [`checkouts.dir`](configuration.md#what-each-setting-controls); a folder named has to
+be there. The project is `default` unless `-p` names another, and the task is named after the checkout.
+
+Every source is asked before anything is made; naming it is your confirmation of its address. A start that fails before
+its task stands removes the checkout again. A checkout that cannot be made exits 64, reason `checkout_refused`. The two
+options take no `-r`, `--upstream`, `--all-repositories`, `--read-only`, `--no-gate` or `--from` (exit 64), and a task
+that is there already refuses them.
+
+The checkout is no repository anybody else follows. An approval sends each changed directory to its source and the
+checkout itself nowhere, and names the changed files that lie in no source's directory, which no repository gets.
+
 #### Result file selection
 
 `--result NAME` names the one file the task hands back at its end: its agent writes it into

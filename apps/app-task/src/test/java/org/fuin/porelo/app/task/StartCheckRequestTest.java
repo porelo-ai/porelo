@@ -40,6 +40,8 @@ class StartCheckRequestTest {
                 .effort("high")
                 .from("main")
                 .upstream("u")
+                .sources(List.of(new ChosenSource("s", "main", "dir")))
+                .checkout(new NewCheckout("/f", "c"))
                 .build();
     }
 
@@ -104,6 +106,8 @@ class StartCheckRequestTest {
                                 Map.of(),
                                 null,
                                 null,
+                                null,
+                                List.of(),
                                 null));
     }
 
@@ -188,6 +192,8 @@ class StartCheckRequestTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final StartCheckRequest.Builder reversed = StartCheckRequest.builder();
+        reversed.checkout(new NewCheckout("/f", "c"));
+        reversed.sources(List.of(new ChosenSource("s", "main", "dir")));
         reversed.upstream("u");
         reversed.from("main");
         reversed.effort("high");

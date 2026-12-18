@@ -838,6 +838,30 @@ public class GitGate {
     }
 
     /**
+     * Binds the next approval to work that goes to other repositories alone, as {@link
+     * #refuseUnforwardable} does for work that goes to the upstream too.
+     *
+     * @param name Incoming ref name, without the namespace prefix.
+     * @param reviewed The full id of the commit the person reviewed.
+     * @throws GateException If the mode forbids forwarding, or the ref moved since the review.
+     */
+    public void bindReviewed(final String name, final String reviewed) {
+        forwarder.bindReviewed(name, reviewed);
+    }
+
+    /**
+     * Clears reviewed work once the repositories it is for have it; the upstream gets nothing.
+     *
+     * @param name Incoming ref name, without the namespace prefix.
+     * @param branch The branch it has there.
+     * @param reviewed The full id of the commit the person reviewed.
+     * @throws GateException If nothing is pending under that name, or it moved and was not bound.
+     */
+    public void releasedElsewhere(final String name, final String branch, final String reviewed) {
+        forwarder.releasedElsewhere(name, branch, reviewed);
+    }
+
+    /**
      * Returns the last commit this gate forwarded for a task to one branch of its upstream, as its
      * private record keeps it; reads only.
      *

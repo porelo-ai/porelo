@@ -94,10 +94,86 @@ public final class StartCheck {
         if (givenRefused != null) {
             return refused(Outcome.GIVEN_REFUSED, "--given: " + givenRefused);
         }
+        if (!request.sources().isEmpty() || request.checkout() != null) {
+            return checkoutRule(context, request);
+        }
         if (request.readOnly()) {
             return readOnlyRule(context, request);
         }
         return allRepositoriesRule(context, request);
+    }
+
+    /**
+     * Settles a start in a checkout it has to make first: its place, then all that holds for the
+     * project's own agent, image and egress, then its repositories, which reaches the network.
+     */
+    private static Result checkoutRule(
+            final PoreloContext context, final StartCheckRequest request) {
+        final String refused =
+                LaunchRequest.checkoutRefusal(
+                        request.sources(),
+                        request.checkout(),
+                        request.repository(),
+                        request.upstream(),
+                        request.allRepositories(),
+                        request.readOnly(),
+                        !request.needsRepository(),
+                        request.from() != null);
+        if (refused != null) {
+            throw new org.fuin.porelo.app.base.BadRequest(
+                    request.sources().isEmpty() ? "sources" : "checkout");
+        }
+        final NewCheckout checkout =
+                java.util.Objects.requireNonNull(request.checkout(), "sources come with one");
+        final org.fuin.porelo.core.project.Project project;
+        try {
+            project =
+                    context.projectReader()
+                            .read(
+                                    java.util.Objects.requireNonNull(
+                                            request.projectFile(), "a start names its project"));
+        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
+            // Refused as itself by the checks every start goes through.
+            return shortNameRule(context, plain(request));
+        }
+        final NewCheckouts checkouts = new NewCheckouts(context);
+        try {
+            checkouts.place(project, checkout);
+        } catch (final NewCheckouts.Refused ex) {
+            return Result.checkout(ex);
+        }
+        final Result rest = shortNameRule(context, plain(request));
+        if (rest.outcome() != Outcome.READY) {
+            return rest;
+        }
+        final String taskName = request.taskName();
+        final String branch;
+        try {
+            branch =
+                    TaskBranch.settle(
+                                    project,
+                                    checkout.name(),
+                                    taskName == null || taskName.isBlank()
+                                            ? TaskNames.fromRepository(
+                                                    context, project.name(), checkout.name())
+                                            : taskName,
+                                    project.parameters().resolve(request.parameters()),
+                                    request.branch())
+                            .name();
+        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
+            return refused(Outcome.BRANCH_REFUSED, String.valueOf(ex.getMessage()));
+        }
+        return rest.sources(checkouts.checks(project, checkout.name(), request.sources(), branch));
+    }
+
+    /** The question as one for a start on the project's own agent, with no repository to name. */
+    private static StartCheckRequest plain(final StartCheckRequest request) {
+        return request.toBuilder()
+                .sources(java.util.List.of())
+                .checkout(null)
+                .needsRepository(false)
+                .branch(null)
+                .build();
     }
 
     /**
@@ -317,10 +393,21 @@ public final class StartCheck {
             // Refused as itself by the checks before this one.
             return rest;
         }
-        return rest.sources(
-                org.fuin.porelo.app.model.SourceStart.before(
-                                context, project, chosen, request.from(), settled.name())
-                        .checks());
+        try {
+            return rest.sources(
+                    org.fuin.porelo.app.model.SourceStart.before(
+                                    context, project, chosen, request.from(), settled.name())
+                            .checks());
+        } catch (final org.fuin.porelo.gate.GateException
+                | org.fuin.porelo.core.process.CommandException
+                | org.fuin.porelo.app.model.SubtreeSources.Unusable ex) {
+            // The start would fail on it too; a question is answered, never broken off.
+            return refused(
+                    Outcome.SOURCES_REFUSED,
+                    "the repositories its checkout is made of could not be read ("
+                            + ex.getClass().getSimpleName()
+                            + ")");
+        }
     }
 
     /**
@@ -518,7 +605,10 @@ public final class StartCheck {
          * machine is a host cannot be said; the directory without {@code host.yml} is no host.
          * {@code detail} names the file and why; Start refuses every start the same way.
          */
-        HOST_UNREAD
+        HOST_UNREAD,
+
+        /** The new checkout cannot be made where the start says. */
+        CHECKOUT_REFUSED
     }
 
     /**
@@ -545,6 +635,8 @@ public final class StartCheck {
      * @param missing Entries missing for optional services beside the agent.
      * @param loginCommand What to run to sign the agent in, which Porelo then renews, or empty;
      *     said before {@code importCommand}, which is the alternative.
+     * @param sources What was found of the repositories its checkout is made of.
+     * @param checkoutReason With {@link Outcome#CHECKOUT_REFUSED}, the contract's reason, else "".
      */
     public record Result(
             Outcome outcome,
@@ -563,7 +655,8 @@ public final class StartCheck {
             String commit,
             java.util.List<MissingCredential> missing,
             java.util.List<String> loginCommand,
-            java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> sources) {
+            java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> sources,
+            String checkoutReason) {
 
         /** Creates an answer before the sources of its checkout have been checked. */
         public Result(
@@ -600,7 +693,31 @@ public final class StartCheck {
                     commit,
                     missing,
                     loginCommand,
-                    java.util.List.of());
+                    java.util.List.of(),
+                    "");
+        }
+
+        /** Returns the refusal of a new checkout at its place. */
+        static Result checkout(final NewCheckouts.Refused refused) {
+            return new Result(
+                    Outcome.CHECKOUT_REFUSED,
+                    "",
+                    "",
+                    "",
+                    refused.detail(),
+                    "",
+                    "",
+                    "",
+                    java.util.List.of(),
+                    java.util.List.of(),
+                    java.util.List.of(),
+                    "",
+                    "",
+                    "",
+                    java.util.List.of(),
+                    java.util.List.of(),
+                    java.util.List.of(),
+                    refused.reason().name());
         }
 
         /**
@@ -628,7 +745,8 @@ public final class StartCheck {
                     commit,
                     missing,
                     loginCommand,
-                    checks);
+                    checks,
+                    checkoutReason);
         }
 
         /** Creates an answer before optional services have been checked. */
@@ -904,6 +1022,9 @@ public final class StartCheck {
                     sources.stream()
                             .map(org.fuin.porelo.app.model.SourceChecks.Check::asMap)
                             .toList());
+            if (!checkoutReason.isEmpty()) {
+                map.put("checkoutReason", checkoutReason);
+            }
             return map;
         }
     }

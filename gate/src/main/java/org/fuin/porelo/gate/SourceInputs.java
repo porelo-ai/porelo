@@ -227,4 +227,14 @@ public final class SourceInputs {
         final String plain = value.replaceAll("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}]", "?");
         return plain.length() > 200 ? plain.substring(0, 200) + "..." : plain;
     }
+
+    /**
+     * Returns a value as one word of a command a person types: a name may hold a quote.
+     *
+     * @param value The value.
+     * @return It, in single quotes, without control characters.
+     */
+    public static String word(final String value) {
+        return "'" + shown(value).replace("'", "'\"'\"'") + "'";
+    }
 }

@@ -12,6 +12,7 @@ import org.fuin.porelo.app.model.SourceReleases;
 import org.fuin.porelo.app.model.TaskSources;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.GitHttpServer;
@@ -22,6 +23,11 @@ import org.jspecify.annotations.Nullable;
  * The two ways a task's work reaches its source repositories: an approval, and a gate's pass-on.
  */
 final class SourceApproval {
+
+    /** Why work in a made checkout that no source is kept for goes nowhere. */
+    static final String NO_SOURCES =
+            "this checkout is one Porelo made and gets nothing back, and no source is kept for this"
+                    + " task, so its work has nowhere to go: reject it";
 
     private SourceApproval() {}
 
@@ -46,12 +52,18 @@ final class SourceApproval {
             final String commit,
             final Caller by) {
         final Path mirror = gate.mirror();
-        // Work that names no task of its own, as an agent's rescue, was started with no sources.
-        if (!name.matches(Project.TASK_NAME_PATTERN)
-                || TaskSources.waiting(mirror, name).all().isEmpty()) {
+        final boolean made = made(context, project, gate);
+        if (!sourced(gate, name)) {
+            if (made) {
+                throw new GateException(NO_SOURCES);
+            }
             return List.of();
         }
-        gate.refuseUnforwardable(name, branch, commit);
+        if (made) {
+            gate.bindReviewed(name, commit);
+        } else {
+            gate.refuseUnforwardable(name, branch, commit);
+        }
         return released(context, project, mirror, name, commit, by);
     }
 
@@ -123,6 +135,62 @@ final class SourceApproval {
                 push ->
                         EventLog.record(
                                 context, EventLog.SOURCE_RELEASED, project, name, said(push), by));
+    }
+
+    /**
+     * Tells whether work goes to its task's sources alone: the checkout is one Porelo made, which
+     * is no repository anybody follows and gets nothing back, whatever task pushed.
+     *
+     * @param context The machine.
+     * @param project The project's name.
+     * @param gate The gate that holds the work.
+     * @return Whether it does.
+     */
+    static boolean made(final PoreloContext context, final String project, final GitGate gate) {
+        final Project known = GateSupport.byName(context, project);
+        return known.allRepositories().stream()
+                .anyMatch(
+                        each ->
+                                each.made()
+                                        && GateSupport.mirror(context, known, each)
+                                                .equals(gate.mirror()));
+    }
+
+    /**
+     * Tells whether a push's task was started with sources. Work that names no task of its own, as
+     * an agent's rescue, was not.
+     *
+     * @param gate The gate that holds the work.
+     * @param name The push.
+     * @return Whether it was.
+     */
+    static boolean sourced(final GitGate gate, final String name) {
+        return name.matches(Project.TASK_NAME_PATTERN)
+                && !TaskSources.waiting(gate.mirror(), name).all().isEmpty();
+    }
+
+    /**
+     * Names the changed files of a task in a made checkout that no repository gets.
+     *
+     * @param context The machine.
+     * @param project The project's name.
+     * @param gate The gate that holds the work.
+     * @param name The push.
+     * @param commit The work.
+     * @return The files; none for a checkout that has a repository of its own to go to.
+     */
+    static List<String> outside(
+            final PoreloContext context,
+            final String project,
+            final GitGate gate,
+            final String name,
+            final String commit) {
+        if (!made(context, project, gate)) {
+            return List.of();
+        }
+        final TaskSources sources =
+                sourced(gate, name) ? TaskSources.waiting(gate.mirror(), name) : TaskSources.NONE;
+        return SourceReleases.outside(context, gate.mirror(), sources, commit);
     }
 
     /** The repository a mirror is of, whose own credentials its sources may name. */

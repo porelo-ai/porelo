@@ -125,7 +125,10 @@ final class MachineMethods {
                                     "cardDays", account.cardDays(),
                                     "renewNoticeDays", account.renewNoticeDays(),
                                     "askedAboutDays", account.askedAboutDays(),
-                                    "keptDays", account.keptDays()));
+                                    "keptDays", account.keptDays(),
+                                    "checkouts",
+                                            org.fuin.porelo.app.model.MadeCheckouts.folder(context)
+                                                    .toString()));
                 });
 
         TypedMethods.register(

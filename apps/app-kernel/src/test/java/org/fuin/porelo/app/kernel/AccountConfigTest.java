@@ -53,6 +53,22 @@ class AccountConfigTest {
     }
 
     @Test
+    void thePlaceForCheckoutsIsAnAbsolutePathOrTheAccountsOwn() {
+        assertThat(read("checkouts:\n  dir: /srv/work/../checkouts\n").checkouts())
+                .isEqualTo(Path.of("/srv/checkouts"));
+        assertThat(read("checkouts:\n").checkouts()).isNull();
+        assertThat(AccountConfig.DEFAULT.checkouts()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"work", "~/work", "7", "[/srv]", "\"/srv/a\\nb\""})
+    void aPlaceThatIsNoAbsolutePathIsRefusedByItsKey(String given) {
+        assertThatThrownBy(() -> read("checkouts:\n  dir: " + given + "\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("checkouts.dir");
+    }
+
+    @Test
     void theSixNamedSettingsAreReadAndDefaultToTodaysValues() {
         final AccountConfig config =
                 read(

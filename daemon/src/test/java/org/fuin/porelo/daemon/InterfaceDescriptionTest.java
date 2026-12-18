@@ -562,11 +562,13 @@ class InterfaceDescriptionTest {
                 .containsPattern(
                         "method Start\\((?s:.*?)rights: \\?\\[\\]Right,(?s:.*?)readLanded:"
                                 + " \\?\\[\\]string,(?s:.*?)projectServices: \\?bool,(?s:.*?)place:"
-                                + " \\?Place\\s*\\) -> \\(")
+                                + " \\?Place\\s*,(?:\\s*#[^\\n]*\\n)*\\s*sources:(?s:.*?)checkout:"
+                                + "[^\\n]*\\s*\\) -> \\(")
                 .containsPattern(
                         "method CanStart\\((?s:.*?)rights: \\?\\[\\]Right,(?s:.*?)readLanded:"
                                 + " \\?\\[\\]string,(?s:.*?)projectServices: \\?bool,(?s:.*?)place:"
-                                + " \\?Place\\s*\\) -> \\(")
+                                + " \\?Place\\s*,(?:\\s*#[^\\n]*\\n)*\\s*sources:(?s:.*?)checkout:"
+                                + "[^\\n]*\\s*\\) -> \\(")
                 .doesNotContain("writeAs")
                 .doesNotContainPattern("(?m)^\\s*role: \\?\\(AUTHOR, REVIEWER\\),")
                 .doesNotContainPattern("(?m)^\\s*reads: \\?\\[\\]string,")
@@ -971,7 +973,8 @@ class InterfaceDescriptionTest {
                         0,
                         0,
                         "taken",
-                        "copy installed");
+                        "copy installed",
+                        true);
 
         assertThat(
                         names(

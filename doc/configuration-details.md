@@ -42,6 +42,12 @@ sign_in:
 An address that is no instance address, a client id that holds a space or a control character, or an address written
 twice stops the command that reads it, naming the key.
 
+## Checkouts made by Porelo
+
+`checkouts.dir` is an absolute path. A start with `--source` and `--checkout NAME`, or the same from the window, makes
+the checkout there unless it names a folder of its own. The default folder is made when it is first needed; another
+one has to be there.
+
 ## The host's settings
 
 A host running `porelo-host` has its own settings in `/etc/porelo-host/host.yml`, owned by root and readable

@@ -117,6 +117,9 @@ public enum StartRefusal {
     /** A repository the task's checkout is made of cannot take part. */
     SOURCES_REFUSED(65),
 
+    /** The new checkout cannot be made at its place. */
+    CHECKOUT_REFUSED(64),
+
     /** Earlier work under the task's name waits at its gate. */
     EARLIER_WORK(65),
 

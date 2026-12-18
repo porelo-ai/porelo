@@ -67,6 +67,8 @@ import org.jspecify.annotations.Nullable;
  * @param readLanded The landed work the task reads, or {@code null}.
  * @param projectServices Whether the task reaches the project's services, or {@code null}.
  * @param place Where the task works, or {@code null}.
+ * @param sources The repositories of a new checkout, or {@code null}.
+ * @param checkout Where the new checkout is made, or {@code null}.
  * @param nameNote Porelo's note that the name chosen first was held; never a caller's.
  * @param unnamed Whether Porelo chose the task's name; never a caller's.
  * @param unread The well-typed values sent that their fields cannot take, by field.
@@ -114,6 +116,8 @@ public record StartRequest(
         @Nullable List<String> readLanded,
         @Nullable Boolean projectServices,
         @Nullable StartPlace place,
+        @Nullable List<ChosenSource> sources,
+        @Nullable NewCheckout checkout,
         @NoParameter @Nullable String nameNote,
         @NoParameter boolean unnamed,
         @NoParameter Map<String, Object> unread)
@@ -186,6 +190,8 @@ public record StartRequest(
                 StartFields.landed(fields, unread, "readLanded"),
                 RequestFields.optionalFlag(fields, "projectServices"),
                 StartFields.place(fields, unread, "place"),
+                StartFields.sources(fields, "sources"),
+                StartFields.checkout(fields, "checkout"),
                 null,
                 false,
                 unread);
@@ -341,6 +347,8 @@ public record StartRequest(
                 readLanded,
                 projectServices,
                 place,
+                sources,
+                checkout,
                 withNote,
                 withUnnamed,
                 withUnread);
@@ -359,6 +367,16 @@ public record StartRequest(
     @Override
     public String repositoryNamed() {
         return StartFields.text(repository);
+    }
+
+    @Override
+    public List<ChosenSource> chosenSources() {
+        return sources == null ? List.of() : sources;
+    }
+
+    @Override
+    public @Nullable NewCheckout newCheckout() {
+        return checkout;
     }
 
     @Override

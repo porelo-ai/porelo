@@ -95,6 +95,8 @@ final class TaskStartMethods {
                         .from(orNull(asked.from()))
                         // As Start reads it: a leading dash is InvalidParameter here too.
                         .upstream(asked.upstreamAsked())
+                        .sources(asked.chosenSources())
+                        .checkout(asked.newCheckout())
                         .build());
     }
 

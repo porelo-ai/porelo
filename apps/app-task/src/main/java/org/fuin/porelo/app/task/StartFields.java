@@ -122,6 +122,32 @@ final class StartFields {
                 RequestFields.optionalFlag(place, "ownPullRequest"));
     }
 
+    /** The repositories of a new checkout, each of the shape the contract gives it. */
+    static @Nullable List<ChosenSource> sources(
+            final Map<String, Object> fields, final String name) {
+        return fields.get(name) == null
+                ? null
+                : RequestFields.objects(
+                        fields,
+                        name,
+                        source ->
+                                new ChosenSource(
+                                        RequestFields.address(source, "address"),
+                                        orNull(RequestFields.optionalText(source, "branch")),
+                                        orNull(RequestFields.optionalText(source, "directory"))));
+    }
+
+    /** Where a new checkout is made. */
+    static @Nullable NewCheckout checkout(final Map<String, Object> fields, final String name) {
+        return RequestFields.optionalObject(
+                fields,
+                name,
+                checkout ->
+                        new NewCheckout(
+                                orNull(RequestFields.optionalText(checkout, "folder")),
+                                RequestFields.text(checkout, "name")));
+    }
+
     /** A field whose value of another type is refused where it is judged. */
     static <T> @Nullable T judged(
             final Map<String, Object> unread, final String name, final @Nullable T value) {

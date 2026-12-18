@@ -307,6 +307,10 @@ public final class SourceRemote {
             }
         }
 
+        Path directory() {
+            return directory;
+        }
+
         Command git(final String... arguments) {
             return git(List.of(), List.of(arguments));
         }

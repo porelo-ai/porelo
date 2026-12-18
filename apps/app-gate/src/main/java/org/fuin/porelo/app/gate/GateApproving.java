@@ -68,6 +68,36 @@ public final class GateApproving {
                 String project, GitGate gate, String name, String branch, String commit, Caller by);
 
         /**
+         * Tells whether the work goes to its sources alone, its checkout being one Porelo made.
+         *
+         * @param project The project.
+         * @param gate The gate.
+         * @return Whether it does.
+         */
+        boolean sourcesAlone(String project, GitGate gate);
+
+        /**
+         * Names the changed files no repository gets, of work that goes to its sources alone.
+         *
+         * @param project The project.
+         * @param gate The gate.
+         * @param name The push.
+         * @param commit The commit the person reviewed.
+         * @return The files.
+         */
+        List<String> outside(String project, GitGate gate, String name, String commit);
+
+        /**
+         * Clears work that went to its sources alone.
+         *
+         * @param gate The gate.
+         * @param name The push.
+         * @param branch The branch it has there.
+         * @param commit The commit the person reviewed.
+         */
+        void released(GitGate gate, String name, String branch, String commit);
+
+        /**
          * Records the approval in the account's event log.
          *
          * @param project The project.
@@ -131,15 +161,20 @@ public final class GateApproving {
      * @param pullRequest The pull request it opened, or {@code null}.
      * @param endUnkept Why its end could not be kept for the task, or {@code null} when it was.
      * @param sources What each source repository of the task got; none for a task without.
+     * @param forwarded Whether the checkout's own repository got the work too.
+     * @param outside The changed files no repository got.
      */
     public record Approved(
             @Nullable String pullRequest,
             @Nullable IOException endUnkept,
-            List<SourceReleases.Push> sources) {
+            List<SourceReleases.Push> sources,
+            boolean forwarded,
+            List<String> outside) {
 
         /** Constructor. */
         public Approved {
             sources = List.copyOf(sources);
+            outside = List.copyOf(outside);
         }
     }
 
@@ -193,6 +228,29 @@ public final class GateApproving {
                     }
 
                     @Override
+                    public boolean sourcesAlone(final String project, final GitGate gate) {
+                        return SourceApproval.made(context, project, gate);
+                    }
+
+                    @Override
+                    public List<String> outside(
+                            final String project,
+                            final GitGate gate,
+                            final String name,
+                            final String commit) {
+                        return SourceApproval.outside(context, project, gate, name, commit);
+                    }
+
+                    @Override
+                    public void released(
+                            final GitGate gate,
+                            final String name,
+                            final String branch,
+                            final String commit) {
+                        gate.releasedElsewhere(name, branch, commit);
+                    }
+
+                    @Override
                     public void recorded(
                             final String project,
                             final String name,
@@ -215,6 +273,25 @@ public final class GateApproving {
     }
 
     /**
+     * Names the changed files of a push that no repository would get.
+     *
+     * @param context This machine.
+     * @param project The project's name.
+     * @param gate The gate that holds the push.
+     * @param name The push.
+     * @param commit Its commit.
+     * @return The files; none unless its checkout is one Porelo made.
+     */
+    public static List<String> outside(
+            final PoreloContext context,
+            final String project,
+            final GitGate gate,
+            final String name,
+            final String commit) {
+        return SourceApproval.outside(context, project, gate, name, commit);
+    }
+
+    /**
      * Forwards the push, records it and keeps its end. The task's source repositories get their
      * part first: while one of them has not got it, the push stays pending and can be approved
      * again.
@@ -225,6 +302,12 @@ public final class GateApproving {
      * @throws org.fuin.porelo.gate.GateException If the gate refused it; nothing was recorded.
      */
     public Approved approve(final Request request) {
+        final boolean alone = parts.sourcesAlone(request.project(), request.gate());
+        final List<String> outside =
+                alone
+                        ? parts.outside(
+                                request.project(), request.gate(), request.name(), request.commit())
+                        : List.of();
         final List<SourceReleases.Push> left =
                 parts.left(
                         request.project(),
@@ -234,7 +317,12 @@ public final class GateApproving {
                         request.by());
         if (left != null) {
             // Its own branch went when the task pushed; nothing waits here to be forwarded.
-            return new Approved(null, null, complete(request, left));
+            return new Approved(null, null, complete(request, left), !alone, outside);
+        }
+        if (alone && request.signed()) {
+            throw new org.fuin.porelo.gate.GateException(
+                    "a checkout Porelo made goes nowhere itself, so there is no merge to sign:"
+                            + " approve it unsigned");
         }
         final List<SourceReleases.Push> sources =
                 complete(
@@ -246,18 +334,28 @@ public final class GateApproving {
                                 request.branch(),
                                 request.commit(),
                                 request.by()));
-        final String pullRequest =
-                parts.forward(
-                        request.gate(),
-                        request.name(),
-                        request.branch(),
-                        request.commit(),
-                        request.signed());
+        final String pullRequest;
+        if (alone) {
+            parts.released(request.gate(), request.name(), request.branch(), request.commit());
+            pullRequest = null;
+        } else {
+            pullRequest =
+                    parts.forward(
+                            request.gate(),
+                            request.name(),
+                            request.branch(),
+                            request.commit(),
+                            request.signed());
+        }
         parts.recorded(
                 request.project(),
                 request.name(),
-                (request.signed() ? "signed and forwarded onto " : "forwarded onto ")
-                        + request.branch()
+                (alone
+                                ? "released to its sources"
+                                : (request.signed()
+                                                ? "signed and forwarded onto "
+                                                : "forwarded onto ")
+                                        + request.branch())
                         + ", reviewed at "
                         + request.commit()
                         + request.through(),
@@ -273,7 +371,7 @@ public final class GateApproving {
         } catch (final IOException ex) {
             unkept = ex;
         }
-        return new Approved(pullRequest, unkept, sources);
+        return new Approved(pullRequest, unkept, sources, !alone, outside);
     }
 
     private static List<SourceReleases.Push> complete(
