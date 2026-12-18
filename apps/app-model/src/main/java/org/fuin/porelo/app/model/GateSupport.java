@@ -10,6 +10,7 @@ import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
+import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -204,9 +205,25 @@ public final class GateSupport {
             @Nullable String upstream,
             @Nullable String seed,
             Path forgeConf) {
+        return gate(
+                context, project, repository, upstream, seed, forgeConf, HostCentral.ATTRIBUTES);
+    }
+
+    /** For a test whose host's files are its own account's, read as root's. */
+    static GitGate gate(
+            PoreloContext context,
+            Project project,
+            Repository repository,
+            @Nullable String upstream,
+            @Nullable String seed,
+            Path forgeConf,
+            RootOwnedFile.Attributes attributes) {
         // The host's files of its projects sit beside its forge's.
         final String offHost =
-                new HostForgeAddress(forgeConf, forgeConf.resolveSibling("organization/projects"))
+                new HostForgeAddress(
+                                forgeConf,
+                                forgeConf.resolveSibling("organization/projects"),
+                                attributes)
                         .refusal(project, repository.name(), upstream);
         if (offHost != null && upstream != null) {
             throw new org.fuin.porelo.core.project.ProjectException(offHost);

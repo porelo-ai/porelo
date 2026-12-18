@@ -1,0 +1,2 @@
+title: "On a machine whose installation is not a host's, a forge installed there no longer stops every task start with 'this host carries no project', and a project's repositories stay at the addresses its file names"
+type: fixed

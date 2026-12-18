@@ -37,6 +37,8 @@ class SealedSeamsTest {
                     "org.fuin.porelo.app.model.HostCentral#<init>(2)",
                     "org.fuin.porelo.app.model.HostCentral#<init>(3)",
                     "org.fuin.porelo.app.model.MachineInstallation#<init>(9)",
+                    "org.fuin.porelo.app.model.HostForgeAddress#<init>(3)",
+                    "org.fuin.porelo.app.model.GateSupport#gate(7)",
                     "org.fuin.porelo.app.mailbox.Mailbox#<init>(2)",
                     "org.fuin.porelo.app.gate.ScannerImportRun#<init>(2)",
                     "org.fuin.porelo.app.project.VaultClearing#<init>(2)",

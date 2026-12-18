@@ -8,6 +8,7 @@ import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -18,6 +19,9 @@ import org.jspecify.annotations.Nullable;
  * <p>The host's follow takes a repository with a {@code central} onto its forge under the last part
  * of that address, in an organization named after the project. A row with none has no copy there,
  * and a task on it is refused.
+ *
+ * <p>Only a machine whose installation says it is a host follows an organization. Any other may run
+ * a forge too, and no project is on it: there each project stays as its file says.
  */
 public final class HostForgeAddress {
 
@@ -27,6 +31,8 @@ public final class HostForgeAddress {
     private final Path forgeConf;
 
     private final Path hostFiles;
+
+    private final RootOwnedFile.Attributes attributes;
 
     /** Constructor for this machine. */
     public HostForgeAddress() {
@@ -60,19 +66,33 @@ public final class HostForgeAddress {
      * @param hostFiles Where the host's files of its projects are.
      */
     HostForgeAddress(final Path forgeConf, final Path hostFiles) {
-        this.forgeConf = forgeConf;
-        this.hostFiles = hostFiles;
+        this(forgeConf, hostFiles, HostCentral.ATTRIBUTES);
     }
 
     /**
-     * Returns a project as this machine reaches it.
+     * Constructor, for a test whose files are its own account's.
+     *
+     * @param forgeConf Where the host names its forge's port, beside its installation's record.
+     * @param hostFiles Where the host's files of its projects are.
+     * @param attributes Who owns the installation's record.
+     */
+    HostForgeAddress(
+            final Path forgeConf, final Path hostFiles, final RootOwnedFile.Attributes attributes) {
+        this.forgeConf = forgeConf;
+        this.hostFiles = hostFiles;
+        this.attributes = attributes;
+    }
+
+    /**
+     * Returns a project as this machine reaches it. Where the installation's kind does not read,
+     * its rows are placed as on a host, so nothing goes to a central address past a push judge.
      *
      * @param project The project as its file says.
      * @return It, with each row that has a copy on the host's forge at that copy's address.
      */
     public Project placed(final Project project) {
         final String port = port(forgeConf);
-        if (port == null) {
+        if (port == null || !mayBeHost()) {
             return project;
         }
         final List<Repository> rows = new ArrayList<>();
@@ -99,6 +119,13 @@ public final class HostForgeAddress {
         if (port == null || repository == null) {
             return null;
         }
+        try {
+            if (!host()) {
+                return null;
+            }
+        } catch (final MachineInstallation.Unread ex) {
+            return "whether this machine is a host cannot be said: " + ex.getMessage();
+        }
         final Repository row =
                 project.repositories().stream()
                         .filter(each -> each.name().equals(repository))
@@ -124,6 +151,22 @@ public final class HostForgeAddress {
                     + ", and --upstream names another address";
         }
         return null;
+    }
+
+    private boolean mayBeHost() {
+        try {
+            return host();
+        } catch (final MachineInstallation.Unread ex) {
+            return true;
+        }
+    }
+
+    /** The installation's record lies beside the forge's file, which a forge on any machine has. */
+    private boolean host() {
+        return MachineInstallation.host(
+                java.util.Objects.requireNonNull(
+                        forgeConf.getParent(), "the forge's file lies in the host's directory"),
+                attributes);
     }
 
     /**
@@ -191,7 +234,7 @@ public final class HostForgeAddress {
      * Reads the forge's git port.
      *
      * @param forgeConf The host's file.
-     * @return It, or {@code null} on a machine that is no host.
+     * @return It, or {@code null} on a machine without a forge.
      */
     static @Nullable String port(final Path forgeConf) {
         final List<String> lines;

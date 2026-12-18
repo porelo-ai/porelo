@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +24,11 @@ class HostForgeAddressTest {
     private Path conf;
 
     private HostForgeAddress host;
+
+    /** The machine whose files lie here, its installation's record read as root's. */
+    private static HostForgeAddress onMachine(final Path conf, final Path hostFiles) {
+        return new HostForgeAddress(conf, hostFiles, HostKinds.AS_ROOTS);
+    }
 
     private static Project project(final String central) {
         return project(central, ProjectReader.plain());
@@ -56,8 +62,9 @@ class HostForgeAddressTest {
     void forge() throws Exception {
         conf = dir.resolve("forge.conf");
         Files.writeString(conf, "port=3000\ngit_port=3001\n");
+        HostKinds.record(dir, "host");
         // A host carries the project for this person: root writes its file.
-        host = new HostForgeAddress(conf, hostFiles(""));
+        host = onMachine(conf, hostFiles(""));
     }
 
     @ParameterizedTest
@@ -106,6 +113,42 @@ class HostForgeAddressTest {
         assertThat(host.refusal(file, "first", "git@elsewhere.example:x.git")).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"local", ""})
+    void aForgeOnAMachineThatIsNoHostLeavesEveryProjectAsItsFileSays(final String kind)
+            throws Exception {
+        // A forge installed on a computer of one's own: the same forge.conf, and no project on it.
+        if (kind.isEmpty()) {
+            Files.delete(dir.resolve("host.yml"));
+        } else {
+            HostKinds.record(dir, kind);
+        }
+        final HostForgeAddress own = onMachine(conf, dir.resolve("organization/projects"));
+        final Project file = project("    central: \"git@central.example:acme/first.git\"\n");
+
+        assertThat(own.refusal(file, "first", null))
+                .as("a task on a project this machine's forge does not carry")
+                .isNull();
+        assertThat(own.refusal(file, "second", null)).as("a row without a central").isNull();
+        assertThat(own.refusal(file, "first", "git@elsewhere.example:x.git"))
+                .as("an address named for the start")
+                .isNull();
+        assertThat(own.placed(file)).as("where its rows are reached").isEqualTo(file);
+    }
+
+    @Test
+    void aForgeOnAMachineWhoseKindDoesNotReadRefusesTheStartAndSaysWhy() throws Exception {
+        HostKinds.record(dir, "neither");
+        final Project file = project("    central: \"git@central.example:acme/first.git\"\n");
+
+        assertThat(host.refusal(file, "first", null))
+                .as("neither taken for a host nor for none")
+                .contains("whether this machine is a host cannot be said", "host.yml");
+        assertThat(host.placed(file).repository("first").upstream())
+                .as("its work never reaches the central address past a host's push judge")
+                .isEqualTo(LOCAL);
+    }
+
     @Test
     void aCentralWhoseLastPartIsNoNameOnTheForgeIsNoCopy() {
         final Project file =
@@ -145,7 +188,7 @@ class HostForgeAddressTest {
     @Test
     void aStartOnARepositoryTheHostDoesNotCarryIsRefused() throws Exception {
         // Started, the task's work has no copy on this host's forge to go to.
-        final HostForgeAddress carrying = new HostForgeAddress(conf, hostFiles("\"second\""));
+        final HostForgeAddress carrying = onMachine(conf, hostFiles("\"second\""));
         final Project file =
                 ProjectReader.read(
                         new StringReader(
@@ -174,7 +217,7 @@ class HostForgeAddressTest {
 
     @Test
     void aProjectCarriedWholeRefusesNoRepositoryForNotBeingNamed() throws Exception {
-        final HostForgeAddress carrying = new HostForgeAddress(conf, hostFiles(""));
+        final HostForgeAddress carrying = onMachine(conf, hostFiles(""));
         final Project file = project("    central: \"git@central.example:acme/first.git\"\n");
 
         assertThat(carrying.refusal(file, "first", null))
@@ -188,7 +231,7 @@ class HostForgeAddressTest {
         Files.writeString(files.resolve("demo.json"), "{not json");
         final Project file = project("    central: \"git@central.example:acme/first.git\"\n");
 
-        assertThat(new HostForgeAddress(conf, files).refusal(file, "first", null))
+        assertThat(onMachine(conf, files).refusal(file, "first", null))
                 .as("what the host carries cannot be read, so the start does not go on")
                 .isNotNull();
     }
@@ -200,7 +243,7 @@ class HostForgeAddressTest {
         Files.createDirectories(files);
         final Project file = project("    central: \"git@central.example:acme/first.git\"\n");
 
-        assertThat(new HostForgeAddress(conf, files).refusal(file, "first", null))
+        assertThat(onMachine(conf, files).refusal(file, "first", null))
                 .as("no file of the project on this host for this person")
                 .isNotNull();
     }
@@ -214,7 +257,7 @@ class HostForgeAddressTest {
                 java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
         final Project file = project("    central: \"git@central.example:acme/first.git\"\n");
 
-        assertThat(new HostForgeAddress(conf, files).refusal(file, "first", null))
+        assertThat(onMachine(conf, files).refusal(file, "first", null))
                 .as("the host's file can no longer be read by this person")
                 .isNotNull();
     }

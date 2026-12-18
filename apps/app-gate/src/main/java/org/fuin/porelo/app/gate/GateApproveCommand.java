@@ -1,7 +1,6 @@
 package org.fuin.porelo.app.gate;
 
 import java.io.PrintWriter;
-import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -96,18 +95,13 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
         this.context = context;
     }
 
-    Path forgeConf() {
-        return context.paths().hostDirectory().resolve("forge.conf");
-    }
-
     GitGate gate(final Project project) {
         return GateSupport.gate(
                 context,
                 project,
                 GateSupport.repository(context, project, repository, name),
                 upstream,
-                null,
-                forgeConf());
+                null);
     }
 
     @Override

@@ -20,6 +20,7 @@ import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.HostForgeLending;
+import org.fuin.porelo.app.model.HostGates;
 import org.fuin.porelo.app.model.HostPullRequests;
 import org.fuin.porelo.app.model.HostReview;
 import org.fuin.porelo.app.model.TaskSecrets;
@@ -361,17 +362,20 @@ class GateHostApprovalTest {
                 .contains("pull request " + url + "/acme/repo/pulls/2");
     }
 
+    private GitGate onHost(final Project project) {
+        try {
+            return HostGates.onHost(context, project, "repo", conf);
+        } catch (final IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
     private Run approve(String... extra) {
         final GateApproveCommand command =
                 new GateApproveCommand() {
                     @Override
-                    Path forgeConf() {
-                        return conf;
-                    }
-
-                    @Override
                     GitGate gate(final Project project) {
-                        return super.gate(project)
+                        return onHost(project)
                                 .using(
                                         new HostForgeLending(
                                                 lendingContext,
