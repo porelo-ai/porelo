@@ -377,6 +377,24 @@ public final class RequestFields {
     }
 
     /**
+     * Reads an optional list as {@link #objects} reads a required one.
+     *
+     * @param <T> What an element reads as.
+     * @param fields What the call carried.
+     * @param name Field to read.
+     * @param reader The element type's reader, over an element's own fields.
+     * @return The elements read, in order, or {@code null} when it was not sent.
+     * @throws BadRequest Naming this field, for a value that is no list or holds an element its
+     *     reader refuses.
+     */
+    public static <T> @Nullable List<T> optionalObjectList(
+            final Map<String, Object> fields,
+            final String name,
+            final Function<Map<String, Object>, T> reader) {
+        return fields.get(name) == null ? null : objects(fields, name, reader);
+    }
+
+    /**
      * Reads an optional map from names to values of a type with fields of its own, the contract's
      * {@code [string]Type}; any fault inside one names this field.
      *

@@ -2,9 +2,14 @@ package org.fuin.porelo.app.model;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -12,13 +17,20 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.ProjectPaths;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.SourceInputs;
+import org.fuin.porelo.gate.SubtreeHistory;
+import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.JsonException;
 import org.jspecify.annotations.Nullable;
@@ -251,6 +263,18 @@ public final class SubtreeSources {
         return dropped(row -> row.checkout().equals(path));
     }
 
+    /**
+     * Runs something that pulls into a checkout, while no other process of this account does.
+     *
+     * @param <T> What it answers.
+     * @param pulling What runs.
+     * @return Its answer.
+     * @throws IOException When it cannot be held off, or as {@code pulling} throws it.
+     */
+    public <T> T alone(final FileLocks.Locked<T> pulling) throws IOException {
+        return AccountRecord.changing(record().resolveSibling("pull.json"), pulling);
+    }
+
     private boolean dropped(final java.util.function.Predicate<Row> which) {
         // Nothing kept makes no file and no lock: a repository is removed on every machine.
         if (rows().stream().noneMatch(which)) {
@@ -428,6 +452,249 @@ public final class SubtreeSources {
                             + " ("
                             + ex.getClass().getSimpleName()
                             + ")");
+        }
+    }
+
+    /**
+     * A file of this account's alone, changed under a lock and replaced whole: a reader sees the
+     * file before a change or after it, never a half of one.
+     */
+    static final class AccountRecord {
+
+        private static final Set<PosixFilePermission> FOLDER =
+                PosixFilePermissions.fromString("rwx------");
+
+        private static final Set<PosixFilePermission> FILE =
+                PosixFilePermissions.fromString("rw-------");
+
+        private AccountRecord() {
+            throw new UnsupportedOperationException("Utility class");
+        }
+
+        /**
+         * Runs a change while no other process changes the file.
+         *
+         * @param <T> What it answers.
+         * @param file The file, in a folder of its own.
+         * @param body The change.
+         * @return What it answered.
+         * @throws IOException If the file's folder or its lock cannot be made.
+         */
+        static <T> T changing(final Path file, final FileLocks.Locked<T> body) throws IOException {
+            final Path lock = file.resolveSibling("." + stem(file) + ".lock");
+            ownFolder(Objects.requireNonNull(file.getParent(), "the record has a folder"));
+            own(lock);
+            return FileLocks.holding(lock, body);
+        }
+
+        /**
+         * Replaces the file.
+         *
+         * @param file The file; {@link #changing} holds its lock.
+         * @param content What it holds from now on.
+         * @throws IOException If it cannot be written; it is then as it was.
+         */
+        static void write(final Path file, final Map<String, Object> content) throws IOException {
+            final Path staged =
+                    Files.createTempFile(
+                            file.getParent(),
+                            "." + stem(file) + ".",
+                            ".new",
+                            PosixFilePermissions.asFileAttribute(FILE));
+            try {
+                Files.writeString(staged, Json.write(content) + "\n", StandardCharsets.UTF_8);
+                Files.move(
+                        staged,
+                        file,
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(staged);
+            }
+        }
+
+        private static String stem(final Path file) {
+            return file.getFileName().toString().replaceFirst("\\.json$", "");
+        }
+
+        /**
+         * Makes the record's folder the account's alone, whatever the umask and whoever made it.
+         */
+        private static void ownFolder(final Path folder) throws IOException {
+            Directories.create(folder.getParent());
+            final FileAttribute<Set<PosixFilePermission>> alone =
+                    PosixFilePermissions.asFileAttribute(FOLDER);
+            try {
+                Files.createDirectory(folder, alone);
+            } catch (final FileAlreadyExistsException ex) {
+                // Made before.
+            }
+            Files.setPosixFilePermissions(folder, FOLDER);
+        }
+
+        private static void own(final Path lock) throws IOException {
+            try {
+                Files.createFile(lock, PosixFilePermissions.asFileAttribute(FILE));
+            } catch (final FileAlreadyExistsException ex) {
+                // Made before.
+            }
+            Files.setPosixFilePermissions(lock, FILE);
+        }
+    }
+
+    /**
+     * One subtree, the contract's {@code Subtree}.
+     *
+     * @param directory Its directory.
+     * @param address Where it comes from, or {@code null}.
+     * @param addressFrom How the address was found, or {@code null} without one.
+     * @param remote The remote that holds its commit, with {@code addressFrom} remote.
+     * @param branch The branch it is pulled from, or {@code null}.
+     * @param split The source's commit it was last added or pulled at.
+     * @param squashed Whether it was added and pulled with {@code --squash}.
+     * @param moved Whether the branch is elsewhere by now, or {@code null} when not known.
+     * @param movedWhy Why that is not known, or {@code null}.
+     * @param build The build source kept for it, or {@code null}.
+     */
+    public record SubtreeRow(
+            String directory,
+            @Nullable String address,
+            @Nullable String addressFrom,
+            @Nullable String remote,
+            @Nullable String branch,
+            String split,
+            boolean squashed,
+            @Nullable Boolean moved,
+            @Nullable String movedWhy,
+            SubtreeSources.@Nullable Build build) {
+
+        /** What one commit of a checkout holds. */
+        private record Read(String head, List<SubtreeHistory.Found> found) {}
+
+        private static final Map<Path, Read> READ = new java.util.concurrent.ConcurrentHashMap<>();
+
+        /**
+         * Reads the repositories a checkout made here holds, without asking any address.
+         *
+         * @param runner Runs git.
+         * @param sources Where addresses are kept.
+         * @param path The checkout.
+         * @return Them, by directory, or {@code null} when the checkout cannot be read.
+         */
+        static @Nullable List<SubtreeRow> made(
+                final CommandRunner runner, final SubtreeSources sources, final String path) {
+            try {
+                final Path checkout = Path.of(path);
+                final Map<String, SubtreeSources.Kept> kept = new LinkedHashMap<>();
+                sources.all(checkout).forEach(each -> kept.put(each.directory(), each));
+                return held(runner, checkout).stream()
+                        .map(found -> of(found, kept.get(found.directory())))
+                        .toList();
+            } catch (final CommandException
+                    | GateException
+                    | ProjectException
+                    | SubtreeSources.Unusable
+                    | java.nio.file.InvalidPathException ex) {
+                return null;
+            }
+        }
+
+        /** What its history says, read once for each commit: every listing of projects asks. */
+        private static List<SubtreeHistory.Found> held(
+                final CommandRunner runner, final Path checkout) {
+            final SubtreeHistory history = new SubtreeHistory(runner, checkout);
+            final String head = history.head();
+            final Read before = READ.get(checkout);
+            if (before != null && before.head().equals(head)) {
+                return before.found();
+            }
+            final List<SubtreeHistory.Found> found = history.read(head).subtrees();
+            READ.put(checkout, new Read(head, found));
+            return found;
+        }
+
+        private static SubtreeRow of(
+                final SubtreeHistory.Found found, final SubtreeSources.@Nullable Kept kept) {
+            return new SubtreeRow(
+                    found.directory(),
+                    kept == null ? null : kept.address(),
+                    kept == null ? null : kept.made() ? "made" : "kept",
+                    null,
+                    kept == null ? null : kept.branch(),
+                    found.split(),
+                    found.squashed(),
+                    null,
+                    null,
+                    kept == null ? null : kept.build());
+        }
+
+        /**
+         * Returns this row with what its address answered.
+         *
+         * @param isMoved Whether the branch is elsewhere by now, or {@code null} when not known.
+         * @param why Why that is not known, or {@code null}.
+         * @return It.
+         */
+        public SubtreeRow asked(final @Nullable Boolean isMoved, final @Nullable String why) {
+            return new SubtreeRow(
+                    directory,
+                    address,
+                    addressFrom,
+                    remote,
+                    branch,
+                    split,
+                    squashed,
+                    isMoved,
+                    why,
+                    build);
+        }
+
+        /** Never an address. */
+        @Override
+        public String toString() {
+            return "SubtreeRow[directory=" + directory + ", addressFrom=" + addressFrom + "]";
+        }
+
+        /**
+         * Returns the contract's fields.
+         *
+         * @return Them, without what is not known.
+         */
+        public Map<String, Object> asMap() {
+            final Map<String, Object> map = new LinkedHashMap<>();
+            map.put("directory", directory);
+            put(map, "address", address);
+            put(map, "addressFrom", addressFrom);
+            put(map, "remote", remote);
+            put(map, "branch", branch);
+            map.put("split", split);
+            map.put("squashed", squashed);
+            put(map, "moved", moved);
+            put(map, "movedWhy", movedWhy);
+            if (build != null) {
+                final Map<String, Object> from = new LinkedHashMap<>();
+                from.put("adapter", build.adapter());
+                from.put("address", build.address());
+                put(from, "api", build.api());
+                put(from, "credential", build.credential());
+                put(from, "logs", build.logs());
+                map.put("build", from);
+            }
+            return map;
+        }
+
+        /**
+         * Puts what is known.
+         *
+         * @param map Where.
+         * @param key The field.
+         * @param value Its value, or {@code null} to leave it out.
+         */
+        public static void put(
+                final Map<String, Object> map, final String key, final @Nullable Object value) {
+            if (value != null) {
+                map.put(key, value);
+            }
         }
     }
 }

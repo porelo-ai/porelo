@@ -863,8 +863,8 @@ error NoSuchProject(project: string)
 
 # The subtrees of a checkout, from the git-subtree lines of its history, by directory, each with its address, its
 # branch and whether it was squashed. Exactly one of checkout, a path on this machine, and project with repository is
-# given, else InvalidParameter. Asks each known address whether its branch moved; writes nothing. submodules names the
-# submodules at the checkout's HEAD, which refuse a start beside a subtree. origin is the checkout's own address
+# given, else InvalidParameter. Asks each address kept or made whether its branch moved, never one only suggested, whose
+# movedWhy says so; writes nothing. submodules names the submodules at the checkout's HEAD, which refuse a start beside a subtree. origin is the checkout's own address
 # without a credential, "" when it has none, and branch the one checked out, "" when none is.
 # x-mcp: false a checkout on the person's disk is the person's to read
 method Subtrees(checkout: ?string, project: ?string, repository: ?string)

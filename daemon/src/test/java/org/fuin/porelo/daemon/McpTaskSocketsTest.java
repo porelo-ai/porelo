@@ -791,12 +791,16 @@ class McpTaskSocketsTest {
                         "ForgeRepositories",
                         "ForgeRepositoriesPage",
                         "RepositoryBranches",
-                        "RepositoryBranchesPage");
+                        "RepositoryBranchesPage",
+                        "Subtrees",
+                        "KeepSubtreeSource",
+                        "ForgetSubtreeSource",
+                        "PullSubtrees");
         final Set<String> part = new TreeSet<>();
         ProjectRequests.ALL.forEach(type -> part.add(type.method()));
         final Set<String> named = new TreeSet<>(forTasks);
         named.addAll(ownersOnly);
-        assertThat(ownersOnly).hasSize(23);
+        assertThat(ownersOnly).hasSize(27);
         assertThat(part).as("the project part's methods").isEqualTo(named);
 
         final EveryMethod policy = new EveryMethod();
@@ -1680,6 +1684,10 @@ class McpTaskSocketsTest {
         asked.put("effort", "high");
         asked.put("stopOnExit", true);
         asked.put("endWithAgent", true);
+        asked.put(
+                "sources",
+                List.of(Map.of("address", "/srv/lib.git", "branch", "main", "directory", "lib")));
+        asked.put("checkout", Map.of("folder", "/srv/work", "name", "both"));
 
         final org.fuin.porelo.app.task.LaunchRequest request =
                 StartCalls.request(asked, context, Callers.PERSON);
@@ -1721,9 +1729,14 @@ class McpTaskSocketsTest {
         assertThat(request.effort()).isEqualTo("high");
         assertThat(request.stopOnExit()).isTrue();
         assertThat(request.endWithAgent()).isTrue();
+        assertThat(request.sources())
+                .containsExactly(
+                        new org.fuin.porelo.app.task.ChosenSource("/srv/lib.git", "main", "lib"));
+        assertThat(request.checkout())
+                .isEqualTo(new org.fuin.porelo.app.task.NewCheckout("/srv/work", "both"));
         assertThat(org.fuin.porelo.app.task.LaunchRequest.class.getRecordComponents())
                 .as("every component is asserted above")
-                .hasSize(33);
+                .hasSize(35);
     }
 
     @Test

@@ -1054,8 +1054,7 @@ public final class PoreloDaemon {
                         PoreloContext.real(
                                 org.fuin.porelo.app.model.OldForgeEntries.hook(),
                                 org.fuin.porelo.app.Composition.RUNTIMES,
-                                org.fuin.porelo.core.project.file.ProjectReader.placing(
-                                        org.fuin.porelo.app.Composition.placement())));
+                                org.fuin.porelo.app.Composition::reader));
         // Who the person's socket answers, named once: a daemon that cannot name it stops here.
         final org.fuin.porelo.wire.varlink.Caller.Owner caller =
                 ownerOrExit(context.paths().daemonSocket());

@@ -894,8 +894,8 @@ type Subtree (
   # Whether it was added and pulled with --squash. A false one refuses a start, since its whole history would reach
   # the task.
   squashed: bool,
-  # Whether the source's branch moved past split, as its address answered. Absent where it was not or could not be
-  # asked; movedWhy then says why.
+  # Whether the source's branch moved past split, as its address answered. Absent where it was not asked, as an
+  # address only suggested, or could not be; movedWhy then says why.
   moved: ?bool,
   movedWhy: ?string,
   # The build source kept for it. Absent where none is kept; the project's builds then serve it where they read its

@@ -148,7 +148,7 @@ public final class ForgeServices {
      * @param repository The repository's address.
      * @return Whether one does; {@code false} as well where the adapters cannot be listed.
      */
-    static boolean covers(final PoreloContext context, final String repository) {
+    public static boolean covers(final PoreloContext context, final String repository) {
         try {
             return covering(context, repository).isPresent();
         } catch (final Refused ex) {

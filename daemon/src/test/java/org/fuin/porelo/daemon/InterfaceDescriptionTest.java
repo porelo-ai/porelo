@@ -592,13 +592,16 @@ class InterfaceDescriptionTest {
                                 + "(?:(?!\\n\\))[\\s\\S])*?readLanded: \\[\\]string,"
                                 + "(?:(?!\\n\\))[\\s\\S])*?projectServices: bool,"
                                 + "(?:(?!\\n\\))[\\s\\S])*?place: \\?Place,"
-                                + "(?:(?!\\n\\))[\\s\\S])*?held: \\?int\\s*\\n\\)")
+                                + "(?:(?!\\n\\))[\\s\\S])*?held: \\?int,"
+                                + "(?:(?!\\n\\))[\\s\\S])*?sources: \\[\\]TaskSource,"
+                                + "(?:(?!\\n\\))[\\s\\S])*?checkoutMade: \\?MadeCheckout\\s*\\n\\)")
                 .doesNotContainPattern("(?m)^\\s*role: \\?string,")
                 .containsPattern(
                         "type TaskRecord \\((?s:.*?)workspace: \\(own, foreign, readOnly,"
                                 + " allRepositories, none\\),\\s*rights: \\[\\]Right,\\s*readLanded:"
                                 + " \\[\\]string,\\s*projectServices: bool,(?s:.*?)place:"
-                                + " \\?Place,(?s:.*?)held: \\?int\\s*\\)")
+                                + " \\?Place,(?s:.*?)held: \\?int,(?s:.*?)checkoutMade:"
+                                + " \\?MadeCheckout\\s*\\)")
                 .as("ReviewOpen answers the decision, the points with their times and the counts")
                 .containsPattern(
                         "method ReviewOpen\\(\\s*project: string,\\s*place: Place,"
@@ -974,7 +977,8 @@ class InterfaceDescriptionTest {
                         0,
                         "taken",
                         "copy installed",
-                        true);
+                        true,
+                        List.of());
 
         assertThat(
                         names(

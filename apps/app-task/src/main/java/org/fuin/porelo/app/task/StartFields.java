@@ -125,16 +125,14 @@ final class StartFields {
     /** The repositories of a new checkout, each of the shape the contract gives it. */
     static @Nullable List<ChosenSource> sources(
             final Map<String, Object> fields, final String name) {
-        return fields.get(name) == null
-                ? null
-                : RequestFields.objects(
-                        fields,
-                        name,
-                        source ->
-                                new ChosenSource(
-                                        RequestFields.address(source, "address"),
-                                        orNull(RequestFields.optionalText(source, "branch")),
-                                        orNull(RequestFields.optionalText(source, "directory"))));
+        return RequestFields.optionalObjectList(
+                fields,
+                name,
+                source ->
+                        new ChosenSource(
+                                RequestFields.address(source, "address"),
+                                orNull(RequestFields.optionalText(source, "branch")),
+                                orNull(RequestFields.optionalText(source, "directory"))));
     }
 
     /** Where a new checkout is made. */

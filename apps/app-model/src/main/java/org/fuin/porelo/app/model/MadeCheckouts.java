@@ -275,7 +275,7 @@ public final class MadeCheckouts {
     private boolean changing(final Change change) {
         final Path file = record();
         try {
-            return AccountRecord.changing(
+            return SubtreeSources.AccountRecord.changing(
                     file,
                     () -> {
                         final List<Made> all = new ArrayList<>(all());
@@ -284,7 +284,7 @@ public final class MadeCheckouts {
                             final Map<String, Object> whole = new LinkedHashMap<>();
                             whole.put("version", VERSION);
                             whole.put("checkouts", all.stream().map(Made::asMap).toList());
-                            AccountRecord.write(file, whole);
+                            SubtreeSources.AccountRecord.write(file, whole);
                         }
                         return changed;
                     });

@@ -287,6 +287,42 @@ public final class GateSupport {
     }
 
     /**
+     * Builds what asks and reaches the repository a source comes from, without ever waiting for a
+     * person.
+     *
+     * @param context The machine.
+     * @param label Names the credential's agent socket, so two commands cannot collide.
+     * @param limit How long one command may take.
+     * @return It, with the person's credential for each address's own host.
+     */
+    public static org.fuin.porelo.gate.SourceRemote sources(
+            final PoreloContext context, final String label, final java.time.Duration limit) {
+        return new org.fuin.porelo.gate.SourceRemote(
+                UnattendedGit.runner(context),
+                HostForgeLending.around(context, new VaultGitCredentials(context, label)),
+                lent -> UpstreamProbe.bounded(lent, context.limits()),
+                context.limits().services(limit));
+    }
+
+    /**
+     * Builds what brings a checkout's subtrees to their sources.
+     *
+     * @param context The machine.
+     * @param remote What reaches the sources.
+     * @param checkout The checkout's top level.
+     * @param limit How long a merge with the checkout's hooks may take.
+     * @return It.
+     */
+    public static org.fuin.porelo.gate.SubtreePull pulling(
+            final PoreloContext context,
+            final org.fuin.porelo.gate.SourceRemote remote,
+            final Path checkout,
+            final java.time.Duration limit) {
+        return new org.fuin.porelo.gate.SubtreePull(
+                UnattendedGit.runner(context), remote, checkout, context.limits().machines(limit));
+    }
+
+    /**
      * Returns the key one repository's records are kept under.
      *
      * <p><strong>One key for every per-repository record</strong> - the backups taken of a mirror

@@ -3,6 +3,7 @@ package org.fuin.porelo.app.model;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.SubtreeSources.SubtreeRow;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,6 +31,10 @@ import org.jspecify.annotations.Nullable;
  *     the project, or whose host file does not read.
  * @param tasks How many tasks of the project work on it, running or stopped.
  * @param running How many of those are up.
+ * @param hostState How far the host is with it, or {@code null}.
+ * @param hostWhy Why, or {@code null}.
+ * @param keptHere Whether it is a checkout Porelo made, offered on this machine alone.
+ * @param subtrees The repositories such a checkout holds, or {@code null}.
  */
 public record ProjectRepositorySummary(
         String name,
@@ -48,7 +53,8 @@ public record ProjectRepositorySummary(
         int running,
         @Nullable String hostState,
         @Nullable String hostWhy,
-        boolean keptHere) {
+        boolean keptHere,
+        @Nullable List<SubtreeRow> subtrees) {
 
     public ProjectRepositorySummary(
             String name,
@@ -82,11 +88,16 @@ public record ProjectRepositorySummary(
                 running,
                 null,
                 null,
-                false);
+                false,
+                null);
     }
 
-    /** This row for a checkout Porelo made for the project on this machine. */
-    ProjectRepositorySummary madeHere(final boolean made) {
+    /**
+     * This row for a checkout Porelo made for the project on this machine.
+     *
+     * @param holding The repositories it holds, or {@code null} when they cannot be read.
+     */
+    ProjectRepositorySummary madeHere(final @Nullable List<SubtreeRow> holding) {
         return new ProjectRepositorySummary(
                 name,
                 own,
@@ -104,7 +115,8 @@ public record ProjectRepositorySummary(
                 running,
                 hostState,
                 hostWhy,
-                made);
+                true,
+                holding);
     }
 
     ProjectRepositorySummary hostStatus(HostCentral.Status status) {
@@ -135,7 +147,8 @@ public record ProjectRepositorySummary(
                 running,
                 progress.state().isEmpty() ? null : progress.state(),
                 progress.why(),
-                keptHere);
+                keptHere,
+                subtrees);
     }
 
     /**
@@ -219,6 +232,9 @@ public record ProjectRepositorySummary(
         map.put("nickname", nickname);
         map.put("goesBy", goesBy);
         if (keptHere) map.put("keptHere", true);
+        if (subtrees != null) {
+            map.put("subtrees", subtrees.stream().map(SubtreeRow::asMap).toList());
+        }
         return map;
     }
 }

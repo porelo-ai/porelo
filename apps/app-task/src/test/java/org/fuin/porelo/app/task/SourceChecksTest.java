@@ -1,6 +1,7 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.app.model.MissingCredential;
+import org.fuin.porelo.app.model.NeedCredentials;
+import org.fuin.porelo.app.model.RepositoryAddress;
+import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialNeed;
 import org.fuin.porelo.core.process.Command;
@@ -62,6 +67,26 @@ class SourceChecksTest {
         two = repository("two");
         split = git(one, "rev-parse", "HEAD");
         git(one, "commit", "-q", "--allow-empty", "-m", "later");
+    }
+
+    @Test
+    void aSourceThatCannotTakePartIsNeverRecorded() {
+        final SourceChecks.Check refused =
+                new SourceChecks.Check(
+                        "lib",
+                        "/srv/lib.git",
+                        "main",
+                        SourceChecks.Outcome.ADDRESS_UNCONFIRMED,
+                        null,
+                        "",
+                        null,
+                        null,
+                        "a".repeat(40),
+                        "c".repeat(40));
+
+        assertThatThrownBy(
+                        () -> SourceChecks.recorded("c".repeat(40), List.of(refused), "porelo/t"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

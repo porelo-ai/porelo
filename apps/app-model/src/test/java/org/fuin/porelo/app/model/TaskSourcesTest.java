@@ -84,23 +84,4 @@ class TaskSourcesTest {
             assertThat(TaskSources.listed(dir)).isEqualTo(TaskSources.NONE);
         }
     }
-
-    @Test
-    void aSourceThatCannotTakePartIsNeverRecorded() {
-        final SourceChecks.Check refused =
-                new SourceChecks.Check(
-                        "lib",
-                        "/srv/lib.git",
-                        "main",
-                        SourceChecks.Outcome.ADDRESS_UNCONFIRMED,
-                        null,
-                        "",
-                        null,
-                        null,
-                        SPLIT,
-                        COMMIT);
-
-        assertThatThrownBy(() -> TaskSources.of(COMMIT, List.of(refused), "porelo/t"))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
 }

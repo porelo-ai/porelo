@@ -206,6 +206,38 @@ public final class SubtreeHistory {
         return new Reading(commit, found, List.copyOf(unproven), submodules(commit), shallow);
     }
 
+    /**
+     * Returns the commit checked out, which tells whether anything has to be read again.
+     *
+     * @return Its full name.
+     * @throws CommandException When there is none or git cannot say.
+     */
+    public String head() {
+        return runner.runOrFail(git("rev-parse", "--verify", "HEAD")).standardOutput().strip();
+    }
+
+    /**
+     * Returns the repository's own address.
+     *
+     * @return The address of its remote {@code origin}, without a credential, or "" when it has
+     *     none.
+     */
+    public String origin() {
+        final CommandResult url =
+                runner.run(git("remote", "get-url", "--end-of-options", "origin"));
+        return url.successful() ? address(url.standardOutput().strip()) : "";
+    }
+
+    /**
+     * Returns the branch checked out, in a bare repository its default one.
+     *
+     * @return Its name, or "" when none is.
+     */
+    public String branch() {
+        final CommandResult named = runner.run(git("symbolic-ref", "--quiet", "--short", "HEAD"));
+        return named.successful() ? named.standardOutput().strip() : "";
+    }
+
     /** The commits whose message names a subtree, newest first. */
     private List<Named> named(final String commit) {
         // A line of a message cannot pass for the head of a commit: it does not know this word.

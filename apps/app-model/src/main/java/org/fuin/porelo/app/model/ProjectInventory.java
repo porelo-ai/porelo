@@ -11,6 +11,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.SubtreeSources.SubtreeRow;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.LinuxProcesses;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -280,25 +281,34 @@ public final class ProjectInventory {
             }
             final Path mirror = parts.mirror().apply(project.name(), repository.name());
             final int[] counted = counts.getOrDefault(repository.name(), new int[2]);
-            found.add(
+            final ProjectRepositorySummary row =
                     new ProjectRepositorySummary(
-                                    repository.name(),
-                                    repository.name().equals(project.name()),
-                                    repository.upstream() == null ? "" : repository.upstream(),
-                                    MirrorFile.present(mirror) ? mirror.toString() : "",
-                                    usage.pendingInMirror(mirror),
-                                    upstream.get(
-                                            UpstreamRecords.key(project.name(), repository.name())),
-                                    grantsOf(project, repository),
-                                    limitsOf(project, repository),
-                                    repository.agent() == null ? "" : repository.agent(),
-                                    repository.nickname() == null ? "" : repository.nickname(),
-                                    repository.goesBy(),
-                                    carriedHere(project, repository, host),
-                                    counted[0],
-                                    counted[1])
-                            // The default project's file names its own.
-                            .madeHere(repository.made() && !DefaultProject.is(project.name())));
+                            repository.name(),
+                            repository.name().equals(project.name()),
+                            repository.upstream() == null ? "" : repository.upstream(),
+                            MirrorFile.present(mirror) ? mirror.toString() : "",
+                            usage.pendingInMirror(mirror),
+                            upstream.get(UpstreamRecords.key(project.name(), repository.name())),
+                            grantsOf(project, repository),
+                            limitsOf(project, repository),
+                            repository.agent() == null ? "" : repository.agent(),
+                            repository.nickname() == null ? "" : repository.nickname(),
+                            repository.goesBy(),
+                            carriedHere(project, repository, host),
+                            counted[0],
+                            counted[1]);
+            // The default project's file names its own.
+            final String checkout = repository.upstream();
+            found.add(
+                    repository.made() && checkout != null && !DefaultProject.is(project.name())
+                            ? row.madeHere(
+                                    SubtreeRow.made(
+                                            parts.runner(),
+                                            new SubtreeSources(
+                                                    new SubtreeSources.Parts(
+                                                            () -> parts.paths().get().projects())),
+                                            checkout))
+                            : row);
         }
         return List.copyOf(found);
     }

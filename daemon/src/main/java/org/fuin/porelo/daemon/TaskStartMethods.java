@@ -492,7 +492,7 @@ final class TaskStartMethods {
      */
     static java.util.List<Map<String, Object>> withHostKeys(
             final PoreloContext context,
-            final java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> checks) {
+            final java.util.List<org.fuin.porelo.app.task.SourceChecks.Check> checks) {
         return checks.stream()
                 .map(
                         check -> {

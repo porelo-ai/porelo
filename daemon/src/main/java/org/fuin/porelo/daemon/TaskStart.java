@@ -58,7 +58,7 @@ final class TaskStart {
         return launch == null
                 ? List.of()
                 : launch.sources().stream()
-                        .map(org.fuin.porelo.app.model.SourceChecks.Check::address)
+                        .map(org.fuin.porelo.app.task.SourceChecks.Check::address)
                         .filter(java.util.Objects::nonNull)
                         .toList();
     }
@@ -563,7 +563,7 @@ final class TaskStart {
                             "detail",
                             taken.detail()));
         }
-        if (!org.fuin.porelo.app.model.SourceChecks.ready(launch.sources())) {
+        if (!org.fuin.porelo.app.task.SourceChecks.ready(launch.sources())) {
             System.out.println(startLine(request.named(), "", code));
             throw new VarlinkException(
                     INTERFACE + ".SourcesRefused",
@@ -603,7 +603,7 @@ final class TaskStart {
      * for its checkout, which a checkout Porelo made has from its making.
      */
     private static Map<String, Object> subtree(
-            final org.fuin.porelo.app.model.SourceChecks.Check source, final boolean made) {
+            final org.fuin.porelo.app.task.SourceChecks.Check source, final boolean made) {
         final Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("directory", source.directory());
         if (source.address() != null) {

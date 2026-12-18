@@ -16,7 +16,6 @@ import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.MadeCheckouts;
 import org.fuin.porelo.app.model.RepositoryAddress;
-import org.fuin.porelo.app.model.SourceChecks;
 import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;

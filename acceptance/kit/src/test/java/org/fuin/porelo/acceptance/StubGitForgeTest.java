@@ -67,9 +67,14 @@ class StubGitForgeTest {
         final Path mirror = home.resolve("mirror.git");
         git(home, "init", "-q", "--bare", mirror.toString());
         final Result refused = fetch(mirror, facts, null);
+        final Result another = fetch(mirror, facts, "another-" + TOKEN);
+        // Porelo sends an account's login where its credential names one, and a forge takes it.
+        final Result named = fetch(mirror, facts, "porelo-reviewer", TOKEN);
         final Result fetched = fetch(mirror, facts, TOKEN);
 
         assertThat(refused.status()).as("a fetch without the token: %s", refused.err()).isNotZero();
+        assertThat(another.status()).as("a fetch with another token").isNotZero();
+        assertThat(named.status()).as("a fetch under a login: %s", named.err()).isZero();
         assertThat(fetched.status()).as("a fetch with the token: %s", fetched.err()).isZero();
         assertThat(git(mirror, "cat-file", "-t", facts.head()).strip())
                 .as("the head fetched by its id")
@@ -161,6 +166,15 @@ class StubGitForgeTest {
     private Result fetch(
             final Path mirror, final ForgeStub.Facts facts, final @Nullable String token)
             throws Exception {
+        return fetch(mirror, facts, "x-access-token", token);
+    }
+
+    private Result fetch(
+            final Path mirror,
+            final ForgeStub.Facts facts,
+            final String user,
+            final @Nullable String token)
+            throws Exception {
         final List<String> command =
                 new ArrayList<>(
                         List.of(
@@ -174,7 +188,7 @@ class StubGitForgeTest {
                                 facts.repository(),
                                 facts.head()));
         final ProcessBuilder builder = new ProcessBuilder(command);
-        environment(builder.environment(), token);
+        environment(builder.environment(), user, token);
         final Process process = builder.start();
         process.getOutputStream().close();
         final String out =
@@ -186,7 +200,10 @@ class StubGitForgeTest {
     }
 
     /** git's environment for the forge: its authority trusted, the token in a header alone. */
-    private void environment(final Map<String, String> environment, final @Nullable String token) {
+    private void environment(
+            final Map<String, String> environment,
+            final String user,
+            final @Nullable String token) {
         environment.put("GIT_CONFIG_NOSYSTEM", "1");
         environment.put("GIT_CONFIG_GLOBAL", "/dev/null");
         environment.put("GIT_TERMINAL_PROMPT", "0");
@@ -200,8 +217,7 @@ class StubGitForgeTest {
                     "Authorization: Basic "
                             + Base64.getEncoder()
                                     .encodeToString(
-                                            ("x-access-token:" + token)
-                                                    .getBytes(StandardCharsets.UTF_8)));
+                                            (user + ":" + token).getBytes(StandardCharsets.UTF_8)));
         }
     }
 

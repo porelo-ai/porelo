@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.task;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -18,6 +18,14 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
+import org.fuin.porelo.app.model.ForgeServices;
+import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.HostKeys;
+import org.fuin.porelo.app.model.MissingCredential;
+import org.fuin.porelo.app.model.NeedCredentials;
+import org.fuin.porelo.app.model.RepositoryAddress;
+import org.fuin.porelo.app.model.TaskSources;
+import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.CredentialNeed;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.gate.GateException;
@@ -120,11 +128,7 @@ public final class SourceChecks {
                 final String repository,
                 final Function<String, @Nullable Confirmed> confirmed) {
             return new Parts(
-                    new SourceRemote(
-                            UnattendedGit.runner(context),
-                            GateSupport.credentials(context, project, repository),
-                            lent -> UpstreamProbe.bounded(lent, context.limits()),
-                            context.limits().services(LIMIT)),
+                    GateSupport.sources(context, project + "-" + repository, LIMIT),
                     confirmed,
                     (address, said) -> UpstreamProbe.answer(context, address, said),
                     address -> ForgeServices.covers(context, address),
@@ -738,5 +742,34 @@ public final class SourceChecks {
         return missing == null
                 ? source.answer(Outcome.UNREADABLE, detail)
                 : source.with(Outcome.CREDENTIAL_MISSING, null, detail, missing, null);
+    }
+
+    /**
+     * Takes the checks of a start whose sources can all take part.
+     *
+     * @param start The commit the task starts from.
+     * @param checks The checks.
+     * @param branch The task's branch.
+     * @return The sources.
+     */
+    public static TaskSources recorded(
+            final String start, final List<Check> checks, final String branch) {
+        if (!ready(checks)) {
+            throw new IllegalArgumentException("a source that cannot take part is never recorded");
+        }
+        return new TaskSources(
+                start,
+                checks.stream()
+                        .map(
+                                check ->
+                                        new TaskSources.Source(
+                                                check.directory(),
+                                                java.util.Objects.requireNonNull(
+                                                        check.address(), "a ready source's"),
+                                                branch,
+                                                Boolean.TRUE.equals(check.pushChecked()),
+                                                check.split(),
+                                                check.commit()))
+                        .toList());
     }
 }

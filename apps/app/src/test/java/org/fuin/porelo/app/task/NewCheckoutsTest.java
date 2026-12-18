@@ -13,7 +13,6 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.MadeCheckouts;
-import org.fuin.porelo.app.model.SourceChecks;
 import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;

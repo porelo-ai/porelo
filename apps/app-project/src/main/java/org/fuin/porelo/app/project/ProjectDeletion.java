@@ -22,10 +22,12 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.HandIns;
+import org.fuin.porelo.app.model.MadeCheckouts;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.RepositoryAllowance;
+import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.UpstreamRecords;
@@ -526,8 +528,10 @@ public final class ProjectDeletion {
                     context.images().remove(image);
                 }
             }
+            final SubtreeSources sources = new SubtreeSources(context);
             for (final Path mirror : mirrorsOf(project)) {
                 deleteTree(mirror);
+                sources.forgetAll(mirror);
             }
             // The directory the named repositories' mirrors sat in, now that they are gone. It is
             // removed last and only when empty, so a mirror this run could not delete keeps its
@@ -563,6 +567,14 @@ public final class ProjectDeletion {
             }
             deleteTree(context.paths().projects().organizationClone(project));
             OrganizationProjects.of(context).forget(project);
+            // The folders Porelo made are the person's and stay; only their place in it goes.
+            final MadeCheckouts made = new MadeCheckouts(context);
+            for (final MadeCheckouts.Made each : made.all()) {
+                if (each.project().equals(project)) {
+                    made.forget(each.path());
+                    sources.forgetAll(Path.of(each.path()));
+                }
+            }
             removeWritten(project);
             // What this machine allowed its repositories' own files to add is the project's too.
             new RepositoryAllowance(context, project).forgetAll();

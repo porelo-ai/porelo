@@ -1,10 +1,11 @@
 """A forge's git side for the acceptance scenarios: smart HTTP through git http-backend on loopback.
 
 Serves every repository under <work>/served over HTTPS with <work>/server.pem and <work>/server.key, to a
-request whose Basic credential's SHA-256 is the one in <work>/credential.sha256, as a forge serves a
-repository to its token; every other request is answered 401 with a Basic challenge, which is when git
-sends its credential. It listens on 127.0.0.1 at a port of its own choosing and writes that port to
-<work>/port once it listens. It logs each request's method, path and status, never a header.
+request whose Basic credential holds the token, as a forge serves a repository to its token whatever user
+name comes with it; <work>/credential.sha256 is the SHA-256 of "x-access-token:<token>". Every other request
+is answered 401 with a Basic challenge, which is when git sends its credential. It listens on 127.0.0.1 at a
+port of its own choosing and writes that port to <work>/port once it listens. It logs each request's method,
+path and status, never a header.
 
 Usage: python3 -I stub-git-forge.py <work>
 """
@@ -32,7 +33,8 @@ def allowed(header):
         sent = base64.b64decode(header[len("Basic "):], validate=True)
     except ValueError:
         return False
-    return hmac.compare_digest(hashlib.sha256(sent).hexdigest(), EXPECTED)
+    token = sent.partition(b":")[2]
+    return hmac.compare_digest(hashlib.sha256(b"x-access-token:" + token).hexdigest(), EXPECTED)
 
 
 class Forge(http.server.BaseHTTPRequestHandler):

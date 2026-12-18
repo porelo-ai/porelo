@@ -137,8 +137,7 @@ public final class OldForgeEntries {
      * vault.
      *
      * @return The hook for {@link PoreloContext#real(PoreloContext.OpenedVault,
-     *     org.fuin.porelo.runtime.container.RuntimeFactory,
-     *     org.fuin.porelo.core.project.file.ProjectReader)}.
+     *     org.fuin.porelo.runtime.container.RuntimeFactory, java.util.function.Function)}.
      */
     public static PoreloContext.OpenedVault hook() {
         return (context, opener) -> new OldForgeEntries(context).moveOn(opener);

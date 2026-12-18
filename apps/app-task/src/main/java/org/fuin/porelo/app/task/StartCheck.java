@@ -395,7 +395,7 @@ public final class StartCheck {
         }
         try {
             return rest.sources(
-                    org.fuin.porelo.app.model.SourceStart.before(
+                    org.fuin.porelo.app.task.SourceStart.before(
                                     context, project, chosen, request.from(), settled.name())
                             .checks());
         } catch (final org.fuin.porelo.gate.GateException
@@ -655,7 +655,7 @@ public final class StartCheck {
             String commit,
             java.util.List<MissingCredential> missing,
             java.util.List<String> loginCommand,
-            java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> sources,
+            java.util.List<org.fuin.porelo.app.task.SourceChecks.Check> sources,
             String checkoutReason) {
 
         /** Creates an answer before the sources of its checkout have been checked. */
@@ -726,8 +726,8 @@ public final class StartCheck {
          * @param checks One check for each.
          * @return The same answer, refused when one of them cannot take part.
          */
-        Result sources(final java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> checks) {
-            final boolean ready = org.fuin.porelo.app.model.SourceChecks.ready(checks);
+        Result sources(final java.util.List<org.fuin.porelo.app.task.SourceChecks.Check> checks) {
+            final boolean ready = org.fuin.porelo.app.task.SourceChecks.ready(checks);
             return new Result(
                     ready ? outcome : Outcome.SOURCES_REFUSED,
                     agent,
@@ -1020,7 +1020,7 @@ public final class StartCheck {
             map.put(
                     "sources",
                     sources.stream()
-                            .map(org.fuin.porelo.app.model.SourceChecks.Check::asMap)
+                            .map(org.fuin.porelo.app.task.SourceChecks.Check::asMap)
                             .toList());
             if (!checkoutReason.isEmpty()) {
                 map.put("checkoutReason", checkoutReason);

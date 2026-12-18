@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -9,6 +9,12 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.LocalGit;
+import org.fuin.porelo.app.model.RepositoryAddress;
+import org.fuin.porelo.app.model.SubtreeSources;
+import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
@@ -26,7 +32,7 @@ import org.jspecify.annotations.Nullable;
 public final class SourceStart {
 
     /** How long the question before a start remembers that every source was ready. */
-    static final Duration REMEMBERED = UpstreamProbe.REMEMBERED;
+    static final Duration REMEMBERED = Duration.ofSeconds(30);
 
     private static final ReadyAnswers READY = new ReadyAnswers(System::nanoTime);
 

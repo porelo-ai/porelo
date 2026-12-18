@@ -26,6 +26,11 @@ class NativeProjectCommandsTest {
                     ProjectSecretKnownCommand.class,
                     ProjectsCommand.class,
                     PruneCommand.class,
+                    SubtreeSourceCommand.class,
+                    SubtreeSourceCommand.Forget.class,
+                    SubtreeSourceCommand.Keep.class,
+                    SubtreesCommand.class,
+                    SubtreesCommand.Pull.class,
                     VaultClearCommand.class);
 
     private static final Path METADATA =

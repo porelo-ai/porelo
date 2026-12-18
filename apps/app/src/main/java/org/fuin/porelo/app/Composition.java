@@ -1,10 +1,9 @@
 package org.fuin.porelo.app;
 
-import java.util.function.UnaryOperator;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.MadeCheckouts;
-import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.RuntimeFactory;
@@ -25,12 +24,13 @@ public final class Composition implements RuntimeFactory {
      * Returns how both programs read a project on this machine: at its host's forge where this is a
      * host, and with the checkouts Porelo made here.
      *
-     * @return What is done with each project read.
+     * @param paths The account's paths.
+     * @return The reader that does so with each project.
      */
-    public static UnaryOperator<Project> placement() {
+    public static ProjectReader reader(final PoreloPaths paths) {
         final HostForgeAddress forge = new HostForgeAddress();
-        final MadeCheckouts made = new MadeCheckouts(() -> PoreloPaths.current().projects());
-        return project -> made.placed(forge.placed(project));
+        final MadeCheckouts made = new MadeCheckouts(paths::projects);
+        return ProjectReader.placing(project -> made.placed(forge.placed(project)));
     }
 
     @Override

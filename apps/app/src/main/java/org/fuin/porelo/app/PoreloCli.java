@@ -40,6 +40,8 @@ import org.fuin.porelo.app.project.HostGatherPullCommand;
 import org.fuin.porelo.app.project.HostGatherPushCommand;
 import org.fuin.porelo.app.project.ProjectsCommand;
 import org.fuin.porelo.app.project.PruneCommand;
+import org.fuin.porelo.app.project.SubtreeSourceCommand;
+import org.fuin.porelo.app.project.SubtreesCommand;
 import org.fuin.porelo.app.project.VaultClearCommand;
 import org.fuin.porelo.app.task.BuildCommand;
 import org.fuin.porelo.app.task.HostStartsCommands;
@@ -158,6 +160,12 @@ public class PoreloCli implements Callable<Integer> {
                                         "task start is named in its group")
                                 .getCommand())
                 .placedBy(new TaskStartPlaces());
+        // A checkout's subtrees are read and pulled by the project's area, which the task's area
+        // does not depend on.
+        java.util.Objects.requireNonNull(
+                        line.getSubcommands().get("task"), "the task group is named above")
+                .addSubcommand(SubtreesCommand.class)
+                .addSubcommand(SubtreeSourceCommand.class);
         // And the account a tunnel reaches asks its daemon as doctor does.
         java.util.Objects.requireNonNull(
                         line.getSubcommands().get("host"), "the host group is named above")
@@ -261,8 +269,7 @@ public class PoreloCli implements Callable<Integer> {
                             PoreloContext.real(
                                     OldForgeEntries.hook(),
                                     Composition.RUNTIMES,
-                                    org.fuin.porelo.core.project.file.ProjectReader.placing(
-                                            Composition.placement())));
+                                    Composition::reader));
         } catch (final IllegalArgumentException ex) {
             System.err.println("porelo: " + ex.getMessage());
             System.exit(64);

@@ -221,6 +221,10 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | `porelo task give TASK FILE [--as NAME]` | Hands a file on this machine to a running task, read-only in its `/porelo/files`. |
 | `porelo task take-back TASK NAME` | Takes a handed-in file out of a running task's `/porelo/files` again. |
 | `porelo task files TASK` | Every file handed to a task, also after it is gone: who, when, size and sha256. |
+| `porelo task subtrees [-C PATH] [--json]` | The repositories a checkout holds as [subtrees](#task-subtrees): each one's address, branch and commit, and whether its source moved. `--json` answers a program as the daemon's `Subtrees` does. |
+| `porelo task subtrees pull DIRECTORY... [-C PATH]` | Brings the named subtrees up to their confirmed sources, each as one squashed merge. |
+| `porelo task subtree-source keep DIRECTORY --address ADDRESS [--branch BRANCH] [-C PATH]` | Confirms where a subtree comes from, once the address holds the commit the subtree was taken at. |
+| `porelo task subtree-source forget DIRECTORY [-C PATH]` | Forgets it again; nothing in the checkout changes. |
 | `porelo task watch-builds TASK ...` | Run by an online task's launch, not by hand: follows what the task pushes and hands each build's verdict into `/porelo/files`. |
 | `porelo task prepare -p PROJECT [-r REPOSITORY]` | Builds the project's task image without starting a task; with `-r`, the image a task on that repository gets, chosen as a start chooses it, but for an agent found signed in, which it does not take. |
 | `porelo task clearance TASK MODE` | Sets what happens to a blocked connection: `prompt`, `allow`, `deny` or `off`. |
@@ -228,6 +232,28 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | `porelo task certify --stock PROJECT --for PURPOSE --count N --until TIME [--host LOGIN@HOST]` | Fills a key stock: makes task keys on this machine, or with `--host` on that host, up to `N`, and certifies each by your agent until `TIME` (UTC, like `2030-01-01T00:00:00Z`, at most `task.certificate_days` away), which starts nothing. The stock is one per project and purpose; the purpose is any text of 1 to 200 characters without control characters, and Porelo reads no structure from it. A higher `N` later adds keys, the same adds none, and a new `TIME` holds for the new keys only. A key past its end is dropped and counts as missing. The command says how many certified keys are left and until when. The private halves stay in that machine's vault, so a shut vault refuses; `--end` drops every key of the stock that no start has drawn, without the vault. No task reaches a stock. |
 | `porelo task certificate FINGERPRINT [--json]` | Says which task a key signed for, who certified it and while, after the task is gone too; on a host, from the host's own record. Exit 78 when this machine's installation kind cannot be read ([hosts](hosts.md#a-task-certificate-judged-for-the-host)), naming the file and why. |
 | `porelo task check-certificate --task TASK --login LOGIN --keys FILE [--krl FILE] [--most-days DAYS] [--json]` | Run by a host's helper, not by hand: checks the task certificate on standard input before the host records it, and writes nothing ([the host's contract](hosts.md#a-task-certificate-judged-for-the-host)); `--most-days` is the longest it may hold, 1 to 3650 days, 7 without it, the host's own `certificate_days`. |
+
+### task subtrees
+
+A subtree is another repository that lies in a directory of the checkout, added with `git subtree add --squash`.
+
+- **An address is used only once you confirm it.** A remote of the checkout or the project can suggest one, and the
+  list says so and does not ask it; `subtree-source keep` confirms it. The address must hold the commit the subtree was taken at: one that
+  does not, or that cannot be asked, is not kept, and the command says which. Without `--branch` the address's default
+  branch is kept.
+- **What you confirm stays on this machine**, for one checkout and one directory, readable by your account alone, and
+  never in the repository. It goes when the checkout's repository is removed from Porelo.
+- **A pull brings the source's files and nothing its commits say.** The squash commit names the directory and the two
+  commits, with the lines `git subtree` writes, so `git subtree` works on the result. The commits are yours.
+- **A pull that fails leaves the checkout as it was**, and the other directories are still pulled. It fails on a
+  conflict with a change of yours, on a hook of the checkout that refuses, on a source that now holds a submodule or is
+  larger than 2 GB, and where it would write over a file of yours that git ignores.
+  A checkout with changes that are not committed is not pulled at all, and neither is one whose hooks lie in the
+  subtree: the pull would run what the source brings.
+- **No git filter writes the files a pull brings**, since the source's own attributes would choose it. A file kept with
+  Git LFS arrives as its pointer; `git lfs pull` fetches it.
+
+Exit codes: 0 done; 64 an argument is missing; 65 refused, and nothing changed; 70 a directory was not pulled.
 
 ### task start
 

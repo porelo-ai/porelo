@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.model.MadeCheckouts;
-import org.fuin.porelo.app.model.SourceChecks;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.core.project.Project;

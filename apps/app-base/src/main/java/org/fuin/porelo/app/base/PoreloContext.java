@@ -746,7 +746,7 @@ public record PoreloContext(
      * @return Context talking to the real machine, whose session runs nothing at an opening.
      */
     public static PoreloContext real() {
-        return real(new VaultSession(), RuntimeFactory.NONE, ProjectReader.plain());
+        return real(new VaultSession(), RuntimeFactory.NONE, paths -> ProjectReader.plain());
     }
 
     /**
@@ -754,20 +754,21 @@ public record PoreloContext(
      *
      * @param hook What runs when this context or a copy of it first opens a vault.
      * @param runtimes The program's composition, which builds the container runtime.
-     * @param projectReader The program's reader, including the host's placement.
+     * @param projectReader Makes the program's reader, with its placement, from this machine's
+     *     paths.
      * @return Context talking to the real machine.
      */
     public static PoreloContext real(
             final OpenedVault hook,
             final RuntimeFactory runtimes,
-            final ProjectReader projectReader) {
+            final java.util.function.Function<PoreloPaths, ProjectReader> projectReader) {
         return real(VaultSession.opening(hook), runtimes, projectReader);
     }
 
     private static PoreloContext real(
             final VaultSession session,
             final RuntimeFactory runtimes,
-            final ProjectReader projectReader) {
+            final java.util.function.Function<PoreloPaths, ProjectReader> projectReader) {
         if (org.fuin.porelo.core.config.RealAccount.refused()) {
             return UNSET;
         }
@@ -785,7 +786,7 @@ public record PoreloContext(
                         () -> AccountConfig.DEFAULT,
                         session,
                         runtimes)
-                .withProjectReader(projectReader)
+                .withProjectReader(projectReader.apply(paths))
                 .readingAccount();
     }
 

@@ -90,35 +90,6 @@ public record TaskSources(String start, List<Source> all) {
     }
 
     /**
-     * Takes the checks of a start whose sources can all take part.
-     *
-     * @param start The commit the task starts from.
-     * @param checks The checks.
-     * @param branch The task's branch.
-     * @return The sources.
-     */
-    public static TaskSources of(
-            final String start, final List<SourceChecks.Check> checks, final String branch) {
-        if (!SourceChecks.ready(checks)) {
-            throw new IllegalArgumentException("a source that cannot take part is never recorded");
-        }
-        return new TaskSources(
-                start,
-                checks.stream()
-                        .map(
-                                check ->
-                                        new Source(
-                                                check.directory(),
-                                                java.util.Objects.requireNonNull(
-                                                        check.address(), "a ready source's"),
-                                                branch,
-                                                Boolean.TRUE.equals(check.pushChecked()),
-                                                check.split(),
-                                                check.commit()))
-                        .toList());
-    }
-
-    /**
      * Returns the contract's {@code TaskSource} of each.
      *
      * @param pushes What each got so far, by directory.

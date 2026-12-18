@@ -203,6 +203,106 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.project.SubtreeSourceCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.project.SubtreeSourceCommand$Forget",
+      "fields": [
+        {
+          "name": "directory"
+        },
+        {
+          "name": "path"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.project.SubtreeSourceCommand$Keep",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "branch"
+        },
+        {
+          "name": "directory"
+        },
+        {
+          "name": "path"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.project.SubtreesCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "path"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.project.SubtreesCommand$Pull",
+      "fields": [
+        {
+          "name": "directories"
+        },
+        {
+          "name": "path"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.project.VaultClearCommand",
       "fields": [
         {

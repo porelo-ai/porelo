@@ -112,7 +112,7 @@ public final class RepositoryAddress {
      *     its scheme's own, a trailing {@code .git} and the host's case; for two paths on this
      *     machine, as {@link #same} decides.
      */
-    static boolean sameUpstream(final @Nullable String one, final @Nullable String other) {
+    public static boolean sameUpstream(final @Nullable String one, final @Nullable String other) {
         final Boolean directory = sameDirectory(one, other);
         if (directory != null) {
             return directory;

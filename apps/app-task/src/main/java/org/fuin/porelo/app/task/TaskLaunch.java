@@ -353,7 +353,7 @@ public final class TaskLaunch {
     /** Whether the task's container was made, so that what it works on stays. */
     private boolean taskMade;
 
-    private java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> sources =
+    private java.util.List<org.fuin.porelo.app.task.SourceChecks.Check> sources =
             java.util.List.of();
 
     /** The exit code of a start refused for its credentials without a typed refusal. */
@@ -2666,7 +2666,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public java.util.List<
-                                                    org.fuin.porelo.app.model.SourceChecks.Check>
+                                                    org.fuin.porelo.app.task.SourceChecks.Check>
                                             checks(
                                                     final Project project,
                                                     final String checkout,
@@ -2691,7 +2691,7 @@ public final class TaskLaunch {
                                     @Override
                                     public void checked(
                                             final java.util.List<
-                                                            org.fuin.porelo.app.model.SourceChecks
+                                                            org.fuin.porelo.app.task.SourceChecks
                                                                     .Check>
                                                     checks) {
                                         sources = checks;
@@ -2709,7 +2709,7 @@ public final class TaskLaunch {
                                             final Project project,
                                             final Path place,
                                             final java.util.List<
-                                                            org.fuin.porelo.app.model.SourceChecks
+                                                            org.fuin.porelo.app.task.SourceChecks
                                                                     .Check>
                                                     checks,
                                             final org.fuin.porelo.gate.SubtreeCheckout.Progress
@@ -3988,14 +3988,14 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
-                                    public org.fuin.porelo.app.model.SourceStart.Found sources(
+                                    public org.fuin.porelo.app.task.SourceStart.Found sources(
                                             final TaskWorkspace workspace,
                                             final Project project,
                                             final org.fuin.porelo.core.project.Repository
                                                     repository,
                                             final TaskBase base) {
-                                        final org.fuin.porelo.app.model.SourceStart.Found found =
-                                                org.fuin.porelo.app.model.SourceStart.of(
+                                        final org.fuin.porelo.app.task.SourceStart.Found found =
+                                                org.fuin.porelo.app.task.SourceStart.of(
                                                         context,
                                                         project,
                                                         repository,
@@ -4209,7 +4209,7 @@ public final class TaskLaunch {
                                             branch.writeForGate(
                                                     workspace.gate().mirror(), request.task());
                                             final org.fuin.porelo.app.model.TaskSources settled =
-                                                    org.fuin.porelo.app.model.TaskSources.of(
+                                                    org.fuin.porelo.app.task.SourceChecks.recorded(
                                                             sourcesStart,
                                                             sources,
                                                             java.util.Objects.requireNonNullElse(
@@ -6324,7 +6324,7 @@ public final class TaskLaunch {
      *
      * @return One check for each; none for a repository without subtrees.
      */
-    public java.util.List<org.fuin.porelo.app.model.SourceChecks.Check> sources() {
+    public java.util.List<org.fuin.porelo.app.task.SourceChecks.Check> sources() {
         return sources;
     }
 

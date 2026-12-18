@@ -9,16 +9,20 @@ import org.fuin.porelo.app.project.DeleteBackupRequest;
 import org.fuin.porelo.app.project.DeployKeyRequest;
 import org.fuin.porelo.app.project.ForgeRepositoriesPageRequest;
 import org.fuin.porelo.app.project.ForgeRepositoriesRequest;
+import org.fuin.porelo.app.project.ForgetSubtreeSourceRequest;
 import org.fuin.porelo.app.project.HostKeysRequest;
+import org.fuin.porelo.app.project.KeepSubtreeSourceRequest;
 import org.fuin.porelo.app.project.LeaveDefaultRequest;
 import org.fuin.porelo.app.project.ProposeProjectRequest;
 import org.fuin.porelo.app.project.ProviderModelsRequest;
 import org.fuin.porelo.app.project.PruneRequest;
+import org.fuin.porelo.app.project.PullSubtreesRequest;
 import org.fuin.porelo.app.project.RemoveFromDefaultRequest;
 import org.fuin.porelo.app.project.RemoveProjectRequest;
 import org.fuin.porelo.app.project.RepositoryBranchesPageRequest;
 import org.fuin.porelo.app.project.RepositoryBranchesRequest;
 import org.fuin.porelo.app.project.RestoreBackupRequest;
+import org.fuin.porelo.app.project.SubtreesRequest;
 import org.fuin.porelo.app.project.SyncUpstreamRequest;
 import org.fuin.porelo.app.project.TakeProjectRequest;
 import org.fuin.porelo.app.project.TakeProposalRequest;
@@ -81,6 +85,20 @@ final class ProjectRequests {
     static final RequestType<ProviderModelsRequest> PROVIDER_MODELS =
             new RequestType<>(
                     "ProviderModels", ProviderModelsRequest.class, ProviderModelsRequest::from);
+    static final RequestType<SubtreesRequest> SUBTREES =
+            new RequestType<>("Subtrees", SubtreesRequest.class, SubtreesRequest::from);
+    static final RequestType<KeepSubtreeSourceRequest> KEEP_SUBTREE_SOURCE =
+            new RequestType<>(
+                    "KeepSubtreeSource",
+                    KeepSubtreeSourceRequest.class,
+                    KeepSubtreeSourceRequest::from);
+    static final RequestType<ForgetSubtreeSourceRequest> FORGET_SUBTREE_SOURCE =
+            new RequestType<>(
+                    "ForgetSubtreeSource",
+                    ForgetSubtreeSourceRequest.class,
+                    ForgetSubtreeSourceRequest::from);
+    static final RequestType<PullSubtreesRequest> PULL_SUBTREES =
+            new RequestType<>("PullSubtrees", PullSubtreesRequest.class, PullSubtreesRequest::from);
 
     /** The repositories the person's credentials reach. */
     static final RequestType<ForgeRepositoriesRequest> FORGE_REPOSITORIES =
@@ -139,7 +157,11 @@ final class ProjectRequests {
                     FORGE_REPOSITORIES,
                     FORGE_REPOSITORIES_PAGE,
                     REPOSITORY_BRANCHES,
-                    REPOSITORY_BRANCHES_PAGE);
+                    REPOSITORY_BRANCHES_PAGE,
+                    SUBTREES,
+                    KEEP_SUBTREE_SOURCE,
+                    FORGET_SUBTREE_SOURCE,
+                    PULL_SUBTREES);
 
     private ProjectRequests() {}
 }

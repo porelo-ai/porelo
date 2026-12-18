@@ -144,6 +144,7 @@ final class ProjectMethods {
         registerProjectWatchesAndProposals(server, context);
         registerProposalTakingAndProjectFiles(server, context, inventory);
         SourceListMethods.register(server, context, sweep);
+        SubtreeMethods.register(server, () -> new org.fuin.porelo.app.project.Subtrees(context));
     }
 
     private static void registerProjectWatchesAndProposals(

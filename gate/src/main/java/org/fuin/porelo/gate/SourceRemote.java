@@ -35,6 +35,9 @@ public final class SourceRemote {
 
     private static final String HEADS = "refs/heads/";
 
+    /** The reference a scratch repository offers a source's files by. */
+    private static final String FILES = "refs/porelo/files";
+
     private final CommandRunner runner;
 
     private final GitCredentials lending;
@@ -94,6 +97,30 @@ public final class SourceRemote {
             commits = Map.copyOf(commits);
         }
     }
+
+    /** How bringing a branch's files ended. */
+    public enum Bringing {
+        /** They are in the repository asked for. */
+        BROUGHT,
+        /** The address could not be read. */
+        UNREAD,
+        /** They hold a submodule or its settings, and were left where they are. */
+        SUBMODULE,
+        /** They are more than a checkout takes, and were left where they are. */
+        TOO_LARGE,
+        /** They were read, and the repository did not take them. */
+        NOT_TAKEN
+    }
+
+    /**
+     * A branch's files.
+     *
+     * @param state How it ended.
+     * @param reply What the address answered.
+     * @param commit The branch's commit, or "" when it was not read.
+     * @param tree The commit's tree, or "" when it was not read.
+     */
+    public record Brought(Bringing state, Reply reply, String commit, String tree) {}
 
     /** Whether a repository holds a commit. */
     public enum Holding {
@@ -210,6 +237,128 @@ public final class SourceRemote {
                     ? Holding.HOLDS
                     : Holding.LACKS;
         }
+    }
+
+    /**
+     * Brings the files of a branch into a repository on this machine, and none of its commits: what
+     * they say stays at the source. The repository gets the tree alone, which no reference names,
+     * and nothing in it names the address.
+     *
+     * @param address The address, judged by {@link SourceInputs#address}.
+     * @param branch The branch.
+     * @param into The repository.
+     * @return How it ended.
+     */
+    public Brought bring(final String address, final String branch, final Path into) {
+        try (Scratch scratch = new Scratch()) {
+            final boolean[] large = new boolean[1];
+            final Reply reply =
+                    BoundedFetch.run(
+                            scratch.directory(),
+                            SubtreeCheckout.MOST_BYTES,
+                            large,
+                            () ->
+                                    reach(
+                                            scratch,
+                                            address,
+                                            false,
+                                            List.of(
+                                                    "fetch",
+                                                    "--quiet",
+                                                    "--no-tags",
+                                                    "--no-write-fetch-head",
+                                                    "--recurse-submodules=no",
+                                                    "--depth=1",
+                                                    "--end-of-options",
+                                                    address,
+                                                    "+"
+                                                            + SourceInputs.branch(branch)
+                                                            + ":refs/source/branch")));
+            if (large[0] || BoundedFetch.size(scratch.directory()) > SubtreeCheckout.MOST_BYTES) {
+                return new Brought(Bringing.TOO_LARGE, new Reply(false, "", "", false), "", "");
+            }
+            if (reply == null) {
+                throw new GateException("git could not fetch the source's files");
+            }
+            if (!reply.answered()) {
+                return new Brought(Bringing.UNREAD, reply, "", "");
+            }
+            final List<String> ids =
+                    runner.runOrFail(
+                                    scratch.git(
+                                            "rev-parse",
+                                            "refs/source/branch^{commit}",
+                                            "refs/source/branch^{tree}"))
+                            .standardOutput()
+                            .lines()
+                            .toList();
+            final String commit = ids.getFirst();
+            final String tree = ids.getLast();
+            final List<String> submodules = new ArrayList<>();
+            runner.streamOutput(
+                            scratch.git("ls-tree", "-r", "--full-tree", tree),
+                            line -> {
+                                // A name git quotes ends with the quote.
+                                final String path =
+                                        line.endsWith("\"")
+                                                ? line.substring(0, line.length() - 1)
+                                                : line;
+                                if (line.startsWith("160000 ")
+                                        || path.endsWith("\t.gitmodules")
+                                        || path.endsWith("/.gitmodules")) {
+                                    submodules.add(line);
+                                }
+                            })
+                    .orFail();
+            if (!submodules.isEmpty()) {
+                return new Brought(Bringing.SUBMODULE, reply, commit, tree);
+            }
+            // The tree alone is offered: no commit is left that a reference names, and no cut
+            // history that would have to be brought along.
+            runner.runOrFail(scratch.git("update-ref", FILES, tree));
+            runner.runOrFail(scratch.git("update-ref", "-d", "refs/source/branch"));
+            scratch.uncut();
+            final boolean taken =
+                    runner.run(taking(scratch, into)).successful()
+                            && runner.run(
+                                            Command.of(
+                                                    "git",
+                                                    "-C",
+                                                    into.toString(),
+                                                    "cat-file",
+                                                    "-e",
+                                                    tree + "^{tree}"))
+                                    .successful();
+            return new Brought(taken ? Bringing.BROUGHT : Bringing.NOT_TAKEN, reply, commit, tree);
+        }
+    }
+
+    /** Takes the offered tree from the scratch repository, by its path alone. */
+    private static Command taking(final Scratch scratch, final Path into) {
+        final List<String> all = new ArrayList<>(List.of("git"));
+        all.addAll(SourceInputs.OPTIONS);
+        all.addAll(
+                List.of(
+                        "-c",
+                        "core.hooksPath=/dev/null",
+                        "-c",
+                        "gc.auto=0",
+                        "-c",
+                        "maintenance.auto=false",
+                        "-c",
+                        "fetch.negotiationAlgorithm=noop",
+                        "-C",
+                        into.toString(),
+                        "fetch",
+                        "--quiet",
+                        "--no-tags",
+                        "--no-write-fetch-head",
+                        "--recurse-submodules=no",
+                        "--end-of-options",
+                        scratch.directory.toString(),
+                        FILES));
+        return Command.of(all)
+                .withEnvironment(SourceInputs.environment(scratch.directory.toString()));
     }
 
     /**
@@ -355,6 +504,15 @@ public final class SourceRemote {
                         repository.toAbsolutePath().resolve("objects") + "\n");
             } catch (final IOException ex) {
                 throw new UncheckedIOException("Cannot read the mirror from " + directory, ex);
+            }
+        }
+
+        /** Forgets that the fetched history was cut, once no reference names a commit of it. */
+        void uncut() {
+            try {
+                Files.deleteIfExists(directory.resolve("shallow"));
+            } catch (final IOException ex) {
+                throw new UncheckedIOException("Cannot prepare a source's files", ex);
             }
         }
 
