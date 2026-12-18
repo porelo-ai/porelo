@@ -77,7 +77,10 @@ class ForgeRepositoriesTest {
         return forges.keySet().stream()
                 .sorted()
                 .filter(each -> chosen == null || chosen.equals(each))
-                .map(each -> new ForgeInstances.Instance("forge-a", each, credential, token, null))
+                .map(
+                        each ->
+                                new ForgeInstances.Instance(
+                                        "forge-a", each, credential, null, token, null))
                 .toList();
     }
 
@@ -251,7 +254,7 @@ class ForgeRepositoriesTest {
             assertThat(answer.refused().getFirst().reason()).isEqualTo(Reason.BOUNDS);
             assertThat(answer.refused().getFirst().detail())
                     .as("the count of what is left out")
-                    .startsWith("1 repository is left out");
+                    .startsWith("credential forge-token: 1 repository is left out");
         }
     }
 
@@ -295,6 +298,77 @@ class ForgeRepositoriesTest {
                 .as("the refused")
                 .extracting(ForgeRefusal::instance, ForgeRefusal::reason)
                 .containsExactly(tuple(TWO, Reason.BOUNDS));
+    }
+
+    /** One instance asked with two credentials: one for the whole, one for the part acme. */
+    private ForgeRepositories withTwoCredentials(
+            final ForgeRepositories.Pages whole, final ForgeRepositories.Pages part) {
+        return new ForgeRepositories(
+                new ForgeRepositories.Parts(
+                        chosen ->
+                                new ForgeRepositories.Reach(
+                                        List.of(
+                                                new ForgeInstances.Instance(
+                                                        "forge-a", ONE, "whole", null, TOKEN, null),
+                                                new ForgeInstances.Instance(
+                                                        "forge-a", ONE, "part", "acme", TOKEN,
+                                                        null)),
+                                        (instance, reading) -> {
+                                            asked.add(String.valueOf(instance.credential()));
+                                            return reading.apply(
+                                                    instance.part() == null ? whole : part);
+                                        }),
+                        now::get,
+                        Duration.ofMinutes(1)));
+    }
+
+    // Harm: a list that is said to be left out still changes what another credential showed.
+    @Test
+    void aCredentialPastTheBoundChangesNoRowOfAnother() {
+        final ReachableRepository[] most = new ReachableRepository[ForgeRepositories.MOST_ROWS];
+        Arrays.setAll(most, i -> row("https://one.example/acme/r" + i));
+        most[0] = row("acme/shop", SHOP, null, "other");
+
+        final ForgeRepositories.Answer answer =
+                withTwoCredentials(
+                                one(
+                                        row(SHOP),
+                                        row("https://one.example/else/a"),
+                                        row("https://one.example/else/b")),
+                                one(most))
+                        .read(null);
+
+        assertThat(answer.repositories())
+                .as("the rows of the one within the bound")
+                .extracting(ForgeRepository::https, ForgeRepository::defaultBranch)
+                .containsExactly(
+                        tuple(SHOP, "main"),
+                        tuple("https://one.example/else/a", "main"),
+                        tuple("https://one.example/else/b", "main"));
+        assertThat(answer.refused())
+                .as("the one past it")
+                .singleElement()
+                .satisfies(
+                        each -> {
+                            assertThat(each.reason()).isEqualTo(Reason.BOUNDS);
+                            assertThat(each.detail()).startsWith("credential part for acme: ");
+                        });
+    }
+
+    // Harm: one token's limit hides what the person's other token of the same forge reaches.
+    @Test
+    void aLimitedCredentialIsLeftAloneWhileAnotherOfTheSameForgeIsAskedOn() {
+        final ForgeRepositories both =
+                withTwoCredentials(failing(ForgeDirectoryRefused.rateLimited(30)), one(row(SHOP)));
+        both.read(null);
+
+        final ForgeRepositories.Answer again = both.read(null);
+
+        assertThat(again.repositories()).as("the other's").hasSize(1);
+        assertThat(again.refused())
+                .extracting(ForgeRefusal::reason)
+                .containsExactly(Reason.RATE_LIMITED);
+        assertThat(asked).as("asked").containsExactlyInAnyOrder("whole", "part", "part");
     }
 
     // Harm: a client's text becomes an address a token is sent to.
@@ -557,7 +631,7 @@ class ForgeRepositoriesTest {
     // Harm: a token reaches a log through an instance's words.
     @Test
     void anInstanceNamesNoToken() {
-        assertThat(new ForgeInstances.Instance("forge-a", ONE, "a", TOKEN, null).toString())
+        assertThat(new ForgeInstances.Instance("forge-a", ONE, "a", null, TOKEN, null).toString())
                 .as("as it may reach a log")
                 .doesNotContain(TOKEN);
     }

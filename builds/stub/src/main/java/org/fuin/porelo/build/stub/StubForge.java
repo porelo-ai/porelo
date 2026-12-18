@@ -42,6 +42,7 @@ import org.jspecify.annotations.Nullable;
  *    "repositories": {"acme": [{"name": "app", "originalUrl": "https://forge.example/acme/app"}]},
  *    "reachable": [{"fullName": "acme/app", "https": "https://forge.example/acme/app", "ssh": "git@forge.example:acme/app.git",
  *                   "defaultBranch": "main", "private": true, "push": true}],
+ *    "reachableOf": {"<tokenKey>": [{"fullName": "other/app", "https": "https://forge.example/other/app", "private": true}]},
  *    "reachablePage": 50,
  *    "revisions": {"https://forge.example/acme/app": "4f2a...", "https://forge.example/acme/empty": null},
  *    "installation": true},
@@ -52,14 +53,16 @@ import org.jspecify.annotations.Nullable;
  * </pre>
  *
  * {@code reachable} is cut into pages of {@code reachablePage} rows, 50 unless named, and searched
- * page by page as a forge's adapter does, so a page may hold none and still name the next one. A
- * login, organization or repository the answers do not name is {@code NoSuchAccount}, {@code
- * NoSuchOrganization} or {@code NoSuchRepository}; a {@code signing} list that is absent is a
- * function left out, {@code keys:signing}. A {@code token} in the answers is the only one accepted.
- * Each write to the deploy keys is one line, never the token, in {@link #WRITES} beside the answers
- * and the keys read afterwards show it, so a test counts the writes that were sent. {@code
- * writeOutcomeUnknown} names {@code applied} or {@code lost}: the write is then recorded as made or
- * not and answered {@code WriteOutcomeUnknown}.
+ * page by page as a forge's adapter does, so a page may hold none and still name the next one.
+ * {@code reachableOf} takes its place where tokens reach different repositories: each token by
+ * {@link StubReader#tokenKey}, and one it does not name is refused. A login, organization or
+ * repository the answers do not name is {@code NoSuchAccount}, {@code NoSuchOrganization} or {@code
+ * NoSuchRepository}; a {@code signing} list that is absent is a function left out, {@code
+ * keys:signing}. A {@code token} in the answers is the only one accepted. Each write to the deploy
+ * keys is one line, never the token, in {@link #WRITES} beside the answers and the keys read
+ * afterwards show it, so a test counts the writes that were sent. {@code writeOutcomeUnknown} names
+ * {@code applied} or {@code lost}: the write is then recorded as made or not and answered {@code
+ * WriteOutcomeUnknown}.
  */
 final class StubForge {
 
@@ -169,8 +172,7 @@ final class StubForge {
             final @Nullable String search,
             final @Nullable String cursor) {
         final Map<?, ?> directory = directory(access.token());
-        final List<?> rows =
-                directory.get("reachable") instanceof List<?> listed ? listed : List.of();
+        final List<?> rows = reached(directory, access.token());
         final int size =
                 directory.get("reachablePage") instanceof Number number ? number.intValue() : 50;
         if (size < 1) {
@@ -196,6 +198,16 @@ final class StubForge {
             }
         }
         return new ReachablePage(repositories, to < rows.size() ? String.valueOf(to) : null);
+    }
+
+    private static List<?> reached(final Map<?, ?> directory, final String token) {
+        if (directory.get("reachableOf") instanceof Map<?, ?> each) {
+            if (each.get(StubReader.tokenKey(token)) instanceof List<?> listed) {
+                return listed;
+            }
+            throw new ForgeDirectoryRefused(ForgeDirectoryRefused.Reason.CREDENTIAL_REFUSED);
+        }
+        return directory.get("reachable") instanceof List<?> listed ? listed : List.of();
     }
 
     private static int start(final String cursor, final int rows) {

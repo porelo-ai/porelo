@@ -1142,11 +1142,15 @@ See the example in [A program reading a private repository](credentials.md#a-pro
 ### The repositories and branches a credential reaches
 
 `org.fuin.porelo.Tasks1.ForgeRepositories` lists every repository the person's credentials reach, for an interface
-that offers them. It asks each forge instance a person's credential names through that forge's installed adapter. The
-call's `instance` only chooses one of these and is never used as an address. The token goes to the adapter the
-credential names, and only when no other installed adapter covers the instance more specifically.
+that offers them. It asks each forge instance a person's credential names through that forge's installed adapter, once
+with each credential that may list there: one for a part of the forge, such as a token of one organization, is asked
+beside the one for the whole, and one limited to another service is not. A repository more than one of them reaches is
+listed once, as the credential for the longest part that holds it says. The call's `instance` only chooses one of
+these and is never used as an address. The token goes to the adapter the credential names, and only when no other
+installed adapter covers the instance more specifically.
 
-An instance that does not answer with all its repositories is named in `refused`, and the others still answer:
+An instance that does not answer with all its repositories is named in `refused`, and the others still answer. The
+`detail` begins with the credential the refusal is of and its part, so one instance can be named once for each:
 
 | Reason | Meaning |
 |---|---|

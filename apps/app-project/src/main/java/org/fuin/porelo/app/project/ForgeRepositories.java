@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -243,29 +244,64 @@ public final class ForgeRepositories {
                             "no credential of the person names this instance",
                             null));
         }
-        return joined(
-                instances.stream().map(each -> reading(each, reach.asking())).toList().stream()
-                        .map(CompletableFuture::join)
-                        .toList());
+        final List<CompletableFuture<Answer>> readings =
+                instances.stream().map(each -> reading(each, reach.asking())).toList();
+        return joined(instances, readings.stream().map(CompletableFuture::join).toList());
     }
 
-    private static Answer joined(final List<Answer> answers) {
+    /** Where a repository stands in the list, and how closely the credential that lists it fits. */
+    private record Listed(int at, int standing) {}
+
+    /**
+     * Puts the answers together. A repository more than one credential of an instance reaches is
+     * listed once, as the one for the longest part that holds it says.
+     */
+    private static Answer joined(
+            final List<ForgeInstances.Instance> instances, final List<Answer> answers) {
         final List<ForgeRepository> repositories = new ArrayList<>();
         final List<ForgeRefusal> refused = new ArrayList<>();
+        final Map<String, Listed> listed = new HashMap<>();
         long characters = 0;
-        for (final Answer each : answers) {
-            final long more = each.repositories().stream().mapToLong(row -> characters(row)).sum();
-            if (repositories.size() + each.repositories().size() > MOST_ROWS
+        for (int i = 0; i < answers.size(); i++) {
+            final ForgeInstances.Instance instance = instances.get(i);
+            final List<ForgeRepository> added = new ArrayList<>();
+            final Map<String, Listed> here = new HashMap<>();
+            final Map<Integer, ForgeRepository> closer = new HashMap<>();
+            for (final ForgeRepository row : answers.get(i).repositories()) {
+                final int standing = standing(instance, row);
+                final Listed before = listed.get(row.https());
+                if (before == null) {
+                    here.put(row.https(), new Listed(repositories.size() + added.size(), standing));
+                    added.add(row);
+                } else if (standing > before.standing()) {
+                    here.put(row.https(), new Listed(before.at(), standing));
+                    closer.put(before.at(), row);
+                }
+            }
+            long more = added.stream().mapToLong(row -> characters(row)).sum();
+            for (final Map.Entry<Integer, ForgeRepository> each : closer.entrySet()) {
+                more += characters(each.getValue()) - characters(repositories.get(each.getKey()));
+            }
+            if (repositories.size() + added.size() > MOST_ROWS
                     || characters + more > MOST_CHARACTERS) {
-                // An instance with rows names itself in them.
-                refused.add(tooMany(each.repositories().getFirst().instance()));
+                refused.add(instance.named(tooMany(instance.address())));
                 continue;
             }
             characters += more;
-            repositories.addAll(each.repositories());
-            refused.addAll(each.refused());
+            closer.forEach(repositories::set);
+            repositories.addAll(added);
+            listed.putAll(here);
+            answers.get(i).refused().forEach(each -> refused.add(instance.named(each)));
         }
         return new Answer(repositories, refused);
+    }
+
+    /** The length of the part a credential is for, or -1 for a repository outside that part. */
+    private static int standing(final ForgeInstances.Instance instance, final ForgeRepository row) {
+        final String part =
+                instance.part() == null ? "" : instance.part().replaceAll("/+$", "") + "/";
+        final String path = URI.create(row.https()).getRawPath();
+        return path != null && path.startsWith("/" + part) ? part.length() : -1;
     }
 
     /** One read of an instance for all who ask while it runs, answered at its deadline at last. */

@@ -175,6 +175,70 @@ Feature: A task starts in a checkout Porelo makes of the repositories it names
         And its output contains "no branch in three"
         And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
 
+    @pr-review
+    Scenario: two credentials for two parts of one forge list the repositories of both
+        Given the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-reviewer"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "of-shop" for the instance "stub-forge@{forge}/shop/" of kind "token"
+        When a script runs:
+            """
+            . ~/.porelo-acceptance-new-checkout.sh
+            forge=~/porelo-stub-git-forge
+            origin="$(cat "$forge/origin")"
+            set -e
+            source_repository one LIBRARY.md
+            mkdir -p "$forge/served/shop"
+            ln -s "$base/one.git" "$forge/served/shop/one"
+            trap 'finished; rm -f -- "$forge/served/shop/one"' EXIT
+            # The forge shows each token the repositories of one owner, as a token of one organization does.
+            cat > "$base/shows.py" <<'EOF'
+            import hashlib, json, os, pathlib, sys
+            origin, honored = sys.argv[1], sys.argv[2]
+            data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+            answers = pathlib.Path(data, "porelo/adapters/stub-forge/answers.json")
+            said = json.loads(answers.read_text())
+            said["gitAddresses"] = [origin + "/"]
+            other = "sha256:" + hashlib.sha256(b"a-token-for-the-acceptance-run").hexdigest()
+            first = next(each for each in said["accounts"] if each != other)
+            said["accounts"][other] = said["accounts"][first]
+            row = lambda name: {"fullName": name, "https": origin + "/" + name, "defaultBranch": "main", "private": True, "push": True}
+            shown = {first: [row("shop/one")], other: [row("club/two"), row("shop/one")]}
+            if honored != "both":
+                del shown[other]
+            said.setdefault("directory", {})["reachableOf"] = shown
+            answers.write_text(json.dumps(said))
+            (answers.parent / "adapter").touch()
+            EOF
+            python3 -I "$base/shows.py" "$origin" both
+            printf 'a-token-for-the-acceptance-run' | porelo credentials declare --id of-club --instance "stub-forge@$origin/club/" --holder PERSON --kind token > "$base/declared.log" 2>&1 || cat "$base/declared.log"
+            set +e
+            # asked <method> <parameters>: the daemon's answer, as a window gets it
+            asked() {
+                printf '{"method":"org.fuin.porelo.Tasks1.%s","parameters":%s}\0' "$1" "$2" | timeout 120 porelo daemon connect | tr '\0' '\n' | head -1
+            }
+            cat > "$base/said.py" <<'EOF'
+            import json, sys
+            reply = json.load(sys.stdin)
+            answer = reply["parameters"]
+            print(sys.argv[1] + " listed:", reply.get("error") or " ".join(sorted(r["fullName"] for r in answer["repositories"])) + ".")
+            print(sys.argv[1] + " refused:", *[r["reason"] + " " + r["detail"] for r in answer.get("refused", [])], ".")
+            EOF
+            asked ForgeRepositories "{\"instance\":\"$origin/\"}" | python3 -I "$base/said.py" both
+            asked RepositoryBranches "{\"address\":\"$origin/shop/one\"}" \
+                | python3 -I -c 'import json, sys; print("branches:", " ".join(b["name"] for b in json.load(sys.stdin)["parameters"].get("branches", [])))'
+            python3 -I "$base/shows.py" "$origin" one
+            asked ForgeRepositories "{\"instance\":\"$origin/\"}" | python3 -I "$base/said.py" one
+            true
+            """
+        Then it exits zero
+        And its output contains "both listed: club/two shop/one."
+        And its output contains "both refused: ."
+        And its output contains "branches: main"
+        And its output contains "one listed: shop/one."
+        And its output contains "one refused: credential-refused credential of-club for club"
+        And its output does not contain "a-token-for-the-acceptance-run"
+        And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+
     Scenario: a second repository that cannot be added leaves no checkout and no record
         When a script runs:
             """

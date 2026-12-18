@@ -121,6 +121,15 @@ class ForgeRepositoriesMethodsTest {
             final Credential.@Nullable Scope scope,
             final @Nullable String value)
             throws IOException {
+        credential(id, new Credential.Instance(adapter, address, null), scope, value);
+    }
+
+    private void credential(
+            final String id,
+            final Credential.Instance instance,
+            final Credential.@Nullable Scope scope,
+            final @Nullable String value)
+            throws IOException {
         final Path file = dir.resolve(id);
         if (value != null) {
             Files.writeString(file, value);
@@ -129,7 +138,7 @@ class ForgeRepositoriesMethodsTest {
         credentials.add(
                 new Credential(
                                 id,
-                                new Credential.Instance(adapter, address, null),
+                                instance,
                                 scope,
                                 new Credential.Holder("PERSON", null),
                                 null,
@@ -179,6 +188,136 @@ class ForgeRepositoriesMethodsTest {
                 calls.with(client);
             }
         }
+    }
+
+    /** Declares a credential for a part of the forge alone. */
+    private void forPart(final String id, final String part, final String value)
+            throws IOException {
+        credential(id, new Credential.Instance(StubReader.FORGE, FORGE, part), null, value);
+    }
+
+    /** The forge shows each token repositories of its own, and honors no other token. */
+    private void reachableOf(final Map<String, List<String>> names) throws IOException {
+        final Map<String, Object> rows = new java.util.HashMap<>();
+        names.forEach(
+                (token, each) ->
+                        rows.put(
+                                StubReader.tokenKey(token),
+                                each.stream()
+                                        .map(
+                                                name ->
+                                                        Map.of(
+                                                                "fullName",
+                                                                name,
+                                                                "https",
+                                                                FORGE + name,
+                                                                "private",
+                                                                true,
+                                                                "push",
+                                                                !TOKEN.equals(token)))
+                                        .toList()));
+        Files.writeString(
+                dir.resolve("answers.json"),
+                Json.write(
+                        Map.of(
+                                "gitAddresses",
+                                List.of("https://<host>/"),
+                                "directory",
+                                Map.of("reachableOf", rows))));
+    }
+
+    // Harm: a person whose tokens belong to one owner each is told to store a token they have.
+    @Test
+    void credentialsForPartsOfAForgeAloneListWhatEachReaches() throws Exception {
+        credentials.clear();
+        forPart("of-acme", "acme", "marker-acme");
+        forPart("of-other", "other", "marker-other");
+        reachableOf(
+                Map.of("marker-acme", List.of("acme/shop"), "marker-other", List.of("other/barn")));
+
+        serving(
+                client -> {
+                    final Map<String, Object> reply = call(client, "ForgeRepositories", Map.of());
+                    assertThat(reply.get("refused")).as("the refused").isEqualTo(List.of());
+                    assertThat(field(reply, "fullName"))
+                            .as("the repositories of both")
+                            .containsExactlyInAnyOrder("acme/shop", "other/barn");
+                });
+    }
+
+    // Harm: another owner's repositories are missing without a word.
+    @Test
+    void aCredentialForAPartIsAskedBesideTheOneForTheWholeAndEachRepositoryIsThereOnce()
+            throws Exception {
+        forPart("of-other", "other", "marker-other");
+        reachableOf(
+                Map.of(
+                        TOKEN,
+                        List.of("acme/shop", "other/public"),
+                        "marker-other",
+                        List.of("other/public", "other/barn", "acme/shop")));
+
+        serving(
+                client -> {
+                    final Map<String, Object> reply = call(client, "ForgeRepositories", Map.of());
+                    assertThat(reply.get("refused")).as("the refused").isEqualTo(List.of());
+                    assertThat(field(reply, "fullName"))
+                            .as("each repository once")
+                            .containsExactlyInAnyOrder("acme/shop", "other/public", "other/barn");
+                    final Map<Object, Object> push = new java.util.HashMap<>();
+                    for (final Object row : (List<?>) reply.get("repositories")) {
+                        push.put(((Map<?, ?>) row).get("fullName"), ((Map<?, ?>) row).get("push"));
+                    }
+                    assertThat(push)
+                            .as("what the credential for that part says of it")
+                            .isEqualTo(
+                                    Map.of(
+                                            "acme/shop",
+                                            false,
+                                            "other/public",
+                                            true,
+                                            "other/barn",
+                                            true));
+                });
+    }
+
+    // Harm: the person renews the wrong one of two tokens.
+    @Test
+    void aRefusalNamesTheCredentialAndThePartItIsForAndTheOthersStillAnswer() throws Exception {
+        credentials.clear();
+        forPart("of-acme", "acme", "marker-acme");
+        forPart("of-other", "other", "marker-ended");
+        reachableOf(Map.of("marker-acme", List.of("acme/shop")));
+
+        serving(
+                client -> {
+                    final Map<String, Object> reply = call(client, "ForgeRepositories", Map.of());
+                    assertThat(field(reply, "fullName")).containsExactly("acme/shop");
+                    assertThat((List<?>) reply.get("refused")).as("the refused").hasSize(1);
+                    final Map<?, ?> refused = (Map<?, ?>) ((List<?>) reply.get("refused")).get(0);
+                    assertThat(refused.get("instance")).isEqualTo(FORGE);
+                    assertThat(refused.get("reason")).isEqualTo("credential-refused");
+                    assertThat(String.valueOf(refused.get("detail")))
+                            .startsWith("credential of-other for other: ")
+                            .doesNotContain("marker");
+                });
+    }
+
+    // Harm: a token stored for Git alone is sent to the forge's interface.
+    @Test
+    void aCredentialForAnotherServiceIsNotAskedBesideOneThatLists() throws Exception {
+        credential(
+                "for-git",
+                new Credential.Instance(StubReader.FORGE, FORGE, "other"),
+                new Credential.Scope("git", List.of("fetch")),
+                "marker-git");
+
+        serving(
+                client -> {
+                    final Map<String, Object> reply = call(client, "ForgeRepositories", Map.of());
+                    assertThat(reply.get("refused")).as("the refused").isEqualTo(List.of());
+                    assertThat(served()).as("starts of the adapter's service").isEqualTo(1);
+                });
     }
 
     // Harm: the log names the person's private repositories, or holds the token that reads them.
