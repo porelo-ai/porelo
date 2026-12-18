@@ -4,7 +4,8 @@ Feature: The builds of each repository an online task pushed to
 
     The checkout of an online project holds three repositories as squashed subtrees. The task's push is passed on to
     each one it changed. Two are served by the stub git forge, and a build source is kept for each there; the third is
-    a path on the machine, which no forge builds. The checkout's own repository has no build reader either. The stub
+    a path on the machine, which no forge builds. The credential that reads the builds is for the part of the forge the
+    two lie in, and for nothing else there. The checkout's own repository has no build reader either. The stub
     build reader answers from a file the scenario writes.
 
     @pr-review
@@ -15,7 +16,7 @@ Feature: The builds of each repository an online task pushed to
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-author"
-        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-review" for the instance "stub-forge@{forge}/" of kind "token"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-review" for the instance "stub-forge@{forge}/shop/" of kind "token"
         And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"
         And a daemon of this scenario's own
         And the scenario's vault is open to its daemon
@@ -116,7 +117,8 @@ Feature: The builds of each repository an online task pushed to
             git push -q "$app/.git/upstream.git" HEAD:main
             # The build source is kept over the daemon alone; no command names one.
             reader="{\"adapter\": \"stub-forge\", \"address\": \"$origin/\", \"credential\": \"stub-forge-review\"}"
-            sources KeepSubtreeSource lib "$origin/shop/one" "$reader"
+            # One source names the credential, for the other it is found by where the source lies.
+            sources KeepSubtreeSource lib "$origin/shop/one" "{\"adapter\": \"stub-forge\", \"address\": \"$origin/\"}"
             sources KeepSubtreeSource docs "$origin/shop/two" "$reader"
             sources KeepSubtreeSource notes "$held/three.git"
             """
@@ -174,6 +176,12 @@ Feature: The builds of each repository an online task pushed to
             podman exec --user agent {task} cat "/porelo/files/build-docs-$two.txt" | sed 's/^/of docs: /'
             porelo task status {task} | grep '^src build ' | sed "s/$one/COMMIT/; s/$two/COMMIT/"
             seen {task}
+            porelo task status {task} --json | python3 -I -c '
+            import json, sys
+            for s in json.load(sys.stdin)["sources"]:
+                print("status", s["directory"], "push:", (s.get("push") or {}).get("state"), "reader:", s["buildReader"] or "none",
+                      "newest:", (s["builds"] or [{}])[0].get("verdict"), "problem:", s["buildProblem"][:24] or "none")
+            '
             # The helper names the credential, never its value.
             ps -eo args | grep '[w]atch-builds {task} ' | sed 's/^/helper: /'
             echo "helpers side by side: $(ps -eo args | grep -c '[w]atch-builds {task} ')"
@@ -188,6 +196,9 @@ Feature: The builds of each repository an online task pushed to
         And its output contains "source lib push: pushed reader: stub-forge newest: failure"
         And its output contains "source docs push: pushed reader: stub-forge newest: success"
         And its output contains "source notes push: pushed reader: none newest: None"
+        And its output contains "status lib push: pushed reader: stub-forge newest: failure problem: none"
+        And its output contains "status docs push: pushed reader: stub-forge newest: success problem: none"
+        And its output contains "status notes push: pushed reader: none newest: None problem: nothing reads its builds"
         And its output contains "built: failure"
         And its output contains "helpers side by side: 2"
         And its output contains "--credential stub-forge-review"

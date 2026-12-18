@@ -56,8 +56,19 @@ public record MissingCredential(
         final List<String> command =
                 hostPerson
                         ? List.of("porelo", "host", "forge-token")
-                        : declaration(need, found, named);
+                        : declaration(wholeInstance(need), found, named);
         return new MissingCredential("builds", id, need, forge, command, afterStore);
+    }
+
+    /** One credential for the instance is proposed, not one for each repository. */
+    private static CredentialNeed wholeInstance(final CredentialNeed need) {
+        return new CredentialNeed(
+                new Credential.Instance(need.instance().adapter(), need.instance().address(), null),
+                need.service(),
+                need.function(),
+                need.holder(),
+                need.account(),
+                need.kind());
     }
 
     /**

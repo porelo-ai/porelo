@@ -161,6 +161,7 @@ public final class VaultEntryUse {
                 continue;
             }
             org.fuin.porelo.core.project.Builds builds = null;
+            final java.util.Set<@Nullable String> repositories = new java.util.LinkedHashSet<>();
             try {
                 final OrganizationProjects.Placed placed = organization.find(project);
                 if (placed != null) {
@@ -181,6 +182,14 @@ public final class VaultEntryUse {
                                                             entry,
                                                             any -> new java.util.ArrayList<>())
                                                     .add(project + "'s " + destination));
+                    // As a task wires them: a repository without its own address is the project's.
+                    read.workRepositories()
+                            .forEach(
+                                    each ->
+                                            repositories.add(
+                                                    each.upstream() != null
+                                                            ? each.upstream()
+                                                            : read.upstream()));
                     // The project's own builds win over its host's, as a task wires them.
                     if (read.builds() != null) {
                         builds = read.builds();
@@ -189,13 +198,24 @@ public final class VaultEntryUse {
             } catch (final RuntimeException ex) {
                 // A file that does not read is the start's to report, as above.
             }
-            if (builds != null) {
+            if (repositories.isEmpty()) {
+                repositories.add(null);
+            }
+            for (final String repository : repositories) {
+                if (builds == null) {
+                    break;
+                }
                 try {
                     final org.fuin.porelo.core.credential.Credential reads =
-                            BuildsNeed.credential(new NeedCredentials(context), builds);
+                            BuildsNeed.credential(new NeedCredentials(context), builds, repository);
                     if (reads.source() == org.fuin.porelo.core.credential.Credential.Source.VAULT) {
-                        asked.computeIfAbsent(reads.vaultName(), any -> new java.util.ArrayList<>())
-                                .add(project + "'s build reader");
+                        final java.util.List<String> uses =
+                                asked.computeIfAbsent(
+                                        reads.vaultName(), any -> new java.util.ArrayList<>());
+                        // Once for a project, however many of its repositories it reads.
+                        if (!uses.contains(project + "'s build reader")) {
+                            uses.add(project + "'s build reader");
+                        }
                     }
                 } catch (final org.fuin.porelo.core.credential.CredentialRefusal ex) {
                     // No credential answers or two do; the start reports it.

@@ -183,7 +183,9 @@ public final class SourceBuilds {
             final MissingCredential missing;
             try {
                 InstalledBuildReader.find(read.adapter(), context.paths().adapterRoots());
-                missing = BuildsNeed.missing(context, read, "restart", HostCentral.ATTRIBUTES);
+                missing =
+                        BuildsNeed.missing(
+                                context, read, source.address(), "restart", HostCentral.ATTRIBUTES);
             } catch (final RuntimeException ex) {
                 builds.source(
                         container,
@@ -374,6 +376,29 @@ public final class SourceBuilds {
                         && port(at) == port(of);
     }
 
+    /**
+     * Returns where in an instance a repository lies, as a credential's part is compared with it.
+     *
+     * @param instance The instance's address.
+     * @param repository The repository's address.
+     * @return Its path without a leading slash or a git suffix; {@code null} for a repository that
+     *     is not at the instance, or an address whose path names none.
+     */
+    static @Nullable String path(final String instance, final String repository) {
+        if (!serves(instance, repository)) {
+            return null;
+        }
+        final URI address = URI.create(slashed(repository));
+        final String path =
+                address.getRawPath()
+                        // One alone, as git's need is asked: a doubled one names no part.
+                        .replaceFirst("^/", "")
+                        .replaceFirst("/+$", "")
+                        .replaceFirst("\\.git$", "");
+        // A path that climbs, encoded or not, would name a part it does not lie in.
+        return path.isEmpty() || List.of(address.getPath().split("/")).contains("..") ? null : path;
+    }
+
     private static int port(final URI uri) {
         if (uri.getPort() >= 0) {
             return uri.getPort();
@@ -381,18 +406,25 @@ public final class SourceBuilds {
         return "https".equals(String.valueOf(uri.getScheme()).toLowerCase(Locale.ROOT)) ? 443 : 80;
     }
 
-    private static @Nullable URI uri(final String address) {
-        String text = address;
-        if (!text.contains("://")) {
-            // user@host:path, as git writes an ssh address; a path has its '/' first.
-            final int colon = text.indexOf(':');
-            if (colon < 1 || text.indexOf('/') >= 0 && text.indexOf('/') < colon) {
-                return null;
-            }
-            text = SSH + text.substring(0, colon) + "/";
+    /** An address as a URI's text; a path on the machine stays as it is. */
+    private static String slashed(final String address) {
+        if (address.contains("://")) {
+            return address;
         }
+        // user@host:path, as git writes an ssh address; a path has its '/' first.
+        final int colon = address.indexOf(':');
+        if (colon < 1 || address.indexOf('/') >= 0 && address.indexOf('/') < colon) {
+            return address;
+        }
+        return SSH
+                + address.substring(0, colon)
+                + "/"
+                + address.substring(colon + 1).replaceFirst("^/+", "");
+    }
+
+    private static @Nullable URI uri(final String address) {
         try {
-            return URI.create(text);
+            return URI.create(slashed(address));
         } catch (final IllegalArgumentException ex) {
             return null;
         }

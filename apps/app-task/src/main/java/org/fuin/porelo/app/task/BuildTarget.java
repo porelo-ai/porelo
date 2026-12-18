@@ -151,13 +151,13 @@ final class BuildTarget {
         final NeedCredentials needs = new NeedCredentials(context);
         final Credential found;
         try {
-            found = BuildsNeed.credential(needs, builds);
+            found = BuildsNeed.credential(needs, builds, upstream);
         } catch (NoCredential none) {
             throw new BuildWatch.NotNow(
                     BuildWatch.NotNow.Reason.ENTRY_MISSING,
-                    missing(context, builds, null, attributes).words()
+                    missing(context, builds, upstream, null, attributes).words()
                             + "; "
-                            + remedy(context, builds, null, attributes));
+                            + remedy(context, builds, upstream, null, attributes));
         } catch (CredentialRefusal ex) {
             throw new BuildWatch.NotNow(
                     BuildWatch.NotNow.Reason.ENTRY_MISSING, String.valueOf(ex.getMessage()));
@@ -173,9 +173,9 @@ final class BuildTarget {
         if (token == null) {
             throw new BuildWatch.NotNow(
                     BuildWatch.NotNow.Reason.ENTRY_MISSING,
-                    missing(context, builds, found, attributes).words()
+                    missing(context, builds, upstream, found, attributes).words()
                             + "; "
-                            + remedy(context, builds, found, attributes));
+                            + remedy(context, builds, upstream, found, attributes));
         }
         return new Target(upstream, api, token);
     }
@@ -183,10 +183,11 @@ final class BuildTarget {
     private static MissingCredential missing(
             final PoreloContext context,
             final Builds builds,
+            final String upstream,
             final @org.jspecify.annotations.Nullable Credential found,
             final org.fuin.porelo.wire.RootOwnedFile.Attributes attributes) {
         return MissingCredential.builds(
-                BuildsNeed.of(builds, BuildsNeed.READ_STATUS),
+                BuildsNeed.of(builds, upstream, BuildsNeed.READ_STATUS),
                 builds.credential(),
                 found,
                 builds.adapter(),
@@ -197,10 +198,12 @@ final class BuildTarget {
     private static String remedy(
             final PoreloContext context,
             final Builds builds,
+            final String upstream,
             final @org.jspecify.annotations.Nullable Credential found,
             final org.fuin.porelo.wire.RootOwnedFile.Attributes attributes) {
         return "run "
-                + String.join(" ", missing(context, builds, found, attributes).storeCommand())
+                + String.join(
+                        " ", missing(context, builds, upstream, found, attributes).storeCommand())
                 + " on this machine";
     }
 

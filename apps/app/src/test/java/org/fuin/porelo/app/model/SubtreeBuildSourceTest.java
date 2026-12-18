@@ -121,6 +121,7 @@ class SubtreeBuildSourceTest {
                                                                 "",
                                                                 "all",
                                                                 "ci-entry"),
+                                                        null,
                                                         BuildsNeed.READ_STATUS),
                                                 BuildsNeed.KINDS)))
                 .as("the value is there to be read, so it would be found if it were written")
@@ -148,6 +149,30 @@ class SubtreeBuildSourceTest {
             assertThatThrownBy(() -> keep(refused)).isInstanceOf(Subtrees.Refused.class);
         }
         assertThat(new SubtreeSources(context).all(checkout)).isEmpty();
+    }
+
+    @Test
+    void aCredentialForAPartIsTakenForASourceInItAndForNoOther() throws Exception {
+        new CredentialDeclarations(context)
+                .recordOnly(
+                        new Credential(
+                                "team-entry",
+                                new Credential.Instance("stub-ci", ADDRESS, "team"),
+                                null,
+                                NeedCredentials.PERSON,
+                                null,
+                                "token",
+                                Map.of(),
+                                Map.of(),
+                                Credential.Source.ENVIRONMENT,
+                                "CI_TOKEN",
+                                null,
+                                false));
+        final var asked = Subtrees.Parts.of(context).build();
+        final SubtreeSources.Build named = build("stub-ci", ADDRESS, "team-entry", null);
+
+        assertThat(asked.apply(ADDRESS + "team/lib.git", named)).isNull();
+        assertThat(asked.apply(ADDRESS + "other/lib.git", named)).contains("does not fit");
     }
 
     private SubtreeRow keep(final SubtreeSources.Build build) throws Subtrees.Refused {

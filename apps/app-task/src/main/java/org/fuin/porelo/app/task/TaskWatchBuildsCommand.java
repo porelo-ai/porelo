@@ -502,7 +502,8 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
     /** What a person has to store, when that is what keeps the builds from being read. */
     private @Nullable MissingCredential missing() {
         try {
-            return BuildsNeed.missing(context, builds(), "restart", HostCentral.ATTRIBUTES);
+            return BuildsNeed.missing(
+                    context, builds(), upstream, "restart", HostCentral.ATTRIBUTES);
         } catch (RuntimeException ex) {
             // Said in the sentence beside it.
             return null;

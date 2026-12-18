@@ -162,7 +162,7 @@ public final class BuildsWiring {
         // Said only where a token would help: a task without a branch is told no builds anyway.
         final MissingCredential missing;
         try {
-            missing = own == null ? missing(context, selected, "restart") : null;
+            missing = own == null ? missing(context, selected, upstream, "restart") : null;
         } catch (org.fuin.porelo.core.project.ProjectException ex) {
             // The host's forge settings do not read, or two credentials answer: the task runs
             // without its builds and a person is told which fix is theirs.
@@ -268,17 +268,21 @@ public final class BuildsWiring {
 
     /** A shut vault cannot establish that a value is missing. */
     static @Nullable MissingCredential missing(
-            final PoreloContext context, final Builds builds, final String afterStore) {
-        return missing(context, builds, afterStore, HostCentral.ATTRIBUTES);
+            final PoreloContext context,
+            final Builds builds,
+            final String upstream,
+            final String afterStore) {
+        return missing(context, builds, upstream, afterStore, HostCentral.ATTRIBUTES);
     }
 
     /** As above, with the host's forge settings read through the given ownership check. */
     static @Nullable MissingCredential missing(
             final PoreloContext context,
             final Builds builds,
+            final @Nullable String upstream,
             final String afterStore,
             final org.fuin.porelo.wire.RootOwnedFile.Attributes attributes) {
-        return BuildsNeed.missing(context, builds, afterStore, attributes);
+        return BuildsNeed.missing(context, builds, upstream, afterStore, attributes);
     }
 
     /** The sentence and the structured remedy take their command from the same value. */

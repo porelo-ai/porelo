@@ -402,4 +402,37 @@ class BuildTargetTest {
                 .hasMessageContaining("vault is shut")
                 .hasMessageContaining("task's own forge token");
     }
+
+    @Test
+    void theCheckoutsOwnBuildsAreReadWithACredentialForThePartItLiesIn() throws Throwable {
+        // Asked at the whole instance, the credential that pushed the work never read its builds.
+        final Credential part =
+                new Credential(
+                        "part",
+                        new Credential.Instance("test-forge", ADDRESS, "acme"),
+                        null,
+                        NeedCredentials.PERSON,
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        final CredentialDeclarations declarations = new CredentialDeclarations(context);
+        declarations.forget("selected");
+        CredentialSeams.recordOnly(declarations, part);
+        context.vault()
+                .write(
+                        Map.of(part.vaultName(), CredentialSecrets.bind(part, token)),
+                        "test passphrase".toCharArray());
+        try {
+            context.openIfShut(true, true, new PrintWriter(new StringWriter()));
+
+            assertThat(watchTarget().token()).isEqualTo(token);
+        } finally {
+            new KernelKeyring(context.paths().vault().vaultKeyringKey()).forget();
+        }
+    }
 }

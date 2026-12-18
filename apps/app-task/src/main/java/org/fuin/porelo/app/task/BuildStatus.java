@@ -200,7 +200,7 @@ public record BuildStatus(
         try {
             missing =
                     project.builds() == null
-                            ? BuildsWiring.missing(context, builds, "restart")
+                            ? BuildsWiring.missing(context, builds, upstream, "restart")
                             : null;
         } catch (ProjectException ex) {
             throw new Refused(Reason.CREDENTIAL_UNAVAILABLE, String.valueOf(ex.getMessage()));
@@ -234,7 +234,7 @@ public record BuildStatus(
         // Found once the question is known to be askable, so the refusal below cannot fail to name
         // it.
         final org.fuin.porelo.core.credential.Credential refusedCredential =
-                BuildsNeed.credential(new NeedCredentials(context), builds);
+                BuildsNeed.credential(new NeedCredentials(context), builds, upstream);
         final boolean hostPerson = hostPerson(context, builds, refusedCredential);
         final Path root = context.paths().tasks().buildQueries();
         Directories.create(

@@ -5071,7 +5071,8 @@ class PoreloDaemonTest {
                                 true,
                                 true,
                                 new org.fuin.porelo.app.model.OrganizationProjects(
-                                        context.paths().projects().organizationProjects(), hosted))
+                                        context.paths().projects().organizationProjects(), hosted),
+                                null)
                         .asMap();
         assertThat(reply)
                 .as("unlocking is the only useful action")
@@ -5092,12 +5093,18 @@ class PoreloDaemonTest {
                         org.fuin.porelo.app.task.StartCheck.Outcome.READY, "", "", "", "");
         assertThat(
                         org.fuin.porelo.app.task.StartCheck.withBuilds(
-                                        context, ready, null, true, true, projects)
+                                        context, ready, null, true, true, projects, null)
                                 .asMap())
                 .containsEntry("missing", List.of());
         assertThat(
                         org.fuin.porelo.app.task.StartCheck.withBuilds(
-                                        context, ready, projectFile(dir), false, true, projects)
+                                        context,
+                                        ready,
+                                        projectFile(dir),
+                                        false,
+                                        true,
+                                        projects,
+                                        null)
                                 .asMap())
                 .containsEntry("missing", List.of());
     }
@@ -5195,6 +5202,7 @@ class PoreloDaemonTest {
                             onHost,
                             new org.fuin.porelo.app.model.OrganizationProjects(
                                     context.paths().projects().organizationProjects(), hosted),
+                            null,
                             // The forge settings are root's on a host; a test's are its own.
                             path ->
                                     Map.of(

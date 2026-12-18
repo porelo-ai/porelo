@@ -21,6 +21,8 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.RootOwnedFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Builds are read with the credential their need picks, found by instance, service and holder. */
 class BuildsNeedTest {
@@ -91,7 +93,7 @@ class BuildsNeedTest {
 
     @Test
     void theNeedNamesTheInstanceTheServiceTheFunctionAndThePerson() {
-        final CredentialNeed need = BuildsNeed.of(at(ADDRESS, null), BuildsNeed.READ_LOG);
+        final CredentialNeed need = BuildsNeed.of(at(ADDRESS, null), null, BuildsNeed.READ_LOG);
 
         assertThat(need.instance().adapter()).isEqualTo("forgejo");
         assertThat(need.instance().address()).isEqualTo(ADDRESS);
@@ -107,11 +109,11 @@ class BuildsNeedTest {
                 .recordOnly(token("forge-person", NeedCredentials.PERSON, null, "PERSON_TOKEN"));
         final NeedCredentials needs = new NeedCredentials(context);
 
-        final Credential found = BuildsNeed.credential(needs, at(ADDRESS, null));
+        final Credential found = BuildsNeed.credential(needs, at(ADDRESS, null), null);
 
         assertThat(found.id()).isEqualTo("forge-person");
         assertThat(BuildsNeed.token(needs, found)).isEqualTo("marker");
-        assertThat(BuildsNeed.missing(context, at(ADDRESS, null), "restart", ROOTS)).isNull();
+        assertThat(BuildsNeed.missing(context, at(ADDRESS, null), null, "restart", ROOTS)).isNull();
     }
 
     @Test
@@ -129,7 +131,7 @@ class BuildsNeedTest {
                         "ORG_TOKEN"));
         final NeedCredentials needs = new NeedCredentials(context);
 
-        final Credential found = BuildsNeed.credential(needs, at(ADDRESS, null));
+        final Credential found = BuildsNeed.credential(needs, at(ADDRESS, null), null);
 
         assertThat(found.id()).isEqualTo("forge-org-builds");
         assertThat(BuildsNeed.token(needs, found)).isEqualTo("other-marker");
@@ -149,7 +151,7 @@ class BuildsNeedTest {
         assertThatThrownBy(
                         () ->
                                 BuildsNeed.credential(
-                                        new NeedCredentials(context), at(ADDRESS, null)))
+                                        new NeedCredentials(context), at(ADDRESS, null), null))
                 .isInstanceOf(NoCredential.class)
                 .hasMessageContaining("build: read-status")
                 .hasMessageContaining("forgejo@https://forge.example/")
@@ -170,7 +172,7 @@ class BuildsNeedTest {
         assertThatThrownBy(
                         () ->
                                 BuildsNeed.credential(
-                                        new NeedCredentials(context), at(ADDRESS, null)))
+                                        new NeedCredentials(context), at(ADDRESS, null), null))
                 .isInstanceOf(NoCredential.class);
     }
 
@@ -184,13 +186,14 @@ class BuildsNeedTest {
         final Credential.Holder task = new Credential.Holder("TASK", "porelo-p-task");
         declarations.recordOnly(token("forge-task", task, null, "TASK_TOKEN"));
         final NeedCredentials needs = new NeedCredentials(context);
-        final CredentialNeed person = BuildsNeed.of(at(ADDRESS, null), BuildsNeed.READ_STATUS);
+        final CredentialNeed person =
+                BuildsNeed.of(at(ADDRESS, null), null, BuildsNeed.READ_STATUS);
         final CredentialNeed asTask =
                 new CredentialNeed(
                         person.instance(), person.service(), person.function(), task, null, null);
 
         assertThat(needs.answerKinds(person, BuildsNeed.KINDS).id()).isEqualTo("forge-person");
-        assertThat(BuildsNeed.credential(needs, at(ADDRESS, null)).id())
+        assertThat(BuildsNeed.credential(needs, at(ADDRESS, null), null).id())
                 .as("the builds are read by the person, whatever a task holds at the address")
                 .isEqualTo("forge-person");
         assertThat(needs.answerKinds(asTask, BuildsNeed.KINDS).id()).isEqualTo("forge-task");
@@ -210,9 +213,9 @@ class BuildsNeedTest {
                         "PERSON_TOKEN"));
         final NeedCredentials needs = new NeedCredentials(context);
 
-        assertThat(BuildsNeed.credential(needs, at(ADDRESS, "forge-person")).id())
+        assertThat(BuildsNeed.credential(needs, at(ADDRESS, "forge-person"), null).id())
                 .isEqualTo("forge-person");
-        assertThatThrownBy(() -> BuildsNeed.credential(needs, at(ADDRESS, "forge-review")))
+        assertThatThrownBy(() -> BuildsNeed.credential(needs, at(ADDRESS, "forge-review"), null))
                 .as(
                         "a credential for reviews does not read builds, and declaring it again is no fix")
                 .isNotInstanceOf(NoCredential.class)
@@ -223,11 +226,16 @@ class BuildsNeedTest {
         assertThatThrownBy(
                         () ->
                                 BuildsNeed.missing(
-                                        context, at(ADDRESS, "forge-review"), "restart", ROOTS))
+                                        context,
+                                        at(ADDRESS, "forge-review"),
+                                        null,
+                                        "restart",
+                                        ROOTS))
                 .as("never a MissingCredential proposing to declare the id again")
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("does not fit build: read-status");
-        assertThatThrownBy(() -> BuildsNeed.credential(needs, at(ADDRESS, "nothing-by-that-id")))
+        assertThatThrownBy(
+                        () -> BuildsNeed.credential(needs, at(ADDRESS, "nothing-by-that-id"), null))
                 .isInstanceOf(NoCredential.class);
     }
 
@@ -238,7 +246,7 @@ class BuildsNeedTest {
         new CredentialDeclarations(context)
                 .recordOnly(token("forge-old", NeedCredentials.PERSON, null, "PERSON_TOKEN"));
         final MissingCredential missing =
-                BuildsNeed.missing(context, at(ADDRESS, null), "restart", ROOTS);
+                BuildsNeed.missing(context, at(ADDRESS, null), null, "restart", ROOTS);
         assertThat(missing).isNotNull();
         assertThat(missing.credential()).isEqualTo("forge-old");
 
@@ -272,7 +280,7 @@ class BuildsNeedTest {
         assertThatThrownBy(
                         () ->
                                 BuildsNeed.credential(
-                                        new NeedCredentials(context), at(ADDRESS, null)))
+                                        new NeedCredentials(context), at(ADDRESS, null), null))
                 .isInstanceOf(CredentialRefusal.class)
                 .hasMessageContaining("'forge-person' for their verdicts")
                 .hasMessageContaining("'forge-logs' for their logs");
@@ -281,7 +289,7 @@ class BuildsNeedTest {
     @Test
     void noCredentialIsMissingByInstanceServiceAndHolderWithTheCommandThatDeclaresIt() {
         final MissingCredential missing =
-                BuildsNeed.missing(context(), at(ADDRESS, null), "restart", ROOTS);
+                BuildsNeed.missing(context(), at(ADDRESS, null), null, "restart", ROOTS);
 
         assertThat(missing).isNotNull();
         assertThat(missing.credential()).as("no credential answers").isNull();
@@ -313,7 +321,7 @@ class BuildsNeedTest {
                 .recordOnly(token("forge-person", NeedCredentials.PERSON, null, "UNSET_VARIABLE"));
 
         final MissingCredential missing =
-                BuildsNeed.missing(context, at(ADDRESS, null), "ask-again", ROOTS);
+                BuildsNeed.missing(context, at(ADDRESS, null), null, "ask-again", ROOTS);
 
         assertThat(missing).isNotNull();
         assertThat(missing.credential()).isEqualTo("forge-person");
@@ -328,7 +336,10 @@ class BuildsNeedTest {
         declarations.recordOnly(token("forge-one", NeedCredentials.PERSON, null, "PERSON_TOKEN"));
         declarations.recordOnly(token("forge-two", NeedCredentials.PERSON, null, "PERSON_TOKEN"));
 
-        assertThatThrownBy(() -> BuildsNeed.missing(context, at(ADDRESS, null), "restart", ROOTS))
+        assertThatThrownBy(
+                        () ->
+                                BuildsNeed.missing(
+                                        context, at(ADDRESS, null), null, "restart", ROOTS))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("forge-one")
                 .hasMessageContaining("forge-two");
@@ -351,7 +362,8 @@ class BuildsNeedTest {
                     .isTrue();
         }
         final MissingCredential missing =
-                BuildsNeed.missing(host, at("http://127.0.0.1:3001/", null), "restart", ROOTS);
+                BuildsNeed.missing(
+                        host, at("http://127.0.0.1:3001/", null), null, "restart", ROOTS);
         assertThat(missing).isNotNull();
         assertThat(missing.storeCommand()).containsExactly("porelo", "host", "forge-token");
         assertThat(missing.words()).doesNotContain(".person");
@@ -429,5 +441,103 @@ class BuildsNeedTest {
                                 host, at("https://forge.example/", null), HostCentral.ATTRIBUTES))
                 .as("a public forge needs no settings of the host")
                 .isFalse();
+    }
+
+    /** The person's credential for one part of the instance alone. */
+    private static Credential forPart(final String id, final String part, final String service) {
+        return new Credential(
+                id,
+                new Credential.Instance("forgejo", ADDRESS, part),
+                service == null ? null : new Credential.Scope(service, List.of()),
+                NeedCredentials.PERSON,
+                null,
+                "token",
+                Map.of(),
+                Map.of(),
+                Credential.Source.ENVIRONMENT,
+                "PERSON_TOKEN",
+                null,
+                false);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "https://forge.example/team/app.git, team/app",
+        "https://forge.example/team/app/, team/app",
+        "https://forge.example:443/team/app, team/app",
+        "git@forge.example:team/app.git, team/app",
+        "ssh://git@forge.example:2222/team/app.git, team/app",
+        // At another host, or in no part, the whole instance is asked.
+        "https://elsewhere.example/team/app.git, ",
+        "https://forge.example:8443/team/app.git, ",
+        "http://forge.example/team/app.git, ",
+        "https://forge.example/, ",
+        "https://forge.example//team/app, ",
+        "https://forge.example/team/../other/app, ",
+        "https://forge.example/team/%2e%2e/other/app, ",
+        "/srv/team/app.git, "
+    })
+    void theNeedNamesWhereInTheInstanceTheRepositoryLies(
+            final String repository, final String path) {
+        assertThat(BuildsNeed.of(at(ADDRESS, null), repository, BuildsNeed.READ_STATUS).instance())
+                .isEqualTo(new Credential.Instance("forgejo", ADDRESS, path));
+    }
+
+    @Test
+    void aCredentialForAPartReadsTheBuildsOfWhatLiesInItAlone() throws Exception {
+        final PoreloContext context = context();
+        new CredentialDeclarations(context).recordOnly(forPart("team-token", "team", null));
+        final NeedCredentials needs = new NeedCredentials(context);
+
+        for (final String named : new String[] {null, "team-token"}) {
+            assertThat(
+                            BuildsNeed.credential(
+                                            needs,
+                                            at(ADDRESS, named),
+                                            "https://forge.example/team/app.git")
+                                    .id())
+                    .isEqualTo("team-token");
+            for (final String outside :
+                    new String[] {
+                        "https://forge.example/teamwork/app.git",
+                        "https://elsewhere.example/team/app.git",
+                        null
+                    }) {
+                assertThatThrownBy(() -> BuildsNeed.credential(needs, at(ADDRESS, named), outside))
+                        .as(named + " for " + outside)
+                        .isInstanceOf(CredentialRefusal.class);
+            }
+        }
+    }
+
+    @Test
+    void aPartsCredentialForAnotherServiceReadsNoBuilds() throws Exception {
+        final PoreloContext context = context();
+        new CredentialDeclarations(context).recordOnly(forPart("team-review", "team", "review"));
+
+        assertThatThrownBy(
+                        () ->
+                                BuildsNeed.credential(
+                                        new NeedCredentials(context),
+                                        at(ADDRESS, null),
+                                        "https://forge.example/team/app.git"))
+                .isInstanceOf(NoCredential.class);
+    }
+
+    @Test
+    void theRemedyDeclaresOneCredentialForTheInstanceAndNamesTheRepository() {
+        final MissingCredential missing =
+                BuildsNeed.missing(
+                        context(),
+                        at(ADDRESS, null),
+                        "https://forge.example/team/app.git",
+                        "restart",
+                        ROOTS);
+
+        assertThat(missing).isNotNull();
+        assertThat(missing.words()).contains("https://forge.example/team/app");
+        assertThat(String.join(" ", missing.storeCommand()))
+                .contains("forgejo@https://forge.example/")
+                .doesNotContain("team");
     }
 }

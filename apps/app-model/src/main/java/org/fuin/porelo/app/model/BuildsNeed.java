@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialNeed;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.credential.NoCredential;
@@ -45,17 +46,37 @@ public final class BuildsNeed {
      * States what reading builds needs.
      *
      * @param builds The project's builds.
+     * @param repository The address of the repository they are of, so that a credential for a part
+     *     of the instance answers for what lies in it; {@code null} when none is known.
      * @param function {@link #READ_STATUS} or {@link #READ_LOG}.
      * @return The need, held by the person.
      */
-    public static CredentialNeed of(final Builds builds, final String function) {
+    public static CredentialNeed of(
+            final Builds builds, final @Nullable String repository, final String function) {
         return new CredentialNeed(
-                new Credential.Instance(builds.adapter(), builds.address(), null),
+                instance(builds, repository),
                 SERVICE,
                 function,
                 NeedCredentials.PERSON,
                 null,
                 null);
+    }
+
+    /** A repository at another host, or whose path names no part, asks at the whole instance. */
+    private static Credential.Instance instance(
+            final Builds builds, final @Nullable String repository) {
+        final Credential.Instance whole =
+                new Credential.Instance(builds.adapter(), builds.address(), null);
+        final String path =
+                repository == null ? null : SourceBuilds.path(builds.address(), repository);
+        if (path == null) {
+            return whole;
+        }
+        try {
+            return new Credential.Instance(builds.adapter(), builds.address(), path);
+        } catch (final CredentialException ex) {
+            return whole;
+        }
     }
 
     /**
@@ -65,13 +86,15 @@ public final class BuildsNeed {
      *
      * @param needs Where the credentials are read from.
      * @param builds The project's builds.
+     * @param repository The address of the repository they are of, or {@code null}.
      * @return The credential; no secret has been read.
      * @throws CredentialRefusal Naming the need, when none or two answer it, or when the verdicts
      *     and the logs would be read with two.
      */
-    public static Credential credential(final NeedCredentials needs, final Builds builds) {
-        final Credential status = answer(needs, builds, READ_STATUS);
-        final Credential logs = answer(needs, builds, READ_LOG);
+    public static Credential credential(
+            final NeedCredentials needs, final Builds builds, final @Nullable String repository) {
+        final Credential status = answer(needs, builds, repository, READ_STATUS);
+        final Credential logs = answer(needs, builds, repository, READ_LOG);
         if (!status.id().equals(logs.id())) {
             throw new CredentialRefusal(
                     "COLLIDES",
@@ -89,8 +112,11 @@ public final class BuildsNeed {
     }
 
     private static Credential answer(
-            final NeedCredentials needs, final Builds builds, final String function) {
-        final CredentialNeed need = of(builds, function);
+            final NeedCredentials needs,
+            final Builds builds,
+            final @Nullable String repository,
+            final String function) {
+        final CredentialNeed need = of(builds, repository, function);
         if (builds.credential() == null) {
             return needs.answerKinds(need, KINDS);
         }
@@ -103,15 +129,7 @@ public final class BuildsNeed {
             // It exists: declaring it again would not make it fit.
             throw new CredentialRefusal(
                     "DOES_NOT_FIT",
-                    "credential '"
-                            + builds.credential()
-                            + "' does not fit build: "
-                            + function
-                            + " at "
-                            + builds.adapter()
-                            + "@"
-                            + builds.address()
-                            + " for person");
+                    "credential '" + builds.credential() + "' does not fit " + need.words());
         }
     }
 
@@ -181,6 +199,7 @@ public final class BuildsNeed {
      *
      * @param context The machine.
      * @param builds The project's builds.
+     * @param repository The address of the repository they are of, or {@code null}.
      * @param afterStore What it takes after the store command ran.
      * @param attributes Where the forge settings' ownership is read from.
      * @return What is missing, with the store command, or {@code null} when the builds can be read.
@@ -189,14 +208,15 @@ public final class BuildsNeed {
     public static @Nullable MissingCredential missing(
             final PoreloContext context,
             final Builds builds,
+            final @Nullable String repository,
             final String afterStore,
             final RootOwnedFile.Attributes attributes) {
         final boolean host = onHostForge(context, builds, attributes);
         final NeedCredentials needs = new NeedCredentials(context);
-        final CredentialNeed need = of(builds, READ_STATUS);
+        final CredentialNeed need = of(builds, repository, READ_STATUS);
         final Credential found;
         try {
-            found = credential(needs, builds);
+            found = credential(needs, builds, repository);
         } catch (NoCredential none) {
             return MissingCredential.builds(
                     need, builds.credential(), null, builds.adapter(), afterStore, host);

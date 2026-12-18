@@ -346,7 +346,8 @@ public final class StartCheck {
                         projectFile,
                         needsRepository,
                         onHost,
-                        OrganizationProjects.of(context));
+                        OrganizationProjects.of(context),
+                        settled);
         return needsRepository ? withSources(context, built, request) : built;
     }
 
@@ -1061,6 +1062,8 @@ public final class StartCheck {
      * @param needsRepository Whether the task would have a branch whose builds it follows.
      * @param onHost Whether this machine is a host.
      * @param projects The host's current project files.
+     * @param repository The repository the task would work on, or {@code null} for the project's
+     *     own.
      * @return The answer with any missing builds credential; a shut vault stays VAULT_LOCKED.
      */
     public static Result withBuilds(
@@ -1069,7 +1072,8 @@ public final class StartCheck {
             final @Nullable Path projectFile,
             final boolean needsRepository,
             final boolean onHost,
-            final OrganizationProjects projects) {
+            final OrganizationProjects projects,
+            final org.fuin.porelo.core.project.@Nullable Repository repository) {
         return withBuilds(
                 context,
                 rest,
@@ -1077,6 +1081,7 @@ public final class StartCheck {
                 needsRepository,
                 onHost,
                 projects,
+                repository,
                 HostCentral.ATTRIBUTES);
     }
 
@@ -1089,6 +1094,8 @@ public final class StartCheck {
      * @param needsRepository Whether the task would have a branch whose builds it follows.
      * @param onHost Whether this machine is a host.
      * @param projects The host's current project files.
+     * @param repository The repository the task would work on, or {@code null} for the project's
+     *     own.
      * @param attributes Where the forge settings' ownership is read from.
      * @return The answer with any missing builds credential.
      */
@@ -1099,13 +1106,19 @@ public final class StartCheck {
             final boolean needsRepository,
             final boolean onHost,
             final OrganizationProjects projects,
+            final org.fuin.porelo.core.project.@Nullable Repository repository,
             final org.fuin.porelo.wire.RootOwnedFile.Attributes attributes) {
         if (!rest.ready() || projectFile == null || !needsRepository || !onHost) {
             return rest;
         }
         final org.fuin.porelo.core.project.Builds builds;
+        final String upstream;
         try {
             final var project = context.projectReader().read(projectFile);
+            upstream =
+                    repository != null && repository.upstream() != null
+                            ? repository.upstream()
+                            : project.upstream();
             builds = BuildsWiring.hostBuilds(project, onHost, projects);
         } catch (java.io.IOException | RuntimeException ex) {
             return refused(Outcome.NO_PROJECT_FILE, String.valueOf(ex.getMessage()));
@@ -1123,7 +1136,7 @@ public final class StartCheck {
         }
         final MissingCredential missing;
         try {
-            missing = BuildsWiring.missing(context, builds, "ask-again", attributes);
+            missing = BuildsWiring.missing(context, builds, upstream, "ask-again", attributes);
         } catch (org.fuin.porelo.core.project.ProjectException ex) {
             return refused(Outcome.NO_PROJECT_FILE, String.valueOf(ex.getMessage()));
         }

@@ -76,7 +76,7 @@ public final class Subtrees {
      * @param project Reads a project by its name.
      * @param place Where a project's repository lies.
      * @param said Sorts why an address could not be read, in Porelo's words.
-     * @param build Says why a build source is refused, or {@code null}.
+     * @param build Says why a build source is refused for a repository's address, or {@code null}.
      */
     public record Parts(
             SubtreeSources sources,
@@ -88,7 +88,7 @@ public final class Subtrees {
             Function<String, Project> project,
             BiFunction<Project, Repository, Path> place,
             BiFunction<String, String, String> said,
-            Function<SubtreeSources.Build, @Nullable String> build) {
+            BiFunction<String, SubtreeSources.Build, @Nullable String> build) {
 
         /**
          * Returns the real ones.
@@ -118,7 +118,7 @@ public final class Subtrees {
                                 ? answer.detail()
                                 : answer.detail() + ". Then: '" + answer.fix() + "'";
                     },
-                    build -> refused(context, build));
+                    (address, build) -> refused(context, address, build));
         }
     }
 
@@ -423,7 +423,7 @@ public final class Subtrees {
         final Place here = resolved(place);
         final SubtreeHistory.Found found = found(here, directory);
         if (build != null) {
-            final String refused = parts.build().apply(build);
+            final String refused = parts.build().apply(address, build);
             if (refused != null) {
                 throw new NotTaken(refused);
             }
@@ -771,7 +771,9 @@ public final class Subtrees {
 
     /** Says why a build source is not taken; no secret is read for it. */
     private static @Nullable String refused(
-            final PoreloContext context, final SubtreeSources.Build build) {
+            final PoreloContext context,
+            final String repository,
+            final SubtreeSources.Build build) {
         final String api = build.api() == null ? "" : build.api();
         // First: what is refused later is quoted, and a credential must not be.
         if (!secure(build.address()) || !(api.isEmpty() || secure(api))) {
@@ -797,7 +799,7 @@ public final class Subtrees {
                 return elsewhere;
             }
             if (build.credential() != null) {
-                BuildsNeed.credential(new NeedCredentials(context), builds);
+                BuildsNeed.credential(new NeedCredentials(context), builds, repository);
             }
             return null;
         } catch (final ProjectException | CredentialException ex) {

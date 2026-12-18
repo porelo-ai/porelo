@@ -588,6 +588,60 @@ class SourceBuildsTest {
         assertThat(task()).containsEntry("built", "pending");
     }
 
+    private static final String PROJECTS_BUILDS =
+            """
+            builds:
+              adapter: stub-ci
+              address: https://ci.example/
+            """;
+
+    @Test
+    void aCredentialForAPartReadsTheSourcesInItAndTheOthersSayWhy() throws Exception {
+        project("online", PROJECTS_BUILDS);
+        new CredentialDeclarations(context).forget("ci-entry");
+        credential("team-entry", "stub-ci", "https://ci.example/", "team");
+        final TaskSources.Source one = source("one", "https://ci.example/team/one.git", null);
+        final TaskSources.Source two = source("two", "git@ci.example:team/two.git", null);
+        final TaskSources.Source outside =
+                source("outside", "https://ci.example/teamwork/x.git", null);
+        final TaskSources sources = new TaskSources("c".repeat(40), List.of(one, two, outside));
+        sources.writeTo(state);
+        sources.writeForGate(mirror, "fix");
+
+        release();
+
+        assertThat(helpers())
+                .containsExactlyInAnyOrder(
+                        SourceBuilds.helper(sources, one), SourceBuilds.helper(sources, two));
+        assertThat(row("one")).containsEntry("buildProblem", "");
+        assertThat(row("two")).containsEntry("buildProblem", "");
+        assertThat(row("outside"))
+                .extractingByKey("buildProblem")
+                .asString()
+                .contains("cannot be read")
+                .contains("https://ci.example/teamwork/x");
+    }
+
+    @Test
+    void theStatusSaysOfEachSourceWhatTheListingDoes() throws Exception {
+        release();
+        final java.io.StringWriter said = new java.io.StringWriter();
+        final picocli.CommandLine cli = org.fuin.porelo.app.PoreloCli.commandLine(context);
+        cli.setOut(new java.io.PrintWriter(said));
+
+        assertThat(cli.execute("task", "status", TASK, "--json")).isZero();
+
+        final Object sources =
+                ((Map<?, ?>) org.fuin.porelo.wire.Json.parse(said.toString())).get("sources");
+        assertThat(sources)
+                .isEqualTo(
+                        org.fuin.porelo.wire.Json.parse(
+                                org.fuin.porelo.wire.Json.write(task().get("sources"))));
+        assertThat(String.valueOf(sources))
+                .contains("nothing reads its builds")
+                .contains("buildReader=stub-ci");
+    }
+
     private void release() {
         new SourceReleases(
                         (source, reviewed, sent, journal) ->
@@ -684,11 +738,17 @@ class SourceBuildsTest {
 
     private void credential(final String id, final String adapter, final String address)
             throws IOException {
+        credential(id, adapter, address, null);
+    }
+
+    private void credential(
+            final String id, final String adapter, final String address, final String part)
+            throws IOException {
         new CredentialDeclarations(context)
                 .recordOnly(
                         new Credential(
                                 id,
-                                new Credential.Instance(adapter, address, null),
+                                new Credential.Instance(adapter, address, part),
                                 null,
                                 NeedCredentials.PERSON,
                                 null,

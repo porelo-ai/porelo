@@ -531,6 +531,10 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
             final TaskResult.Taken result = task.result();
             if (result != null) report.put("result", result.asMap());
             afterRestart(report, task);
+            // What each source got and what its builds did are not the container's: the row's own.
+            if (!task.sources().all().isEmpty()) {
+                report.put("sources", new TaskInventory(context).row(task).get("sources"));
+            }
             // Then every field of the daemon's Task row not named above, under the row's name
             // and with its value, so status and list never say one fact twice or differently. Its
             // 'name' is the container, which 'container' says, and 'short' is 'task' again.
