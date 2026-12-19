@@ -5,12 +5,9 @@ package org.fuin.porelo.app.base;
  *
  * <p><strong>Why this exists.</strong> An attached {@code task run} cleans up in a {@code finally},
  * which covers every way the command can end except the one that actually happened: somebody
- * pressed Ctrl-C, or closed the terminal. The signal goes to the whole foreground process group, so
- * the gate, the credential broker and the clearance watcher - plain children, not detached - die
- * with it, while the container, its ruleset and its resolver keep running. Measured on the test
- * machine: a container up eleven minutes with the agent still working inside it, no gate to push
- * through and no broker to reach the provider. That is not "kept", it is abandoned, and it is the
- * state {@code cleanUp} exists to prevent.
+ * pressed Ctrl-C, or closed the terminal. The command ends by the signal without its {@code
+ * finally}, while the container and the task's helpers, each in a session of its own, keep running:
+ * what the command was to take back or to say is left undone.
  *
  * <p><strong>Why a lock rather than a flag.</strong> On a signal both the shutdown hook and the
  * main thread's {@code finally} try to tear down at once. A flag would let the hook see "somebody

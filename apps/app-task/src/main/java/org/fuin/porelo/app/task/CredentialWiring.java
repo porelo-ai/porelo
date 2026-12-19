@@ -79,6 +79,19 @@ public final class CredentialWiring {
             String task,
             int tokenHours,
             @Nullable String upstream) {
+        this(context, choice, recorder, task, tokenHours, upstream, ProcessBuilder::start);
+    }
+
+    /** As the other constructor, with what starts each helper. */
+    CredentialWiring(
+            PoreloContext context,
+            CredentialChoice choice,
+            Recorder recorder,
+            String task,
+            int tokenHours,
+            @Nullable String upstream,
+            HelperStarts.Starter starter) {
+        this.starter = starter;
         this.context = context;
         this.choice = choice;
         this.recorder = recorder;
@@ -88,11 +101,11 @@ public final class CredentialWiring {
     }
 
     /**
-     * Told each helper this wiring started, by its own handle: a start that fails before it holds a
-     * container of its own ends them by these, never by the pid files every start of the name
-     * writes in one directory.
+     * Starts each helper and keeps its handle: a start that fails before it holds a container of
+     * its own ends them by these, never by the pid files every start of the name writes in one
+     * directory.
      */
-    java.util.function.Consumer<ProcessHandle> owned = handle -> {};
+    private final HelperStarts.Starter starter;
 
     /** A broker that was started and did not come up: the start fails with 70, never goes on. */
     static final class BrokerDown extends RuntimeException {
@@ -229,14 +242,15 @@ public final class CredentialWiring {
         final Process broker;
         try {
             broker =
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
-                                            "porelo " + container + " " + REPOSITORY_BROKER,
-                                            command))
-                            .redirectErrorStream(true)
-                            .redirectOutput(RunLog.into(state.resolve(REPOSITORY_BROKER + ".log")))
-                            .start();
-            owned.accept(broker.toHandle());
+                    starter.start(
+                            new ProcessBuilder(
+                                            org.fuin.porelo.core.process.Scope.helper(
+                                                    "porelo " + container + " " + REPOSITORY_BROKER,
+                                                    command))
+                                    .redirectErrorStream(true)
+                                    .redirectOutput(
+                                            RunLog.into(
+                                                    state.resolve(REPOSITORY_BROKER + ".log"))));
             record(REPOSITORY_BROKER, command, java.util.Map.of(), TaskHelpers.BEFORE);
         } catch (java.io.IOException ex) {
             // Asked for and not there: the start went on, and the task's builds met the
@@ -387,7 +401,7 @@ public final class CredentialWiring {
         try {
             final ProcessBuilder builder =
                     new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
+                                    org.fuin.porelo.core.process.Scope.helper(
                                             "porelo " + container + " " + helper, command))
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve(helper + ".log")));
@@ -398,8 +412,7 @@ public final class CredentialWiring {
                 err.flush();
                 return false;
             }
-            final Process started = builder.start();
-            owned.accept(started.toHandle());
+            final Process started = starter.start(builder);
             record(helper, command, java.util.Map.of(), TaskHelpers.AFTER);
             // Without its pid nothing that cleans up finds it, and the task has no endpoint.
             if (org.fuin.porelo.wire.HelperPid.await(
@@ -807,13 +820,12 @@ public final class CredentialWiring {
                         java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
             }
             broker =
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
-                                            "porelo " + container + " vault", command))
-                            .redirectErrorStream(true)
-                            .redirectOutput(RunLog.into(state.resolve("vault.log")))
-                            .start();
-            owned.accept(broker.toHandle());
+                    starter.start(
+                            new ProcessBuilder(
+                                            org.fuin.porelo.core.process.Scope.helper(
+                                                    "porelo " + container + " vault", command))
+                                    .redirectErrorStream(true)
+                                    .redirectOutput(RunLog.into(state.resolve("vault.log"))));
             record("vault", command, java.util.Map.of(), TaskHelpers.BEFORE);
         } catch (java.io.IOException ex) {
             // Asked for and not there: taken for "nothing brokered", the start went on with an

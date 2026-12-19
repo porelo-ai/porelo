@@ -67,7 +67,8 @@ class ClearanceWiringLockTest {
                         context,
                         (name, command, environment, phase) -> recorded.add(name),
                         "shell-1",
-                        "prompt");
+                        "prompt",
+                        ProcessBuilder::start);
         final Project project =
                 Project.builder()
                         .name("demo")

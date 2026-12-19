@@ -121,6 +121,62 @@ class LaunchCleanupTest {
     }
 
     @Test
+    void aHelperOfATaskHandedOnOutlivesTheProcessThatStartedIt(@TempDir final Path dir)
+            throws Exception {
+        final LaunchCleanup cleanup = cleanup(dir);
+        cleanup.begin();
+        final Process helper = cleanup.startHelper(new ProcessBuilder("sleep", "30"));
+        try {
+            cleanup.handOver();
+
+            cleanup.interrupted();
+
+            assertThat(helper.isAlive()).as("the task's, no longer the start's").isTrue();
+        } finally {
+            helper.destroyForcibly();
+        }
+    }
+
+    @Test
+    void aStartThatIsInterruptedEndsItsHelpersAndStartsNoFurtherOne(@TempDir final Path dir)
+            throws Exception {
+        final LaunchCleanup cleanup = cleanup(dir);
+        cleanup.begin();
+        final Process helper = cleanup.startHelper(new ProcessBuilder("sleep", "30"));
+        try {
+            cleanup.interrupted();
+
+            assertThat(helper.waitFor(10, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("no signal of the terminal reaches it, so the start ended it")
+                    .isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> cleanup.startHelper(new ProcessBuilder("sleep", "30")))
+                    .as("one started after that would be ended by nobody")
+                    .isInstanceOf(java.io.IOException.class)
+                    .hasMessageContaining("interrupted");
+        } finally {
+            helper.destroyForcibly();
+        }
+    }
+
+    @Test
+    void aLaunchThatEndsWithoutHandingItsTaskOnEndsItsHelpers(@TempDir final Path dir)
+            throws Exception {
+        final LaunchCleanup cleanup = cleanup(dir);
+        cleanup.begin();
+        final Process helper = cleanup.startHelper(new ProcessBuilder("sleep", "30"));
+        try {
+            cleanup.endUnhanded();
+
+            assertThat(helper.waitFor(10, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("whatever it ended with, nobody else would end it")
+                    .isTrue();
+        } finally {
+            helper.destroyForcibly();
+        }
+    }
+
+    @Test
     void aRefusalForTheBlockRemovesNoContainerThisStartDidNotMake(@TempDir final Path dir)
             throws Exception {
         final LaunchCleanup cleanup = cleanup(dir);

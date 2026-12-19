@@ -101,6 +101,9 @@ final class GateWiring {
         return this;
     }
 
+    /** Starts the gate; a start that may be interrupted gives its own. */
+    private final HelperStarts.Starter starter;
+
     /** The gate's option for a task whose start recorded no right to push. */
     static final String NO_PUSH = "--no-push";
 
@@ -179,6 +182,18 @@ final class GateWiring {
             Path projectFile,
             @Nullable String upstream,
             @Nullable String repository) {
+        this(context, recorder, projectFile, upstream, repository, ProcessBuilder::start);
+    }
+
+    /** As the other constructor, with what starts the gate. */
+    GateWiring(
+            PoreloContext context,
+            CredentialWiring.Recorder recorder,
+            Path projectFile,
+            @Nullable String upstream,
+            @Nullable String repository,
+            HelperStarts.Starter starter) {
+        this.starter = starter;
         this.context = context;
         this.recorder = recorder;
         this.projectFile = projectFile;
@@ -635,7 +650,7 @@ final class GateWiring {
         try {
             final ProcessBuilder builder =
                     new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
+                                    org.fuin.porelo.core.process.Scope.helper(
                                             "porelo " + container + " gate", command, LIMITS))
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve("gate.log")));
@@ -648,7 +663,7 @@ final class GateWiring {
             if (upstream != null) {
                 builder.environment().put("PORELO_GATE_UPSTREAM", upstream);
             }
-            final Process started = builder.start();
+            final Process started = starter.start(builder);
             recorder.record(
                     "gate",
                     command,

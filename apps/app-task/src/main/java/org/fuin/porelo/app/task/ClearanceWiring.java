@@ -25,6 +25,8 @@ public final class ClearanceWiring {
 
     private final String mode;
 
+    private final HelperStarts.Starter starter;
+
     /**
      * Constructor with what the run decided.
      *
@@ -32,9 +34,15 @@ public final class ClearanceWiring {
      * @param recorder Where the watcher is recorded, so a resumed task starts it again.
      * @param task Task name, shown in the prompt.
      * @param mode Value of {@code --clearance}: ask, allow, deny or off.
+     * @param starter Starts each helper; a start that may be interrupted gives its own.
      */
     ClearanceWiring(
-            PoreloContext context, CredentialWiring.Recorder recorder, String task, String mode) {
+            PoreloContext context,
+            CredentialWiring.Recorder recorder,
+            String task,
+            String mode,
+            HelperStarts.Starter starter) {
+        this.starter = starter;
         this.context = context;
         this.recorder = recorder;
         this.task = task;
@@ -164,7 +172,7 @@ public final class ClearanceWiring {
                                 if (!context.processes().holds(process.get())) {
                                     return Boolean.FALSE;
                                 }
-                                startWatcher(context, container, command);
+                                startWatcher(context, container, command, starter);
                                 // The container pid in here belongs to this run; a resume
                                 // replaces it with the new one.
                                 recorder.record(
@@ -203,17 +211,26 @@ public final class ClearanceWiring {
     static ProcessHandle startWatcher(
             PoreloContext context, String container, java.util.List<String> command)
             throws java.io.IOException {
+        return startWatcher(context, container, command, ProcessBuilder::start);
+    }
+
+    private static ProcessHandle startWatcher(
+            PoreloContext context,
+            String container,
+            java.util.List<String> command,
+            HelperStarts.Starter starter)
+            throws java.io.IOException {
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
         // Neither marker from a previous watcher says the new one came up.
         java.nio.file.Files.deleteIfExists(state.resolve("clearance.sock"));
         java.nio.file.Files.deleteIfExists(state.resolve("watcher.pid"));
         final Process watcher =
-                new ProcessBuilder(
-                                org.fuin.porelo.core.process.Scope.around(
-                                        "porelo " + container + " watcher", command))
-                        .redirectErrorStream(true)
-                        .redirectOutput(RunLog.into(state.resolve("clearance.log")))
-                        .start();
+                starter.start(
+                        new ProcessBuilder(
+                                        org.fuin.porelo.core.process.Scope.helper(
+                                                "porelo " + container + " watcher", command))
+                                .redirectErrorStream(true)
+                                .redirectOutput(RunLog.into(state.resolve("clearance.log"))));
         // A connection made before it listens is dropped without the watcher seeing it. Its pid
         // record also has to be there before anything that cleans up by pid files can find it.
         final org.fuin.porelo.wire.LimitFactors limits = context.limits();

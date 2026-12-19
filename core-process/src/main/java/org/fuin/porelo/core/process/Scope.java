@@ -81,6 +81,43 @@ public final class Scope {
                 Files::isExecutable);
     }
 
+    /** Starts a command in a session of its own, keeping its PID. */
+    static final String SETSID = "/usr/bin/setsid";
+
+    /**
+     * Wraps a task's helper, which outlives both its starter's control group and its terminal: in a
+     * scope of its own as {@link #around(String, List)} gives it, and in a session of its own,
+     * since a scope leaves it in the terminal's foreground group, which the kernel hangs up when
+     * the terminal closes. Ctrl+C does not reach it either, so whoever starts it ends it when the
+     * start is interrupted.
+     *
+     * @param description What the scope holds, as {@code systemctl} shows it.
+     * @param command The helper's command.
+     * @return The command, prefixed to run in a session of its own, and in a scope where there is
+     *     one.
+     */
+    public static List<String> helper(String description, List<String> command) {
+        return helper(description, command, List.of());
+    }
+
+    /**
+     * Wraps a task's helper as {@link #helper(String, List)} does, in a scope with limits.
+     *
+     * @param description What the scope holds, as {@code systemctl} shows it.
+     * @param command The helper's command.
+     * @param limits Unit properties, each {@code Name=value}.
+     * @return The command, prefixed to run in a session of its own, and in a scope where there is
+     *     one.
+     */
+    public static List<String> helper(
+            String description, List<String> command, List<String> limits) {
+        final List<String> wrapped = new ArrayList<>();
+        // A process that leads no group, as one Java starts does not, is replaced in place.
+        wrapped.add(SETSID);
+        wrapped.addAll(around(description, command, limits));
+        return List.copyOf(wrapped);
+    }
+
     /**
      * Names the {@code systemd-run} that {@link #around(String, List)} would start a scope with:
      * the first executable one on this process's {@code PATH}. Asking it for its version asks the

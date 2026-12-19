@@ -33,8 +33,8 @@ public final class BuildsWiring {
 
     private final CredentialWiring.Recorder recorder;
 
-    /** Told of the helper this start made, so a start that fails after it ends it. */
-    java.util.function.Consumer<ProcessHandle> owned = handle -> {};
+    /** Starts the helper and keeps its handle, so a start that fails after it ends it. */
+    private final HelperStarts.Starter starter;
 
     /**
      * Constructor.
@@ -43,6 +43,15 @@ public final class BuildsWiring {
      * @param recorder Where a started helper is written down, so a resumed task starts it again.
      */
     public BuildsWiring(final PoreloContext context, final CredentialWiring.Recorder recorder) {
+        this(context, recorder, ProcessBuilder::start);
+    }
+
+    /** As the other constructor, with what starts the helper. */
+    BuildsWiring(
+            final PoreloContext context,
+            final CredentialWiring.Recorder recorder,
+            final HelperStarts.Starter starter) {
+        this.starter = starter;
         this.context = context;
         this.recorder = recorder;
     }
@@ -191,14 +200,12 @@ public final class BuildsWiring {
         }
         final Path state = context.paths().tasks().containerState(container);
         try {
-            final Process started =
+            starter.start(
                     new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
+                                    org.fuin.porelo.core.process.Scope.helper(
                                             "porelo " + container + " " + HELPER, command))
                             .redirectErrorStream(true)
-                            .redirectOutput(RunLog.into(state.resolve(HELPER + ".log")))
-                            .start();
-            owned.accept(started.toHandle());
+                            .redirectOutput(RunLog.into(state.resolve(HELPER + ".log"))));
             recorder.record(HELPER, command, Map.of(), TaskHelpers.AFTER);
             said(container, builds.adapter(), "");
             out.println(

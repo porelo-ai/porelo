@@ -77,7 +77,8 @@ class ClearanceWiringTest {
                         context,
                         (name, command, environment, phase) -> recorded.add(command),
                         "example",
-                        "deny");
+                        "deny",
+                        ProcessBuilder::start);
         final var project =
                 ProjectReader.read(
                         new StringReader(

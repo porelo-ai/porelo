@@ -125,6 +125,27 @@ class ScopeTest {
     }
 
     @Test
+    void aHelperLeadsASessionOfItsOwnUnderTheIdItWasStartedWith() throws Exception {
+        // The kernel and a shell hang up the terminal's session and group; a scope is neither.
+        final Process helper =
+                new ProcessBuilder(
+                                Scope.helper(
+                                        "porelo test helper",
+                                        List.of("sh", "-c", "echo $$ $(ps -o sid= -p $$)")))
+                        .start();
+
+        final String[] said =
+                new String(helper.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
+                        .strip()
+                        .split(" +");
+
+        assertThat(helper.waitFor(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(said)
+                .as("its process id and its session, both the id it was started with")
+                .containsExactly(Long.toString(helper.pid()), Long.toString(helper.pid()));
+    }
+
+    @Test
     void aScopeCarriesTheLimitsItIsGivenSoWhatItStartsIsHeldByThemToo() {
         // A task's gate and every git it starts ran with no limit of their own, taking from porelod
         // and every task.

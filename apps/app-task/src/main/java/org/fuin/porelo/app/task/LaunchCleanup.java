@@ -80,6 +80,9 @@ final class LaunchCleanup {
     /** Whether a start that fails now removes the task it made, whatever discarding says. */
     private volatile boolean removing;
 
+    /** Starts this start's helpers while it may be interrupted, or {@code null}. */
+    private volatile @Nullable HelperStarts starts;
+
     /**
      * Constructor.
      *
@@ -93,6 +96,8 @@ final class LaunchCleanup {
 
     /** Begins a launch: nothing is made yet and nothing handed on. */
     void begin() {
+        endUnhanded();
+        starts = HelperStarts.armed(context);
         removing = false;
         made.clear();
         made.add(new Made.Launching());
@@ -105,6 +110,38 @@ final class LaunchCleanup {
      */
     void created(final String id) {
         made.add(new Made.Container(id));
+    }
+
+    /**
+     * Starts a helper of this start, which ends with this process until the task is handed on or
+     * the start is cleaned up.
+     *
+     * @param builder What to start.
+     * @return The helper.
+     * @throws java.io.IOException It could not be started.
+     */
+    Process startHelper(final ProcessBuilder builder) throws java.io.IOException {
+        final HelperStarts armed = starts;
+        final Process process = armed == null ? builder.start() : armed.start(builder);
+        helperStarted(process.toHandle());
+        return process;
+    }
+
+    /** Ends what the start started, as this process's end does while the task is not handed on. */
+    void interrupted() {
+        final HelperStarts armed = starts;
+        if (armed != null) {
+            armed.interrupted();
+        }
+    }
+
+    /** Ends the helpers of a launch that came to its end without handing its task on. */
+    void endUnhanded() {
+        final HelperStarts armed = starts;
+        starts = null;
+        if (armed != null) {
+            armed.close();
+        }
     }
 
     /**
@@ -129,6 +166,11 @@ final class LaunchCleanup {
     void handOver() {
         if (!handedOver()) {
             made.add(new Made.HandedOver());
+        }
+        final HelperStarts armed = starts;
+        starts = null;
+        if (armed != null) {
+            armed.handOn();
         }
     }
 
@@ -207,6 +249,8 @@ final class LaunchCleanup {
             TaskLaunch.warn(
                     notices, StartLines.PREFIX + "cleaning up after it failed: " + ex.getMessage());
             return failedIfZero(code);
+        } finally {
+            endUnhanded();
         }
     }
 

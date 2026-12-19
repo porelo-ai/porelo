@@ -1,0 +1,99 @@
+package org.fuin.porelo.app.task;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.Teardown;
+import org.fuin.porelo.wire.HelperPid;
+
+/**
+ * Starts the helpers of one start or resume, and ends them when this process ends before the task
+ * is handed on.
+ *
+ * <p>A helper runs in a session of its own, so no signal of the terminal reaches it: a start
+ * interrupted with Ctrl+C has to end its helpers itself. Once the task is handed on, they outlive
+ * this process however it ends.
+ */
+final class HelperStarts implements AutoCloseable {
+
+    /** Starts one helper process. */
+    @FunctionalInterface
+    interface Starter {
+
+        /**
+         * Starts a helper.
+         *
+         * @param builder What to start.
+         * @return The helper.
+         * @throws IOException It could not be started.
+         */
+        Process start(ProcessBuilder builder) throws IOException;
+    }
+
+    private final PoreloContext context;
+
+    private final Teardown teardown;
+
+    private final List<ProcessHandle> started = new ArrayList<>();
+
+    private boolean handedOn;
+
+    private boolean interrupted;
+
+    private HelperStarts(final PoreloContext context) {
+        this.context = context;
+        this.teardown = Teardown.arm(this::interrupted);
+    }
+
+    /**
+     * Begins a start or resume, whose helpers end with this process until {@link #handOn()}.
+     *
+     * @param context The machine.
+     * @return What starts them.
+     */
+    static HelperStarts armed(final PoreloContext context) {
+        return new HelperStarts(context);
+    }
+
+    /**
+     * Starts a helper. The process's end waits for this, and a start that comes after it is
+     * refused, so none is left that nobody ends.
+     *
+     * @param builder What to start.
+     * @return The helper.
+     * @throws IOException It could not be started, or the start was interrupted.
+     */
+    synchronized Process start(final ProcessBuilder builder) throws IOException {
+        if (interrupted) {
+            throw new IOException("the start was interrupted");
+        }
+        final Process process = builder.start();
+        started.add(process.toHandle());
+        return process;
+    }
+
+    /** Leaves the helpers to the task: from here they outlive this process, however it ends. */
+    void handOn() {
+        synchronized (this) {
+            handedOn = true;
+        }
+        teardown.close();
+    }
+
+    /** Ends what was started, unless the task was handed on. */
+    synchronized void interrupted() {
+        if (handedOn) {
+            return;
+        }
+        interrupted = true;
+        HelperPid.endAll(
+                started, context.limits().machines(GateWiring.HELPER_GRACE), context.limits());
+    }
+
+    /** Ends the helpers of a task that was not handed on, whatever its start failed with. */
+    @Override
+    public void close() {
+        teardown.close();
+    }
+}

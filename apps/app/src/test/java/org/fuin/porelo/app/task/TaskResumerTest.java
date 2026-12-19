@@ -216,6 +216,46 @@ class TaskResumerTest {
     }
 
     @Test
+    void aResumeThatThrowsEndsTheHelpersItHadStarted() throws Exception {
+        // Each helper is in a session of its own, so no signal of a terminal ends it.
+        final PoreloContext context = task("Exited (0)");
+        final String seconds = "317";
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "first",
+                                        List.of("sleep", seconds),
+                                        java.util.Map.of(),
+                                        TaskHelpers.BEFORE),
+                                new TaskHelpers.Helper(
+                                        "second",
+                                        List.of("sleep", seconds),
+                                        java.util.Map.of("NO=NAME", "refused by the JDK"),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(context.paths().tasks().containerState(CONTAINER));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> new TaskResumer(context).resume(CONTAINER))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        final List<ProcessHandle> left =
+                ProcessHandle.current()
+                        .children()
+                        .filter(
+                                child ->
+                                        List.of(child.info().arguments().orElse(new String[0]))
+                                                .contains(seconds))
+                        .toList();
+        try {
+            assertThat(left)
+                    .as("the task was not handed back, so the first helper is gone")
+                    .isEmpty();
+        } finally {
+            left.forEach(ProcessHandle::destroyForcibly);
+        }
+    }
+
+    @Test
     void aResumedTaskWhoseProbeShowsNothingIsStoppedAndRefusedAsUnreadable() throws Exception {
         final PoreloContext context =
                 task(

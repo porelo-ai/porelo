@@ -112,8 +112,9 @@ final class TaskResumer {
         // it running" check, both started the helpers, and the second set overwrote the first's pid
         // files and was left running.
         final Path lock = lockOf(context.paths().tasks().containerState(container), container);
-        try (var reservation = new TaskReservations(context).resume(container).orElse(null)) {
-            return FileLocks.holding(lock, () -> resumeHeld(container));
+        try (var reservation = new TaskReservations(context).resume(container).orElse(null);
+                HelperStarts starts = HelperStarts.armed(context)) {
+            return FileLocks.holding(lock, () -> resumeHeld(container, starts));
         } catch (final java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
@@ -131,7 +132,7 @@ final class TaskResumer {
         return state.resolveSibling(container + ".resume.lock");
     }
 
-    private Resumed resumeHeld(String container) {
+    private Resumed resumeHeld(String container, HelperStarts starts) {
         final TaskIdentities.Result identity = new TaskIdentities(context).lookup(container, null);
         if (identity instanceof TaskIdentities.Refused refused
                 && refused.reason() != TaskIdentities.Reason.MISSING) {
@@ -354,7 +355,7 @@ final class TaskResumer {
         // The helpers the container or its relay need come first, as at the first start; the relay,
         // which binds the agent's socket inside the task, follows the container it binds in.
         final List<ProcessHandle> own = new ArrayList<>();
-        int started = start(recorded, TaskHelpers.BEFORE, null, state, problems, own);
+        int started = start(recorded, TaskHelpers.BEFORE, null, state, problems, own, starts);
         final long before =
                 recorded.helpers().stream()
                         .filter(helper -> TaskHelpers.BEFORE.equals(helper.phase()))
@@ -405,7 +406,7 @@ final class TaskResumer {
                         List.copyOf(problems));
             }
 
-            started += start(recorded, TaskHelpers.AFTER, process, state, problems, own);
+            started += start(recorded, TaskHelpers.AFTER, process, state, problems, own, starts);
         } catch (RuntimeException ex) {
             final List<String> left = new ArrayList<>();
             try {
@@ -440,6 +441,8 @@ final class TaskResumer {
         if (refused != null) {
             return refused;
         }
+        // The task is back: from here its helpers outlive this process, however it ends.
+        starts.handOn();
         if (identity instanceof TaskIdentities.Found found) {
             try {
                 SourceBuilds.resumed(
@@ -845,6 +848,7 @@ final class TaskResumer {
      * @param state The task's state directory.
      * @param problems Collects what could not be started, for a caller with no terminal.
      * @param own Collects the helpers this started that came up, for a resume that fails to end.
+     * @param starts Starts them, and ends them when this process ends before the task is back.
      * @return How many are up, each having recorded its pid; one that did not is stopped again.
      */
     private int start(
@@ -853,7 +857,8 @@ final class TaskResumer {
             @Nullable TaskPid process,
             Path state,
             List<String> problems,
-            List<ProcessHandle> own) {
+            List<ProcessHandle> own,
+            HelperStarts starts) {
 
         int started = 0;
         final List<java.util.Map.Entry<String, Process>> coming = new ArrayList<>();
@@ -878,7 +883,8 @@ final class TaskResumer {
                                 context,
                                 container,
                                 projectOf(container),
-                                () -> new TaskSecrets(context).mcpKey(container));
+                                () -> new TaskSecrets(context).mcpKey(container),
+                                starts::start);
                 if (problem == null) {
                     started++;
                 } else {
@@ -906,7 +912,7 @@ final class TaskResumer {
                 // not hand its helpers to the daemon's control group.
                 final ProcessBuilder builder =
                         new ProcessBuilder(
-                                        org.fuin.porelo.core.process.Scope.around(
+                                        org.fuin.porelo.core.process.Scope.helper(
                                                 "porelo "
                                                         + state.getFileName()
                                                         + " "
@@ -924,7 +930,7 @@ final class TaskResumer {
                                     + " was not started");
                     continue;
                 }
-                coming.add(java.util.Map.entry(helper.name(), builder.start()));
+                coming.add(java.util.Map.entry(helper.name(), starts.start(builder)));
             } catch (IOException ex) {
                 problems.add("could not start the " + helper.name() + ": " + ex.getMessage());
             }

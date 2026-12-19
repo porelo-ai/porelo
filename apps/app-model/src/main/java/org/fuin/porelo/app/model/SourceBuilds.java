@@ -261,7 +261,7 @@ public final class SourceBuilds {
         // Begun anew, as each helper's log is.
         Files.deleteIfExists(log);
         final ProcessBuilder builder =
-                new ProcessBuilder(Scope.around("porelo " + container + " " + name, command))
+                new ProcessBuilder(Scope.helper("porelo " + container + " " + name, command))
                         .redirectErrorStream(true)
                         .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
         withoutTheGates(builder.environment());

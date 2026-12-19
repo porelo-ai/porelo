@@ -1,0 +1,2 @@
+title: A task keeps its gate, its credential proxy and its other helpers when the terminal or the ssh connection its start was typed at goes away, and a start that is interrupted ends the helpers it had started
+type: fixed

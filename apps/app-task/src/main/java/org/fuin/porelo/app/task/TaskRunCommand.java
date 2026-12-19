@@ -2327,9 +2327,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             // here to remove the container when the shell ends.
                             //
                             // Through a Teardown rather than a plain finally, because the way this
-                            // ends most often is not a return: Ctrl-C and a closed terminal signal
-                            // the whole process group, which kills the gate, the broker and the
-                            // watcher and leaves the container running without them. The status
+                            // ends most often is not a return: Ctrl-C and a closed terminal end it
+                            // by a signal. The task's helpers are in sessions of their own, which
+                            // neither reaches: only a stop ends them. The status
                             // starts at "interrupted" so that a signal takes the keep-and-stop
                             // branch - work that never reached the gate is still in there.
                             final java.util.concurrent.atomic.AtomicInteger outcome =

@@ -385,6 +385,12 @@ public final class McpWiring {
      * @throws Refused When it ended or stayed silent before {@code ready}.
      */
     public static List<String> start(PoreloContext context, Endpoint endpoint) {
+        return start(context, endpoint, ProcessBuilder::start);
+    }
+
+    /** As {@link #start(PoreloContext, Endpoint)}, with what starts the process. */
+    static List<String> start(
+            PoreloContext context, Endpoint endpoint, HelperStarts.Starter starter) {
         final Path state = context.paths().tasks().containerState(endpoint.container());
         final List<String> command = serving(endpoint, context.limits());
         final Process process;
@@ -399,15 +405,16 @@ public final class McpWiring {
             Files.deleteIfExists(endpoint.socket());
             Files.deleteIfExists(state.resolve(OUT));
             process =
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.around(
-                                            "porelo " + endpoint.container() + " " + HELPER,
-                                            command,
-                                            GateWiring.LIMITS))
-                            .redirectOutput(state.resolve(OUT).toFile())
-                            .redirectError(
-                                    ProcessBuilder.Redirect.appendTo(state.resolve(LOG).toFile()))
-                            .start();
+                    starter.start(
+                            new ProcessBuilder(
+                                            org.fuin.porelo.core.process.Scope.helper(
+                                                    "porelo " + endpoint.container() + " " + HELPER,
+                                                    command,
+                                                    GateWiring.LIMITS))
+                                    .redirectOutput(state.resolve(OUT).toFile())
+                                    .redirectError(
+                                            ProcessBuilder.Redirect.appendTo(
+                                                    state.resolve(LOG).toFile())));
         } catch (IOException ex) {
             write(state, endpoint.socket(), "failed", -1);
             throw new Refused(
@@ -539,6 +546,16 @@ public final class McpWiring {
             String container,
             @Nullable String project,
             Supplier<Optional<String>> key) {
+        return resume(context, container, project, key, ProcessBuilder::start);
+    }
+
+    /** As {@link #resume(PoreloContext, String, String, Supplier)}, with what starts it. */
+    static @Nullable String resume(
+            PoreloContext context,
+            String container,
+            @Nullable String project,
+            Supplier<Optional<String>> key,
+            HelperStarts.Starter starter) {
         if (NoAgent.recorded(context, container)) {
             stop(context, container);
             return null;
@@ -570,7 +587,7 @@ public final class McpWiring {
                         "its key is not in the vault, which may be locked",
                         "; 'porelo vault unlock' and start it again");
             }
-            start(context, endpoint(context, container, daemonSocket.get(), kept.get()));
+            start(context, endpoint(context, container, daemonSocket.get(), kept.get()), starter);
             return null;
         } catch (Refused ex) {
             McpDaemonSockets.current().close(container);

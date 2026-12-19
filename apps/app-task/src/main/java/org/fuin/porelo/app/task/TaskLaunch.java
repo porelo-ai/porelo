@@ -2403,6 +2403,8 @@ public final class TaskLaunch {
             steps.finish(70);
             throw ex;
         } finally {
+            // However it ended: the helpers of a task not handed on are nobody's.
+            cleanup.endUnhanded();
             undo.run();
             steps.clear();
         }
@@ -4824,8 +4826,9 @@ public final class TaskLaunch {
                                                     hostBuilds) {
                                         final BuildsWiring buildsWiring =
                                                 new BuildsWiring(
-                                                        context, TaskLaunch.this::recordHelper);
-                                        buildsWiring.owned = cleanup::helperStarted;
+                                                        context,
+                                                        TaskLaunch.this::recordHelper,
+                                                        cleanup::startHelper);
                                         return buildsWiring.start(
                                                 project,
                                                 repository,
@@ -4913,7 +4916,7 @@ public final class TaskLaunch {
                                             final StartNotices notices) {
                                         recordHelper(
                                                 McpWiring.HELPER,
-                                                McpWiring.start(context, mcp),
+                                                McpWiring.start(context, mcp, cleanup::startHelper),
                                                 java.util.Map.of(),
                                                 TaskHelpers.AFTER);
                                         say(notices, "mcp       " + mcp.socket() + McpWiring.PATH);
@@ -6299,8 +6302,8 @@ public final class TaskLaunch {
                             this::recordHelper,
                             request.task(),
                             request.tokenHours(),
-                            request.upstream());
-            wiring.owned = cleanup::helperStarted;
+                            request.upstream(),
+                            cleanup::startHelper);
         }
         return wiring;
     }
@@ -6313,7 +6316,8 @@ public final class TaskLaunch {
                             this::recordHelper,
                             request.projectFile(),
                             request.upstream(),
-                            request.repository());
+                            request.repository(),
+                            cleanup::startHelper);
         }
         return gate;
     }
@@ -6446,7 +6450,11 @@ public final class TaskLaunch {
         if (clearanceWiring == null) {
             clearanceWiring =
                     new ClearanceWiring(
-                            context, this::recordHelper, request.task(), request.clearance());
+                            context,
+                            this::recordHelper,
+                            request.task(),
+                            request.clearance(),
+                            cleanup::startHelper);
         }
         return clearanceWiring;
     }

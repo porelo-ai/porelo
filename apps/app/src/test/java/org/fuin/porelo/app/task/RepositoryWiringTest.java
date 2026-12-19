@@ -196,6 +196,7 @@ class RepositoryWiringTest {
     private void brokerStarts(final Path dir, final boolean recordsItsPid) throws Exception {
         recorded.clear();
         final PoreloContext context = vaulted(dir);
+        final List<ProcessHandle> owned = new ArrayList<>();
         final CredentialWiring held =
                 new CredentialWiring(
                         context,
@@ -203,9 +204,12 @@ class RepositoryWiringTest {
                         (name, command, environment, phase) -> recorded.add(name),
                         "porelo-uc-work",
                         8,
-                        null);
-        final List<ProcessHandle> owned = new ArrayList<>();
-        held.owned = owned::add;
+                        null,
+                        builder -> {
+                            final Process started = builder.start();
+                            owned.add(started.toHandle());
+                            return started;
+                        });
         final String container = "porelo-uc-work";
         Files.createDirectories(context.paths().tasks().containerState(container));
         final Path helpers = dir.resolve("helpers");
