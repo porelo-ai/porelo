@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
+import java.nio.ByteBuffer;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -39,6 +41,21 @@ class NativeSocketPollersTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
+    private static final String TASK = "porelo-demo_app";
+
+    private static final String ID = "0123456789ab";
+
+    /** Answers the listing of tasks with one that runs, and any other call with nothing. */
+    private static final String PODMAN =
+            """
+            #!/bin/sh
+            case "$*" in
+              *Status*) printf '%s\\tUp\\t\\t\\tdemo\\tguarded\\tapp\\t\\t%s\\tapp\\n' NAME ID ;;
+            esac
+            """
+                    .replace("NAME", TASK)
+                    .replace("ID ", ID + " ");
+
     @Test
     void poreloWatchesItsSocketsOnOrdinaryThreads(@TempDir final Path dir) throws Exception {
         final Path socket = dir.resolve("agent");
@@ -53,10 +70,21 @@ class NativeSocketPollersTest {
 
     @Test
     void porelodWatchesItsSocketsOnOrdinaryThreads(@TempDir final Path dir) throws Exception {
+        // The daemon serves on ordinary threads, which need no poller. For a client that asks for
+        // the questions of blocked connections it waits on each running task's socket, on a virtual
+        // thread; so a task is listed and recorded as a start records it.
         final Process process = start(dir, "porelod");
-        try {
-            final Path socket = dir.resolve("runtime/porelo/porelod.sock");
-            assertOrdinaryThreadsWatch(process, dir, connected(process, dir, socket));
+        try (ServerSocketChannel silent = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+            final SocketChannel asking =
+                    connected(process, dir, dir.resolve("runtime/porelo/porelod.sock"));
+            final Path state = Files.createDirectory(dir.resolve("runtime/porelo").resolve(TASK));
+            Files.writeString(state.resolve("container.id"), ID + "\n");
+            silent.bind(UnixDomainSocketAddress.of(state.resolve("clearance.sock")));
+            asking.write(
+                    ByteBuffer.wrap(
+                            "{\"method\":\"org.fuin.porelo.Tasks1.Prompts\",\"more\":true}\0"
+                                    .getBytes(StandardCharsets.UTF_8)));
+            assertOrdinaryThreadsWatch(process, dir, asking);
         } finally {
             end(process);
         }
@@ -104,8 +132,12 @@ class NativeSocketPollersTest {
                 new ProcessBuilder(Stream.concat(Stream.of(binary), Stream.of(arguments)).toList());
         final Map<String, String> environment = builder.environment();
         environment.clear();
-        // No program on it: the daemon would start podman, whose own process outlives it.
-        environment.put("PATH", Files.createDirectory(dir.resolve("bin")).toString());
+        // Its one program is a podman that lists a running task: the real one's own process would
+        // outlive the daemon.
+        final Path podman = Files.createDirectory(dir.resolve("bin")).resolve("podman");
+        Files.writeString(podman, PODMAN);
+        Files.setPosixFilePermissions(podman, PosixFilePermissions.fromString("rwx------"));
+        environment.put("PATH", podman.getParent().toString());
         if (!name.equals("porelo-host")) {
             environment.put("HOME", dir.resolve("home").toString());
             environment.put("XDG_CONFIG_HOME", dir.resolve("config").toString());
@@ -113,8 +145,6 @@ class NativeSocketPollersTest {
             environment.put("XDG_STATE_HOME", dir.resolve("state").toString());
             environment.put("XDG_CACHE_HOME", dir.resolve("cache").toString());
             environment.put("XDG_RUNTIME_DIR", dir.resolve("runtime").toString());
-            // The daemon's connections are on ordinary threads, which need no poller, without it.
-            environment.put("PORELO_THREADS", "virtual");
         }
         return builder.redirectInput(Path.of("/dev/null").toFile())
                 .redirectErrorStream(true)

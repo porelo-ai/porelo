@@ -7,21 +7,15 @@ import org.junit.jupiter.api.Test;
 /** Tests for {@link ServingThreads}. */
 class ServingThreadsTest {
 
-    private static Thread ran(final String kind) throws InterruptedException {
-        final Thread[] seen = new Thread[1];
-        ServingThreads.start(kind, "porelo-test", () -> seen[0] = Thread.currentThread())
-                .join(5_000);
-        return seen[0];
-    }
-
+    // Harm: a connection on a virtual thread can lose its wake-up in a native image, and the daemon
+    // answers no call.
     @Test
-    void platformDaemonThreadsUnlessVirtualIsAskedFor() throws InterruptedException {
+    void aDaemonServesOnPlatformDaemonThreads() throws InterruptedException {
+        final Thread[] seen = new Thread[1];
+        ServingThreads.start("porelo-test", () -> seen[0] = Thread.currentThread()).join(5_000);
 
-        // One binary measured both ways, the default unchanged.
-        assertThat(ran(null).isVirtual()).isFalse();
-        assertThat(ran(null).isDaemon()).isTrue();
-        assertThat(ran("platform").isVirtual()).isFalse();
-        assertThat(ran("virtual").isVirtual()).isTrue();
-        assertThat(ran("virtual").getName()).isEqualTo("porelo-test");
+        assertThat(seen[0].isVirtual()).isFalse();
+        assertThat(seen[0].isDaemon()).isTrue();
+        assertThat(seen[0].getName()).isEqualTo("porelo-test");
     }
 }

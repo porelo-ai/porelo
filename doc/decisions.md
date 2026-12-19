@@ -58,7 +58,7 @@ would change the answer.
 | An upgrade reloads a loaded SELinux module, and doctor names an older one | the rpm reloads `porelo_socket` where it is loaded; `doctor` asks the kernel what the loaded one grants | [entry](#an-upgrade-reloads-a-loaded-selinux-module-and-doctor-names-an-older-one) |
 | Under AppArmor a task is held to Porelo's sockets on the connecting side | accepted, does not hold: a task cannot leave `porelo-task`, but a connect to a path socket is judged by file rules, not the peer rule; the `0700` directory is the bound | [entry](#under-apparmor-a-task-is-held-to-porelos-sockets-on-the-connecting-side) |
 | Porelo's binaries enter their AppArmor profile themselves | `porelo` and `porelod` outside `/usr` re-execute into `porelo` at start; the profile names no build path; any process of the account could enter it too | [entry](#porelos-binaries-enter-their-apparmor-profile-themselves) |
-| The daemon serves on platform threads, and a hang is read from its thread dump | connections and long-lived passes on platform threads; `SIGQUIT` dumps them to the journal; virtual threads kept for measuring | [entry](#the-daemon-serves-on-platform-threads-and-a-hang-is-read-from-its-thread-dump) |
+| The daemon serves on platform threads, and a hang is read from its thread dump | connections and long-lived passes on platform threads; `SIGQUIT` dumps them to the journal | [entry](#the-daemon-serves-on-platform-threads-and-a-hang-is-read-from-its-thread-dump) |
 | Ordinary threads watch the sockets virtual threads wait on | `jdk.pollerMode=1` set first in `main` of `porelo`, `porelod` and `porelo-host`; goes with a GraalVM that keeps a thread's wake-up | [entry](#ordinary-threads-watch-the-sockets-virtual-threads-wait-on) |
 | A daemon at rest runs a loop only for what can be waited on | no loop for an exited task or one without an account; under 5 % of one core with exited tasks; about 1 % per project with a transport is left | [entry](#a-daemon-at-rest-runs-a-loop-only-for-what-can-be-waited-on) |
 | A feature is held by a `flock` on its lock file, with a record beside it | a shared `flock(2)` per process on `/run/porelo-features/<feature>.lock`; a removal takes it exclusively without waiting, refuses with 75 while held and 69 when it cannot check; the record only explains | [entry](#a-feature-is-held-by-a-flock-on-its-lock-file-with-a-record-beside-it) |
@@ -2018,8 +2018,8 @@ unprivileged build writes.
 Every varlink connection and every long-lived background pass of the daemon runs on a platform thread, and an
 agent's handshake waits on one, so no connection depends on the threads that watch sockets for virtual ones, nor on a
 free carrier. `porelod` is built with thread dumps on, so `SIGQUIT` writes where each thread waits to the journal
-without stopping it. `PORELO_THREADS=virtual` puts the connections back on virtual threads, kept so the choice can be
-measured again.
+without stopping it. Nothing puts the connections on virtual threads; what else waits on a socket on one, such as the
+daemon's reading of a running task's blocked connections, rests on the next entry.
 **The exposure:** a daemon once answered no call for minutes while its connections ran on virtual threads. That one of
 the threads watching its sockets had lost its wake-up, as
 [the next entry](#ordinary-threads-watch-the-sockets-virtual-threads-wait-on) describes, is inferred, not measured: no
