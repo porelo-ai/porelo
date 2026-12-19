@@ -47,9 +47,9 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- The checks of built packages only where packages are built: -Pdist takes them in below. The
-                         checks of the setup script and of what the packages declare read the tree alone and run in
-                         every build. -->
+                    <!-- The checks of what was built only where packages are built, in -Pdist's own execution below.
+                         The checks of the setup script and of what the packages declare read the tree alone and run
+                         in every build. -->
                     <excludes>
                         <exclude>**/NativeProjectFileTest.java</exclude>
                         <exclude>**/NativeSocketPollersTest.java</exclude>
@@ -69,11 +69,6 @@
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-surefire-plugin</artifactId>
                         <configuration>
-                            <excludes combine.self="override">
-                                <exclude>**/*$*</exclude>
-                                <!-- In its own execution below. -->
-                                <exclude>**/NativeSocketPollersTest.java</exclude>
-                            </excludes>
                             <systemPropertyVariables>
                                 <!-- The raw parts, not porelo.package.version: the check maps them itself, so a
                                      mistake in the mapping is not the answer it is held to. -->
@@ -90,16 +85,17 @@
                             </systemPropertyVariables>
                         </configuration>
                         <executions>
-                            <!-- Where packages are built with -DskipTests too: only these binaries can show it. -->
+                            <!-- With -DskipTests too, as the Build packages: only the packages and binaries it wrote
+                                 can show it. -->
                             <execution>
-                                <id>socket-pollers</id>
+                                <id>built-packages</id>
                                 <phase>verify</phase>
                                 <goals>
                                     <goal>test</goal>
                                 </goals>
                                 <configuration>
                                     <skipTests>false</skipTests>
-                                    <test>NativeSocketPollersTest</test>
+                                    <test>NativeProjectFileTest,NativeSocketPollersTest,PackageVersionTest</test>
                                 </configuration>
                             </execution>
                         </executions>
