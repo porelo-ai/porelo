@@ -34,7 +34,8 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
             import os, pty, re, select, subprocess, sys, time
             how = sys.argv[1]
             def helpers():
-                rows = subprocess.run(["ps", "-eo", "pid,args", "--no-headers", "-ww"], capture_output=True, text=True).stdout.splitlines()
+                # This account's alone: another account of the machine may run a task of the same name.
+                rows = subprocess.run(["ps", "-u", str(os.getuid()), "-o", "pid,args", "--no-headers", "-ww"], capture_output=True, text=True).stdout.splitlines()
                 found = {}
                 for row in rows:
                     pid, args = row.split(None, 1)
