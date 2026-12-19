@@ -17,6 +17,7 @@ import org.fuin.porelo.app.project.AddToDefaultRequest;
 import org.fuin.porelo.app.project.BackupsRequest;
 import org.fuin.porelo.app.project.CheckProjectFileRequest;
 import org.fuin.porelo.app.project.ClearRequest;
+import org.fuin.porelo.app.project.DefaultAddition;
 import org.fuin.porelo.app.project.DeleteBackupRequest;
 import org.fuin.porelo.app.project.DeployKeyRequest;
 import org.fuin.porelo.app.project.HostKeysRequest;
@@ -27,6 +28,7 @@ import org.fuin.porelo.app.project.PruneRequest;
 import org.fuin.porelo.app.project.RemoveFromDefaultRequest;
 import org.fuin.porelo.app.project.RemoveProjectRequest;
 import org.fuin.porelo.app.project.RestoreBackupRequest;
+import org.fuin.porelo.app.project.Subtrees;
 import org.fuin.porelo.app.project.SyncUpstreamRequest;
 import org.fuin.porelo.app.project.TakeProjectRequest;
 import org.fuin.porelo.app.project.TakeProposalRequest;
@@ -534,11 +536,15 @@ final class ProjectMethods {
 
         try {
             final org.fuin.porelo.app.model.DefaultProject.Entry entry =
-                    new org.fuin.porelo.app.model.DefaultProject(context)
-                            .add(request.upstream(), request.name(), "");
+                    new DefaultAddition(DefaultAddition.Parts.of(context)).add(request);
             replies.last(Map.of("repository", defaultRow(context, entry)));
-        } catch (org.fuin.porelo.app.model.DefaultProject.Refused ex) {
+        } catch (org.fuin.porelo.app.model.DefaultProject.Refused
+                | org.fuin.porelo.app.model.SubtreeSources.Unusable ex) {
             throw ProjectRefusals.failed(ex);
+        } catch (Subtrees.NoSuchCheckout ex) {
+            throw ProjectRefusals.noSuchCheckout(ex.checkout());
+        } catch (DefaultAddition.NotThatCheckout ex) {
+            throw ProjectRefusals.notThatCheckout(ex);
         }
     }
 

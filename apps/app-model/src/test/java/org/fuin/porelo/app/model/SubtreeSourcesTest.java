@@ -85,6 +85,28 @@ class SubtreeSourcesTest {
         assertThat(sources.kept(checkout, "other")).isNull();
     }
 
+    // Harm: an address the person took for the entry is replaced by another checkout's, so work is
+    // pushed elsewhere.
+    @Test
+    void whatIsTakenOverFillsOnlyWhatIsMissing() {
+        final Path entry = dir.resolve("mirror/default/app.git");
+        final Path other = dir.resolve("other");
+        final Build build = new Build("forge-a", "https://ci.example", null, "ci-entry", null);
+        final Kept docs = new Kept("docs", "https://forge.example/docs.git", "main", true, build);
+        final Kept own =
+                new Kept("Vendor/Lib", "https://forge.example/own.git", "main", false, null);
+        sources.keep(checkout, LIB);
+        sources.keep(checkout, docs);
+        sources.keep(entry, own);
+
+        sources.takeOver(checkout, entry);
+        sources.takeOver(other, entry);
+
+        assertThat(sources(dir).all(entry)).containsExactlyInAnyOrder(own, docs);
+        assertThat(sources(dir).all(checkout)).containsExactlyInAnyOrder(LIB, docs);
+        assertThat(sources(dir).all(other)).isEmpty();
+    }
+
     @Test
     void anotherKeepReplacesWhatWasKeptWhateverTheDirectorysCase() {
         final Kept moved =

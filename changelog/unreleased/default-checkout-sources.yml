@@ -1,0 +1,2 @@
+title: adding a repository to the Default project from its checkout takes over the subtree addresses confirmed for that checkout, so the first start does not ask for them again
+type: changed

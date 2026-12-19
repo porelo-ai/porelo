@@ -26,7 +26,7 @@ public final class RepositoryAddress {
      *     and the host's case; for two paths on this machine, when git opens one directory for
      *     both.
      */
-    static boolean same(final @Nullable String one, final @Nullable String other) {
+    public static boolean same(final @Nullable String one, final @Nullable String other) {
         final Boolean directory = sameDirectory(one, other);
         if (directory != null) {
             return directory;

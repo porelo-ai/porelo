@@ -163,6 +163,18 @@ public final class SubtreeSources {
         return place(context, project.name(), repository.name(), repository.upstream());
     }
 
+    /**
+     * Returns the path an entry of 'default' keeps its sources under, as {@link
+     * #place(PoreloContext, Project, Repository)} does for a project's repository.
+     *
+     * @param context This machine.
+     * @param entry The entry.
+     * @return The path, which need not exist yet.
+     */
+    public static Path place(final PoreloContext context, final DefaultProject.Entry entry) {
+        return place(context, DefaultProject.NAME, entry.name(), entry.upstream());
+    }
+
     /** As {@link #place(PoreloContext, Project, Repository)}, for one no project file names yet. */
     static Path place(
             final PoreloContext context,
@@ -236,6 +248,41 @@ public final class SubtreeSources {
                     write(rows);
                     return true;
                 });
+    }
+
+    /**
+     * Keeps for one checkout what is kept for another of the same repository, which is for the
+     * caller to have asked. A directory that has a source already keeps its own.
+     *
+     * @param from The checkout it is kept for.
+     * @param to The one it is kept for too; it need not exist yet.
+     * @throws Unusable When the record cannot be read or written; it is then as it was.
+     */
+    public void takeOver(final Path from, final Path to) {
+        final String source = real(from);
+        final String target = real(to);
+        // Nothing kept makes no file and no lock: a repository is added on every machine.
+        if (missing(rows(), source, target).isEmpty()) {
+            return;
+        }
+        locked(
+                () -> {
+                    final List<Row> rows = new ArrayList<>(rows());
+                    final List<Row> missing = missing(rows, source, target);
+                    rows.addAll(missing);
+                    write(rows);
+                    return !missing.isEmpty();
+                });
+    }
+
+    private static List<Row> missing(
+            final List<Row> rows, final String source, final String target) {
+        return rows.stream()
+                .filter(row -> row.checkout().equals(source))
+                .map(Row::kept)
+                .filter(kept -> rows.stream().noneMatch(row -> row.is(target, kept.directory())))
+                .map(kept -> new Row(target, kept))
+                .toList();
     }
 
     /**

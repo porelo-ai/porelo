@@ -343,18 +343,32 @@ method DefaultRepositories() -> (repositories: []DefaultRepository)
 
 # Adds a repository to 'default' by its address - named by hand or picked from a forge's list. The
 # same address again answers the entry already there. Refused with Failed for a name that is taken
-# or is not a repository name.
+# or is not a repository name, and with a checkout when the record of kept addresses cannot be read,
+# with nothing added, or not written: the repository is then added, and the same call again takes over.
 # x-mcp: false the project's configuration is the person's
 method AddToDefault(
   # Where its approved work goes: an ssh or https address, or a path on this machine.
   upstream: string,
   # What to call it. Default: after its address.
-  name: ?string
+  name: ?string,
+  # The checkout on this machine the repository was found by: an absolute path in it. What KeepSubtreeSource kept for
+  # its subtrees, or Porelo made it with, is then kept for the repository in 'default' too, so a start there does not
+  # ask for it again - also for an entry already there. A directory the entry has an address for stays as it is, and an
+  # address only suggested is never taken over. Refused, with nothing added or kept, as NoSuchCheckout when the path is
+  # in no checkout, and as NotThatCheckout unless the checkout is the upstream itself or its origin is the same
+  # repository as the upstream. Absent: nothing is taken over. A call made before CanStart lets its answer count what is
+  # taken over.
+  checkout: ?string
 ) -> (repository: DefaultRepository)
+
+# The checkout named is one of another repository: origin is its own address without a credential, "" when it has none.
+error NotThatCheckout(checkout: string, origin: string)
 
 # Takes a repository out of 'default'. Its mirror, and anything waiting in it, stays. 'removed' is
 # false when 'default' has no repository of that name. This machine's deploy key for it is forgotten
-# and answered in 'keys', as RemoveProject answers them, so it is removed at the forge too.
+# and answered in 'keys', as RemoveProject answers them, so it is removed at the forge too. The addresses kept for its
+# subtrees are forgotten, those AddToDefault took over included; what is kept for the checkout they came from stays,
+# unless that checkout is the repository's upstream itself.
 # x-mcp: false the project's configuration is the person's
 method RemoveFromDefault(
   # The repository's name in 'default'.

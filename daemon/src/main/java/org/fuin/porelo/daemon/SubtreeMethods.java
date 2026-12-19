@@ -142,8 +142,7 @@ final class SubtreeMethods {
     private static VarlinkException refused(final Subtrees.Refused refused) {
         return switch (refused) {
             case Subtrees.NoSuchProject ex -> ProjectRefusals.noSuchProject(ex.project());
-            case Subtrees.NoSuchCheckout ex ->
-                    error("NoSuchCheckout", Map.of("checkout", ex.checkout()));
+            case Subtrees.NoSuchCheckout ex -> ProjectRefusals.noSuchCheckout(ex.checkout());
             case Subtrees.NoSuchSubtree ex ->
                     error(
                             "NoSuchSubtree",

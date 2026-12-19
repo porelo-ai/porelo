@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.model.DefaultProposal;
+import org.fuin.porelo.app.project.DefaultAddition;
 import org.fuin.porelo.vault.RegistryText;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
@@ -127,6 +128,28 @@ final class ProjectRefusals {
      */
     static VarlinkException noSuchProject(final String project) {
         return new VarlinkException(INTERFACE + ".NoSuchProject", Map.of("project", project));
+    }
+
+    /**
+     * A path that is in no checkout.
+     *
+     * @param checkout The path.
+     * @return {@code NoSuchCheckout} naming it.
+     */
+    static VarlinkException noSuchCheckout(final String checkout) {
+        return new VarlinkException(INTERFACE + ".NoSuchCheckout", Map.of("checkout", checkout));
+    }
+
+    /**
+     * A checkout of another repository than the one added.
+     *
+     * @param ex The refusal.
+     * @return {@code NotThatCheckout} naming it and where it is from.
+     */
+    static VarlinkException notThatCheckout(final DefaultAddition.NotThatCheckout ex) {
+        return new VarlinkException(
+                INTERFACE + ".NotThatCheckout",
+                Map.of("checkout", ex.checkout(), "origin", ex.origin()));
     }
 
     /**

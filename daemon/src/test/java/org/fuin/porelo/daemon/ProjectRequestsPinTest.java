@@ -462,6 +462,17 @@ class ProjectRequestsPinTest {
 
                     invalid(client, "AddToDefault", Map.of("upstream", GIT_OPTION), "upstream");
                     invalid(client, "AddToDefault", Map.of("upstream", 5), "upstream");
+                    for (final Object checkout : List.of("app", 5)) {
+                        invalid(
+                                client,
+                                "AddToDefault",
+                                Map.of(
+                                        "upstream",
+                                        "https://forge.example/someone/three.git",
+                                        "checkout",
+                                        checkout),
+                                "checkout");
+                    }
                 });
         assertThat(defaults()).containsExactly("shop", "notes", "first", "two");
     }

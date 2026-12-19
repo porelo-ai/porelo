@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -108,6 +110,120 @@ class SubtreeMethodsTest {
                 source.getFileName().toString(),
                 "address",
                 source.toString());
+    }
+
+    // Harm: the addresses confirmed for one repository are used for another.
+    @Test
+    void addToDefaultTakesOverACheckoutsSourcesAndRefusesAnotherRepositorys() throws Exception {
+        final String upstream = "https://forge.example/you/app.git";
+        git(app, "remote", "add", "origin", "git@forge.example:you/app.git");
+        // What a commit or a remote names for 'two' is a suggestion, also in the record's own form.
+        git(app, "remote", "add", "two", two.toString());
+        final Path record = context.paths().projects().subtreeSources();
+        serving(
+                client -> {
+                    call(client, "KeepSubtreeSource", keeping(two));
+                    Files.copy(record, app.resolve(record.getFileName()));
+                    call(
+                            client,
+                            "ForgetSubtreeSource",
+                            Map.of("checkout", app.toString(), "directory", "two"));
+                    call(client, "KeepSubtreeSource", keeping(one));
+                    refused(
+                            client,
+                            "AddToDefault",
+                            Map.of("upstream", upstream, "checkout", dir.toString()),
+                            "NoSuchCheckout",
+                            "checkout");
+                    final Map<String, Object> another =
+                            Map.of(
+                                    "upstream",
+                                    "https://forge.example/you/other.git",
+                                    "checkout",
+                                    app.toString());
+                    final VarlinkException notThat =
+                            catchThrowableOfType(
+                                    VarlinkException.class,
+                                    () -> call(client, "AddToDefault", another));
+                    assertThat(notThat).isNotNull();
+                    assertThat(notThat.getErrorName())
+                            .isEqualTo(PoreloDaemon.INTERFACE + ".NotThatCheckout");
+                    assertThat(notThat.getParameters())
+                            .isEqualTo(
+                                    Map.of(
+                                            "checkout",
+                                            app.toString(),
+                                            "origin",
+                                            "git@forge.example:you/app.git"));
+                    assertThat(
+                                    (List<?>)
+                                            call(client, "DefaultRepositories", Map.of())
+                                                    .get("repositories"))
+                            .as("nothing is added by a refused call")
+                            .isEmpty();
+
+                    call(
+                            client,
+                            "AddToDefault",
+                            Map.of(
+                                    "upstream",
+                                    upstream,
+                                    "checkout",
+                                    app.resolve("one").toString()));
+                });
+
+        final DefaultProject.Entry entry = new DefaultProject(context).withUpstream(upstream);
+        assertThat(entry).isNotNull();
+        assertThat(new SubtreeSources(context).all(SubtreeSources.place(context, entry)))
+                .extracting(SubtreeSources.Kept::directory, SubtreeSources.Kept::address)
+                .as("what the account keeps, and nothing the checkout names")
+                .containsExactly(org.assertj.core.api.Assertions.tuple("one", one.toString()));
+
+        serving(
+                client ->
+                        assertThat(call(client, "RemoveFromDefault", Map.of("name", entry.name())))
+                                .containsEntry("removed", true));
+        assertThat(new SubtreeSources(context).all(SubtreeSources.place(context, entry)))
+                .as("gone with the entry")
+                .isEmpty();
+        assertThat(new SubtreeSources(context).kept(app, "one")).isNotNull();
+    }
+
+    // Harm: the repository is added without its addresses, and nobody is told.
+    @Test
+    void addToDefaultAddsNothingWhileTheRecordOfKeptAddressesDoesNotRead() throws Exception {
+        final Path record = context.paths().projects().subtreeSources();
+        Files.createDirectories(record.getParent());
+        Files.writeString(record, "broken");
+        serving(
+                client -> {
+                    refused(
+                            client,
+                            "AddToDefault",
+                            Map.of("upstream", app.toString(), "checkout", app.toString()),
+                            "Failed",
+                            "message");
+                    assertThat(
+                                    (List<?>)
+                                            call(client, "DefaultRepositories", Map.of())
+                                                    .get("repositories"))
+                            .isEmpty();
+                });
+    }
+
+    @Test
+    void aCheckoutThatIsTheUpstreamItselfKeepsItsSources() throws Exception {
+        serving(
+                client -> {
+                    call(client, "KeepSubtreeSource", keeping(one));
+                    call(
+                            client,
+                            "AddToDefault",
+                            Map.of("upstream", app.toString(), "checkout", app.toString()));
+                });
+        assertThat(new SubtreeSources(context).all(app))
+                .extracting(SubtreeSources.Kept::directory)
+                .containsExactly("one");
     }
 
     @Test

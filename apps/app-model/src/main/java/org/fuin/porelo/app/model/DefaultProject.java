@@ -220,12 +220,7 @@ public final class DefaultProject {
                     context::projectReader,
                     entry ->
                             new SubtreeSources(context)
-                                    .forgetAll(
-                                            SubtreeSources.place(
-                                                    context,
-                                                    NAME,
-                                                    entry.name(),
-                                                    entry.upstream())));
+                                    .forgetAll(SubtreeSources.place(context, entry)));
         }
     }
 

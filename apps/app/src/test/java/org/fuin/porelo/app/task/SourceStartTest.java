@@ -11,9 +11,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.app.project.AddToDefaultRequest;
+import org.fuin.porelo.app.project.DefaultAddition;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -100,6 +103,47 @@ class SourceStartTest {
         assertThat(before(checkout.toString(), "guarded").checks())
                 .extracting(SourceChecks.Check::outcome)
                 .containsExactly(SourceChecks.Outcome.READY);
+    }
+
+    // Harm: a person confirms the same address a second time, for the repository new in 'default'.
+    @Test
+    void aRepositoryNewInDefaultAsksOnlyWithoutItsConfirmedCheckout() throws Exception {
+        final Path checkout = checkoutWithLib();
+        final String upstream = "https://forge.example/you/app.git";
+        git(checkout, "remote", "add", "origin", upstream);
+        new SubtreeSources(context)
+                .keep(
+                        checkout,
+                        new SubtreeSources.Kept(
+                                "lib", dir.resolve("lib").toString(), "main", false, null));
+        final DefaultAddition adding = new DefaultAddition(DefaultAddition.Parts.of(context));
+
+        final DefaultProject.Entry entry =
+                adding.add(new AddToDefaultRequest(upstream, null, null));
+        final Path mirror = SubtreeSources.place(context, entry);
+        Files.createDirectories(mirror.getParent());
+        git(checkout, "clone", "-q", "--mirror", checkout.toString(), mirror.toString());
+        assertThat(inDefault(entry))
+                .as("without the checkout named")
+                .doesNotContain(SourceChecks.Outcome.READY)
+                .hasSize(1);
+
+        adding.add(new AddToDefaultRequest(upstream, null, checkout.toString()));
+        assertThat(inDefault(entry)).containsExactly(SourceChecks.Outcome.READY);
+    }
+
+    private List<SourceChecks.Outcome> inDefault(final DefaultProject.Entry entry) {
+        final Project project = ProjectReader.plain().read(new DefaultProject(context).file());
+        return SourceStart.before(
+                        context,
+                        project,
+                        GateSupport.repository(project, entry.name()),
+                        "main",
+                        "porelo/t")
+                .checks()
+                .stream()
+                .map(SourceChecks.Check::outcome)
+                .toList();
     }
 
     @Test
