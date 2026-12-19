@@ -52,6 +52,7 @@
                          every build. -->
                     <excludes>
                         <exclude>**/NativeProjectFileTest.java</exclude>
+                        <exclude>**/NativeSocketPollersTest.java</exclude>
                         <exclude>**/PackageVersionTest.java</exclude>
                     </excludes>
                 </configuration>
@@ -70,6 +71,8 @@
                         <configuration>
                             <excludes combine.self="override">
                                 <exclude>**/*$*</exclude>
+                                <!-- In its own execution below. -->
+                                <exclude>**/NativeSocketPollersTest.java</exclude>
                             </excludes>
                             <systemPropertyVariables>
                                 <!-- The raw parts, not porelo.package.version: the check maps them itself, so a
@@ -81,8 +84,25 @@
                                 <porelo.check.rpm>${project.basedir}/../dist-rpm/target</porelo.check.rpm>
                                 <porelo.check.stub>${project.basedir}/../../agents/stub/target</porelo.check.stub>
                                 <porelo.check.binary>${project.basedir}/../../apps/app/target/porelo</porelo.check.binary>
+                                <porelo.check.binary.porelo>${project.basedir}/../../apps/app/target/porelo</porelo.check.binary.porelo>
+                                <porelo.check.binary.porelod>${project.basedir}/../../daemon/target/porelod</porelo.check.binary.porelod>
+                                <porelo.check.binary.porelo-host>${project.basedir}/../../host/target/porelo-host</porelo.check.binary.porelo-host>
                             </systemPropertyVariables>
                         </configuration>
+                        <executions>
+                            <!-- Where packages are built with -DskipTests too: only these binaries can show it. -->
+                            <execution>
+                                <id>socket-pollers</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>test</goal>
+                                </goals>
+                                <configuration>
+                                    <skipTests>false</skipTests>
+                                    <test>NativeSocketPollersTest</test>
+                                </configuration>
+                            </execution>
+                        </executions>
                     </plugin>
                     <!-- The binaries the packages carry need no newer C library or zlib than both declare, and
                          that floor stays within the oldest system supported. -->

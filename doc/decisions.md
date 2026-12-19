@@ -59,6 +59,7 @@ would change the answer.
 | Under AppArmor a task is held to Porelo's sockets on the connecting side | accepted, does not hold: a task cannot leave `porelo-task`, but a connect to a path socket is judged by file rules, not the peer rule; the `0700` directory is the bound | [entry](#under-apparmor-a-task-is-held-to-porelos-sockets-on-the-connecting-side) |
 | Porelo's binaries enter their AppArmor profile themselves | `porelo` and `porelod` outside `/usr` re-execute into `porelo` at start; the profile names no build path; any process of the account could enter it too | [entry](#porelos-binaries-enter-their-apparmor-profile-themselves) |
 | The daemon serves on platform threads, and a hang is read from its thread dump | connections and long-lived passes on platform threads; `SIGQUIT` dumps them to the journal; virtual threads kept for measuring | [entry](#the-daemon-serves-on-platform-threads-and-a-hang-is-read-from-its-thread-dump) |
+| Ordinary threads watch the sockets virtual threads wait on | `jdk.pollerMode=1` set first in `main` of `porelo`, `porelod` and `porelo-host`; goes with a GraalVM that keeps a thread's wake-up | [entry](#ordinary-threads-watch-the-sockets-virtual-threads-wait-on) |
 | A daemon at rest runs a loop only for what can be waited on | no loop for an exited task or one without an account; under 5 % of one core with exited tasks; about 1 % per project with a transport is left | [entry](#a-daemon-at-rest-runs-a-loop-only-for-what-can-be-waited-on) |
 | A feature is held by a `flock` on its lock file, with a record beside it | a shared `flock(2)` per process on `/run/porelo-features/<feature>.lock`; a removal takes it exclusively without waiting, refuses with 75 while held and 69 when it cannot check; the record only explains | [entry](#a-feature-is-held-by-a-flock-on-its-lock-file-with-a-record-beside-it) |
 | **Egress, the shield and the review** | | |
@@ -2015,16 +2016,34 @@ unprivileged build writes.
 ## The daemon serves on platform threads, and a hang is read from its thread dump
 
 Every varlink connection and every long-lived background pass of the daemon runs on a platform thread, and an
-agent's handshake waits on one, so work pinned in a native call cannot take the carriers a call on the socket needs.
-`porelod` is built with thread dumps on, so `SIGQUIT` writes where each thread waits to the journal without stopping
-it. `PORELO_THREADS=virtual` puts the connections back on virtual threads, kept so the choice can be measured again.
-**The exposure:** a daemon once answered no call for minutes, and that virtual threads sharing two carriers caused it
-is inferred, not measured. **Why it stays:** measured on two-CPU machines right after a `SIGKILL` with fifteen
+agent's handshake waits on one, so no connection depends on the threads that watch sockets for virtual ones, nor on a
+free carrier. `porelod` is built with thread dumps on, so `SIGQUIT` writes where each thread waits to the journal
+without stopping it. `PORELO_THREADS=virtual` puts the connections back on virtual threads, kept so the choice can be
+measured again.
+**The exposure:** a daemon once answered no call for minutes while its connections ran on virtual threads. That one of
+the threads watching its sockets had lost its wake-up, as
+[the next entry](#ordinary-threads-watch-the-sockets-virtual-threads-wait-on) describes, is inferred, not measured: no
+thread dump of that daemon exists. **Why it stays:** measured on two-CPU machines right after a `SIGKILL` with fifteen
 projects followed, platform and virtual threads alike answered every bounded call well inside its bound, with no hang
 either way, and at thirty working tasks the kind of thread made no difference: the daemon holds a few dozen threads
 and its work is processes, which a virtual thread does not make faster. Where virtual threads fit, many long network
 waits in plain Java, Porelo uses them, as the credential proxy does. **What would change the answer:** a hang whose
 dump names the wait, or a measurement in which virtual threads gain.
+
+## Ordinary threads watch the sockets virtual threads wait on
+
+`porelo`, `porelod` and `porelo-host` set `jdk.pollerMode` to `1` first in `main`, before any virtual thread, unless it
+is set already (`SocketPollers`). The runtime's own choice on Linux has virtual threads watch the sockets other virtual
+threads wait on. In a native image a wait for another thread's class initialization, or for a contended monitor, takes
+the one wake-up a thread can hold. A watching thread that meets such a wait while the program starts sleeps for good,
+and every connection it watches hangs until the process ends. This is a fault of GraalVM; ordinary threads wait in the
+kernel instead and cannot lose a wake-up that way. Measured with eight clients at the start of a program held to two
+CPUs, 143 of 6,000 starts of `porelo vault agent` and 14 of 6,000 of `porelo vault relay` left a client without an
+answer, and none of as many with the setting. **The exposure:** an echo server lost about a tenth of its throughput
+from 64 connections on and nothing measurable at eight. **Why it is set there:** given to the image's build the setting
+has no effect, and `porelo-host` takes no runtime option; `NativeSocketPollersTest` reads the watching threads of the
+three built binaries. **What would change the answer:** a GraalVM release that keeps the wake-up; the setting then
+goes, once the same starts hang no more without it.
 
 ## A daemon at rest runs a loop only for what can be waited on
 

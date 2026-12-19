@@ -11,3 +11,7 @@ packages' declared podman to the script's floor (`PodmanFloorTest`).
 It also runs the native `porelo` this build wrote on a project file that does not read, and holds it to refusing with
 the file's line: a class the YAML model needs and the native image left out reads in every JVM test and fails only
 there.
+
+`NativeSocketPollersTest` starts the `porelo`, `porelod` and `porelo-host` this build wrote and holds each to watching
+the sockets of its virtual threads on ordinary threads. It runs with `-Pdist` under `-DskipTests` too, since only the
+binaries can show it.

@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test;
  * Keeps the daemon's long-lived passes off virtual threads: each starts through {@link
  * BackgroundPass}, on a platform thread of its own.
  *
- * <p>A virtual one pinned in a native call took a carrier from the socket's calls; two of them on a
- * two-CPU machine took both, and the daemon answered nothing.
+ * <p>A virtual one pinned in a native call takes a carrier from every other virtual thread; two of
+ * them on a two-CPU machine take both.
  */
 class BackgroundPassesTest {
 

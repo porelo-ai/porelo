@@ -7,8 +7,9 @@ import org.jspecify.annotations.Nullable;
  * virtual ones when {@value #VARIABLE} is {@code virtual}.
  *
  * <p>Platform threads since a daemon answered no call for four minutes, the cause inferred - not
- * measured - as virtual threads blocked in native calls holding every carrier. The switch exists so
- * one binary can be measured both ways; the default stays until a measurement says otherwise.
+ * measured - as a lost wake-up of the threads that watch the sockets of virtual ones in a native
+ * image. The switch exists so one binary can be measured both ways; the default stays until a
+ * measurement says otherwise.
  */
 public final class ServingThreads {
 

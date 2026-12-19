@@ -96,6 +96,8 @@ public final class PoreloHost implements Callable<Integer> {
 
     /** Checks the root boundary before handing any argument to picocli. */
     public static void main(String[] args) {
+        // Before any thread waits on a socket: the runtime reads it once.
+        org.fuin.porelo.core.process.SocketPollers.onOrdinaryThreads();
         // The caller's LANG and LC_* choose neither case folding nor the bytes written.
         java.util.Locale.setDefault(java.util.Locale.ROOT);
         System.exit(

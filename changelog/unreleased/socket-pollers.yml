@@ -1,0 +1,2 @@
+title: "A connection to a Porelo program that arrives while the program starts is always answered: the ssh agent, the vault relay, the credential and repository proxies and the gate could leave one waiting for good, and every later one with it"
+type: fixed

@@ -7,9 +7,8 @@ package org.fuin.porelo.app.kernel;
  * <p><strong>On a platform thread of its own, never a virtual one.</strong> Virtual threads share a
  * few carrier threads - as many as the machine has CPUs - with every call on the daemon's socket. A
  * pass that blocks in a native call pins its carrier, and on a two-CPU machine two such passes
- * leave no carrier at all: the daemon then answered no call for four minutes, with nothing in its
- * log. A pass lives as long as the daemon and there are four of them, so a thread each costs
- * nothing; what it buys is that the socket's calls always have their carriers.
+ * would leave no carrier at all. A pass lives as long as the daemon and there are four of them, so
+ * a thread each costs nothing; what it buys is that no pass can hold up another virtual thread.
  */
 public final class BackgroundPass {
 
