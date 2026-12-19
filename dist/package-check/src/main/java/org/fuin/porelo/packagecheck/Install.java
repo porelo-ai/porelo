@@ -167,6 +167,12 @@ record Install(
                         keep_lists
                     elif [ -n "$bounded" ]; then
                         reuse_lists
+                        # A mirror of the distribution failed, so the channel is read alone: its kept
+                        # list names snapshots it no longer holds.
+                        logged $bounded apt-get update -qq --error-on=any \
+                            -o Dir::Etc::SourceList=/etc/apt/sources.list.d/porelo.list \
+                            -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=false \
+                            || echo "CACHED: porelo's channel could not be read either"
                     else
                         failed "apt-get update with porelo's channel"
                     fi
@@ -321,6 +327,11 @@ record Install(
                             + "; tried again on "
                             + URI.create(list.get(index)).getHost());
             lastOutput(result.output(), report);
+            // Why this mirror failed; the last lines alone are the checks' that follow from it.
+            result.output()
+                    .lines()
+                    .filter(line -> line.startsWith(WHY) || line.startsWith(CACHED))
+                    .forEach(report::info);
             result = runIn(image, script.apply(index), slug(label, list.get(index)), report);
         }
         checked(label, " on " + URI.create(list.get(index)).getHost(), result, version, report);
@@ -387,10 +398,11 @@ record Install(
     static final String CACHED = "CACHED:";
 
     /**
-     * Restores the cache before the update. With lists to fall back on, ones that hold porelo's
-     * channel, the update is bounded, so a mirror that hangs leaves time to install from them;
-     * without, it runs as before and a mirror that hangs is tried again elsewhere at the
-     * container's limit.
+     * Restores the kept packages before the update, never the kept lists: copied in, they carry the
+     * time of the copy, so a mirror answers that nothing is newer and apt refuses its own old file
+     * as expired. With lists to fall back on, ones that hold porelo's channel, the update is
+     * bounded, so a mirror that hangs leaves time to install from them; without, it runs as before
+     * and a mirror that hangs is tried again elsewhere at the container's limit.
      */
     private static final String APT_CACHE_IN =
             """
@@ -398,13 +410,10 @@ record Install(
             lists=/var/lib/apt/lists
             archives=/var/cache/apt/archives
             bounded=""
-            echo "STEP: restoring the cached package lists"
-            if [ -d "$cache/lists" ] && [ -n "$(ls -A "$cache/lists" 2>/dev/null)" ]; then
-                cp -R "$cache/lists/." "$lists/"
-                # Only a set that holds porelo's channel can stand in; any other leaves the update unbounded.
-                if [ -n "$(ls "$cache/lists/"%s 2>/dev/null)" ]; then
-                    bounded="timeout %d"
-                fi
+            echo "STEP: restoring the cached packages"
+            # Only a set that holds porelo's channel can stand in; any other leaves the update unbounded.
+            if [ -n "$(ls "$cache/lists/"%s 2>/dev/null)" ]; then
+                bounded="timeout %d"
             fi
             if [ -d "$cache/archives" ]; then
                 cp "$cache/archives/"*.deb "$archives/" 2>/dev/null || true
@@ -424,6 +433,8 @@ record Install(
                 echo "CACHED: apt-get update failed; installing from the package lists of the last update that worked"
                 tail -n 6 /tmp/step.log | sed 's/^/CACHED:   /'
                 rm -rf "$lists/"* && cp -R "$cache/lists/." "$lists/"
+                # Older than anything a server holds, so that the next update is sent the current lists.
+                find "$lists" -type f -exec touch -d 2000-01-01 {} +
             }
             """
                     .formatted(CACHE, CHANNEL_LISTS, CACHED_UPDATE_LIMIT.toSeconds());

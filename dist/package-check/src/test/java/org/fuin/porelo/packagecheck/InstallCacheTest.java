@@ -29,11 +29,28 @@ class InstallCacheTest {
             #!/bin/sh
             case "$1" in
                 update)
+                    case "$*" in
+                        *"SourceList=$SOURCES/porelo.list"*SourceParts=-*) alone=yes ;;
+                        *) alone="" ;;
+                    esac
+                    # A mirror asked with a list as new as now sends none, and apt then judges that list.
+                    if [ -z "$alone" ] && [ -n "$(find "$LISTS" -name kept_InRelease -newermt 2001-01-01)" ]; then
+                        echo "E: Release file for http://archive.test/ubuntu/dists/resolute/InRelease is expired (the kept one)"
+                        exit 100
+                    fi
+                    if [ -n "$alone" ] && [ -n "$(find "$LISTS" -name "$CHANNEL_LIST" -newermt 2001-01-01)" ]; then
+                        exit 0
+                    fi
+                    if [ -n "$FAIL_MIRROR" ] && [ -z "$alone" ]; then
+                        echo "E: Release file for http://archive.test/ubuntu/dists/resolute/InRelease is expired"
+                        exit 100
+                    fi
                     if [ -n "$FAIL_UPDATE" ] || { [ -n "$FAIL_CHANNEL" ] && [ -f "$SOURCES/porelo.list" ]; }; then
                         echo "E: Failed to fetch http://archive.test/ubuntu/dists/resolute/InRelease"
                         exit 100
                     fi
-                    mkdir -p "$LISTS/partial" && echo fresh > "$LISTS/fresh_InRelease"
+                    mkdir -p "$LISTS/partial"
+                    [ -n "$alone" ] || echo fresh > "$LISTS/fresh_InRelease"
                     if [ -f "$SOURCES/porelo.list" ]; then
                         echo fresh > "$LISTS/$CHANNEL_LIST"
                     fi
@@ -57,6 +74,9 @@ class InstallCacheTest {
 
     /** Every update fails, as when the distribution's mirror fails. */
     private static final String EVERY_UPDATE = "FAIL_UPDATE";
+
+    /** Every update that asks the distribution's mirror fails; porelo's channel answers. */
+    private static final String MIRROR_ONLY = "FAIL_MIRROR";
 
     /** Only the update that adds porelo's channel fails. */
     private static final String CHANNEL_UPDATE = "FAIL_CHANNEL";
@@ -125,6 +145,7 @@ class InstallCacheTest {
                 .contains("CACHED: apt-get update failed")
                 .contains("CACHED:   ")
                 .contains("E: Failed to fetch http://archive.test/ubuntu/dists/resolute/InRelease")
+                .contains("CACHED: porelo's channel could not be read either")
                 .contains("AGENT-OK")
                 .doesNotContain("FAILED: apt-get update");
         assertThat(names(dir.resolve("lists")))
@@ -133,6 +154,38 @@ class InstallCacheTest {
         assertThat(names(dir.resolve("cache").resolve("lists")))
                 .as("a failed update keeps nothing in their place")
                 .containsExactlyInAnyOrder(CHANNEL_LIST, "kept_InRelease");
+    }
+
+    @Test
+    void keptListsNeverEnterAnUpdateThatWorks() throws IOException {
+        kept("kept_InRelease", CHANNEL_LIST);
+
+        final Commands.Result result = aptPart(NONE);
+
+        assertThat(result.output())
+                .as("a kept list past its date is not what the update is judged by")
+                .contains("AGENT-OK")
+                .doesNotContain("CACHED:", "FAILED:", "expired");
+        assertThat(names(dir.resolve("cache").resolve("lists")))
+                .as("this update's lists replace the kept ones")
+                .containsExactlyInAnyOrder(CHANNEL_LIST, "fresh_InRelease");
+    }
+
+    @Test
+    void aFailedMirrorStillLeavesPorelosChannelReadAnew() throws IOException {
+        kept("kept_InRelease", CHANNEL_LIST);
+
+        final Commands.Result result = aptPart(MIRROR_ONLY);
+
+        assertThat(result.output())
+                .contains("CACHED: apt-get update failed", "AGENT-OK")
+                .doesNotContain("could not be read either");
+        assertThat(dir.resolve("lists").resolve(CHANNEL_LIST))
+                .as("a kept list of the channel names snapshots it no longer holds")
+                .hasContent("fresh");
+        assertThat(dir.resolve("lists").resolve("kept_InRelease"))
+                .as("the distribution's kept lists stand in")
+                .hasContent("kept");
     }
 
     @Test
