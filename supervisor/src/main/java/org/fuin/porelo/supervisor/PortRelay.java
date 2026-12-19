@@ -275,9 +275,11 @@ public final class PortRelay implements Runnable, AutoCloseable {
                 quietly(client);
                 continue;
             }
-            // One virtual thread per connection: a page opens several, and a slow answer on one
-            // must not stall the next.
-            Thread.ofVirtual().start(() -> relay(client));
+            // A thread per connection: a page opens several, and a slow answer on one must not
+            // stall the next. Never a virtual one: it waits for the runtime's poller, and in a
+            // native program connections arriving as that starts can lose their wake-up for good.
+            // The slots bound how many there are.
+            Thread.ofPlatform().name("porelo-port-to").daemon(true).start(() -> relay(client));
         }
     }
 
@@ -305,7 +307,10 @@ public final class PortRelay implements Runnable, AutoCloseable {
                         return;
                     }
                     final Thread back =
-                            Thread.ofVirtual().start(() -> SocketRelay.pump(to, client));
+                            Thread.ofPlatform()
+                                    .name("porelo-port-back")
+                                    .daemon(true)
+                                    .start(() -> SocketRelay.pump(to, client));
                     SocketRelay.pump(client, to);
                     back.join();
                 } finally {

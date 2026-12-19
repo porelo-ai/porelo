@@ -231,6 +231,39 @@ class PortRelayTest {
     }
 
     @Test
+    void carriesEachConnectionOnOrdinaryThreadsBothWays() throws Exception {
+        // A virtual one waits for the runtime's poller, whose wake-up a native program can lose for
+        // good when several connections arrive as it starts.
+        try (ServerSocketChannel task = ServerSocketChannel.open()) {
+            task.bind(new InetSocketAddress(java.net.InetAddress.ofLiteral("127.0.0.1"), 0));
+            final java.util.concurrent.BlockingQueue<Boolean> virtual =
+                    new java.util.concurrent.LinkedBlockingQueue<>();
+            try (PortRelay relay =
+                    new PortRelay(
+                            hostListener(),
+                            List.of(task.getLocalAddress()),
+                            client -> virtual.add(Thread.currentThread().isVirtual()))) {
+                Thread.ofPlatform().daemon(true).start(relay);
+                try (SocketChannel client =
+                                SocketChannel.open((InetSocketAddress) relay.address());
+                        SocketChannel served = task.accept()) {
+                    // Through in both directions, so both threads run.
+                    client.write(ByteBuffer.wrap(new byte[] {1}));
+                    assertThat(served.read(ByteBuffer.allocate(1))).isEqualTo(1);
+                    served.write(ByteBuffer.wrap(new byte[] {2}));
+                    assertThat(client.read(ByteBuffer.allocate(1))).isEqualTo(1);
+
+                    assertThat(virtual.poll(10, java.util.concurrent.TimeUnit.SECONDS)).isFalse();
+                    // Only ordinary threads are listed here.
+                    assertThat(Thread.getAllStackTraces().keySet())
+                            .extracting(Thread::getName)
+                            .contains("porelo-port-to", "porelo-port-back");
+                }
+            }
+        }
+    }
+
+    @Test
     void endsAConnectionBeyondItsBoundAsItArrives() throws Exception {
         final java.util.concurrent.CountDownLatch taken =
                 new java.util.concurrent.CountDownLatch(1);
