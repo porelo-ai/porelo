@@ -16,6 +16,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for {@link PortRelay}: the two halves of a task's forwarded port, chained as they run,
@@ -260,6 +262,56 @@ class PortRelayTest {
                             .contains("porelo-port-to", "porelo-port-back");
                 }
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"porelo-port-to", "porelo-port-back"})
+    void endsAConnectionThatGetsNoThreadAndCarriesTheNext(String missing) throws Exception {
+        final java.util.concurrent.atomic.AtomicBoolean none =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        // One slot, so the next connection is carried only when the first gave its own back.
+        try (ServerSocketChannel task = server();
+                PortRelay relay =
+                        new PortRelay(
+                                hostListener(),
+                                List.of(task.getLocalAddress()),
+                                1,
+                                everyone(),
+                                (name, work) -> {
+                                    if (name.equals(missing) && none.getAndSet(false)) {
+                                        throw new OutOfMemoryError(
+                                                "unable to create native thread");
+                                    }
+                                    Thread.ofPlatform().name(name).daemon(true).start(work);
+                                })) {
+            final InetSocketAddress address = (InetSocketAddress) relay.address();
+            Thread.ofPlatform().daemon(true).start(relay);
+            try (java.net.Socket first = new java.net.Socket()) {
+                first.connect(address, 5_000);
+                first.setSoTimeout(5_000);
+                assertThat(first.getInputStream().read())
+                        .as("it ends as a refused one does")
+                        .isEqualTo(-1);
+            }
+
+            String next = "";
+            final long until = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+            while (!next.equals("served next\n") && System.nanoTime() < until) {
+                // Its slot is given back a moment after its end is seen.
+                try (java.net.Socket again = new java.net.Socket()) {
+                    again.connect(address, 5_000);
+                    again.setSoTimeout(5_000);
+                    again.getOutputStream().write("next\n".getBytes(StandardCharsets.US_ASCII));
+                    next =
+                            new String(
+                                    again.getInputStream().readAllBytes(),
+                                    StandardCharsets.US_ASCII);
+                } catch (IOException ex) {
+                    next = "";
+                }
+            }
+            assertThat(next).isEqualTo("served next\n");
         }
     }
 

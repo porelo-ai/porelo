@@ -61,10 +61,26 @@ public final class PortRelay implements Runnable, AutoCloseable {
 
     private final Admission admission;
 
+    private final Threads threads;
+
     /** Every connection open now, both ends, so that a close ends them too. */
     private final Set<SocketChannel> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private volatile boolean running = true;
+
+    /** Starts the threads that carry a connection; a test has one that cannot be started. */
+    @FunctionalInterface
+    interface Threads {
+
+        /**
+         * Starts a thread.
+         *
+         * @param name Its name.
+         * @param work What it does.
+         * @throws OutOfMemoryError If the system starts no further thread.
+         */
+        void start(String name, Runnable work);
+    }
 
     /** Decides, before anything is carried, whether a connection that arrived is carried at all. */
     @FunctionalInterface
@@ -151,6 +167,24 @@ public final class PortRelay implements Runnable, AutoCloseable {
             List<? extends SocketAddress> upstream,
             int connections,
             Admission admission) {
+        this(server, upstream, connections, admission, PortRelay::ordinary);
+    }
+
+    /**
+     * Constructor with what starts the threads, for a test of one that cannot be started.
+     *
+     * @param server The bound listener, which the relay closes.
+     * @param upstream Where each connection is carried, tried in this order until one answers.
+     * @param connections How many connections it carries at once.
+     * @param admission Which connections are carried; every other is closed as it arrives.
+     * @param threads Starts the threads that carry a connection.
+     */
+    PortRelay(
+            ServerSocketChannel server,
+            List<? extends SocketAddress> upstream,
+            int connections,
+            Admission admission,
+            Threads threads) {
         if (upstream.isEmpty()) {
             throw new IllegalArgumentException("A relay needs somewhere to carry connections");
         }
@@ -161,6 +195,15 @@ public final class PortRelay implements Runnable, AutoCloseable {
         this.upstream = List.copyOf(upstream);
         this.slots = new java.util.concurrent.Semaphore(connections);
         this.admission = admission;
+        this.threads = threads;
+    }
+
+    /**
+     * Starts an ordinary thread, never a virtual one: that waits for the runtime's poller, and in a
+     * native program connections arriving as the poller starts can lose their wake-up for good.
+     */
+    private static void ordinary(String name, Runnable work) {
+        Thread.ofPlatform().name(name).daemon(true).start(work);
     }
 
     /** Admits what reaches a socket file, whose directory already decides who connects. */
@@ -276,10 +319,15 @@ public final class PortRelay implements Runnable, AutoCloseable {
                 continue;
             }
             // A thread per connection: a page opens several, and a slow answer on one must not
-            // stall the next. Never a virtual one: it waits for the runtime's poller, and in a
-            // native program connections arriving as that starts can lose their wake-up for good.
-            // The slots bound how many there are.
-            Thread.ofPlatform().name("porelo-port-to").daemon(true).start(() -> relay(client));
+            // stall the next. The slots bound how many there are.
+            try {
+                threads.start("porelo-port-to", () -> relay(client));
+            } catch (OutOfMemoryError ex) {
+                // The system starts no further thread now: this one ends as one beyond the bound
+                // does, and the next is accepted.
+                quietly(client);
+                slots.release();
+            }
         }
     }
 
@@ -306,19 +354,26 @@ public final class PortRelay implements Runnable, AutoCloseable {
                     if (!running) {
                         return;
                     }
-                    final Thread back =
-                            Thread.ofPlatform()
-                                    .name("porelo-port-back")
-                                    .daemon(true)
-                                    .start(() -> SocketRelay.pump(to, client));
+                    final java.util.concurrent.CountDownLatch back =
+                            new java.util.concurrent.CountDownLatch(1);
+                    threads.start(
+                            "porelo-port-back",
+                            () -> {
+                                try {
+                                    SocketRelay.pump(to, client);
+                                } finally {
+                                    back.countDown();
+                                }
+                            });
                     SocketRelay.pump(client, to);
-                    back.join();
+                    back.await();
                 } finally {
                     open.remove(to);
                 }
             }
-        } catch (IOException ex) {
-            // Nothing answers there: the connection ends, as a refused one would.
+        } catch (IOException | OutOfMemoryError ex) {
+            // Nothing answers there, or the system starts no thread for the way back: the
+            // connection ends, as a refused one would.
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         } finally {
