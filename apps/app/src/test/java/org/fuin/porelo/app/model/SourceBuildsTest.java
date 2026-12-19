@@ -274,7 +274,12 @@ class SourceBuildsTest {
         System.setProperty(PoreloBinary.NAMED, dir.resolve("no-such-program").toString());
         SourceBuilds.resumed(context, "demo", "demo", "fix", TASK);
 
-        assertThat(row("lib").get("buildProblem")).asString().isNotEmpty();
+        // What wraps a helper starts and ends by itself when its program is missing.
+        final long until = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+        while ("".equals(row("lib").get("buildProblem")) && System.nanoTime() < until) {
+            Thread.sleep(20);
+        }
+        assertThat(row("lib").get("buildProblem")).asString().contains("is not running");
     }
 
     @ParameterizedTest
