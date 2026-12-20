@@ -522,6 +522,10 @@ public class ReviewOpenPullRequestTest {
         assertThat(own.points()).as("the open thread is read, not an empty answer").hasSize(1);
         assertThat(own.held()).as("the held item is counted").isEqualTo(1);
         assertThat(ownAsked).as("the task whose branch is looked for").containsExactly(TASK);
+        // Once merged or closed nothing is open from the branch: only the address finds it then.
+        assertThat(own.fields())
+                .as("the address to ask by later")
+                .containsEntry("pullRequest", ADDRESS);
     }
 
     @Test
@@ -805,7 +809,15 @@ public class ReviewOpenPullRequestTest {
         assertThat(fields)
                 .as("the contract's names; an open pull request's decision needs no time")
                 .containsOnlyKeys(
-                        "head", "decision", "points", "findings", "held", "complete", "version")
+                        "pullRequest",
+                        "head",
+                        "decision",
+                        "points",
+                        "findings",
+                        "held",
+                        "complete",
+                        "version")
+                .containsEntry("pullRequest", ADDRESS)
                 .containsEntry("points", List.of(point))
                 .containsEntry("complete", true);
     }

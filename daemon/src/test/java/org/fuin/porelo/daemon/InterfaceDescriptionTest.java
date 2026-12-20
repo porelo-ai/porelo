@@ -591,7 +591,8 @@ class InterfaceDescriptionTest {
                 .containsPattern(
                         "method ReviewOpen\\(\\s*project: string,\\s*place: Place,"
                                 + "(?:\\s*#[^\\n]*\\n)*\\s*task: \\?string"
-                                + "\\s*\\) -> \\((?s:.*?)head: \\?string,(?s:.*?)decision: \\(OPEN,"
+                                + "\\s*\\) -> \\((?s:.*?)pullRequest: \\?string,(?s:.*?)head:"
+                                + " \\?string,(?s:.*?)decision: \\(OPEN,"
                                 + " RETURNED, REJECTED, LANDED, APPROVED, MERGED, CLOSED\\),"
                                 + "(?s:.*?)mergedCommit: \\?string,(?s:.*?)mergedHead: \\?string,"
                                 + "(?s:.*?)decisionSince: \\?string,(?s:.*?)points:"

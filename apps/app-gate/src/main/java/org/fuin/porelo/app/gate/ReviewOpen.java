@@ -231,6 +231,7 @@ public final class ReviewOpen {
             reading.incomplete(TIME_MISSING);
         }
         return Answer.of(
+                null,
                 head,
                 decision,
                 rejectedBy,
@@ -356,6 +357,7 @@ public final class ReviewOpen {
         // forge's own.
         final Instant decided = facts.decidedAt();
         return Answer.of(
+                address,
                 facts.head(),
                 switch (facts.state()) {
                     case OPEN -> facts.approved() ? Decision.APPROVED : Decision.OPEN;
@@ -638,6 +640,8 @@ public final class ReviewOpen {
     /**
      * What is open at a place and its decision, as the contract answers it.
      *
+     * @param pullRequest The https address of the pull request the answer is about, or null at a
+     *     gate push.
      * @param head The head at the place, or null when nothing stands there.
      * @param decision The decision.
      * @param rejectedBy The task that rejected the push, for a reject a task holding {@code reject}
@@ -653,6 +657,7 @@ public final class ReviewOpen {
      * @param version A SHA-256 digest of the answer without it.
      */
     public record Answer(
+            @Nullable String pullRequest,
             @Nullable String head,
             Decision decision,
             @Nullable String rejectedBy,
@@ -674,6 +679,7 @@ public final class ReviewOpen {
         }
 
         static Answer of(
+                final @Nullable String pullRequest,
                 final @Nullable String head,
                 final Decision decision,
                 final @Nullable String rejectedBy,
@@ -686,6 +692,7 @@ public final class ReviewOpen {
                 final @Nullable String reason) {
             final Answer unversioned =
                     new Answer(
+                            pullRequest,
                             head,
                             decision,
                             rejectedBy,
@@ -699,6 +706,7 @@ public final class ReviewOpen {
                             reason,
                             "");
             return new Answer(
+                    pullRequest,
                     head,
                     decision,
                     rejectedBy,
@@ -726,6 +734,9 @@ public final class ReviewOpen {
 
         private Map<String, Object> unversioned() {
             final Map<String, Object> fields = new LinkedHashMap<>();
+            if (pullRequest != null) {
+                fields.put("pullRequest", pullRequest);
+            }
             if (head != null) {
                 fields.put("head", head);
             }

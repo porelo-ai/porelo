@@ -688,6 +688,9 @@ method ReviewOpen(
   # Absent at a gate push it is the task that pushed. The answer follows that task's recorded parts.
   task: ?string
 ) -> (
+  # The address of the pull request the answer is about, as Place.pullRequest takes it: asked again by it,
+  # a pull request no longer open from the task's branch still answers MERGED or CLOSED. Absent at a gate push.
+  pullRequest: ?string,
   # The commit reviewed at the place: at the gate the push's waiting head, on a pull request its head, for a
   # MERGED one the head that merged. Absent when nothing stands there any more.
   head: ?string,
