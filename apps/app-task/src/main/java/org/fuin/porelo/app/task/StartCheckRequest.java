@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
  * @param upstream The upstream override, or {@code null}.
  * @param sources The repositories a new checkout would be made of; none for a start on one there.
  * @param checkout Where it would be made, or {@code null}.
+ * @param fromLanded The landed work the task would start on, or {@code null}.
  */
 public record StartCheckRequest(
         @Nullable Path projectFile,
@@ -50,7 +51,8 @@ public record StartCheckRequest(
         @Nullable String from,
         @Nullable String upstream,
         java.util.List<ChosenSource> sources,
-        @Nullable NewCheckout checkout) {
+        @Nullable NewCheckout checkout,
+        @Nullable LandedBase fromLanded) {
 
     /**
      * Returns a builder that demands every component in {@link Builder#REQUIRED} and gives the
@@ -88,6 +90,7 @@ public record StartCheckRequest(
         builder.upstream = upstream;
         builder.sources = sources;
         builder.checkout = checkout;
+        builder.fromLanded = fromLanded;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -126,6 +129,8 @@ public record StartCheckRequest(
         private @Nullable String upstream;
         private java.util.List<ChosenSource> sources = java.util.List.of();
         private @Nullable NewCheckout checkout;
+
+        private @Nullable LandedBase fromLanded;
 
         private Builder() {}
 
@@ -359,6 +364,18 @@ public record StartCheckRequest(
         }
 
         /**
+         * Sets {@code fromLanded}. Defaults to {@code null}.
+         *
+         * @param value The landed work to start on, or {@code null} for a branch.
+         * @return This builder.
+         */
+        public Builder fromLanded(final @Nullable LandedBase value) {
+            this.fromLanded = value;
+            supplied.add("fromLanded");
+            return this;
+        }
+
+        /**
          * Builds the StartCheckRequest.
          *
          * @return The StartCheckRequest.
@@ -390,7 +407,8 @@ public record StartCheckRequest(
                     from,
                     upstream,
                     sources,
-                    checkout);
+                    checkout,
+                    fromLanded);
         }
     }
 }

@@ -41,10 +41,13 @@ class ReviewStepGuardsTest {
                 "TaskParts start, project", () -> TaskPartsSteps.startCommand("author", name, ""));
         builders.put(
                 "TaskParts daemon start, task",
-                () -> TaskPartsSteps.startRequest(name, "parted", "some-agent", null));
+                () -> TaskPartsSteps.startRequest(name, "parted", "some-agent", null, null));
         builders.put(
                 "TaskParts daemon start, project",
-                () -> TaskPartsSteps.startRequest("author", name, "some-agent", null));
+                () -> TaskPartsSteps.startRequest("author", name, "some-agent", null, null));
+        builders.put(
+                "TaskParts daemon start, landed",
+                () -> TaskPartsSteps.startRequest("author", "parted", "some-agent", null, name));
         builders.put(
                 "TaskParts push", () -> TaskPartsSteps.pushCommand("porelo-parted_author", name));
         builders.put("TaskParts transport command", () -> TaskPartsSteps.transportCommand(name));

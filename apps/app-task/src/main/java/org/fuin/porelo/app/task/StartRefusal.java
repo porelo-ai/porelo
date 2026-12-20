@@ -123,6 +123,9 @@ public enum StartRefusal {
     /** Earlier work under the task's name waits at its gate. */
     EARLIER_WORK(65),
 
+    /** The landed work the start pins is another commit by now; nothing was made. */
+    LANDED_MOVED(65),
+
     /** What the task would be given holds a secret. */
     SECRETS_FOUND(65),
 

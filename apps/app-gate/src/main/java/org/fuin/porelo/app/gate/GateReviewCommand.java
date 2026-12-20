@@ -99,10 +99,17 @@ public class GateReviewCommand implements Callable<Integer>, PoreloFactory.Conte
             // kind, and the patch in that same order, reformatting and generated files last. A
             // base named here that names nothing is refused, never taken as no base; an empty one
             // is the whole history, as a daemon's cut review hands it out.
+            final String recorded =
+                    against == null ? TaskBase.reviewAgainst(context, project, name, gate) : null;
             final String base =
                     against == null
-                            ? gate.reviewBase(TaskBase.reviewAgainst(context, project, name, gate))
+                            ? gate.reviewBase(recorded)
                             : against.isBlank() ? null : gate.namedBase(against);
+            final String unaccepted =
+                    recorded == null ? null : TaskBase.unacceptedBase(gate, recorded, base);
+            if (unaccepted != null) {
+                err.println("porelo: warning: " + unaccepted);
+            }
             final ForgeFactsView facts = ForgeFactsView.of(context);
             for (final String warning : facts.warnings()) {
                 err.println("porelo: warning: " + TerminalText.line(warning));

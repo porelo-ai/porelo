@@ -42,6 +42,7 @@ class StartCheckRequestTest {
                 .upstream("u")
                 .sources(List.of(new ChosenSource("s", "main", "dir")))
                 .checkout(new NewCheckout("/f", "c"))
+                .fromLanded(new LandedBase("a", "main", null))
                 .build();
     }
 
@@ -108,6 +109,7 @@ class StartCheckRequestTest {
                                 null,
                                 null,
                                 List.of(),
+                                null,
                                 null));
     }
 
@@ -168,6 +170,7 @@ class StartCheckRequestTest {
         assertThat(full.effort()).as("effort").isEqualTo("high");
         assertThat(full.from()).as("from").isEqualTo("main");
         assertThat(full.upstream()).as("upstream").isEqualTo("u");
+        assertThat(full.fromLanded()).as("fromLanded").isEqualTo(new LandedBase("a", "main", null));
     }
 
     @Test
@@ -192,6 +195,7 @@ class StartCheckRequestTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final StartCheckRequest.Builder reversed = StartCheckRequest.builder();
+        reversed.fromLanded(new LandedBase("a", "main", null));
         reversed.checkout(new NewCheckout("/f", "c"));
         reversed.sources(List.of(new ChosenSource("s", "main", "dir")));
         reversed.upstream("u");

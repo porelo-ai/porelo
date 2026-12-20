@@ -28,6 +28,10 @@ final class RequestCheck implements LaunchStep<Requested, Requested> {
         if (badShort.isPresent()) {
             return wrongUse("--short: " + badShort.orElseThrow());
         }
+        final String landedRefused = request.landedRefusal();
+        if (landedRefused != null) {
+            return wrongUse(landedRefused);
+        }
         final String readingRefused = request.allRepositoriesRefusal();
         if (readingRefused != null) {
             return wrongUse(readingRefused);

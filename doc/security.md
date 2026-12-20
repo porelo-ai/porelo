@@ -157,6 +157,11 @@ That branch is settled at the start: a
 start whose branch the upstream holds already, or whose project's pattern matches the upstream's default branch, is
 refused before anything is made, so no task builds on a branch that is not its own.
 
+Where the task has a certificate, every commit it pushes must carry the task's own signature. Left out is what the
+mirror's branches and tags hold already. The landed work it starts on or reads is left out only where the gate
+[accepted that very commit](how-it-works-details.md#starting-on-landed-work) or the main branch holds it. A push the
+gate cannot judge, for whatever reason, is refused and its ref put back.
+
 The gate fetches from
 the upstream when the task starts, as in `guarded`, and again before each fetch of the agent - at most
 once every few seconds, so an agent fetching in a loop cannot make the host flood the forge with your

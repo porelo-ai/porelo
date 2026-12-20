@@ -23,7 +23,8 @@ A start records four parts: workspace, landed work, equipment, and rights.
 
 ### Landed work and equipment
 
-- **`readLanded`:** lists other tasks whose landed work this task also reads, read only.
+- **`readLanded`:** lists other tasks whose landed work this task also reads, read only. The task a start names in
+  `fromLanded` is among them ([Starting on landed work](how-it-works-details.md#starting-on-landed-work)).
 - **`projectServices`:** one switch granting the project's credentials, package repositories, host services, and egress.
 
 A task writes at every pull request as the forge instance's account, whoever opened the pull request; no start names

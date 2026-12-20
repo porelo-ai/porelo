@@ -204,6 +204,9 @@ public class TaskWorkspace {
         environment.put("PORELO_REMOTE_URL", url(project));
         if (base != null) {
             environment.put("PORELO_BASE_BRANCH", base.branch());
+            if (TaskBase.LANDED.equals(base.source())) {
+                environment.put("PORELO_BASE_REF", base.ref(taskName));
+            }
         }
         // A push goes to a ref no branch points at, so nothing an operator is reading moves
         // underneath them. An online task's gate passes it on as porelo/<task> at the upstream at
@@ -352,6 +355,24 @@ public class TaskWorkspace {
      */
     static final String NO_PUSH = "porelo-reviewer-pushes-nothing:";
 
+    /** What the script prints before the commit a new workspace starts from. */
+    static final String STARTED_FROM = "porelo-started-from";
+
+    /**
+     * Returns the commit a new workspace started from, from what its script printed: the mirror's
+     * branch can move between the start's checks and the clone.
+     *
+     * @param said The script's output.
+     * @return The full commit, or {@code null} when the script checked none out.
+     */
+    static @Nullable String startedFrom(final String said) {
+        final java.util.regex.Matcher started =
+                java.util.regex.Pattern.compile(
+                                "(?m)^" + STARTED_FROM + " ([0-9a-f]{40}|[0-9a-f]{64})$")
+                        .matcher(said);
+        return started.find() ? started.group(1) : null;
+    }
+
     /** What the script prints when the workspace holds no commit when it is done. */
     static final String EMPTY = "porelo-workspace-empty";
 
@@ -420,17 +441,29 @@ public class TaskWorkspace {
                 + "  if [ -n \"${fetched:-}\" ]; then git remote set-head porelo -a >/dev/null 2>&1 || true; fi; "
                 + "  start=$(git symbolic-ref -q --short refs/remotes/porelo/HEAD"
                 + " 2>/dev/null || true); "
-                + "  if [ -n \"${PORELO_BASE_BRANCH:-}\" ]; then start=\"porelo/$PORELO_BASE_BRANCH\"; "
+                + "  if [ -n \"${PORELO_BASE_REF:-}\" ]; then start=; "
+                // Work another task landed is on no branch of the gate: its one ref is fetched by
+                // name, and the branch it landed on names the checkout's.
+                + "    if command -v timeout >/dev/null 2>&1; then timeout "
+                + fetchSeconds
+                + " git fetch -q porelo \"$PORELO_BASE_REF\"; "
+                + "    else git fetch -q porelo \"$PORELO_BASE_REF\"; fi"
+                + " || { echo 'starting commit unavailable' >&2; exit 65; }; "
+                + "    git checkout -q -B \"$PORELO_BASE_BRANCH\" FETCH_HEAD; "
+                + "  elif [ -n \"${PORELO_BASE_BRANCH:-}\" ]; then start=\"porelo/$PORELO_BASE_BRANCH\"; "
                 + "git rev-parse -q --verify \"$start^{commit}\" >/dev/null || { echo 'starting branch unavailable' >&2; exit 65; }; fi; "
                 // A reviewer starts from its pinned state, or from nothing while none is pinned.
                 + "  if [ -n \"${PORELO_PINNED_REF:-}\" ]; then start=;"
                 + " git rev-parse -q --verify porelo/pinned >/dev/null && start=porelo/pinned; fi; "
-                + "  if [ -z \"$start\" ]; then "
+                + "  if [ -z \"$start\" ] && [ -z \"${PORELO_BASE_REF:-}\" ]; then "
                 + "    for candidate in porelo/main porelo/master; do "
                 + "      if git rev-parse -q --verify \"$candidate\" >/dev/null; then "
                 + "        start=$candidate; break; fi; done; fi; "
                 + "  if [ -n \"$start\" ]; then "
-                + "    git checkout -q -B \"${start#porelo/}\" \"$start\"; fi; fi; "
+                + "    git checkout -q -B \"${start#porelo/}\" \"$start\"; fi; "
+                + "  if [ -z \"${PORELO_PINNED_REF:-}\" ] && git rev-parse -q --verify HEAD >/dev/null 2>&1; then echo \""
+                + STARTED_FROM
+                + " $(git rev-parse HEAD)\"; fi; fi; "
                 + "git config user.name \"${PORELO_GIT_NAME:-agent}\"; "
                 + "git config user.email \"${PORELO_GIT_EMAIL:-agent@localhost}\"; "
                 // So that a bare 'git push' goes where the work is meant to go. Without it the

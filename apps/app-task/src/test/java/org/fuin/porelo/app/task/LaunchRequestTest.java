@@ -60,6 +60,7 @@ class LaunchRequestTest {
                 .sources(List.of(new ChosenSource("s", "main", "dir")))
                 .checkout(new NewCheckout("/f", "c"))
                 .conversation("plan-7")
+                .fromLanded(new LandedBase("a", "main", null))
                 .build();
     }
 
@@ -150,6 +151,7 @@ class LaunchRequestTest {
                                 false,
                                 List.of(),
                                 null,
+                                null,
                                 null));
     }
 
@@ -239,6 +241,7 @@ class LaunchRequestTest {
         assertThat(full.stopOnExit()).as("stopOnExit").isEqualTo(true);
         assertThat(full.endWithAgent()).as("endWithAgent").isEqualTo(true);
         assertThat(full.conversation()).as("conversation").isEqualTo("plan-7");
+        assertThat(full.fromLanded()).as("fromLanded").isEqualTo(new LandedBase("a", "main", null));
     }
 
     @Test
@@ -263,6 +266,7 @@ class LaunchRequestTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final LaunchRequest.Builder reversed = LaunchRequest.builder();
+        reversed.fromLanded(new LandedBase("a", "main", null));
         reversed.conversation("plan-7");
         reversed.checkout(new NewCheckout("/f", "c"));
         reversed.sources(List.of(new ChosenSource("s", "main", "dir")));

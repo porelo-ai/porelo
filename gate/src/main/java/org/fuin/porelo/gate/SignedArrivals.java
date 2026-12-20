@@ -48,6 +48,12 @@ public final class SignedArrivals {
 
     private int window = ArrivalWalk.WINDOW;
 
+    /** The mirror's own branches and tags, whose commits no push brings. */
+    private static final List<String> HELD = List.of("refs/heads/", "refs/tags/");
+
+    /** Full commit ids the gate accepted before, left out with their history. */
+    private List<String> accepted = List.of();
+
     /**
      * Returns these arrivals walking a push in windows of the given size; a test's are small.
      *
@@ -56,6 +62,26 @@ public final class SignedArrivals {
      */
     SignedArrivals walkingBy(final int size) {
         this.window = size;
+        return this;
+    }
+
+    /**
+     * Returns these arrivals leaving out the given commits and their history as well: the base the
+     * task was started on and the landed work it was started to read, each accepted before. Every
+     * other commit must be the task's own.
+     *
+     * @param commits Each commit's full id, never a ref: one that moves between the check of what
+     *     it holds and the walk would leave out work nobody accepted.
+     * @return These arrivals.
+     * @throws IllegalArgumentException When one is no full commit id.
+     */
+    public SignedArrivals leavingOut(final List<String> commits) {
+        for (final String commit : commits) {
+            if (!GitGate.COMMIT_ID.matcher(commit).matches()) {
+                throw new IllegalArgumentException("'" + commit + "' is no full commit id");
+            }
+        }
+        this.accepted = List.copyOf(commits);
         return this;
     }
 
@@ -124,8 +150,7 @@ public final class SignedArrivals {
      */
     public @Nullable String judge(String old, String commit) throws IOException {
         final String arrived = VERIFY_TIME.format(clock.instant());
-        final ArrivalWalk walk =
-                ArrivalWalk.excluding(git, mirror, window, List.of("refs/heads/", "refs/tags/"));
+        final ArrivalWalk walk = ArrivalWalk.excluding(git, mirror, window, HELD, accepted);
         long skip = 0;
         while (true) {
             final List<String> commits =

@@ -32,6 +32,14 @@ final class MirrorRepository {
 
     private final Supplier<BranchScheme> taskBranches;
 
+    private static final String NO_MAIN = "the upstream did not say which branch is its main one";
+
+    /**
+     * Why the mirror's main branch may not be the upstream's, in Porelo's own words, or {@code
+     * null} once it is.
+     */
+    private volatile @Nullable String notNewest = "its upstream was not asked";
+
     MirrorRepository(
             MirrorAccess access,
             GateMode mode,
@@ -154,10 +162,16 @@ final class MirrorRepository {
 
     /** Brings the mirror's branches up to the upstream's, before a task starts from them. */
     String refresh() {
-        if (mode == GateMode.OFFLINE
-                || upstreamUrl == null
-                || !upstreamUrl.equals(seedUrl)
-                || !Files.isDirectory(mirror.resolve("objects"))) {
+        if (mode == GateMode.OFFLINE) {
+            notNewest = "the project is offline, so its upstream is never asked";
+            return "";
+        }
+        if (upstreamUrl == null) {
+            notNewest = "the repository has no upstream to ask";
+            return "";
+        }
+        if (!upstreamUrl.equals(seedUrl) || !Files.isDirectory(mirror.resolve("objects"))) {
+            notNewest = "the mirror does not follow its upstream";
             return "";
         }
         try (GitCredentials.Lease lease = lending.get().forUrl(upstreamUrl)) {
@@ -178,9 +192,10 @@ final class MirrorRepository {
                 fetchOnlyOthers(lease, upstreamUrl);
             }
             dropApprovedBranches();
-            refreshHead(lease, upstreamUrl);
+            notNewest = refreshHead(lease, upstreamUrl);
             return "";
         } catch (GateException ex) {
+            notNewest = "the upstream could not be asked";
             return "the mirror could not be brought up to the upstream's branches, so this task starts from what it"
                     + " holds, which may be behind: "
                     + ex.getMessage();
@@ -392,7 +407,30 @@ final class MirrorRepository {
                         : heads.getFirst());
     }
 
-    private void refreshHead(GitCredentials.Lease lease, String upstream) {
+    /** Says how many commits the main branch holds that a commit lacks, once it is the newest. */
+    GitGate.Behind behind(final String commit) {
+        final String unknown = notNewest;
+        if (unknown != null) {
+            return new GitGate.Behind(null, unknown);
+        }
+        try {
+            return new GitGate.Behind(
+                    Integer.valueOf(
+                            access.gitIn("rev-list", "--count", "HEAD", "^" + commit, "--")
+                                    .standardOutput()
+                                    .strip()),
+                    null);
+        } catch (GateException | NumberFormatException ex) {
+            return new GitGate.Behind(null, "the main branch could not be compared");
+        }
+    }
+
+    /**
+     * Points the mirror's HEAD where the upstream's points.
+     *
+     * @return Why the main branch may not be the upstream's newest, or {@code null} when it is.
+     */
+    private @Nullable String refreshHead(GitCredentials.Lease lease, String upstream) {
         try {
             final String answer =
                     access.gitWith(
@@ -410,16 +448,23 @@ final class MirrorRepository {
                 final String ref =
                         line.substring("ref: ".length(), line.length() - "\tHEAD".length());
                 if (taskBranch(ref) || ref.substring("refs/heads/".length()).startsWith("-")) {
-                    return;
+                    return NO_MAIN;
                 }
                 access.gitIn("check-ref-format", ref);
-                access.gitIn("rev-parse", "--verify", "--quiet", ref + "^{commit}");
+                final String held =
+                        access.gitIn("rev-parse", "--verify", "--quiet", ref + "^{commit}")
+                                .standardOutput()
+                                .strip();
                 access.gitIn("symbolic-ref", "HEAD", ref);
-                return;
+                // It may have moved since the fetch: a count against the older commit is no answer.
+                return answer.lines().anyMatch((held + "\tHEAD")::equals)
+                        ? null
+                        : "the upstream's main branch moved while it was asked";
             }
         } catch (GateException ex) {
             // An unavailable or unusable upstream HEAD must not undo a successful fetch.
         }
+        return NO_MAIN;
     }
 
     /** Returns where the mirror was cloned from. */

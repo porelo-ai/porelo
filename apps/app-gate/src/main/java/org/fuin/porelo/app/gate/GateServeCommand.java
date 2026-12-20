@@ -663,15 +663,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                             ArrivalRecords.recording(
                                     ArrivalRecords.inOrder(
                                             byTrailers,
-                                            new SignedArrivals(
-                                                                    gate.mirror(),
-                                                                    principal,
-                                                                    signers,
-                                                                    new GitSubprocess(
-                                                                            context.limits()),
-                                                                    java.time.Clock.systemUTC())
-                                                            .limitedBy(context.limits())
-                                                    ::judge),
+                                            signedArrivals(gate, ref, principal, signers)),
                                     projectName,
                                     ref.substring(ref.lastIndexOf('/') + 1),
                                     ArrivalRecords.inEventLog(context),
@@ -723,5 +715,75 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
             err.flush();
             return ex.exitCode();
         }
+    }
+
+    /**
+     * The judge of a certified task's commits. What was accepted elsewhere is asked at each push: a
+     * task it reads may land more work while this gate serves.
+     */
+    private GitHttpServer.Arrivals signedArrivals(
+            final GitGate gate, final String ref, final String by, final Path allowed) {
+        return accepting(
+                gate,
+                (old, commit) ->
+                        new SignedArrivals(
+                                        gate.mirror(),
+                                        by,
+                                        allowed,
+                                        new GitSubprocess(context.limits()),
+                                        java.time.Clock.systemUTC())
+                                .leavingOut(acceptedElsewhere(gate, ref, reads))
+                                .limitedBy(context.limits())
+                                .judge(old, commit));
+    }
+
+    /**
+     * Returns a signature judge that has the gate keep each commit whose whole push it accepted,
+     * before that push goes on or waits. What the ref held before counts as judged only when the
+     * gate accepted that very commit: a gate that ended while it judged leaves the ref unjudged.
+     *
+     * @param gate The gate.
+     * @param signatures The judge.
+     * @return A judge answering as {@code signatures} does.
+     */
+    static GitHttpServer.Arrivals accepting(
+            final GitGate gate, final GitHttpServer.Arrivals signatures) {
+        return (old, commit) -> {
+            final boolean judged = !SignedArrivals.ZERO.equals(old) && gate.accepted(old);
+            final String refused = signatures.judge(judged ? old : SignedArrivals.ZERO, commit);
+            if (refused == null) {
+                gate.recordAccepted(commit);
+            }
+            return refused;
+        };
+    }
+
+    /**
+     * Returns the commits the served task brings without their being its own: its base, and where
+     * the tasks it was started to read landed, each only when that very commit was accepted or is
+     * on the main branch.
+     *
+     * @param gate The gate.
+     * @param ref The ref the task pushes to.
+     * @param reads The tasks whose landed work it reads.
+     * @return Their full ids; none for any other task.
+     * @throws GateException When one could not be looked up, so that the push is refused.
+     */
+    static java.util.List<String> acceptedElsewhere(
+            final GitGate gate, final String ref, final java.util.List<String> reads) {
+        final java.util.Set<String> commits = new java.util.LinkedHashSet<>();
+        final String base =
+                ref.startsWith(GitGate.INCOMING)
+                        ? gate.commitAt(GitGate.BASE + ref.substring(GitGate.INCOMING.length()))
+                        : null;
+        if (base != null) {
+            commits.add(base);
+        }
+        // A name that is no task's reveals nothing, so nothing of it is left out either.
+        reads.stream()
+                .filter(task -> task.matches(Project.TASK_NAME_PATTERN))
+                .flatMap(task -> gate.landed(task).stream())
+                .forEach(landed -> commits.add(landed.commit()));
+        return commits.stream().filter(gate::accepted).toList();
     }
 }

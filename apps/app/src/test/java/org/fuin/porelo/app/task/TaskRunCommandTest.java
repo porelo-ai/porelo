@@ -15917,6 +15917,63 @@ public class TaskRunCommandTest {
     }
 
     @Test
+    void aStartRefusedAfterItKeptItsBaseTakesThatBaseAway(@TempDir Path dir) throws Exception {
+        // Harm: a later task of the name is judged and reviewed against a base it never had.
+        startWithAKeyInTheTree(dir, "refuse", false);
+        final PoreloContext context = repositoryImageContext(dir);
+        final Path projectFile = ProjectSource.resolve(context, "uc").file();
+        final var project = ProjectReader.plain().read(projectFile);
+        final org.fuin.porelo.gate.GitGate gate =
+                GateSupport.gate(context, project, project.ownRepository(), null, null);
+        gate.recordLanded(
+                "earlier",
+                "porelo/earlier",
+                git(dir.resolve("upstream"), "rev-parse", "HEAD").strip());
+        err.getBuffer().setLength(0);
+        out.getBuffer().setLength(0);
+
+        final StartResult ended =
+                new TaskLaunch(
+                                context,
+                                LaunchRequest.builder()
+                                        .task("next")
+                                        .projectFile(projectFile)
+                                        .agentName(null)
+                                        .providerName(null)
+                                        .credentialType(null)
+                                        .tokenHours(8)
+                                        .upstream(null)
+                                        .noGate(false)
+                                        .dryRun(false)
+                                        .clearance("deny")
+                                        .keep(false)
+                                        .minutes(60)
+                                        .repository("uc")
+                                        .fromLanded(new LandedBase("earlier", null, null))
+                                        .build(),
+                                new StartSteps(step -> {}),
+                                new HostPerson(context),
+                                null)
+                        .launch(
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)),
+                                running -> {
+                                    throw new AssertionError("a refused launch must never start");
+                                });
+
+        assertThat(out.toString())
+                .as("the start kept its base first: %s", err)
+                .contains("starts from    porelo/earlier");
+        assertThat(ended)
+                .as("refused for the key: %s", err)
+                .isInstanceOfSatisfying(
+                        StartResult.Refused.class,
+                        refused ->
+                                assertThat(refused.reason()).isEqualTo(StartRefusal.SECRETS_FOUND));
+        assertThat(gate.baseRef("next")).isNull();
+    }
+
+    @Test
     void aProjectThatWarnsSaysTheFindingAndStarts(@TempDir Path dir) throws Exception {
         final int code = startWithAKeyInTheTree(dir, "warn", false);
 

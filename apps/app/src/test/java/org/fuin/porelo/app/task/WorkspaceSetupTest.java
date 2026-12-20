@@ -22,6 +22,8 @@ import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Tests what a task that reads its whole project is given, over two stand-in upstreams. */
 class WorkspaceSetupTest {
@@ -417,5 +419,296 @@ class WorkspaceSetupTest {
         assertThat(org.fuin.porelo.gate.GitGate.landedIn(mirror, "foo-1"))
                 .as("a start that does not happen changes nothing")
                 .containsExactly(new org.fuin.porelo.gate.GitGate.Landed("porelo/foo-1", commit));
+    }
+
+    @Test
+    void anOnlineTasksLandedWorkIsABaseAfterItsRemovalUntilANewTaskTakesItsName() throws Exception {
+        // The task named in fromLanded is usually removed by the time the next one starts.
+        final Path front = upstream("front", "index.html");
+        final PoreloContext context = context();
+        final Project project =
+                ProjectReader.read(
+                                new StringReader(
+                                        """
+                                        project:
+                                          name: shop
+                                          security_class: online
+                                          central: "https://central.example.org"
+                                        image:
+                                          from: ubuntu:24.04
+                                        """),
+                                "test")
+                        .withRepositories(List.of(new Repository("front", front.toString())));
+        final Repository frontRow = java.util.Objects.requireNonNull(project.repository("front"));
+        final org.fuin.porelo.gate.GitGate gate =
+                GateSupport.gate(context, project, frontRow, null, null);
+        gate.initialize();
+        final String commit = git(front, "rev-parse", "HEAD");
+        gate.recordLanded("a", "porelo/a", commit);
+        gate.forget("a");
+        gate.releaseBase("a");
+
+        assertThat(
+                        org.fuin.porelo.gate.GitGate.landedBase(gate.mirror(), "b", "a", null, null)
+                                .commit())
+                .isEqualTo(commit);
+        gate.keepBase("b", commit);
+        assertThat(
+                        org.fuin.porelo.gate.GitGate.landedBase(
+                                        gate.mirror(), "c", "a", null, commit)
+                                .commit())
+                .isEqualTo(commit);
+
+        final TaskWorkspace again =
+                new WorkspaceSetup(context, "a", null, "front")
+                        .openWorkspace(
+                                project,
+                                true,
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(new StringWriter()));
+
+        assertThat(again).as("a new task of the name starts").isNotNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                org.fuin.porelo.gate.GitGate.landedBase(
+                                        gate.mirror(), "d", "a", null, null))
+                .as("the earlier task's landed work is gone")
+                .isInstanceOf(org.fuin.porelo.gate.LandedBaseRefused.class);
+        assertThat(gate.baseRef("b")).as("what started on it keeps its base").isNotNull();
+    }
+
+    @Test
+    void aNewTaskIsNotGivenTheBaseOfAnEarlierOneOfItsName() throws Exception {
+        // Its signature check would otherwise leave out commits it never started from.
+        final Path front = upstream("front", "index.html");
+        final PoreloContext context = context();
+        final Project project = project(front, upstream("back", "server.go"));
+        final Repository frontRow = java.util.Objects.requireNonNull(project.repository("front"));
+        final org.fuin.porelo.gate.GitGate gate =
+                GateSupport.gate(context, project, frontRow, null, null);
+        gate.initialize();
+        gate.keepBase("b", git(front, "rev-parse", "HEAD"));
+
+        new WorkspaceSetup(context, "b", null, "front")
+                .openWorkspace(
+                        project,
+                        true,
+                        new PrintWriter(new StringWriter()),
+                        new PrintWriter(new StringWriter()));
+
+        assertThat(gate.baseRef("b")).isNull();
+    }
+
+    @Test
+    void aStartIsRefusedWhileRescuedWorkWaitsThatIsReviewedAgainstAnEarlierBase() throws Exception {
+        // Harm: the rescue would be reviewed against the new task's base, not the one it is from.
+        final Rescued rescued = rescued(true);
+
+        final WorkspaceSetup setup = new WorkspaceSetup(rescued.context(), "b", null, "front");
+
+        assertThat(opened(setup, rescued)).as("refused for the rescued work").isNull();
+        assertThat(setup.refusal())
+                .contains("b-rescued waits at the gate")
+                .contains(rescued.commit())
+                .contains("porelo gate reject");
+        assertThat(setup.freeName()).isEqualTo("b-2");
+        assertThat(git(rescued.gate().mirror(), "rev-parse", "refs/porelo/base/b"))
+                .as("the earlier base, unchanged")
+                .isEqualTo(rescued.base());
+    }
+
+    @Test
+    void aStartOnLandedWorkIsRefusedWhileRescuedWorkOfItsNameWaits() throws Exception {
+        final Rescued rescued = rescued(false);
+        final WorkspaceSetup setup = new WorkspaceSetup(rescued.context(), "b", null, "front");
+        setup.onLandedWork(new LandedBase("a", null, null));
+
+        assertThat(opened(setup, rescued)).isNull();
+        assertThat(setup.refusal()).contains("b-rescued waits at the gate");
+        assertThat(rescued.gate().baseRef("b")).as("no base is made").isNull();
+    }
+
+    @Test
+    void aStartWithoutLandedWorkGoesOnBesideRescuedWorkThatHadNoBase() throws Exception {
+        final Rescued rescued = rescued(false);
+        final WorkspaceSetup setup = new WorkspaceSetup(rescued.context(), "b", null, "front");
+
+        assertThat(opened(setup, rescued)).as("starts as it did before").isNotNull();
+        assertThat(setup.refusal()).isNull();
+        assertThat(git(rescued.gate().mirror(), "rev-parse", "refs/porelo/incoming/b-rescued"))
+                .as("the rescued work still waits")
+                .isEqualTo(rescued.commit());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"b,", "a,0123456789012345678901234567890123456789", "nobody,"})
+    void aStartItsLandedWorkRefusesForgetsNothingOfTheEarlierTaskOfItsName(
+            final String from, final String commit) throws Exception {
+        // Harm: a refused start that made nothing takes the only record of work that landed.
+        final Path front = upstream("front", "index.html");
+        final PoreloContext context = context();
+        final Project project = project(front, upstream("back", "server.go"));
+        final Repository frontRow = java.util.Objects.requireNonNull(project.repository("front"));
+        final org.fuin.porelo.gate.GitGate gate =
+                GateSupport.gate(context, project, frontRow, null, null);
+        gate.initialize();
+        final String landed = git(front, "rev-parse", "HEAD");
+        gate.recordLanded("a", "porelo/a", landed);
+        gate.recordLanded("b", "porelo/b", landed);
+        gate.keepBase("b", landed);
+        final WorkspaceSetup setup = new WorkspaceSetup(context, "b", null, "front");
+        setup.onLandedWork(new LandedBase(from, null, commit));
+
+        setup.openWorkspace(
+                project,
+                true,
+                new PrintWriter(new StringWriter()),
+                new PrintWriter(new StringWriter()));
+
+        assertThat(
+                        org.fuin.porelo.gate.GitGate.landedBase(gate.mirror(), "c", "b", null, null)
+                                .commit())
+                .as("what the earlier task landed")
+                .isEqualTo(landed);
+        assertThat(gate.baseRef("b")).as("the earlier task's base").isNotNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> setup.keepLandedWork(gate))
+                .as("the start is refused where it keeps its base")
+                .isInstanceOf(org.fuin.porelo.gate.LandedBaseRefused.class);
+    }
+
+    /** An online project whose earlier task {@code b} left its last push and where it landed. */
+    private Rescued onlineWithAnEarlierTask() throws Exception {
+        final Path front = upstream("front", "index.html");
+        git(front, "branch", "porelo/held");
+        final PoreloContext context = context();
+        final Project project =
+                ProjectReader.read(
+                                new StringReader(
+                                        """
+                                        project:
+                                          name: shop
+                                          security_class: online
+                                          central: "https://central.example.org"
+                                        image:
+                                          from: ubuntu:24.04
+                                        """),
+                                "test")
+                        .withRepositories(List.of(new Repository("front", front.toString())));
+        final Repository frontRow = java.util.Objects.requireNonNull(project.repository("front"));
+        final org.fuin.porelo.gate.GitGate gate =
+                GateSupport.gate(context, project, frontRow, null, null);
+        gate.initialize();
+        final String base = git(front, "rev-parse", "HEAD");
+        final Path work = dir.resolve("agent-work");
+        git(dir, "clone", "-q", front.toString(), work.toString());
+        git(work, "commit", "--allow-empty", "-q", "-m", "nobody accepted it");
+        git(work, "push", "-q", gate.mirror().toString(), "HEAD:refs/porelo/incoming/b");
+        final String commit = git(work, "rev-parse", "HEAD");
+        gate.recordLanded("a", "porelo/a", commit);
+        gate.recordLanded("b", "porelo/b", commit);
+        return new Rescued(context, project, gate, base, commit);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"nobody,porelo/new", "a,porelo/held"})
+    void anOnlineStartThatIsRefusedForgetsNothingOfTheEarlierTaskOfItsName(
+            final String from, final String forge) throws Exception {
+        // Harm: the record of the earlier task's last push goes, and nothing started.
+        final Rescued online = onlineWithAnEarlierTask();
+        final WorkspaceSetup setup = new WorkspaceSetup(online.context(), "b", null, "front");
+        setup.onLandedWork(new LandedBase(from, null, null));
+        setup.forgeBranch(forge);
+
+        opened(setup, online);
+
+        assertThat(online.gate().resolves("refs/porelo/incoming/b")).as("its last push").isTrue();
+        assertThat(online.gate().landed("b")).as("where it landed").hasSize(1);
+    }
+
+    @Test
+    void aTaskStartedOnUnacceptedWorkHasNoPushOfItsNameBeforeItsFirst() throws Exception {
+        // Harm: what the name's ref held before a push is not judged, so it would stand for the
+        // base nobody accepted.
+        final Rescued online = onlineWithAnEarlierTask();
+        assertThat(online.gate().accepted(online.commit())).isFalse();
+        final WorkspaceSetup setup = new WorkspaceSetup(online.context(), "b", null, "front");
+        setup.onLandedWork(new LandedBase("a", null, null));
+        setup.forgeBranch("porelo/new");
+        assertThat(opened(setup, online)).isNotNull();
+        setup.keepLandedWork(online.gate());
+        assertThat(online.gate().resolves("refs/porelo/base/b")).isTrue();
+        assertThat(online.gate().resolves("refs/porelo/incoming/b")).as("online").isFalse();
+
+        final Project guarded = project(dir.resolve("upstreams/front"), upstream("back", "b.go"));
+        final org.fuin.porelo.gate.GitGate gate =
+                GateSupport.gate(
+                        online.context(),
+                        guarded,
+                        java.util.Objects.requireNonNull(guarded.repository("front")),
+                        null,
+                        null);
+        final WorkspaceSetup next = new WorkspaceSetup(online.context(), "n", null, "front");
+        next.onLandedWork(new LandedBase("a", null, null));
+        assertThat(
+                        next.openWorkspace(
+                                guarded,
+                                true,
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(new StringWriter())))
+                .isNotNull();
+        next.keepLandedWork(gate);
+        assertThat(gate.resolves("refs/porelo/base/n")).isTrue();
+        assertThat(gate.resolves("refs/porelo/incoming/n")).as("guarded").isFalse();
+    }
+
+    @Test
+    void theCommitThatWasCheckedIsTheBaseHoweverItsSourceMovesAfter() throws Exception {
+        // Harm: a start refused, or on other work, after the earlier task's records are gone.
+        final Rescued rescued = rescued(false);
+        rescued.gate().recordLanded("a", "porelo/a", rescued.base());
+        final WorkspaceSetup setup = new WorkspaceSetup(rescued.context(), "n", null, "front");
+        setup.onLandedWork(new LandedBase("a", null, rescued.base()));
+        assertThat(opened(setup, rescued)).isNotNull();
+        rescued.gate().recordLanded("a", "porelo/a", rescued.commit());
+
+        assertThat(setup.keepLandedWork(rescued.gate()).commit()).isEqualTo(rescued.base());
+        assertThat(git(rescued.gate().mirror(), "rev-parse", "refs/porelo/base/n"))
+                .isEqualTo(rescued.base());
+    }
+
+    /** A gate where work rescued from an earlier task {@code b} waits. */
+    private record Rescued(
+            PoreloContext context,
+            Project project,
+            org.fuin.porelo.gate.GitGate gate,
+            String base,
+            String commit) {}
+
+    private Rescued rescued(final boolean onBase) throws Exception {
+        final Path front = upstream("front", "index.html");
+        final PoreloContext context = context();
+        final Project project = project(front, upstream("back", "server.go"));
+        final Repository frontRow = java.util.Objects.requireNonNull(project.repository("front"));
+        final org.fuin.porelo.gate.GitGate gate =
+                GateSupport.gate(context, project, frontRow, null, null);
+        gate.initialize();
+        final String base = git(front, "rev-parse", "HEAD");
+        if (onBase) {
+            gate.keepBase("b", base);
+        }
+        final Path work = dir.resolve("agent-work");
+        git(dir, "clone", "-q", front.toString(), work.toString());
+        git(work, "commit", "--allow-empty", "-q", "-m", "rescued");
+        git(work, "push", "-q", gate.mirror().toString(), "HEAD:refs/porelo/incoming/b-rescued");
+        return new Rescued(context, project, gate, base, git(work, "rev-parse", "HEAD"));
+    }
+
+    private static @org.jspecify.annotations.Nullable TaskWorkspace opened(
+            final WorkspaceSetup setup, final Rescued rescued) {
+        return setup.openWorkspace(
+                rescued.project(),
+                true,
+                new PrintWriter(new StringWriter()),
+                new PrintWriter(new StringWriter()));
     }
 }

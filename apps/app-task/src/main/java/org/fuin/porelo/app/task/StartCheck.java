@@ -90,6 +90,19 @@ public final class StartCheck {
 
     /** The files given are refused first, then a start that reads one repository is settled. */
     private static Result givenRule(final PoreloContext context, final StartCheckRequest request) {
+        final LandedBase landed = request.fromLanded();
+        final String landedRefused =
+                LaunchRequest.landedRefusal(
+                        landed,
+                        request.from() != null,
+                        request.upstream(),
+                        !request.needsRepository(),
+                        request.allRepositories(),
+                        request.readOnly(),
+                        !request.sources().isEmpty() || request.checkout() != null);
+        if (landedRefused != null) {
+            return landedRefused(landedRefused);
+        }
         final String givenRefused = TaskGiven.refusal(request.given());
         if (givenRefused != null) {
             return refused(Outcome.GIVEN_REFUSED, "--given: " + givenRefused);
@@ -164,6 +177,16 @@ public final class StartCheck {
             return refused(Outcome.BRANCH_REFUSED, String.valueOf(ex.getMessage()));
         }
         return rest.sources(checkouts.checks(project, checkout.name(), request.sources(), branch));
+    }
+
+    /**
+     * Answers a start on landed work that cannot be made.
+     *
+     * @param detail Why, in the words the start refuses with.
+     * @return The answer.
+     */
+    public static Result landedRefused(final String detail) {
+        return refused(Outcome.LANDED_REFUSED, detail);
     }
 
     /** The question as one for a start on the project's own agent, with no repository to name. */
@@ -357,7 +380,7 @@ public final class StartCheck {
      * <p>Asked last and only when everything else is ready, as the upstream is: it reaches the
      * network. The start asks again on the commit it really starts from.
      */
-    private static Result withSources(
+    static Result withSources(
             final PoreloContext context, final Result rest, final StartCheckRequest request) {
         final @Nullable Path projectFile = request.projectFile();
         final @Nullable String repository = request.repository();
@@ -370,6 +393,8 @@ public final class StartCheck {
         final org.fuin.porelo.core.project.Project project;
         final org.fuin.porelo.core.project.Repository chosen;
         final TaskBranch.Settled settled;
+        final LandedBase from = request.fromLanded();
+        String landed = null;
         final @Nullable String taskName = request.taskName();
         try {
             project = context.projectReader().read(projectFile);
@@ -380,8 +405,13 @@ public final class StartCheck {
                             : new TaskIdentities(context).taskOf(taskName, project.name());
             if (new TaskIdentities(context).lookup(task, project.name())
                     instanceof TaskIdentities.Found) {
-                // A task that is there keeps the sources its own start settled.
-                return rest;
+                // A task that is there keeps the sources its own start settled, and its base.
+                return from == null
+                        ? rest
+                        : landedRefused(
+                                "the task '"
+                                        + task
+                                        + "' is there and keeps the base it started on");
             }
             settled =
                     TaskBranch.settle(
@@ -390,6 +420,18 @@ public final class StartCheck {
                             task,
                             project.parameters().resolve(request.parameters()),
                             request.branch());
+            if (from != null) {
+                landed =
+                        org.fuin.porelo.gate.GitGate.landedBase(
+                                        GateSupport.mirror(context, project, chosen),
+                                        task,
+                                        from.task(),
+                                        from.branch(),
+                                        from.commit())
+                                .commit();
+            }
+        } catch (final org.fuin.porelo.gate.LandedBaseRefused ex) {
+            return landedRefused(String.valueOf(ex.getMessage()));
         } catch (final org.fuin.porelo.core.project.ProjectException ex) {
             // Refused as itself by the checks before this one.
             return rest;
@@ -397,7 +439,12 @@ public final class StartCheck {
         try {
             return rest.sources(
                     org.fuin.porelo.app.task.SourceStart.before(
-                                    context, project, chosen, request.from(), settled.name())
+                                    context,
+                                    project,
+                                    chosen,
+                                    request.from(),
+                                    landed,
+                                    settled.name())
                             .checks());
         } catch (final org.fuin.porelo.gate.GateException
                 | org.fuin.porelo.core.process.CommandException
@@ -561,6 +608,13 @@ public final class StartCheck {
          * {@code detail} names them, in the words Start refuses with.
          */
         READ_ONLY_REFUSED,
+
+        /**
+         * The landed work the start names is none it can start on: none that landed in this
+         * repository, not said which, another commit than the one pinned, or named beside an option
+         * it cannot go with. {@code detail} says which.
+         */
+        LANDED_REFUSED,
 
         /** The files a start would be given are refused. {@code detail} says why, as Start does. */
         GIVEN_REFUSED,

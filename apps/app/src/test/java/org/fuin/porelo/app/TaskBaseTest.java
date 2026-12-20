@@ -251,6 +251,84 @@ class TaskBaseTest {
     }
 
     @Test
+    void aTaskOnLandedWorkIsReviewedAgainstItsOwnBaseItsRescueToo() throws Exception {
+        // Harm: compared with main, the review shows the other task's commits as this one's.
+        final PoreloContext context = context();
+        final String container = "porelo-app-fix";
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState(container));
+        TaskIdentityFixture.record(context.paths(), container, "app", "fix", "a".repeat(64));
+        org.fuin.porelo.wire.Sidecar.recordId(state, "a".repeat(64));
+        Files.copy(
+                context.paths().tasks().taskRecord(container).resolve("sidecar.json"),
+                state.resolve("sidecar.json"));
+        new TaskBase("porelo/earlier", TaskBase.LANDED).writeTo(state);
+
+        for (final String push : List.of("fix", "fix-rescued")) {
+            assertThat(TaskBase.reviewAgainst(context, project(""), push))
+                    .as(push)
+                    .isEqualTo("refs/porelo/base/fix");
+        }
+        final Path mirror = checkoutMirror();
+        final org.fuin.porelo.gate.GitGate gate =
+                new org.fuin.porelo.gate.GitGate(
+                        runner, mirror, org.fuin.porelo.gate.GateMode.GATEKEEPING, null);
+        assertThatThrownBy(() -> TaskBase.reviewAgainst(context, project(""), "fix", gate))
+                .as("a base that is gone is said, never replaced by main")
+                .hasMessageContaining("is absent");
+        gate.keepBase("fix", git(mirror, "rev-parse", "main"));
+        assertThat(TaskBase.reviewAgainst(context, project(""), "fix", gate))
+                .isEqualTo("refs/porelo/base/fix");
+    }
+
+    @Test
+    void workRescuedFromARemovedTaskIsReviewedAgainstThatTasksBase() throws Exception {
+        // Harm: compared with main, the review shows the other task's commits as the rescue's.
+        final Path mirror = checkoutMirror();
+        final org.fuin.porelo.gate.GitGate gate =
+                new org.fuin.porelo.gate.GitGate(
+                        runner, mirror, org.fuin.porelo.gate.GateMode.GATEKEEPING, null);
+        gate.keepBase("fix", git(mirror, "rev-parse", "main"));
+        new TaskBase("porelo/earlier", TaskBase.LANDED).writeForGate(mirror, "fix");
+
+        assertThat(TaskBase.reviewAgainst(context(), project(""), "fix-rescued", gate))
+                .as("no record of the task is left but its mirror's")
+                .isEqualTo("refs/porelo/base/fix");
+    }
+
+    @Test
+    void aReviewSaysWhenItsKeptBaseHoldsWorkNobodyAccepted() throws Exception {
+        // Harm: a person approves work that stands on commits nobody read, and is never told.
+        final Path mirror = checkoutMirror();
+        final org.fuin.porelo.gate.GitGate gate =
+                new org.fuin.porelo.gate.GitGate(
+                        runner, mirror, org.fuin.porelo.gate.GateMode.GATEKEEPING, null);
+        final String main = git(mirror, "rev-parse", "main");
+        final String landed =
+                git(
+                        mirror,
+                        "-c",
+                        "user.name=T",
+                        "-c",
+                        "user.email=t@example.com",
+                        "commit-tree",
+                        main + "^{tree}",
+                        "-p",
+                        main,
+                        "-m",
+                        "landed");
+        final String ref = "refs/porelo/base/fix";
+
+        assertThat(TaskBase.unacceptedBase(gate, ref, landed))
+                .contains(landed.substring(0, 12))
+                .doesNotContain("\n");
+        assertThat(TaskBase.unacceptedBase(gate, ref, main)).as("on the main branch").isNull();
+        assertThat(TaskBase.unacceptedBase(gate, "refs/heads/x", landed)).as("a branch").isNull();
+        gate.recordAccepted(landed);
+        assertThat(TaskBase.unacceptedBase(gate, ref, landed)).as("accepted").isNull();
+    }
+
+    @Test
     void invalidBranchNamesAreRefusedRatherThanUsedAsRevisions() {
         assertThatThrownBy(() -> project("base_branch: HEAD~1\n"))
                 .as("configuration accepts a branch, not an arbitrary revision")

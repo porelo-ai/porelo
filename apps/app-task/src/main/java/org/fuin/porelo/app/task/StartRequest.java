@@ -42,6 +42,7 @@ import org.jspecify.annotations.Nullable;
  * @param parameters The values handed in, or {@code null}.
  * @param branch The task's branch, or {@code null}.
  * @param from What the task's branch starts from, or {@code null}.
+ * @param fromLanded The landed work the task starts on, or {@code null}.
  * @param noGate Whether the task works without a gate, or {@code null}.
  * @param allRepositories Whether the task reads every repository, or {@code null}.
  * @param readOnly Whether the task only reads, or {@code null}.
@@ -92,6 +93,7 @@ public record StartRequest(
         @Nullable Map<String, ParameterValue> parameters,
         @Nullable String branch,
         @Nullable String from,
+        @Nullable LandedBase fromLanded,
         @Nullable Boolean noGate,
         @Nullable Boolean allRepositories,
         @Nullable Boolean readOnly,
@@ -159,6 +161,7 @@ public record StartRequest(
                 StartFields.values(fields, "parameters"),
                 RequestFields.optionalText(fields, "branch"),
                 RequestFields.optionalText(fields, "from"),
+                StartFields.fromLanded(fields, unread, "fromLanded"),
                 RequestFields.optionalFlag(fields, "noGate"),
                 RequestFields.optionalFlag(fields, "allRepositories"),
                 RequestFields.optionalFlag(fields, "readOnly"),
@@ -325,6 +328,7 @@ public record StartRequest(
                 parameters,
                 branch,
                 from,
+                fromLanded,
                 noGate,
                 allRepositories,
                 readOnly,
@@ -396,10 +400,16 @@ public record StartRequest(
                 projectServices,
                 rights,
                 readLanded,
+                fromLanded,
                 on(noGate),
                 on(readOnly),
                 on(allRepositories),
                 on(noAgent));
+    }
+
+    @Override
+    public @Nullable LandedBase fromLandedAsked() {
+        return judged(unread, "fromLanded", fromLanded);
     }
 
     @Override

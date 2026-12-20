@@ -346,9 +346,9 @@ method Review(
   # Present when files, commits, log or diff holds only its first page; ReviewPage gives the rest. Absent
   # when all of it is here.
   paged: ?ReviewPaged,
-  # Present when an installed forge adapter gave no usable describe, so what it declares (the CI files it
-  # names) did not take part in the ranking; one line of text for a person for each. Absent when every
-  # adapter answered.
+  # Lines of text for a person, one for each: an installed forge adapter gave no usable describe, so what it
+  # declares (the CI files it names) did not take part in the ranking; or the task started on landed work nobody
+  # accepted, which diff and log leave out, naming its commit. Absent when there is none to say.
   warnings: ?[]string,
   # In a checkout Porelo made, the changed files that lie in no source's directory, which no repository gets. Absent
   # when there are none.

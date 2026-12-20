@@ -139,6 +139,7 @@ class SourceStartTest {
                         project,
                         GateSupport.repository(project, entry.name()),
                         "main",
+                        null,
                         "porelo/t")
                 .checks()
                 .stream()
@@ -168,6 +169,7 @@ class SourceStartTest {
                                         GateSupport.repository(project, "app"),
                                         checkout,
                                         new TaskBase("main", "FROM"),
+                                        "refs/heads/main",
                                         "porelo/t")
                                 .checks())
                 .extracting(SourceChecks.Check::outcome)
@@ -182,7 +184,7 @@ class SourceStartTest {
     private SourceStart.Found before(final String upstream, final String securityClass) {
         final Project project = project(upstream, securityClass);
         return SourceStart.before(
-                context, project, GateSupport.repository(project, "app"), "main", "porelo/t");
+                context, project, GateSupport.repository(project, "app"), "main", null, "porelo/t");
     }
 
     private static Project project(final String upstream, final String securityClass) {

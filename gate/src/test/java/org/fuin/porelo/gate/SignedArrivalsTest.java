@@ -1,6 +1,7 @@
 package org.fuin.porelo.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -134,6 +135,60 @@ class SignedArrivalsTest {
         assertThat(arrivals(Instant.now()).judge(signed, again))
                 .as("an unsigned commit below a signed tip is still judged")
                 .contains(unsigned);
+    }
+
+    @Test
+    void work_another_task_landed_is_left_out_only_where_the_task_was_started_on_it()
+            throws Exception {
+        certify("person", "task:demo:blocker", "+1d");
+        final String landed = commit("blocker", "task-cert.pub", null);
+        run(work, "git", "push", "-q", mirror.toString(), "HEAD:refs/porelo/landed/blocker/main");
+        Files.delete(dir.resolve("task-cert.pub"));
+        certify("person", PRINCIPAL, "+1d");
+        final String own = commit("own", "task-cert.pub", null);
+
+        assertThat(arrivals(Instant.now()).judge(SignedArrivals.ZERO, own))
+                .as("a task not started on it brings a commit another task signed")
+                .contains(landed);
+        assertThat(
+                        arrivals(Instant.now())
+                                .leavingOut(List.of(landed))
+                                .judge(SignedArrivals.ZERO, own))
+                .as("its own commit is the only one judged")
+                .isNull();
+    }
+
+    @Test
+    void a_commit_on_top_of_the_base_that_is_not_the_tasks_own_is_refused() throws Exception {
+        certify("person", "task:demo:blocker", "+1d");
+        final String blocker = commit("blocker", "task-cert.pub", null);
+        final String foreign = commit("foreign", "task-cert.pub", null);
+        Files.delete(dir.resolve("task-cert.pub"));
+        certify("person", PRINCIPAL, "+1d");
+        final String own = commit("own", "task-cert.pub", null);
+
+        assertThat(
+                        arrivals(Instant.now())
+                                .leavingOut(List.of(blocker))
+                                .judge(SignedArrivals.ZERO, own))
+                .contains(foreign);
+    }
+
+    @Test
+    void only_a_full_commit_id_is_left_out_never_a_ref_that_may_move() {
+        for (final String ref :
+                List.of(
+                        "refs/porelo/incoming/fix",
+                        "refs/porelo/landed/",
+                        "refs/porelo/landed/*",
+                        "refs/porelo/base/fix",
+                        "HEAD",
+                        "0123456",
+                        "--all")) {
+            assertThatThrownBy(() -> arrivals(Instant.now()).leavingOut(List.of(ref)))
+                    .as(ref)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     /**

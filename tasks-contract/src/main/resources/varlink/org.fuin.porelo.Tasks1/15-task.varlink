@@ -177,6 +177,17 @@ type Landed (
   commit: string
 )
 
+# Work another task of the same project landed in the same repository, for a new task to start on.
+type LandedBase (
+  # The task whose landed work it is, by its name.
+  task: string,
+  # The branch it landed on, as Landed.branch gives it. Needed only when the task landed on several.
+  branch: ?string,
+  # The full commit the caller expects there, as Landed.commit gives it. When the landed work is another commit by
+  # then, the start is refused with reason "landed_moved" and nothing is made. Absent, it starts on what is there.
+  commit: ?string
+)
+
 type Task (
   # Container name, which is what every other method takes as its task parameter.
   name: string,
@@ -1119,6 +1130,14 @@ method Start(
   # Starting branch; a remote caller supplies its local checkout branch explicitly.
   # Otherwise base_branch in project.yml, then the repository default. A resume keeps its base.
   from: ?string,
+  # Starts on work another task of this project landed in the same repository, in place of a branch. Only a landed
+  # record is taken: work still waiting at the gate, a free commit, or a task that landed nothing in this repository
+  # is refused with exitCode 64 before anything is made, and so is fromLanded beside from, upstream, noGate,
+  # allRepositories, readOnly, sources or a place at another task's work. The task named is readable as if it stood in
+  # readLanded, so its later work can be fetched. The gate keeps the base for the task's life, whatever becomes of the
+  # task named, and its review shows its own commits against it. A resume keeps its base and takes no new one. Not
+  # offered through a task's MCP start.
+  fromLanded: ?LandedBase,
   # Runs with no workspace and no git gate: the agent gets an empty directory and can commit
   # nowhere.
   noGate: ?bool,
@@ -1323,8 +1342,17 @@ method Start(
   container: ?string,
   # Starting branch and source, once settled; independent of the task forge branch.
   baseBranch: ?string,
-  # CHECKOUT, FROM, PROJECT or DEFAULT.
+  # CHECKOUT, FROM, PROJECT or DEFAULT; LANDED for a start with fromLanded, whose baseBranch is the branch the work
+  # landed on.
   baseSource: ?string,
+  # The full commit the task really started from, on the final reply of a start that made a task with a gate, with
+  # fromLanded or without. Absent where there is none, as in a repository that holds no commit yet.
+  baseCommit: ?string,
+  # With baseCommit on a start with fromLanded: how many commits the upstream's main branch holds that the landed work
+  # lacks, asked of the upstream at this start. 0 says it lacks none. Nothing is refused or merged for it.
+  baseBehind: ?int,
+  # Why baseBehind is not known, in words: the upstream could not be asked, or the project is offline. Set in its place.
+  baseBehindWhy: ?string,
   # What the launch returned. 0 is success. Set on the final reply.
   exitCode: ?int,
   # Why the start ended without a task, or without bringing back the task it named, as one word; set
@@ -1366,6 +1394,7 @@ method Start(
   # "checkout_refused" (64): the new checkout cannot be made at that place.
   # "branch_taken" (64): another task of this machine works on the task's branch.
   # "earlier_work" (65): earlier work under the task's name waits at its gate.
+  # "landed_moved" (65): the landed work fromLanded names is another commit than the one it pins; nothing was made.
   # "secrets_found" (65): what the task would be given holds a secret.
   # "gate_not_open" (69): the task needs its gate, and the gate did not open.
   # "conversations_unreachable" (69): the task cannot take part in the conversation its start names.
@@ -1787,6 +1816,10 @@ type StartOutcome (
   # upstream.
   # 'detail' names them, in the words Start refuses with (exitCode 64).
   READ_ONLY_REFUSED,
+  # fromLanded names work the task cannot start on: none that landed in this repository, several branches with none
+  # named, another commit than the one pinned, or an option it cannot go with. 'detail' says which, in the words
+  # Start refuses with (exitCode 64, or 65 for a commit that moved).
+  LANDED_REFUSED,
   # given holds a name that is no file's, more than 16 files, one over 1 MiB, or more than one
   # message carries. 'detail' says which, in the words Start refuses with (exitCode 64).
   GIVEN_REFUSED,
@@ -1930,6 +1963,9 @@ method CanStart(
   branch: ?string,
   # The explicit starting branch, as Start takes it; only checked, nothing started.
   from: ?string,
+  # The landed work the run would start on, as Start takes it; only checked, nothing started. One Start would refuse
+  # is LANDED_REFUSED.
+  fromLanded: ?LandedBase,
   # The upstream override, as Start takes it; only checked, nothing started.
   upstream: ?string,
   # The run's rights, as Start takes them; refused by the same errors.
@@ -2371,7 +2407,9 @@ error UnknownHostKey(host: string, hostKeys: []HostKey, detail: string)
 error UpstreamUnreadable(cause: string, detail: string, fix: string)
 
 # Start of a guarded or offline task whose name's earlier work still waits at the gate: nothing was created. 'commit'
-# and 'subject' are that work's. Approve or reject it first, or start under another name.
+# and 'subject' are that work's. Approve or reject it first, or start under another name. In every class also
+# while work rescued from an earlier task waits, if that task had a landed base or the start names fromLanded:
+# 'task' is then the name that work waits under, <task>-rescued.
 error EarlierWorkWaits(task: string, commit: string, subject: string)
 
 # Start of a task whose branch at the forge another task of the project's repository holds on this

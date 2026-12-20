@@ -67,6 +67,7 @@ public final class SourceStart {
      * @param repository The repository.
      * @param mirror The repository's mirror.
      * @param base The branch the task starts from.
+     * @param ref The ref of the mirror that holds it.
      * @param branch The task's branch.
      * @return What was found.
      */
@@ -76,12 +77,12 @@ public final class SourceStart {
             final Repository repository,
             final Path mirror,
             final TaskBase base,
+            final String ref,
             final String branch) {
         if (project.securityClass() == SecurityClass.OFFLINE) {
             return Found.NOTHING;
         }
-        final String start = SourceInputs.branch(base.branch());
-        final SubtreeHistory.Reading reading = read(context, mirror, start);
+        final SubtreeHistory.Reading reading = read(context, mirror, ref);
         final Path checkout = base.checkout();
         // Asked anew: a start never goes on what an earlier question heard.
         return found(
@@ -89,7 +90,9 @@ public final class SourceStart {
                 project,
                 repository,
                 reading,
-                checkout == null ? null : read(context, checkout, start),
+                checkout == null
+                        ? null
+                        : read(context, checkout, SourceInputs.branch(base.branch())),
                 checkout,
                 branch,
                 (asked, confirmed, ask) -> ask.get());
@@ -103,6 +106,7 @@ public final class SourceStart {
      * @param project The project.
      * @param repository The repository.
      * @param from The branch asked to start from, or {@code null}.
+     * @param landed The landed commit to start on, which the mirror holds, or {@code null}.
      * @param branch The task's branch, or {@code null} while the task has no name.
      * @return What was found; nothing where neither is there yet, which the start then finds.
      */
@@ -111,6 +115,7 @@ public final class SourceStart {
             final Project project,
             final Repository repository,
             final @Nullable String from,
+            final @Nullable String landed,
             final @Nullable String branch) {
         if (project.securityClass() == SecurityClass.OFFLINE) {
             return Found.NOTHING;
@@ -121,7 +126,7 @@ public final class SourceStart {
                         ? given.substring("file://".length())
                         : given;
         final Path place;
-        if (upstream != null && SourceInputs.isLocal(upstream)) {
+        if (landed == null && upstream != null && SourceInputs.isLocal(upstream)) {
             place = Path.of(upstream);
         } else if (UpstreamProbe.mirrored(context, project, repository)) {
             place = GateSupport.mirror(context, project, repository);
@@ -133,7 +138,12 @@ public final class SourceStart {
                 context,
                 project,
                 repository,
-                read(context, place, base == null ? "HEAD" : SourceInputs.branch(base)),
+                read(
+                        context,
+                        place,
+                        landed != null
+                                ? landed
+                                : base == null ? "HEAD" : SourceInputs.branch(base)),
                 null,
                 null,
                 branch,

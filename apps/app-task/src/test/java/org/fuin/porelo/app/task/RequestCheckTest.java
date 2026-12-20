@@ -426,4 +426,38 @@ class RequestCheckTest {
         @Override
         public void ended(final StartResult result) {}
     }
+
+    @Test
+    void aStartOnLandedWorkTakesNothingThatSettlesItsBaseOtherwise() {
+        // Harm: one of the two bases would win unseen, and the task work on the wrong state.
+        final LandedBase landed = new LandedBase("a", null, null);
+        final Map<String, LaunchRequest.Builder> beside = new java.util.LinkedHashMap<>();
+        beside.put("--from", request().base(org.fuin.porelo.app.model.TaskBase.named("main")));
+        beside.put("--upstream", request().upstream("https://forge.example/a/b.git"));
+        beside.put("--no-gate", request().noGate(true));
+        beside.put("--all-repositories", request().allRepositories(true));
+        beside.put("--read-only", request().readOnly(true));
+        beside.put("--source", request().checkout(new NewCheckout("/f", "c")));
+        beside.forEach(
+                (option, asked) -> {
+                    final StartResult.Refused refused =
+                            refusedBy(
+                                    checkWith(
+                                            asked.fromLanded(landed).build(),
+                                            FeatureLocks.at(
+                                                    Path.of("/nonexistent-porelo-features")),
+                                            false));
+                    assertThat(refused.reason()).as(option).isEqualTo(StartRefusal.WRONG_USE);
+                    assertThat(refused.detail())
+                            .containsExactly(LaunchRequest.landedBeside(option));
+                });
+        assertThat(
+                        request()
+                                .base(new org.fuin.porelo.app.model.TaskBase("main", "CHECKOUT"))
+                                .fromLanded(landed)
+                                .build()
+                                .landedRefusal())
+                .as("the branch of the caller's checkout is no choice of the caller's")
+                .isNull();
+    }
 }

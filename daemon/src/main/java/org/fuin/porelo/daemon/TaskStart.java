@@ -350,7 +350,8 @@ final class TaskStart {
             final LaunchRequest asked,
             final TaskLaunch launch)
             throws IOException {
-        if (asked.allRepositoriesRefusal() != null
+        if (asked.landedRefusal() != null
+                || asked.allRepositoriesRefusal() != null
                 || asked.readOnlyRefusal() != null
                 || asked.resultRefusal() != null
                 || asked.givenRefusal() != null
@@ -544,7 +545,9 @@ final class TaskStart {
                     INTERFACE + ".EarlierWorkWaits",
                     Map.of(
                             "task",
-                            request.named(),
+                            launch.earlierRescued()
+                                    ? request.named() + org.fuin.porelo.gate.GitGate.RESCUED
+                                    : request.named(),
                             "commit",
                             earlier.commit(),
                             "subject",
@@ -637,6 +640,16 @@ final class TaskStart {
         if (launch.startingBranch() != null) {
             reply.put("baseBranch", launch.startingBranch().branch());
             reply.put("baseSource", launch.startingBranch().source());
+        }
+        final String baseCommit = launch.baseCommit();
+        if (existing == null && baseCommit != null) {
+            reply.put("baseCommit", baseCommit);
+            final org.fuin.porelo.gate.GitGate.Behind behind = launch.baseBehind();
+            if (behind != null && behind.commits() != null) {
+                reply.put("baseBehind", behind.commits());
+            } else if (behind != null) {
+                reply.put("baseBehindWhy", behind.why());
+            }
         }
         if (existing == null && code == 0 && !launch.sources().isEmpty()) {
             final boolean made = launch.checkoutMade() != null;

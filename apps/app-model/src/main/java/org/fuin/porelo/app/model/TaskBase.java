@@ -14,6 +14,7 @@ import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.LocalRepository;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
@@ -29,6 +30,20 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
      */
     public TaskBase(final String branch, final String source) {
         this(branch, source, null);
+    }
+
+    /** The source of a base another task landed, whose branch is the one it landed on. */
+    public static final String LANDED = "LANDED";
+
+    /**
+     * Returns the ref of the mirror this base is read from: a landed one's is kept for the task
+     * itself, since the branch it landed on is in no mirror.
+     *
+     * @param task The task that starts from it.
+     * @return The ref in full.
+     */
+    public String ref(final String task) {
+        return LANDED.equals(source) ? GitGate.BASE + task : "refs/heads/" + branch;
     }
 
     /** Durable, host-owned start information. */
@@ -233,7 +248,8 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
     public static String reviewAgainst(PoreloContext context, Project project, String task) {
         final TaskIdentity identity = TaskHistory.forPush(context, project.name(), task);
         final TaskBase base = identity == null ? null : recorded(context, identity.container());
-        return base == null ? "HEAD" : "refs/heads/" + base.branch();
+        // A rescue is reviewed under a name of its own; its base is its task's.
+        return identity == null || base == null ? "HEAD" : base.ref(identity.task());
     }
 
     /** Refuses a missing recorded base instead of showing only the push's last commit. */
@@ -242,11 +258,16 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
             Project project,
             String task,
             org.fuin.porelo.gate.GitGate gate) {
-        final TaskBase pending = waiting(gate.mirror(), task);
+        final TaskBase own = waiting(gate.mirror(), task);
+        // A rescue outlives its task's records; its base is kept under its task's name.
+        final String owner =
+                own == null && task.endsWith(org.fuin.porelo.gate.GitGate.RESCUED)
+                        ? task.substring(
+                                0, task.length() - org.fuin.porelo.gate.GitGate.RESCUED.length())
+                        : task;
+        final TaskBase pending = owner.equals(task) ? own : waiting(gate.mirror(), owner);
         final String ref =
-                pending == null
-                        ? reviewAgainst(context, project, task)
-                        : "refs/heads/" + pending.branch();
+                pending == null ? reviewAgainst(context, project, task) : pending.ref(owner);
         if (!"HEAD".equals(ref) && !gate.resolves(ref)) {
             throw new ProjectException(
                     "the recorded starting branch "
@@ -256,11 +277,32 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
         return ref;
     }
 
+    /**
+     * Says that a review leaves out work nobody accepted: what is below the base its task was
+     * started on is in neither its patch nor its log.
+     *
+     * @param gate The gate.
+     * @param ref What the review compares against, as {@code reviewAgainst} returned it.
+     * @param base The commit that ref held.
+     * @return The line, or {@code null} for any other base and one accepted or on the main branch.
+     */
+    public static @Nullable String unacceptedBase(
+            final GitGate gate, final String ref, final @Nullable String base) {
+        if (base == null || !ref.startsWith(GitGate.BASE) || gate.accepted(base)) {
+            return null;
+        }
+        return "this work starts on "
+                + base.substring(0, 12)
+                + ", landed work nobody accepted and not on the main branch; the review does not"
+                + " show it";
+    }
+
     /** Returns the source in the start's sentence. */
     public String phrase() {
         return switch (source) {
             case "CHECKOUT" -> "your checkout";
             case "FROM" -> "named with --from";
+            case LANDED -> "landed by another task";
             case "PROJECT" -> "base_branch in project.yml";
             default -> "the repository's default branch";
         };

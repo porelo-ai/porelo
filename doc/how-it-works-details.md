@@ -233,6 +233,40 @@ only, where `foo-1`'s work landed once a gate forwarded it: `git ls-remote origi
 Tasks1 List and Watch say in a task's row where its work landed, as `landed`: the branch, the ref,
 the name a reader sees and the commit, `[]` while it waits.
 
+### Starting on landed work
+
+A new task can start on what another task of the same project landed in the same repository, before that work is on
+the starting branch: Tasks1 `Start` and `CanStart` take `fromLanded` with the `task`, the `branch` where it landed on
+several, and the `commit` the caller expects.
+
+- **Only landed work is a base.** In a guarded project that is approved work, in an online one what the task pushed. A
+  push that waits at the gate, and work of another project or repository, is refused before anything is made. A
+  `commit` that is no longer the one there is refused with the reason `landed_moved`.
+- **The gate keeps the base for the new task** as `refs/porelo/base/<task>`, which no push writes and no other task
+  sees. Removing the first task, or a new task of its name, takes nothing from it. It goes when the new task is
+  removed; where that task's work still waits for review, it stays until another task takes the name. While work rescued
+  from an earlier task of the name waits, a start is refused if that task had a base or the start names landed work.
+- **The review shows the new task's own commits**, compared with that base. The task also reads what the first one
+  lands later, as if `readLanded` named it. Porelo rebases and merges nothing, and a pull request keeps its target.
+- **The reply names the commit** the workspace was made from as `baseCommit`, for every start of a new task with a
+  gate. For a start on landed work it also says how many commits the upstream's main branch holds that this work
+  lacks (`baseBehind`), or why that is not known (`baseBehindWhy`), as in an offline project or when that branch moved
+  while it was asked. Nothing is refused for it.
+- **Only accepted work is left out of a certified task's signature check.** The gate keeps each commit it accepted: one
+  whose whole push passed the signature check of its own task, and one an approval landed. The base and the landed work
+  a task reads are left out only when that very commit was accepted or is on the main branch. Any other has the push
+  refused at the first commit without the task's own signature, as where an online task without a certificate passed
+  work on. A lookup that fails refuses the push.
+- **A review says when its base is work nobody accepted**: one line names the commit, since the review does not show
+  what is below it.
+- **A start that is refused keeps no base**, and one refused for its landed work or its branch forgets nothing of an
+  earlier task of its name.
+- **Landed work stays after its task's removal**, until a new task takes the name.
+
+`fromLanded` goes with no other choice of the base or the workspace: `from`, `upstream`, `noGate`, `readOnly`,
+`allRepositories`, `sources`, or a place at another task's work. The command line has no option for it, and a task's
+own endpoint refuses it.
+
 ### Reading a waiting push
 
 Work still waiting at the gate is seen only by a task started to read exactly that push:

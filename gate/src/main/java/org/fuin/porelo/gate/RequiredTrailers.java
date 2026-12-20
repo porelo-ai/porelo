@@ -14,11 +14,11 @@ import org.jspecify.annotations.Nullable;
  * each trailer, a line {@code <key>: <value>} with any one of the values accepted for the key, so
  * no work reaches review without the lines its project asks for. A commit may carry further lines.
  *
- * <p>The commits judged are those the pushed commit reaches that no branch, tag or landed read of
- * another task holds, as {@link SignedArrivals} walks them: what central's main or another task's
- * landed work brought in was judged where it came from. The trailers are git's own reading of the
- * message, with the separator set on the command line, which no configuration of the account
- * overrides.
+ * <p>The commits judged are those the pushed commit reaches that no branch, tag, landed read of
+ * another task or base a task started on holds, as {@link SignedArrivals} walks them: what
+ * central's main or another task's landed work brought in was judged where it came from. The
+ * trailers are git's own reading of the message, with the separator set on the command line, which
+ * no configuration of the account overrides.
  */
 public final class RequiredTrailers {
 
@@ -90,7 +90,8 @@ public final class RequiredTrailers {
                                         commit,
                                         "refs/heads/",
                                         "refs/tags/",
-                                        GitGate.LANDED),
+                                        GitGate.LANDED,
+                                        GitGate.BASE),
                                 new byte[0]),
                         StandardCharsets.UTF_8)
                 .isBlank();
@@ -150,7 +151,13 @@ public final class RequiredTrailers {
         }
         final ArrivalWalk walk =
                 ArrivalWalk.excluding(
-                        git, mirror, window, List.of("refs/heads/", "refs/tags/", GitGate.LANDED));
+                        git,
+                        mirror,
+                        window,
+                        // A base stays when a new task of the earlier one's name drops its landed
+                        // refs.
+                        List.of("refs/heads/", "refs/tags/", GitGate.LANDED, GitGate.BASE),
+                        List.of());
         long skip = 0;
         while (true) {
             final List<String> records =

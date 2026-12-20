@@ -386,6 +386,73 @@ class TaskWorkspaceTest {
     }
 
     @Test
+    void aTaskOnLandedWorkStartsFromItsBaseAndSaysWhichCommit(@TempDir Path root)
+            throws IOException {
+        final Path mirror = seededMirror(root, "main");
+        final Path source = root.resolve("source");
+        git(source, "commit", "-q", "--allow-empty", "-m", "the earlier task's work");
+        final String landed = git(source, "rev-parse", "HEAD");
+        git(source, "push", "-q", mirror.toString(), "HEAD:refs/porelo/base/fix");
+        final Path workspace = Files.createDirectories(root.resolve("workspace"));
+
+        final var made = landedClone(workspace, mirror, "refs/porelo/base/fix");
+
+        assertThat(made.successful()).as(made.standardError()).isTrue();
+        assertThat(git(workspace, "rev-parse", "HEAD")).isEqualTo(landed);
+        assertThat(TaskWorkspace.startedFrom(made.standardOutput())).isEqualTo(landed);
+        assertThat(git(workspace, "branch", "--show-current"))
+                .as("named after the branch the work landed on")
+                .isEqualTo("porelo/earlier");
+        git(workspace, "commit", "-q", "--allow-empty", "-m", "work");
+        final var again = landedClone(workspace, mirror, "refs/porelo/base/fix");
+        assertThat(git(workspace, "log", "-1", "--format=%s"))
+                .as("a resume keeps the task's own work")
+                .isEqualTo("work");
+        assertThat(TaskWorkspace.startedFrom(again.standardOutput()))
+                .as("and starts from nothing anew")
+                .isNull();
+    }
+
+    @Test
+    void aBaseTheGateDoesNotShowFailsTheStartInsteadOfTakingMain(@TempDir Path root)
+            throws IOException {
+        final Path mirror = seededMirror(root, "main");
+        final Path workspace = Files.createDirectories(root.resolve("workspace"));
+
+        final var refused = landedClone(workspace, mirror, "refs/porelo/base/gone");
+
+        assertThat(refused.exitCode()).isEqualTo(65);
+        assertThat(refused.standardError()).contains("starting commit unavailable");
+        assertThat(workspace.resolve("README.md")).doesNotExist();
+    }
+
+    private org.fuin.porelo.core.process.CommandResult landedClone(
+            final Path workspace, final Path mirror, final String base) {
+        return runner.run(
+                new Command(
+                        List.of(
+                                "sh",
+                                "-c",
+                                TaskWorkspace.cloneScript()
+                                        .replace(
+                                                "cd " + TaskWorkspace.MOUNT + ";",
+                                                "cd " + workspace + ";")),
+                        workspace,
+                        Map.of(
+                                "PORELO_REMOTE_URL",
+                                mirror.toString(),
+                                "PORELO_TASK_REF",
+                                "refs/porelo/incoming/fix",
+                                "PORELO_BASE_BRANCH",
+                                "porelo/earlier",
+                                "PORELO_BASE_REF",
+                                base,
+                                "GIT_CONFIG_GLOBAL",
+                                "/dev/null"),
+                        null));
+    }
+
+    @Test
     void aNamedStartingBranchDoesNotSilentlyCheckOutTheDefaultBranch(@TempDir Path root)
             throws IOException {
         // Starting on the wrong branch makes the agent change the wrong line of development.

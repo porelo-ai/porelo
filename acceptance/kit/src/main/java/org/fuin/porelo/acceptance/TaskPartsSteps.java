@@ -78,7 +78,7 @@ public final class TaskPartsSteps {
             "a task called {string} is started in {string} through the daemon for the {word} agent"
                     + " and left running")
     public void aDaemonStart(String task, String project, String agent) throws IOException {
-        daemonStart(task, project, agent, null);
+        daemonStart(task, project, agent, null, null);
     }
 
     /**
@@ -96,16 +96,38 @@ public final class TaskPartsSteps {
                     + " with the rights {string} and left running")
     public void aDaemonStartWithRights(String task, String project, String agent, String rights)
             throws IOException {
-        daemonStart(task, project, agent, words(rights));
+        daemonStart(task, project, agent, words(rights), null);
+    }
+
+    /**
+     * Starts a task through the daemon's {@code Start} on the work another one landed, and leaves
+     * it running.
+     *
+     * @param task The task's name.
+     * @param project The project, which is also its repository.
+     * @param agent The agent the step names.
+     * @param landed The task whose landed work it starts on.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When(
+            "a task called {string} is started in {string} through the daemon for the {word} agent"
+                    + " on the landed work of {string} and left running")
+    public void aDaemonStartOnLandedWork(String task, String project, String agent, String landed)
+            throws IOException {
+        daemonStart(task, project, agent, null, landed);
     }
 
     private void daemonStart(
-            String task, String project, String agent, @Nullable List<String> rights)
+            String task,
+            String project,
+            String agent,
+            @Nullable List<String> rights,
+            @Nullable String landed)
             throws IOException {
         final Ssh.Output output =
                 world.run(
                         "printf '%s\\0' "
-                                + quote(startRequest(task, project, agent, rights))
+                                + quote(startRequest(task, project, agent, rights, landed))
                                 + " | timeout "
                                 + START_SECONDS
                                 + " porelo daemon connect | tr '\\0' '\\n'");
@@ -131,10 +153,15 @@ public final class TaskPartsSteps {
      * @param project The project, which is also its repository.
      * @param agent The task's agent.
      * @param rights The rights it names, or {@code null} for none named.
+     * @param landed The task whose landed work it starts on, or {@code null} for a branch.
      * @return The request, one line.
      */
     static String startRequest(
-            String task, String project, String agent, @Nullable List<String> rights) {
+            String task,
+            String project,
+            String agent,
+            @Nullable List<String> rights,
+            @Nullable String landed) {
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("task", name(task));
         parameters.put("project", name(project));
@@ -144,6 +171,9 @@ public final class TaskPartsSteps {
         parameters.put("mode", "AGENT");
         if (rights != null) {
             parameters.put("rights", rights);
+        }
+        if (landed != null) {
+            parameters.put("fromLanded", Map.of("task", name(landed)));
         }
         final Map<String, Object> request = new LinkedHashMap<>();
         request.put("method", "org.fuin.porelo.Tasks1.Start");

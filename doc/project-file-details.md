@@ -93,6 +93,7 @@ An `extension.<key>` setting goes under `extensions.<adapter>`. A first start wr
 | Start context | Starting branch |
 |---|---|
 | `porelo task start --from develop` | The named branch. |
+| `fromLanded` of Tasks1 `Start` | [What another task landed](how-it-works-details.md#starting-on-landed-work). |
 | Matching checkout | The checkout's branch. |
 | No matching checkout, root-level `base_branch: develop` | That configured branch. |
 | Otherwise | The repository's default branch. |
@@ -362,7 +363,7 @@ with `PromptRequired`, another mode with `UnattendedOnly`, and another project w
 It may set
 the task's name, repository, branch, starting branch (`from`), prompt, agent, model, minutes, mode, turn limit
 (`maxTurns`), the file's declared `parameters`, `dryRun`, `steps` and the task's parts (`rights`, `readLanded`,
-`projectServices`); any other parameter, such as `place`, `clearance`, `noGate`, `credentials`,
+`projectServices`); any other parameter, such as `place`, `fromLanded`, `clearance`, `noGate`, `credentials`,
 `upstream`, `tokenHours`, `subagents`, `provider` or `rm`, is refused with
 `ParameterNotAllowed`. A start of a task another start is making now is refused with `AlreadyStarting`, and each
 start counts toward `tasks` until it returns.

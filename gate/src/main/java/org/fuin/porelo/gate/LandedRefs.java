@@ -173,6 +173,118 @@ final class LandedRefs {
     }
 
     /**
+     * Finds the landed work a new task starts on, from the mirror's landed records alone: never a
+     * push that waits, a free commit or work of another repository, whose mirror is another.
+     *
+     * @throws LandedBaseRefused When there is none, the start does not say which, or it moved.
+     */
+    static Landed baseIn(
+            final Path mirror,
+            final String task,
+            final String from,
+            final @Nullable String branch,
+            final @Nullable String commit) {
+        if (from.equals(task)) {
+            throw new LandedBaseRefused(
+                    "the task '" + task + "' cannot start on its own work", false);
+        }
+        final List<Landed> all = landedIn(mirror, from);
+        final List<Landed> found =
+                branch == null
+                        ? all
+                        : all.stream().filter(each -> each.branch().equals(branch)).toList();
+        if (found.isEmpty()) {
+            throw new LandedBaseRefused(
+                    "the task '"
+                            + from
+                            + "' landed nothing in this repository"
+                            + (branch == null ? "" : " on the branch '" + branch + "'")
+                            + "; work that waits at the gate is no base until it is approved",
+                    false);
+        }
+        if (found.size() > 1) {
+            throw new LandedBaseRefused(
+                    "the task '"
+                            + from
+                            + "' landed on several branches, name one: "
+                            + String.join(", ", found.stream().map(Landed::branch).toList()),
+                    false);
+        }
+        final Landed landed = found.getFirst();
+        if (commit != null && !commit.equals(landed.commit())) {
+            throw new LandedBaseRefused(
+                    "the work the task '"
+                            + from
+                            + "' landed on '"
+                            + landed.branch()
+                            + "' is "
+                            + landed.commit()
+                            + " by now, not "
+                            + commit,
+                    true);
+        }
+        return landed;
+    }
+
+    /** Keeps a commit as the base of a new task, under a ref of that task's own. */
+    void keepBase(final String task, final String commit) {
+        access.gitIn("update-ref", GitGate.BASE + task, commit);
+    }
+
+    /** Takes a base back that a start kept, only while it is still the commit that start wrote. */
+    void takeBackBase(final String task, final String commit) {
+        final String ref = GitGate.BASE + task;
+        if (commit.equals(reader.commitAt(ref))) {
+            access.gitIn("update-ref", "-d", ref, commit);
+        }
+    }
+
+    /** Returns the ref that keeps a task's base, or {@code null} when it has none. */
+    @Nullable String baseRef(final String task) {
+        final String ref = GitGate.BASE + task;
+        return reader.resolves(ref + "^{commit}") ? ref : null;
+    }
+
+    /** Keeps that a commit was accepted: its push by the signature judge, or it by a person. */
+    void recordAccepted(final String commit) {
+        access.gitIn("update-ref", GitGate.ACCEPTED + commit, commit);
+    }
+
+    /**
+     * Whether this very commit was accepted, or is on the main branch of the mirror.
+     *
+     * @throws GateException When git could not say.
+     */
+    boolean accepted(final String commit) {
+        if (commit.equals(reader.commitAt(GitGate.ACCEPTED + commit))) {
+            return true;
+        }
+        final String main = reader.commitAt("HEAD");
+        if (main == null) {
+            return false;
+        }
+        // Nothing left of it once main's history is taken out; a git that fails throws.
+        return access.gitIn("rev-list", "--max-count=1", commit, "^" + main)
+                .standardOutput()
+                .isBlank();
+    }
+
+    /** Forgets a task's base. */
+    void forgetBase(final String task) {
+        if (baseRef(task) != null) {
+            access.gitIn("update-ref", "-d", GitGate.BASE + task);
+        }
+    }
+
+    /** Forgets a removed task's base, unless work of it still waits to be reviewed against it. */
+    void releaseBase(final String task) {
+        if (!reader.resolves(GitGate.INCOMING + task)
+                && !reader.resolves(GitGate.INCOMING + task + GitGate.RESCUED)) {
+            forgetBase(task);
+        }
+    }
+
+    /**
      * Forgets where an earlier task of this name landed its work and what this gate sent for it,
      * and nothing else of it: a new task of the name has landed nothing, its row and a reader
      * naming it would otherwise take the earlier task's work for its own, and its approval or push
@@ -205,13 +317,13 @@ final class LandedRefs {
      * so waits for nobody, when it is removed or a new task of its name starts. Its rescue stays:
      * that work never went on, and waits. A new task of the same name otherwise met the old ref,
      * its plain push was refused with git's "fetch first", and an agent that followed the hint
-     * pulled a removed task's work into its own.
+     * pulled a removed task's work into its own. Where its work landed stays too, for a task that
+     * starts on it later, until a new task takes the name ({@link #forgetLanded}).
      */
     void forget(String name) {
         if (reader.resolves(GitGate.INCOMING + name)) {
             access.gitIn("update-ref", "-d", GitGate.INCOMING + name);
         }
-        forgetLanded(name);
         forgetForwarded(name);
         final Path pushed = mirror.resolve(GitGate.HOST_PUSHED);
         final Path record = pushed.resolve(name).normalize();

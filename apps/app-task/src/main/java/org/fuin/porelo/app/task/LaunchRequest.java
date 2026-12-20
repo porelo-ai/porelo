@@ -51,6 +51,7 @@ import org.jspecify.annotations.Nullable;
  * @param checkout Where it is made, or {@code null}.
  * @param conversation The conversation of its project the task is put into, its name checked, or
  *     {@code null} for none; fixed when the task is made.
+ * @param fromLanded The landed work the task starts on, or {@code null} for a branch.
  */
 public record LaunchRequest(
         String task,
@@ -88,7 +89,8 @@ public record LaunchRequest(
         boolean endWithAgent,
         java.util.List<ChosenSource> sources,
         @Nullable NewCheckout checkout,
-        @Nullable String conversation) {
+        @Nullable String conversation,
+        @Nullable LandedBase fromLanded) {
 
     /** Keeps the files in the order they were given, and unchangeable. */
     public LaunchRequest {
@@ -271,6 +273,7 @@ public record LaunchRequest(
         builder.sources = sources;
         builder.checkout = checkout;
         builder.conversation = conversation;
+        builder.fromLanded = fromLanded;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -338,6 +341,8 @@ public record LaunchRequest(
         private java.util.List<ChosenSource> sources = java.util.List.of();
         private @Nullable NewCheckout checkout;
         private @Nullable String conversation;
+
+        private @Nullable LandedBase fromLanded;
 
         private Builder() {}
 
@@ -792,6 +797,18 @@ public record LaunchRequest(
         }
 
         /**
+         * Sets {@code fromLanded}. Defaults to {@code null}.
+         *
+         * @param value The landed work to start on, or {@code null} for a branch.
+         * @return This builder.
+         */
+        public Builder fromLanded(final @Nullable LandedBase value) {
+            this.fromLanded = value;
+            supplied.add("fromLanded");
+            return this;
+        }
+
+        /**
          * Builds the LaunchRequest.
          *
          * @return The LaunchRequest.
@@ -840,7 +857,8 @@ public record LaunchRequest(
                     endWithAgent,
                     sources,
                     checkout,
-                    conversation);
+                    conversation,
+                    fromLanded);
         }
     }
 
@@ -903,6 +921,67 @@ public record LaunchRequest(
                 ? null
                 : "--source starts in a checkout made for it, so it takes no "
                         + String.join(", ", named);
+    }
+
+    /**
+     * Says why this request cannot start on the landed work it names, as far as the request alone
+     * shows, or {@code null}.
+     *
+     * @return The refusal, a usage error; {@code null} when it names none, or may.
+     */
+    public @Nullable String landedRefusal() {
+        return landedRefusal(
+                fromLanded,
+                base != null && "FROM".equals(base.source()),
+                upstream,
+                noGate,
+                allRepositories,
+                readOnly,
+                !sources.isEmpty() || checkout != null);
+    }
+
+    /** As {@link #landedRefusal()}, checked alike by a launch and its preflight. */
+    static @Nullable String landedRefusal(
+            final @Nullable LandedBase fromLanded,
+            final boolean from,
+            final @Nullable String upstream,
+            final boolean noGate,
+            final boolean allRepositories,
+            final boolean readOnly,
+            final boolean sources) {
+        if (fromLanded == null) {
+            return null;
+        }
+        final java.util.List<String> named = new java.util.ArrayList<>();
+        if (from) {
+            named.add("--from");
+        }
+        if (upstream != null) {
+            named.add("--upstream");
+        }
+        if (noGate) {
+            named.add("--no-gate");
+        }
+        if (allRepositories) {
+            named.add("--all-repositories");
+        }
+        if (readOnly) {
+            named.add("--read-only");
+        }
+        if (sources) {
+            named.add("--source");
+        }
+        return named.isEmpty() ? null : landedBeside(String.join(", ", named));
+    }
+
+    /**
+     * Says what a start on landed work cannot go with.
+     *
+     * @param named What was named beside it.
+     * @return The refusal.
+     */
+    public static String landedBeside(final String named) {
+        return "a start on landed work has its base and its gate already, so it takes no " + named;
     }
 
     /** The incompatible read-only options, checked alike by a launch and its preflight. */

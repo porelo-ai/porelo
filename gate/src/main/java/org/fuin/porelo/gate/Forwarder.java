@@ -143,6 +143,7 @@ final class Forwarder {
     /** Clears work that other repositories got, and that has no upstream of its own to go to. */
     void releasedElsewhere(final String name, final String branch, final String reviewed) {
         final String commit = forwardable(name, reviewed);
+        landedRefs.recordAccepted(commit);
         landedRefs.recordLanded(name, branch, commit);
         cleared(name, commit);
     }
@@ -171,6 +172,7 @@ final class Forwarder {
             String name, String branch, String reviewed, String pushed) {
         // A refused API call still leaves a push to recognize on the next approval.
         access.gitIn("update-ref", landedRefs.forwardedRef(name, branch), pushed);
+        landedRefs.recordAccepted(pushed);
         landedRefs.recordLanded(name, branch, pushed);
         final String url =
                 !reviewConfigured.getAsBoolean()

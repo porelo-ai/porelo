@@ -268,27 +268,30 @@ final class TaskStopper {
     /**
      * Has an online task's gate forget its ref once the task is removed: it was passed on as it was
      * pushed, and a new task of the same name would otherwise have its plain push refused with
-     * "fetch first". Never fatal: the next start of that name forgets it too.
+     * "fetch first". In every project the gate forgets what the task was started on. Never fatal:
+     * the next start of that name forgets it too.
      *
      * @param task The removed task, as podman listed it.
      */
-    private void forgetOnline(final ContainerSummary task, final TaskIdentity identity) {
+    private void forgetAtGate(final ContainerSummary task, final TaskIdentity identity) {
         if (task.project() == null) {
             return;
         }
         try {
             final org.fuin.porelo.core.project.Project project =
                     GateSupport.byName(context, task.project());
-            if (project.securityClass() != org.fuin.porelo.core.project.SecurityClass.ONLINE) {
-                return;
-            }
             final org.fuin.porelo.core.project.Repository repository =
                     GateSupport.repository(
                             project,
                             task.repository() == null || task.repository().isBlank()
                                     ? null
                                     : task.repository());
-            GateSupport.gate(context, project, repository, null, null).forget(identity.task());
+            final org.fuin.porelo.gate.GitGate gate =
+                    GateSupport.gate(context, project, repository, null, null);
+            if (project.securityClass() == org.fuin.porelo.core.project.SecurityClass.ONLINE) {
+                gate.forget(identity.task());
+            }
+            gate.releaseBase(identity.task());
         } catch (RuntimeException ex) {
             // Left for the next start of that name, which forgets it before the task clones.
         }
@@ -665,7 +668,7 @@ final class TaskStopper {
             archive.keepRecord(container);
             archive.closeJournal(container);
             new TaskUsage(context).archive(container);
-            if (identity != null) summary.ifPresent(task -> forgetOnline(task, identity));
+            if (identity != null) summary.ifPresent(task -> forgetAtGate(task, identity));
             // Read before the records that say it go: the project a task belongs to is not in its
             // name, where both halves may hold hyphens.
             final String project = identity == null ? null : identity.project();

@@ -121,14 +121,272 @@ class GateLandedTest {
     }
 
     @Test
-    void aTaskForgottenLeavesNoLandedWorkForTheNextOfItsName() {
+    void landedWorkOutlivesItsTasksRemovalUntilANewTaskTakesTheName() {
         gate().forget("foo-1");
 
         assertThat(GitGate.landedIn(mirror, "foo-1"))
-                .as("a new task of the name has landed nothing yet")
-                .isEmpty();
+                .as("a removed task's landed work is still there to start on")
+                .containsExactly(new GitGate.Landed("porelo/foo-1", landed));
+        assertThat(base("by-name", "foo-1", null, null).commit())
+                .as("a start naming only the task")
+                .isEqualTo(landed);
+        assertThat(base("by-commit", "foo-1", "porelo/foo-1", landed).commit())
+                .as("a start pinning its commit")
+                .isEqualTo(landed);
+        gate().keepBase("by-name", landed);
+
+        gate().forgetLanded("foo-1");
+
+        refused(() -> base("later", "foo-1", null, null), false, "landed nothing");
+        assertThat(git(mirror, "rev-parse", GitGate.BASE + "by-name"))
+                .as("a task that started on it keeps its base")
+                .isEqualTo(landed);
+    }
+
+    @Test
+    void aWaitingPushIsNeverABase() {
+        refused(() -> base("next", "foo-10", null, null), false, "landed nothing");
+        refused(() -> base("next", "foo-10", null, held), false, "landed nothing");
+    }
+
+    @Test
+    void landedWorkThatIsAnotherCommitByNowIsRefused() {
+        gate().recordLanded("foo-1", "porelo/foo-1", held);
+
+        refused(() -> base("next", "foo-1", null, landed), true, held);
+    }
+
+    @Test
+    void landedWorkOnSeveralBranchesNeedsTheOneNamed() {
+        gate().recordLanded("foo-1", "second", held);
+
+        refused(() -> base("next", "foo-1", null, null), false, "porelo/foo-1, second");
+        refused(() -> base("next", "foo-1", "third", null), false, "'third'");
+        assertThat(base("next", "foo-1", "second", null))
+                .isEqualTo(new GitGate.Landed("second", held));
+    }
+
+    @Test
+    void aTaskStartsNeitherOnItsOwnWorkNorOnWorkOfAnotherRepository() {
+        refused(() -> base("foo-1", "foo-1", null, null), false, "its own work");
+        // Each repository of each project has a mirror of its own.
+        final Path other = dir.resolve("other.git");
+        git(dir, "clone", "-q", "--mirror", upstream.toString(), other.toString());
+        refused(
+                () -> GitGate.landedBase(other, "next", "foo-1", null, null),
+                false,
+                "landed nothing in this repository");
+    }
+
+    // Unsaid, an agent builds on work that lacks what main gained, and nobody knows.
+    @Test
+    void landedWorkSaysHowManyCommitsOfTheUpstreamsMainItLacks() {
+        final GitGate gate = new GitGate(runner, mirror, GateMode.GATEKEEPING, upstream.toString());
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(gate.behind(landed)).isEqualTo(new GitGate.Behind(0, null));
+
+        git(work, "checkout", "-q", "-B", "main", "origin/main");
+        git(work, "commit", "--allow-empty", "-q", "-m", "main moved");
+        git(work, "commit", "--allow-empty", "-q", "-m", "and again");
+        git(work, "push", "-q", "origin", "main");
+
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(gate.behind(landed)).isEqualTo(new GitGate.Behind(2, null));
+    }
+
+    // A number from an older copy would say "nothing missing" when nobody looked.
+    @Test
+    void anUpstreamThatWasNotAskedGivesNoNumber() throws Exception {
+        final GitGate offline = new GitGate(runner, mirror, GateMode.OFFLINE, upstream.toString());
+        offline.refresh();
+        assertThat(offline.behind(landed).commits()).isNull();
+        assertThat(offline.behind(landed).why()).contains("offline");
+
+        final GitGate gone = new GitGate(runner, mirror, GateMode.GATEKEEPING, upstream.toString());
+        java.nio.file.Files.move(upstream, dir.resolve("moved.git"));
+        assertThat(gone.refresh()).isNotEmpty();
+        assertThat(gone.behind(landed).commits()).isNull();
+        assertThat(gone.behind(landed).why()).contains("could not be asked");
+    }
+
+    // Harm: an address with a credential in it, or the upstream's own text, reaches the caller.
+    @Test
+    void whyTheCountIsNotKnownNeverHoldsWhatTheCommandOrTheUpstreamSaid() {
+        final String secret = upstream + "-marker";
+        final CommandRunner failing =
+                command -> {
+                    if (command.arguments().contains("fetch")) {
+                        return new org.fuin.porelo.core.process.CommandResult(
+                                command, 128, "", "fatal: marker " + secret);
+                    }
+                    return runner.run(command);
+                };
+        final GitGate gate = new GitGate(failing, mirror, GateMode.GATEKEEPING, secret);
+        assertThat(gate.refresh()).as("the fetch failed").isNotEmpty();
+        assertThat(gate.behind(landed).why()).isEqualTo("the upstream could not be asked");
+
+        final GitGate whole =
+                new GitGate(runner, mirror, GateMode.GATEKEEPING, upstream.toString());
+        whole.refresh();
+        assertThat(whole.behind("1".repeat(40)).why())
+                .isEqualTo("the main branch could not be compared");
+    }
+
+    // Harm: "0 behind", counted against a main the upstream already said it left.
+    @Test
+    void aMainThatMovedBetweenTheFetchAndTheQuestionGivesNoNumber() {
+        git(work, "checkout", "-q", "-B", "main", "origin/main");
+        git(work, "commit", "--allow-empty", "-q", "-m", "main moved");
+        final CommandRunner racing =
+                command -> {
+                    if (command.arguments().contains("--symref")) {
+                        git(work, "push", "-q", "origin", "main");
+                    }
+                    return runner.run(command);
+                };
+        final GitGate gate = new GitGate(racing, mirror, GateMode.GATEKEEPING, upstream.toString());
+
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(gate.behind(landed))
+                .isEqualTo(
+                        new GitGate.Behind(
+                                null, "the upstream's main branch moved while it was asked"));
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(gate.behind(landed)).isEqualTo(new GitGate.Behind(1, null));
+    }
+
+    @Test
+    void whatTheGateAcceptedIsHiddenFromEveryTaskAndNoPushWritesIt() throws Exception {
+        // Harm: a task marks its own unsigned work as accepted.
         assertThat(advertised("reader", List.of("foo-1")).keySet())
-                .noneMatch(ref -> ref.startsWith(GitGate.LANDED));
+                .as("it may be work of any task")
+                .noneMatch(ref -> ref.startsWith(GitGate.ACCEPTED));
+        final String mark = GitGate.ACCEPTED + held;
+        final TaskToken token = TaskToken.mint();
+        final GitHttpServer server =
+                new GitHttpServer(
+                        new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        mirror,
+                        token,
+                        new GitSubprocess(),
+                        GitGate.INCOMING + "foo-10");
+        server.start();
+        try (server) {
+            final String url =
+                    "http://"
+                            + InetAddress.getLoopbackAddress().getHostAddress()
+                            + ":"
+                            + server.port()
+                            + "/mirror.git";
+            assertThat(receive(url, token, "0".repeat(40), held, mark)).contains("ng " + mark);
+        }
+        assertThat(gate().accepted(held)).isFalse();
+    }
+
+    @Test
+    void onlyTheVeryCommitIsAcceptedOrOneOnTheMainBranch() {
+        assertThat(gate().accepted(landed)).as("a person approved it").isTrue();
+        assertThat(gate().accepted(held)).as("what follows it was not").isFalse();
+        assertThat(gate().accepted(git(work, "rev-parse", "origin/main"))).as("main").isTrue();
+        gate().recordAccepted(held);
+        assertThat(gate().accepted(held)).isTrue();
+    }
+
+    @Test
+    void aLookupGitCannotAnswerIsNoAnswer() {
+        // Harm: a git that failed is read as an answer.
+        final GitGate gate =
+                new GitGate(
+                        command ->
+                                command.arguments().contains("rev-list")
+                                        ? new org.fuin.porelo.core.process.CommandResult(
+                                                command, 128, "", "fatal")
+                                        : runner.run(command),
+                        mirror,
+                        GateMode.GATEKEEPING,
+                        upstream.toString());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> gate.accepted(held))
+                .isInstanceOf(GateException.class);
+    }
+
+    @Test
+    void aBaseIsTakenBackOnlyWhileItIsTheOneItsStartKept() {
+        gate().keepBase("next", held);
+        gate().takeBackBase("next", landed);
+        assertThat(git(mirror, "rev-parse", GitGate.BASE + "next")).isEqualTo(held);
+
+        gate().takeBackBase("next", held);
+        assertThat(gate().baseRef("next")).isNull();
+        gate().takeBackBase("next", held);
+    }
+
+    @Test
+    void aBaseIsShownToItsOwnTaskAlone() {
+        gate().keepBase("next-1", landed);
+
+        assertThat(advertised("next-1", List.of())).containsEntry(GitGate.BASE + "next-1", landed);
+        for (final String other : List.of("next", "next-10", "foo-1")) {
+            assertThat(advertised(other, List.of("foo-1", "next-1")).keySet())
+                    .as("%s, even when it names the task", other)
+                    .noneMatch(ref -> ref.startsWith(GitGate.BASE));
+        }
+    }
+
+    @Test
+    void aTasksPushThatWritesOrDeletesItsBaseIsRefused() throws Exception {
+        // Its review and its signature check would otherwise compare with what it chose itself.
+        gate().keepBase("foo-10", landed);
+        final String base = GitGate.BASE + "foo-10";
+        final TaskToken token = TaskToken.mint();
+        final GitHttpServer server =
+                new GitHttpServer(
+                        new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        mirror,
+                        token,
+                        new GitSubprocess(),
+                        GitGate.INCOMING + "foo-10");
+        server.start();
+        try (server) {
+            final String url =
+                    "http://"
+                            + InetAddress.getLoopbackAddress().getHostAddress()
+                            + ":"
+                            + server.port()
+                            + "/mirror.git";
+            assertThat(receive(url, token, landed, held, base)).contains("ng " + base);
+            assertThat(receive(url, token, landed, "0".repeat(40), base)).contains("ng " + base);
+        }
+
+        assertThat(git(mirror, "rev-parse", base)).isEqualTo(landed);
+    }
+
+    @Test
+    void aRemovedTasksBaseStaysWhileItsWorkWaitsForReview() {
+        gate().keepBase("foo-10", landed);
+        gate().keepBase("done", landed);
+
+        gate().releaseBase("foo-10");
+        gate().releaseBase("done");
+
+        assertThat(gate().baseRef("foo-10"))
+                .as("its review still compares against it")
+                .isEqualTo(GitGate.BASE + "foo-10");
+        assertThat(gate().baseRef("done")).as("nothing of it waits").isNull();
+        git(mirror, "update-ref", "-d", GitGate.INCOMING + "foo-10");
+        gate().releaseBase("foo-10");
+        assertThat(gate().baseRef("foo-10")).isNull();
+    }
+
+    private static void refused(
+            final org.assertj.core.api.ThrowableAssert.ThrowingCallable start,
+            final boolean moved,
+            final String says) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(start)
+                .hasMessageContaining(says)
+                .isInstanceOfSatisfying(
+                        LandedBaseRefused.class,
+                        refused -> assertThat(refused.moved()).isEqualTo(moved));
     }
 
     @Test
@@ -326,6 +584,11 @@ class GateLandedTest {
             }
         }
         return refs;
+    }
+
+    private GitGate.Landed base(
+            final String task, final String from, final String branch, final String commit) {
+        return GitGate.landedBase(mirror, task, from, branch, commit);
     }
 
     private GitGate gate() {

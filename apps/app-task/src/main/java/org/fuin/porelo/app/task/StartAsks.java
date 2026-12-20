@@ -65,6 +65,14 @@ public sealed interface StartAsks permits StartRequest, CanStartRequest {
     TaskParts.Asked parts();
 
     /**
+     * Returns the landed work the task starts on.
+     *
+     * @return It, or {@code null} when the call named none.
+     * @throws BadRequest Naming {@code fromLanded} for a task's name or a commit that is none.
+     */
+    @Nullable LandedBase fromLandedAsked();
+
+    /**
      * Returns the place the call names.
      *
      * @return It, or {@code null} when the call named none.

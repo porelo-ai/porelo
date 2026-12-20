@@ -103,6 +103,38 @@ class GatePushTest {
     }
 
     @Test
+    void aJudgeThatFailsUncheckedPutsTheRefBackAndNamesNoInternals() throws Exception {
+        // Harm: the unjudged commit stays, and the next push takes it for checked history.
+        for (final Throwable failure :
+                List.of(new GateException("git --git-dir /srv/x"), new StackOverflowError("x"))) {
+            git.refs.put(REF, NEW);
+            final int before = git.putBack().size();
+
+            final GatePush.Answer answer =
+                    push(
+                                    (old, commit) -> {
+                                        if (failure instanceof Error error) {
+                                            throw error;
+                                        }
+                                        throw (RuntimeException) failure;
+                                    },
+                                    upstream(null))
+                            .push(
+                                    List.of("receive-pack"),
+                                    MIRROR,
+                                    List.<String[]>of(command(REF)),
+                                    ok(REF));
+
+            assertThat(answer)
+                    .isEqualTo(
+                            new GatePush.Refused(
+                                    "commit " + NEW + " could not be judged; push again"));
+            assertThat(git.putBack()).hasSize(before + 1);
+        }
+        assertThat(heard).as("nothing passed on or told").isEmpty();
+    }
+
+    @Test
     void anUpstreamThatRefusesPutsTheRefBackAndSaysItsWordsOnOneLine() throws Exception {
         git.refs.put(REF, NEW);
 
@@ -284,7 +316,7 @@ class GatePushTest {
     }
 
     @Test
-    void theGateIsLeftFreeWhenGitOrTheJudgeFails() {
+    void theGateIsLeftFreeWhenGitOrTheJudgeFails() throws Exception {
         git.failing = true;
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
@@ -299,19 +331,18 @@ class GatePushTest {
 
         git.failing = false;
         git.refs.put(REF, NEW);
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () ->
-                                push(
-                                                (old, commit) -> {
-                                                    throw new IllegalStateException("broken");
-                                                },
-                                                null)
-                                        .push(
-                                                List.of("receive-pack"),
-                                                BODY,
-                                                List.<String[]>of(command(REF)),
-                                                ok(REF)))
-                .isInstanceOf(IllegalStateException.class);
+        assertThat(
+                        push(
+                                        (old, commit) -> {
+                                            throw new IllegalStateException("broken");
+                                        },
+                                        null)
+                                .push(
+                                        List.of("receive-pack"),
+                                        BODY,
+                                        List.<String[]>of(command(REF)),
+                                        ok(REF)))
+                .isInstanceOf(GatePush.Refused.class);
         assertThat(pushing.isLocked()).isFalse();
     }
 

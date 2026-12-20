@@ -90,6 +90,48 @@ final class StartFields {
         return unread(unread, name, names);
     }
 
+    /** A full commit, as the gate records one. */
+    private static final java.util.regex.Pattern COMMIT =
+            java.util.regex.Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
+
+    /**
+     * The landed work a task starts on; a task's name or a commit that is none is kept for the
+     * start to refuse where it judges it.
+     */
+    static @Nullable LandedBase fromLanded(
+            final Map<String, Object> fields, final Map<String, Object> unread, final String name) {
+        final LandedBase base =
+                RequestFields.optionalObject(
+                        fields,
+                        name,
+                        landed ->
+                                new LandedBase(
+                                        RequestFields.text(landed, "task"),
+                                        orNull(RequestFields.optionalText(landed, "branch")),
+                                        orNull(RequestFields.optionalText(landed, "commit"))));
+        if (base == null) {
+            return null;
+        }
+        final boolean reads =
+                TaskLaunch.unreadable(List.of(base.task())) == null
+                        && (base.commit() == null || COMMIT.matcher(base.commit()).matches());
+        return reads ? base : unread(unread, name, base);
+    }
+
+    /**
+     * The tasks whose landed work a task reads: those named, and the one whose work it starts on,
+     * so it can fetch what that one lands later.
+     */
+    private static @Nullable List<String> reads(
+            final @Nullable List<String> readLanded, final @Nullable LandedBase fromLanded) {
+        if (fromLanded == null || readLanded != null && readLanded.contains(fromLanded.task())) {
+            return readLanded;
+        }
+        final List<String> all = new ArrayList<>(readLanded == null ? List.of() : readLanded);
+        all.add(fromLanded.task());
+        return List.copyOf(all);
+    }
+
     /**
      * A place of the shape the contract gives it; one that sets none or several of its fields is
      * kept for the start to refuse where it judges it.
@@ -164,6 +206,7 @@ final class StartFields {
             final @Nullable Boolean projectServices,
             final @Nullable List<Right> rights,
             final @Nullable List<String> readLanded,
+            final @Nullable LandedBase fromLanded,
             final boolean noGate,
             final boolean readOnly,
             final boolean allRepositories,
@@ -178,7 +221,9 @@ final class StartFields {
                 // Named, and none: a start without an agent holds no right, which Start refuses
                 // beside it before this.
                 noAgent && named == null ? EnumSet.noneOf(Right.class) : named,
-                judged(unread, "readLanded", readLanded),
+                reads(
+                        judged(unread, "readLanded", readLanded),
+                        judged(unread, "fromLanded", fromLanded)),
                 projectServices,
                 noGate,
                 readOnly,

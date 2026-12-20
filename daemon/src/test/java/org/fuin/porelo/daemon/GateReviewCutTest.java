@@ -407,6 +407,37 @@ class GateReviewCutTest {
         assertThat(String.valueOf(review.get("diff"))).isEqualTo(push.wholePatch());
     }
 
+    @Test
+    void aReviewOnWorkNobodyAcceptedSaysSoToTheDaemonsCallerAndAtTheCommandLine() throws Exception {
+        // Harm: a person approves work that stands on commits nobody read, and is never told.
+        final Push push = push();
+        push.write("landed.txt", "landed\n");
+        push.commit("landed");
+        push.send();
+        final String landed = push.gate.pendingWork("t").commit();
+        push.gate.keepBase("t", landed);
+        new org.fuin.porelo.app.model.TaskBase(
+                        "porelo/a", org.fuin.porelo.app.model.TaskBase.LANDED)
+                .writeForGate(push.gate.mirror(), "t");
+        push.write("own.txt", "own\n");
+        push.commit("own");
+        push.send();
+
+        final String named = landed.substring(0, 12);
+        assertThat(String.valueOf(push.review(Map.of()).get("warnings"))).contains(named);
+        final StringWriter err = new StringWriter();
+        final var cli = org.fuin.porelo.app.PoreloCli.commandLine(push.context);
+        cli.setOut(new PrintWriter(new StringWriter()));
+        cli.setErr(new PrintWriter(err));
+        assertThat(cli.execute("gate", "review", "-p", "default", "--repository", "app", "t"))
+                .as(err.toString())
+                .isZero();
+        assertThat(err.toString()).contains(named);
+
+        push.gate.recordAccepted(landed);
+        assertThat(String.valueOf(push.review(Map.of()).get("warnings"))).doesNotContain(named);
+    }
+
     // ------------------------------------------------------------------------------- fixture
 
     /** A repository with a gate, and work on its way to a pending push named {@code t}. */

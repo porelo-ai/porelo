@@ -146,6 +146,36 @@ Feature: What a task holds is what its start names, through its own endpoint, at
         Then its output contains "NoSuchPush"
         And its output does not contain "acceptance: the change of bystander"
 
+    # Start's fromLanded names a task whose work was approved: the new one's workspace starts at that commit, its
+    # review shows its own change alone, and both hold after the first task is removed.
+    Scenario: a task started on another one's landed work has it in its workspace and is reviewed for its own change
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "chained" of class "guarded" with a file in it
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        When a task called "first" is started in "chained" through the daemon for the stub agent and left running
+        And the task "first" pushes a change to its gate
+        And a script runs:
+            """
+            reviewed=$(porelo gate review first --project chained | sed -n 's/^reviewed  //p')
+            porelo gate approve first --project chained --commit "$reviewed" --upstream ~/chained --branch porelo/first \
+                >/dev/null 2>&1; echo "approve exit $?"
+            porelo task remove porelo-chained_first --force >/dev/null 2>&1; echo "removed exit $?"
+            """
+        Then its output contains "approve exit 0"
+        And its output contains "removed exit 0"
+        When a task called "second" is started in "chained" through the daemon for the stub agent on the landed work of "first" and left running
+        Then its output has a line matching '.*"baseCommit" *: *"[0-9a-f]{40}".*'
+        And its output has a line matching '.*"baseBehind(Why)?" *:.*'
+        When a script runs "podman exec --user agent {task} git -C /workspace log -1 --format=%s" about the task
+        Then its output contains "acceptance: the change of first"
+        When the task "second" pushes a change to its gate
+        And a script runs "porelo gate review second --project chained"
+        Then its output contains "acceptance: the change of second"
+        And its output does not contain "acceptance: the change of first"
+
     # The task row in List and Watch always carries the same four members, each written out (a start naming none as
     # the default set). A start naming no part gets own work, the project's services, push and reply.
     # readOnly, allRepositories and noGate stay as the choice of the workspace.

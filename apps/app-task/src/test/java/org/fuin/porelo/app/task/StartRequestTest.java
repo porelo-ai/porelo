@@ -159,13 +159,15 @@ class StartRequestTest {
         call.put("subagents", -1L);
         call.put("minutes", 0L);
         call.put("readLanded", List.of("../x"));
+        call.put("fromLanded", Map.of("task", "../x"));
         call.put("place", Map.of("pullRequest", "1", "ownPullRequest", true));
 
         final StartRequest read = StartRequest.from(call);
 
         assertThat(read.unread().keySet())
                 .as("every field a value of the contract's type can be kept unread in")
-                .containsExactlyInAnyOrder("mode", "subagents", "minutes", "readLanded", "place");
+                .containsExactlyInAnyOrder(
+                        "mode", "subagents", "minutes", "readLanded", "fromLanded", "place");
         assertThat(read.subagentsRefusal()).as("the number sent, as sent").endsWith(", not -1");
         assertThat(read.noAgentRefusal())
                 .as("each field only an agent takes, the unbounded subagents among them")
@@ -195,6 +197,41 @@ class StartRequestTest {
             assertThat(StartRequest.from(Map.of("conversation", name)).wrongUse())
                     .as("'%s'", name)
                     .startsWith("conversation: a conversation's name starts with");
+        }
+    }
+
+    @Test
+    void theTaskWhoseWorkAStartIsMadeOnIsReadAsWell() {
+        final Map<String, Object> call = new LinkedHashMap<>();
+        call.put("fromLanded", Map.of("task", "a", "commit", "a".repeat(40)));
+        call.put("readLanded", List.of("b"));
+
+        final StartRequest read = StartRequest.from(call);
+
+        assertThat(read.fromLandedAsked()).isEqualTo(new LandedBase("a", null, "a".repeat(40)));
+        assertThat(read.parts().readLanded()).containsExactly("b", "a");
+        assertThat(
+                        StartRequest.from(Map.of("fromLanded", Map.of("task", "a")))
+                                .parts()
+                                .readLanded())
+                .as("named by fromLanded alone")
+                .containsExactly("a");
+    }
+
+    @Test
+    void landedWorkNamedByNoTaskOrNoFullCommitIsRefusedNamingTheField() {
+        // Harm: a path or a ref pattern reaches the gate's refs, or a short commit matches another.
+        for (final Map<String, Object> landed :
+                List.<Map<String, Object>>of(
+                        Map.of("task", "../a"),
+                        Map.of("task", "a", "commit", "main"),
+                        Map.of("task", "a", "commit", "a".repeat(39)))) {
+            final StartRequest read = StartRequest.from(Map.of("fromLanded", landed));
+            assertThatThrownBy(read::fromLandedAsked)
+                    .as("%s", landed)
+                    .isInstanceOfSatisfying(
+                            BadRequest.class,
+                            bad -> assertThat(bad.field()).isEqualTo("fromLanded"));
         }
     }
 }

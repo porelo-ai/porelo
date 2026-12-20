@@ -153,6 +153,7 @@ final class TaskBringBack {
         final PrintWriter err = reporter.err();
 
         if (request.dryRun()
+                || request.landedRefusal() != null
                 || request.allRepositoriesRefusal() != null
                 || request.readOnlyRefusal() != null
                 || request.resultRefusal() != null

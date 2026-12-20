@@ -95,6 +95,88 @@ final class WorkspaceSetup {
     /** The branch the upstream holds already, when that is the refusal. */
     private @Nullable String takenBranch;
 
+    /** Whether the earlier work that is the refusal was rescued from its task. */
+    private boolean earlierRescued;
+
+    /**
+     * Returns whether the last {@link #openWorkspace} refused the start for rescued work, which
+     * waits under the task's name with {@link org.fuin.porelo.gate.GitGate#RESCUED} after it.
+     *
+     * @return Whether it did.
+     */
+    boolean earlierRescued() {
+        return earlierRescued;
+    }
+
+    /** Whether the start names landed work, which becomes the base of every push of its name. */
+    private @Nullable LandedBase landedWork;
+
+    /**
+     * Sets the work another task landed that the start names.
+     *
+     * @param named The work, or {@code null} when the start names none.
+     */
+    void onLandedWork(final @Nullable LandedBase named) {
+        this.landedWork = named;
+    }
+
+    /** The landed work the last {@link #openWorkspace} checked, which the start keeps. */
+    private org.fuin.porelo.gate.GitGate.@Nullable Landed checkedLanded;
+
+    /** Why the last {@link #openWorkspace} found the landed work to be none to start on. */
+    private org.fuin.porelo.gate.@Nullable LandedBaseRefused landedRefused;
+
+    /**
+     * Whether the landed work the start names is there as it expects, or it names none. One it is
+     * refused for leaves nothing of an earlier task of its name forgotten: no new task takes it.
+     */
+    private boolean landedWorkStands(final org.fuin.porelo.gate.GitGate gate) {
+        checkedLanded = null;
+        landedRefused = null;
+        final LandedBase from = landedWork;
+        if (from == null) {
+            return true;
+        }
+        try {
+            checkedLanded =
+                    org.fuin.porelo.gate.GitGate.landedBase(
+                            gate.mirror(), task, from.task(), from.branch(), from.commit());
+            return true;
+        } catch (final org.fuin.porelo.gate.LandedBaseRefused ex) {
+            // Said where the base is kept, with its own reason word.
+            landedRefused = ex;
+            return false;
+        }
+    }
+
+    /**
+     * Keeps the landed work {@link #openWorkspace} checked as the task's base: that commit, however
+     * its source moved since.
+     *
+     * @param gate The task's gate.
+     * @return The branch it landed on and the commit.
+     * @throws org.fuin.porelo.gate.LandedBaseRefused When the check refused it.
+     */
+    org.fuin.porelo.gate.GitGate.Landed keepLandedWork(final org.fuin.porelo.gate.GitGate gate) {
+        if (landedRefused != null) {
+            throw landedRefused;
+        }
+        final org.fuin.porelo.gate.GitGate.Landed checked =
+                java.util.Objects.requireNonNull(
+                        checkedLanded, "opening the workspace checks the landed work");
+        gate.keepBase(task, checked.commit());
+        return checked;
+    }
+
+    /**
+     * Returns work rescued from an earlier task of the name that this start would have reviewed
+     * against another base: a rescue shares its task's, which the start forgets or replaces.
+     */
+    private org.fuin.porelo.gate.GitGate.@Nullable Waiting rescuedOverBase(
+            final org.fuin.porelo.gate.GitGate gate, final String name) {
+        return landedWork != null || gate.baseRef(name) != null ? gate.rescuedWork(name) : null;
+    }
+
     /**
      * Sets the task's branch at the forge, which an online start checks is free before it opens.
      *
@@ -171,55 +253,64 @@ final class WorkspaceSetup {
                     GateSupport.gate(
                             context, project, chosen, upstream, seed(project, chosen, out));
             gate.initialize();
-            if (project.securityClass() == org.fuin.porelo.core.project.SecurityClass.ONLINE) {
+            final org.fuin.porelo.gate.GitGate.Waiting pushed = gate.waitingWork(task);
+            final org.fuin.porelo.gate.GitGate.Waiting earlier =
+                    pushed != null ? pushed : rescuedOverBase(gate, task);
+            if (earlier != null) {
+                earlierWork = earlier;
+                earlierRescued = pushed == null;
+                final java.util.List<String> containers = context.containers().poreloContainers();
+                for (int n = 2; n < 100 && freeName == null; n++) {
+                    final String candidate = task + "-" + n;
+                    // Taken under either name: one made before, or one a new task gets.
+                    if (gate.waitingWork(candidate) == null
+                            && rescuedOverBase(gate, candidate) == null
+                            && !containers.contains(
+                                    org.fuin.porelo.runtime.ContainerName.of(project, candidate))
+                            && !containers.contains(newName(project, candidate))) {
+                        freeName = candidate;
+                    }
+                }
+                // Its work waits for a person, and a new task of the same name would push onto it.
+                // An approval is offered only where one can go.
+                refusal =
+                        earlierWorkRefusal(
+                                pushed != null ? task : task + org.fuin.porelo.gate.GitGate.RESCUED,
+                                earlier,
+                                gate.forwardRefusal() == null,
+                                project.name(),
+                                chosen.name());
+                return null;
+            }
+            // Both asked before anything is forgotten: a start refused here changes nothing.
+            final boolean stands = landedWorkStands(gate);
+            final boolean online =
+                    project.securityClass() == org.fuin.porelo.core.project.SecurityClass.ONLINE;
+            if (online && forgeBranch != null) {
+                // Passed on with force from here on: onto a branch that exists, it would
+                // replace what a person or another task put there. A resume does not come here;
+                // the branch is its own.
+                final String taken = gate.taken(forgeBranch);
+                if (taken != null) {
+                    takenBranch = forgeBranch;
+                    refusal = taken;
+                    return null;
+                }
+            }
+            if (online && stands) {
                 // What an earlier task of this name left went on to the upstream long ago; here it
                 // would only make the new task's plain push "fetch first", and an agent that
                 // followed git's hint pull it into its own.
                 gate.forget(task);
-                if (forgeBranch != null) {
-                    // Passed on with force from here on: onto a branch that exists, it would
-                    // replace what a person or another task put there. A resume does not come here;
-                    // the branch is its own.
-                    final String taken = gate.taken(forgeBranch);
-                    if (taken != null) {
-                        takenBranch = forgeBranch;
-                        refusal = taken;
-                        return null;
-                    }
-                }
-            } else {
-                final org.fuin.porelo.gate.GitGate.Waiting earlier = gate.waitingWork(task);
-                if (earlier != null) {
-                    earlierWork = earlier;
-                    final java.util.List<String> containers =
-                            context.containers().poreloContainers();
-                    for (int n = 2; n < 100 && freeName == null; n++) {
-                        final String candidate = task + "-" + n;
-                        // Taken under either name: one made before, or one a new task gets.
-                        if (gate.waitingWork(candidate) == null
-                                && !containers.contains(
-                                        org.fuin.porelo.runtime.ContainerName.of(
-                                                project, candidate))
-                                && !containers.contains(newName(project, candidate))) {
-                            freeName = candidate;
-                        }
-                    }
-                    // Its work waits for a person, and a new task of the same name would push onto
-                    // it. An approval is offered only where one can go.
-                    refusal =
-                            earlierWorkRefusal(
-                                    task,
-                                    earlier,
-                                    gate.forwardRefusal() == null,
-                                    project.name(),
-                                    chosen.name());
-                    return null;
-                }
             }
             // A new task of an earlier one's name has landed nothing, in every class: its row and
             // a reader naming it would take that work for its own. Only where it landed: in a
-            // guarded project the earlier task's own ref may hold work nobody reviewed yet.
-            gate.forgetLanded(task);
+            // guarded project the earlier task's own ref may hold work nobody reviewed yet. Its
+            // base goes too: a push of this task is not judged against what that one started on.
+            if (stands) {
+                gate.forgetLanded(task);
+                gate.forgetBase(task);
+            }
             final TaskWorkspace opened =
                     TaskWorkspace.gated(chosen, gate, TaskWorkspace.containerVisibleHost());
             if (!opened.refreshed().isEmpty()) {
@@ -590,6 +681,7 @@ final class WorkspaceSetup {
         } catch (java.io.IOException ex) {
             // Unread, nothing is said about the fetch; the outcome below still is.
         }
+        startedFrom = code == 0 ? TaskWorkspace.startedFrom(said) : null;
         if (problem != null) {
             err.println("porelo: the workspace starts without its remote: " + problem);
             err.flush();
@@ -602,6 +694,17 @@ final class WorkspaceSetup {
         }
         out.flush();
         return code == 0;
+    }
+
+    private @Nullable String startedFrom;
+
+    /**
+     * Returns the commit the last {@link #prepareWorkspace} made a new workspace from.
+     *
+     * @return The full commit, or {@code null} when it checked none out.
+     */
+    @Nullable String startedFrom() {
+        return startedFrom;
     }
 
     /** The name a new task of that name gets, or "" when it is too long to get one. */

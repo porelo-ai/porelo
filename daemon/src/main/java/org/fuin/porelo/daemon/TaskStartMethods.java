@@ -93,6 +93,7 @@ final class TaskStartMethods {
                         .given(asked.givenFiles())
                         .effort(asked.effortAsked())
                         .from(orNull(asked.from()))
+                        .fromLanded(asked.fromLandedAsked())
                         // As Start reads it: a leading dash is InvalidParameter here too.
                         .upstream(asked.upstreamAsked())
                         .sources(asked.chosenSources())
@@ -122,14 +123,15 @@ final class TaskStartMethods {
      * @param context The machine.
      * @param asked What the call asks.
      * @param projectFile Its project's file.
+     * @return The parts and place the run would have.
      */
-    static void canStartAt(
+    static org.fuin.porelo.app.model.StartParts canStartAt(
             final PoreloContext context,
             final StartAsks asked,
             final java.nio.file.Path projectFile) {
         // Named and placed as Start names and places it, so its own push is the same here and
         // there.
-        RunPlaces.taken(
+        return RunPlaces.taken(
                 context,
                 asked,
                 projectFile,
@@ -309,12 +311,15 @@ final class TaskStartMethods {
         // A member the contract no longer has, or one of the wrong shape, is refused
         // first, with a project or without one.
         RunPlaces.asked(request);
-        if (named != null) {
-            // Refused as Start refuses them, and before anything else is asked.
-            canStartAt(context, request, named);
-        }
+        // Refused as Start refuses them, and before anything else is asked.
+        final boolean readsAnothersWork =
+                named != null && canStartAt(context, request, named).parts().readsAnothersWork();
         final org.fuin.porelo.app.task.StartCheck.Result checked =
-                canStart(context, request, named);
+                readsAnothersWork && request.fromLandedAsked() != null
+                        ? org.fuin.porelo.app.task.StartCheck.landedRefused(
+                                org.fuin.porelo.app.task.LaunchRequest.landedBeside(
+                                        "place at another task's work"))
+                        : canStart(context, request, named);
         final Map<String, Object> answer = new LinkedHashMap<>(checked.asMap());
         // What the host offers, asked only when it is the question: it reaches the
         // network.

@@ -56,7 +56,7 @@ class WorkspaceOpeningTest {
 
     private String behind = "";
 
-    private @Nullable ProjectException branchRefused;
+    private @Nullable RuntimeException branchRefused;
 
     private @Nullable TaskBase startsFrom;
 
@@ -187,8 +187,8 @@ class WorkspaceOpeningTest {
                                     final TaskWorkspace workspace,
                                     final Project settled,
                                     final String repository,
-                                    final String branch) {
-                                seen.add("secrets " + repository + " " + branch);
+                                    final TaskBase base) {
+                                seen.add("secrets " + repository + " " + base.branch());
                                 return secretsClean;
                             }
 
@@ -335,6 +335,35 @@ class WorkspaceOpeningTest {
         assertThat(refused.detail()).containsExactly("no branch 'gone' to start from");
         assertThat(refused.nothingCreated()).isTrue();
         assertThat(seen).noneMatch(line -> line.startsWith("secrets"));
+    }
+
+    @Test
+    void landedWorkThatMovedRefusesWithAWordOfItsOwnBeforeAnyTreeIsRead(
+            @org.junit.jupiter.api.io.TempDir final Path landedMirror) throws Exception {
+        // Harm: the caller cannot tell work that moved, which it asks about again, from a mistake.
+        opens = true;
+        branchRefused = landedRefusal(landedMirror, null);
+        assertThat(refusal(open(true, null, new RecordedNotices())).reason())
+                .as("nothing landed")
+                .isEqualTo(StartRefusal.WRONG_USE);
+
+        final Path ref = landedMirror.resolve(GitGate.LANDED + "a/main");
+        java.nio.file.Files.createDirectories(ref.getParent());
+        java.nio.file.Files.writeString(ref, "b".repeat(40) + "\n");
+        branchRefused = landedRefusal(landedMirror, "a".repeat(40));
+        final StartResult.Refused refused = refusal(open(true, null, new RecordedNotices()));
+
+        assertThat(refused.reason()).isEqualTo(StartRefusal.LANDED_MOVED);
+        assertThat(refused.reason().exitCode()).isEqualTo(65);
+        assertThat(refused.nothingCreated()).isTrue();
+        assertThat(seen).noneMatch(line -> line.startsWith("secrets"));
+    }
+
+    private static RuntimeException landedRefusal(
+            final Path mirror, final @Nullable String commit) {
+        return org.assertj.core.api.Assertions.catchThrowableOfType(
+                org.fuin.porelo.gate.LandedBaseRefused.class,
+                () -> GitGate.landedBase(mirror, "t", "a", null, commit));
     }
 
     @Test

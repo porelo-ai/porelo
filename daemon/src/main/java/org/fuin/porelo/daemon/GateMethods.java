@@ -106,6 +106,8 @@ final class GateMethods {
      * @param ignoreLineEndings Whether whitespace at line endings is ignored in the diff.
      * @param ciPaths Where CI definitions sit: what the installed forge adapters declare and what
      *     the project file lists.
+     * @param unacceptedBase The line that says the base holds work nobody accepted, or {@code
+     *     null}.
      */
     record Reading(
             GitGate gate,
@@ -113,7 +115,8 @@ final class GateMethods {
             GitGate.Waiting head,
             @org.jspecify.annotations.Nullable String against,
             boolean ignoreLineEndings,
-            List<String> ciPaths) {
+            List<String> ciPaths,
+            @org.jspecify.annotations.Nullable String unacceptedBase) {
 
         /**
          * Returns the ranked files and the patch.
@@ -148,24 +151,28 @@ final class GateMethods {
         final GitGate.Waiting head = gate.pendingWork(name);
         // A base the client named that names nothing is refused, never taken as none.
         final String named = request.namedBase();
-        final String against =
+        final String recorded =
                 named == null
-                        ? gate.reviewBase(
-                                org.fuin.porelo.app.model.TaskBase.reviewAgainst(
-                                        context,
-                                        GateSupport.project(
-                                                context.projectReader(),
-                                                projectFile(request.project(), context)),
-                                        name,
-                                        gate))
-                        : gate.namedBase(named);
+                        ? org.fuin.porelo.app.model.TaskBase.reviewAgainst(
+                                context,
+                                GateSupport.project(
+                                        context.projectReader(),
+                                        projectFile(request.project(), context)),
+                                name,
+                                gate)
+                        : null;
+        final String against = named == null ? gate.reviewBase(recorded) : gate.namedBase(named);
         return new Reading(
                 gate,
                 name,
                 head,
                 against,
                 request.ignoringLineEndings(),
-                ciPaths(request.project(), context));
+                ciPaths(request.project(), context),
+                recorded == null
+                        ? null
+                        : org.fuin.porelo.app.model.TaskBase.unacceptedBase(
+                                gate, recorded, against));
     }
 
     /** Where CI definitions sit for the project of a call: its adapters' and its own. */
@@ -659,7 +666,8 @@ final class GateMethods {
                         gate.pendingWork(name),
                         base == null ? null : gate.namedBase(base),
                         request.ignoreLineEndings(),
-                        ciPaths(request.project(), context));
+                        ciPaths(request.project(), context),
+                        null);
         final String commit = request.commit().strip();
         if (!reading.head().commit().equals(commit)) {
             // Every page is of the commit Review answered, as Approve forwards only it.
@@ -726,7 +734,12 @@ final class GateMethods {
         }
         // An adapter that gave no describe leaves its CI files unranked: said, never dropped.
         final List<String> warnings =
-                org.fuin.porelo.app.base.ForgeFactsView.reused(context).warnings();
+                new java.util.ArrayList<>(
+                        org.fuin.porelo.app.base.ForgeFactsView.reused(context).warnings());
+        final String unacceptedBase = reading.unacceptedBase();
+        if (unacceptedBase != null) {
+            warnings.add(unacceptedBase);
+        }
         if (!warnings.isEmpty()) {
             reply.put("warnings", warnings);
         }

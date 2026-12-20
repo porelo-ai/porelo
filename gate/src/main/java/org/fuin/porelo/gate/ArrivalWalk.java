@@ -40,19 +40,27 @@ final class ArrivalWalk {
     }
 
     /**
-     * Starts a walk that leaves out what the refs under the given prefixes hold.
+     * Starts a walk that leaves out what the refs under the given prefixes and the given commits
+     * hold.
      *
      * @param git Runs git.
      * @param mirror The bare mirror.
      * @param size How many commits one window holds.
      * @param held The ref prefixes whose commits were judged where they came from.
+     * @param commits Full commit ids left out beside them, each with its history.
      * @return The walk.
      * @throws IOException If the refs cannot be read whole.
      */
     static ArrivalWalk excluding(
-            GitHttpServer.GitProcess git, Path mirror, int size, List<String> held)
+            GitHttpServer.GitProcess git,
+            Path mirror,
+            int size,
+            List<String> held,
+            List<String> commits)
             throws IOException {
-        return new ArrivalWalk(git, mirror, excluded(git, mirror, held), size);
+        final StringBuilder excluded = new StringBuilder(excluded(git, mirror, held));
+        commits.forEach(each -> excluded.append('^').append(each).append('\n'));
+        return new ArrivalWalk(git, mirror, excluded.toString(), size);
     }
 
     /**

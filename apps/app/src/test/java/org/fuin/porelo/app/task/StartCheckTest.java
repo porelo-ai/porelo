@@ -1358,4 +1358,53 @@ class StartCheckTest {
                     locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         }
     }
+
+    @Test
+    void landedWorkIsAskedOfTheMirrorAsTheStartWouldFindIt(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Path project = upstreams(dir);
+        final org.fuin.porelo.core.project.Project read = ProjectReader.plain().read(project);
+        final Path landed =
+                GateSupport.mirror(context, read, read.repository("backend"))
+                        .resolve("refs/porelo/landed/a/main");
+        final String commit = "b".repeat(40);
+        final StartCheckRequest.Builder asked =
+                StartCheckRequest.builder()
+                        .projectFile(project)
+                        .taskName("next")
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .repository("backend");
+
+        final StartCheck.Result none =
+                StartCheck.withSources(
+                        context, READY, asked.fromLanded(new LandedBase("a", null, null)).build());
+        assertThat(none.outcome()).isEqualTo(StartCheck.Outcome.LANDED_REFUSED);
+        assertThat(none.detail()).contains("'a' landed nothing");
+
+        Files.createDirectories(landed.getParent());
+        Files.writeString(landed, commit + "\n");
+        final StartCheck.Result moved =
+                StartCheck.withSources(
+                        context,
+                        READY,
+                        asked.fromLanded(new LandedBase("a", null, "a".repeat(40))).build());
+        assertThat(moved.outcome()).isEqualTo(StartCheck.Outcome.LANDED_REFUSED);
+        assertThat(moved.detail()).contains(commit);
+    }
+
+    @Test
+    void landedWorkBesideAnotherBaseIsRefusedAsTheStartRefusesIt(@TempDir Path dir) {
+        final StartCheck.Result refused =
+                StartCheck.check(
+                        context(dir),
+                        absent(dir)
+                                .from("main")
+                                .fromLanded(new LandedBase("a", null, null))
+                                .build());
+
+        assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.LANDED_REFUSED);
+        assertThat(refused.detail()).isEqualTo(LaunchRequest.landedBeside("--from"));
+    }
 }

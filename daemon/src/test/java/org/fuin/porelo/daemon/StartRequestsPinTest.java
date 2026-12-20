@@ -354,6 +354,11 @@ class StartRequestsPinTest {
                     refused.put(dryRun("rights", "x"), "rights");
                     refused.put(dryRun("rights", List.of("nope")), "rights");
                     refused.put(dryRun("readLanded", 5), "readLanded");
+                    refused.put(dryRun("fromLanded", "a"), "fromLanded");
+                    refused.put(dryRun("fromLanded", Map.of("task", "../a")), "fromLanded");
+                    refused.put(
+                            dryRun("fromLanded", Map.of("task", "a", "commit", "main")),
+                            "fromLanded");
                     refused.put(dryRun("place", "x"), "place");
                     refused.put(dryRun("place", Map.of()), "place");
                     refused.put(dryRun("projectServices", "x"), "projectServices");
@@ -449,6 +454,7 @@ class StartRequestsPinTest {
                     refused.put(fields("project", PROJECT, "readOnly", "x"), "readOnly");
                     refused.put(fields("project", PROJECT, "branch", 5), "branch");
                     refused.put(fields("project", PROJECT, "from", 5), "from");
+                    refused.put(fields("project", PROJECT, "fromLanded", "a"), "fromLanded");
                     refused.put(fields("project", PROJECT, "credentials", "x"), "credentials");
                     refused.put(fields("project", PROJECT, "short", 5), "short");
                     refused.put(fields("project", PROJECT, "effort", 5), "effort");
@@ -611,5 +617,70 @@ class StartRequestsPinTest {
         Files.createDirectories(dir.resolve("data/porelo/projects"));
         Files.writeString(
                 dir.resolve("data/porelo/projects").resolve(PROJECT), file.toAbsolutePath() + "\n");
+    }
+
+    @Test
+    void aStartOnLandedWorkBesideAnotherBaseIsRefusedAlikeByStartAndItsPreflight()
+            throws Exception {
+        Files.createDirectories(dir.resolve("data/porelo/mirrors/" + PROJECT + ".git"));
+        runner.answering("--format=%H%n%s", "a".repeat(40) + "\nother work\n");
+        pushedBy("other");
+        final Map<String, Object> landed = Map.of("task", "a");
+        serving(
+                client -> {
+                    final Map<Map<String, Object>, String> beside = new LinkedHashMap<>();
+                    beside.put(dryRun("fromLanded", landed, "from", "main"), "--from");
+                    beside.put(
+                            dryRun(
+                                    "fromLanded",
+                                    landed,
+                                    "rights",
+                                    List.of("reply"),
+                                    "place",
+                                    Map.of("gatePush", Map.of("name", "other"))),
+                            "place at another task's work");
+                    beside.forEach(
+                            (call, named) -> {
+                                final String said =
+                                        org.fuin.porelo.app.task.LaunchRequest.landedBeside(named);
+                                wrongUse(answer(client, "Start", call), said);
+                                final Map<String, Object> asked = new LinkedHashMap<>(call);
+                                asked.remove("dryRun");
+                                assertThat(answer(client, "CanStart", asked))
+                                        .as("the preflight, beside %s", named)
+                                        .containsEntry("ready", false)
+                                        .containsEntry("outcome", "LANDED_REFUSED")
+                                        .containsEntry("detail", said);
+                            });
+                });
+    }
+
+    /** Leaves the record of the task whose push waits, as its start makes it. */
+    private void pushedBy(final String task) throws IOException {
+        final PoreloContext context = hooked();
+        projectFile();
+        final String container =
+                org.fuin.porelo.app.taskstate.TaskRunner.of(context)
+                        .containerName(
+                                org.fuin.porelo.core.project.file.ProjectReader.plain()
+                                        .read(dir.resolve("project.yml")),
+                                task,
+                                null);
+        final Path state = context.paths().tasks().containerState(container);
+        final Path durable = context.paths().tasks().taskRecord(container);
+        org.fuin.porelo.wire.Sidecar.recordId(durable, "fedcba9876543210");
+        new org.fuin.porelo.wire.Sidecar(
+                        org.fuin.porelo.wire.Sidecar.VERSION,
+                        PROJECT,
+                        "guarded",
+                        state.resolve("ruleset.nft").toString(),
+                        state.resolve("dns.conf").toString(),
+                        "/usr/bin/porelo",
+                        state.toString(),
+                        task,
+                        null,
+                        null,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                .writeTo(durable.resolve("sidecar.json"));
     }
 }

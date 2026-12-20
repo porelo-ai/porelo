@@ -1,0 +1,2 @@
+title: "Tasks1 `Start` and `CanStart` take `fromLanded`, so a new task starts on work another task of the project landed in the same repository and is reviewed against it, with a line in the review when nobody accepted that work; a start's final reply names the commit as `baseCommit`, and in an online project a task's landed work stays after its removal until a new task takes the name"
+type: added

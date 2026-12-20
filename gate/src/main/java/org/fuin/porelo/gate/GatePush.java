@@ -258,13 +258,13 @@ final class GatePush {
             String said;
             try {
                 said = judge.judge(command[0], command[1]);
-            } catch (IOException ex) {
-                // Not judged is not taken: the ref goes back as for a refusal.
+            } catch (IOException | RuntimeException | Error ex) {
+                // Not judged is not taken, whatever failed: the ref goes back as for a refusal.
                 System.err.println(
                         "could not judge "
                                 + GitHttpServer.printable(command[1])
                                 + ": "
-                                + ex.getMessage());
+                                + GitHttpServer.printable(String.valueOf(ex.getMessage())));
                 said = "commit " + command[1] + " could not be judged; push again";
             }
             if (said == null) {

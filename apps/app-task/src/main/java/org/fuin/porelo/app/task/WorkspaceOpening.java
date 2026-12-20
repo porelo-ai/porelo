@@ -6,15 +6,16 @@ import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.gate.LandedBaseRefused;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Opens the task's workspace behind its gate, certifies it can be signed, and settles and reads the
  * branch it starts from.
  *
- * <p>Nothing it makes is taken back when a later step refuses, and no undo action is recorded for
- * it: the repository's mirror it brings up is kept and shared by every task of that repository, and
- * an earlier task's state at the gate is forgotten only to make room for this one.
+ * <p>Of what it makes, the base kept for a start on landed work alone is taken back when a later
+ * step refuses: the repository's mirror it brings up is kept and shared by every task of that
+ * repository, and an earlier task's state at the gate is forgotten only to make room for this one.
  */
 final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpened> {
 
@@ -122,6 +123,7 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
          * @param base What the person asked to start from, or {@code null}.
          * @return The branch, or {@code null} for none.
          * @throws ProjectException When what was asked cannot be started from.
+         * @throws LandedBaseRefused When the landed work asked for cannot be.
          */
         @Nullable TaskBase startingBranch(
                 TaskWorkspace workspace, Project project, @Nullable TaskBase base);
@@ -132,11 +134,11 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
          * @param workspace The workspace.
          * @param settled The project.
          * @param repository The repository's name.
-         * @param branch The branch.
+         * @param base What the task starts from.
          * @return {@code false} when the start must end here.
          */
         boolean secretsClean(
-                TaskWorkspace workspace, Project settled, String repository, String branch);
+                TaskWorkspace workspace, Project settled, String repository, TaskBase base);
 
         /**
          * Checks the repositories the checkout is made of, keeping them for what reads them later.
@@ -237,6 +239,10 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
                                     + startingBranch.phrase()
                                     + ")");
                 }
+            } catch (LandedBaseRefused ex) {
+                return refused(
+                        ex.moved() ? StartRefusal.LANDED_MOVED : StartRefusal.WRONG_USE,
+                        String.valueOf(ex.getMessage()));
             } catch (ProjectException ex) {
                 return refused(StartRefusal.WRONG_USE, String.valueOf(ex.getMessage()));
             }
@@ -257,10 +263,7 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
             // its tree is in the agent's hands already. The check says what it found.
             if (startingBranch != null
                     && !ports.secretsClean(
-                            workspace,
-                            input.settled(),
-                            repository.name(),
-                            startingBranch.branch())) {
+                            workspace, input.settled(), repository.name(), startingBranch)) {
                 return new StepOutcome.Refused<>(
                         new StartResult.Refused(StartRefusal.SECRETS_FOUND, List.of(), false));
             }

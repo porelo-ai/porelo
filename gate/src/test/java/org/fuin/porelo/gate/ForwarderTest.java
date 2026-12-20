@@ -320,6 +320,8 @@ class ForwarderTest extends GitGateFixture {
         assertThat(gate.landed("task-1"))
                 .extracting(GitGate.Landed::commit)
                 .containsExactly(reviewed);
+        assertThat(gate.accepted(reviewed)).as("a person reviewed it").isTrue();
+        assertThat(gate.accepted(later)).as("nobody reviewed this one").isFalse();
         assertThat(gate.resolves("refs/porelo/approving/task-1")).isFalse();
         assertThatThrownBy(() -> gate.bindReviewed("task-1", reviewed))
                 .isInstanceOf(GateException.MovedSinceReview.class);
@@ -496,6 +498,10 @@ class ForwarderTest extends GitGateFixture {
                                 .standardOutput())
                 .contains("-----BEGIN SSH SIGNATURE-----");
         assertThat(gate.pending()).isEmpty();
+        final String merge = git(upstream, "rev-parse", "main").standardOutput().strip();
+        assertThat(gate.resolves("refs/porelo/accepted/" + merge))
+                .as("the merge the approval landed is accepted")
+                .isTrue();
     }
 
     @Test

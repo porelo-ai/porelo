@@ -99,6 +99,18 @@ class RequiredTrailersGitTest {
     }
 
     @Test
+    void theBaseATaskStartedOnIsNotJudgedAgainOnceItsLandedRefIsGone() throws Exception {
+        // Harm: a new task of the earlier one's name would have every push of this one refused.
+        commit("landed elsewhere\n");
+        run(work, "git", "push", "-q", mirror.toString(), "HEAD:" + GitGate.BASE + "fix");
+        final String own = commit("own\n\n" + LINE + "\n");
+
+        assertThat(judge(base, own)).as("its own commit alone is judged").isNull();
+        final String bare = commit("without the line\n");
+        assertThat(judge(base, bare)).as("and judged it is").contains(bare);
+    }
+
+    @Test
     void anythingButACommitIsRefused() throws Exception {
         final String own = commit("own\n\n" + LINE + "\n");
         run(

@@ -39,6 +39,18 @@ public class GitGate {
     public static final String LANDED = "refs/porelo/landed/";
 
     /**
+     * The landed work a task was started on, under the task's own name. The gate writes it from a
+     * landed record as the task starts and shows it to that task alone; no push may name it.
+     */
+    public static final String BASE = "refs/porelo/base/";
+
+    /**
+     * The commits the gate accepted, one ref each, named by the commit: a push the signature judge
+     * accepted whole, or what an approval landed. Hidden from every task; no push may name it.
+     */
+    static final String ACCEPTED = "refs/porelo/accepted/";
+
+    /**
      * Where a task's work landed.
      *
      * @param branch The branch it was forwarded to.
@@ -312,6 +324,25 @@ public class GitGate {
      */
     public String refresh() {
         return repository.refresh();
+    }
+
+    /**
+     * How many commits the upstream's main branch holds that a commit lacks.
+     *
+     * @param commits The number, or {@code null} when it is not known.
+     * @param why Why it is not known, or {@code null}.
+     */
+    public record Behind(@Nullable Integer commits, @Nullable String why) {}
+
+    /**
+     * Says how far a commit is behind the upstream's main branch, as this gate's last {@link
+     * #refresh} found it.
+     *
+     * @param commit The full commit, which the mirror holds.
+     * @return The number, or why it is not known: nothing is guessed from an older copy.
+     */
+    public Behind behind(final String commit) {
+        return repository.behind(commit);
     }
 
     /**
@@ -932,6 +963,98 @@ public class GitGate {
     }
 
     /**
+     * Finds the landed work a new task would start on, by reading the mirror's files alone.
+     *
+     * @param mirror The bare mirror of the task's repository.
+     * @param task The new task.
+     * @param from The task whose landed work it is.
+     * @param branch The branch it landed on, or {@code null} when it landed on one.
+     * @param commit The commit expected there, or {@code null} for whatever is there.
+     * @return The branch and the commit.
+     * @throws LandedBaseRefused When there is none, the start does not say which, or it moved.
+     */
+    public static Landed landedBase(
+            final Path mirror,
+            final String task,
+            final String from,
+            final @Nullable String branch,
+            final @Nullable String commit) {
+        return LandedRefs.baseIn(mirror, task, from, branch, commit);
+    }
+
+    /**
+     * Keeps a landed commit as the base of a new task for that task's life, whatever becomes of the
+     * task it is from.
+     *
+     * @param task The new task.
+     * @param commit The full commit, as {@link #landedBase} found it.
+     */
+    public void keepBase(final String task, final String commit) {
+        landedRefs.keepBase(task, commit);
+    }
+
+    /**
+     * Takes a base back that {@link #keepBase} kept for a start that was refused after it, only
+     * while it is still that commit.
+     *
+     * @param task The task that did not start.
+     * @param commit The full commit its start kept.
+     */
+    public void takeBackBase(final String task, final String commit) {
+        landedRefs.takeBackBase(task, commit);
+    }
+
+    /**
+     * Returns the ref that keeps the landed work a task was started on.
+     *
+     * @param task The task.
+     * @return The ref in full, or {@code null} for a task that started on a branch.
+     */
+    public @Nullable String baseRef(final String task) {
+        return landedRefs.baseRef(task);
+    }
+
+    /**
+     * Keeps that the gate accepted a commit: the signature judge the whole push that brought it, or
+     * a person the work it lands.
+     *
+     * @param commit The full commit.
+     */
+    public void recordAccepted(final String commit) {
+        landedRefs.recordAccepted(commit);
+    }
+
+    /**
+     * Whether the gate accepted this very commit, or the mirror's main branch holds it. Nothing is
+     * inferred from a commit before or after it.
+     *
+     * @param commit The full commit, which the mirror holds.
+     * @return Whether it does.
+     * @throws GateException When git could not say.
+     */
+    public boolean accepted(final String commit) {
+        return landedRefs.accepted(commit);
+    }
+
+    /**
+     * Forgets the base an earlier task of this name was started on.
+     *
+     * @param task The name a new task takes.
+     */
+    public void forgetBase(final String task) {
+        landedRefs.forgetBase(task);
+    }
+
+    /**
+     * Forgets a removed task's base, unless work of it still waits to be reviewed against it.
+     *
+     * @param task The removed task.
+     */
+    public void releaseBase(final String task) {
+        landedRefs.releaseBase(task);
+    }
+
+    /**
      * Forgets the ref a task left at its gate: for an {@code online} task, whose push went on and
      * so waits for nobody, when it is removed or a new task of its name starts. Its rescue stays:
      * that work never went on, and waits. A new task of the same name otherwise met the old ref,
@@ -940,7 +1063,8 @@ public class GitGate {
      *
      * <p>What a host's pass-on last pushed for the name goes with it: a new task of the name would
      * otherwise lease its first push on the removed task's commit, refused as stale for good once
-     * the forge's branch was deleted. So does where it landed ({@link #forgetLanded}).
+     * the forge's branch was deleted. Where it landed stays until a new task takes the name ({@link
+     * #forgetLanded}).
      *
      * @param name The task's name, without the namespace prefix.
      */
@@ -981,6 +1105,16 @@ public class GitGate {
      */
     public @org.jspecify.annotations.Nullable Waiting waitingWork(String name) {
         return reader.waitingWork(name);
+    }
+
+    /**
+     * Returns the work rescued from a task of that name that waits at the gate, in every class.
+     *
+     * @param name The task's name, without the namespace prefix.
+     * @return The work, or {@code null} when none was rescued or it is decided.
+     */
+    public @Nullable Waiting rescuedWork(final String name) {
+        return reader.waiting(name + RESCUED);
     }
 
     /**

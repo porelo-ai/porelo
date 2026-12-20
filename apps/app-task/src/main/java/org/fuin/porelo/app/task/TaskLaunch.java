@@ -2632,6 +2632,16 @@ public final class TaskLaunch {
     /** Refuses a request whose options cannot go together, or a machine not set up for tasks. */
     private java.util.Optional<StartResult> refusedRequest(final LaunchReporter reporter)
             throws java.io.IOException {
+        if (request.fromLanded() != null && options.startParts().parts().readsAnothersWork()) {
+            return ended(
+                    new StepOutcome.Refused<>(
+                            new StartResult.Refused(
+                                    StartRefusal.WRONG_USE,
+                                    java.util.List.of(
+                                            LaunchRequest.landedBeside(
+                                                    "place at another task's work")),
+                                    false)));
+        }
         return ended(
                 new RequestCheck(launchParts()).run(new Requested(request), reporter.notices()));
     }
@@ -3973,11 +3983,15 @@ public final class TaskLaunch {
                                             final Project project,
                                             final @Nullable TaskBase base) {
                                         startingBranch =
-                                                TaskBase.select(
-                                                        context,
-                                                        project,
-                                                        workspace.gate().mirror(),
-                                                        base);
+                                                landedOr(
+                                                        workspace.gate(),
+                                                        reporter.notices(),
+                                                        () ->
+                                                                TaskBase.select(
+                                                                        context,
+                                                                        project,
+                                                                        workspace.gate().mirror(),
+                                                                        base));
                                         if (startingBranch != null) {
                                             workspace.startingFrom(startingBranch);
                                         }
@@ -3990,7 +4004,7 @@ public final class TaskLaunch {
                                             final TaskWorkspace workspace,
                                             final Project settled,
                                             final String repository,
-                                            final String branch) {
+                                            final TaskBase base) {
                                         return new SecretCheck(
                                                         context,
                                                         settled,
@@ -3999,8 +4013,8 @@ public final class TaskLaunch {
                                                 .check(
                                                         repository,
                                                         workspace.gate().mirror(),
-                                                        "refs/heads/" + branch,
-                                                        branch);
+                                                        base.ref(request.task()),
+                                                        base.branch());
                                     }
 
                                     /** {@inheritDoc} */
@@ -4018,6 +4032,7 @@ public final class TaskLaunch {
                                                         repository,
                                                         workspace.gate().mirror(),
                                                         base,
+                                                        base.ref(request.task()),
                                                         java.util.Objects.requireNonNull(
                                                                 forgeBranch,
                                                                 "a gated task has a branch"));
@@ -6245,6 +6260,63 @@ public final class TaskLaunch {
         }
     }
 
+    /** Keeps the landed work this start names as its base, or settles another. */
+    private @Nullable TaskBase landedOr(
+            final org.fuin.porelo.gate.GitGate gate,
+            final StartNotices notices,
+            final java.util.function.Supplier<@Nullable TaskBase> other) {
+        if (request.fromLanded() == null) {
+            return other.get();
+        }
+        final org.fuin.porelo.gate.GitGate.Landed kept = workspace().keepLandedWork(gate);
+        undo.add(
+                () -> {
+                    if (!taskMade || forgotten) {
+                        takeBackBase(gate, request.task(), kept.commit(), notices);
+                    }
+                });
+        baseBehind = gate.behind(kept.commit());
+        return new TaskBase(kept.branch(), TaskBase.LANDED);
+    }
+
+    /** Takes a kept base back; a failure is said and never replaces what the start answers. */
+    private static void takeBackBase(
+            final org.fuin.porelo.gate.GitGate gate,
+            final String task,
+            final String commit,
+            final StartNotices notices) {
+        try {
+            gate.takeBackBase(task, commit);
+        } catch (final org.fuin.porelo.gate.GateException ex) {
+            TaskLaunch.warn(
+                    notices,
+                    StartLines.PREFIX
+                            + "the gate still keeps the base of "
+                            + task
+                            + ", which did not start; the next start of that name forgets it");
+        }
+    }
+
+    private org.fuin.porelo.gate.GitGate.@Nullable Behind baseBehind;
+
+    /**
+     * Returns how far the landed work this start began on is behind the upstream's main branch.
+     *
+     * @return It, or {@code null} for a start on no landed work.
+     */
+    public org.fuin.porelo.gate.GitGate.@Nullable Behind baseBehind() {
+        return baseBehind;
+    }
+
+    /**
+     * Returns the commit this start made its task's workspace from.
+     *
+     * @return The full commit, or {@code null} when it made none.
+     */
+    public @Nullable String baseCommit() {
+        return workspace == null ? null : workspace.startedFrom();
+    }
+
     /** Returns the branch and source this task starts from, once settled. */
     public @Nullable TaskBase startingBranch() {
         return startingBranch;
@@ -6400,11 +6472,22 @@ public final class TaskLaunch {
         return workspace == null ? null : workspace.earlierWork();
     }
 
+    /**
+     * Returns whether the {@link #earlierWork} was rescued from its task, so that it waits under
+     * the task's name with {@link org.fuin.porelo.gate.GitGate#RESCUED} after it.
+     *
+     * @return Whether it was.
+     */
+    public boolean earlierRescued() {
+        return workspace != null && workspace.earlierRescued();
+    }
+
     private WorkspaceSetup workspace() {
         if (workspace == null) {
             workspace =
                     new WorkspaceSetup(
                             context, request.task(), request.upstream(), request.repository());
+            workspace.onLandedWork(request.fromLanded());
         }
         return workspace;
     }

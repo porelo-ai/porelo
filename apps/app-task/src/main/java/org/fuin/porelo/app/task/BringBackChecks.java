@@ -118,6 +118,7 @@ final class BringBackChecks {
         // Its branch at the forge was settled when it was created and recorded; one handed to a
         // start that brings it back would change nothing, and say nothing.
         if (request.branch() != null
+                || request.fromLanded() != null
                 || (request.base() != null && "FROM".equals(request.base().source()))) {
             return TaskBringBack.refused(
                     reporter,
