@@ -406,7 +406,8 @@ final class AgentRun {
                     unended = true;
                 }
                 if (!unended) {
-                    records.runEnded(container, calls, code);
+                    // A stop at the limit that did not go through leaves the agent running.
+                    records.runEnded(container, calls, code, killed == null);
                 }
             } catch (java.io.IOException ex) {
                 // Left to what settles a run nothing waits on.

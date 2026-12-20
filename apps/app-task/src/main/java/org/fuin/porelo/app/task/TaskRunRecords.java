@@ -57,6 +57,17 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
         java.util.Optional<Map<String, Object>> row(String container);
 
         /**
+         * Returns a task's row as its run just ended: how its agent ended is in it, however short
+         * ago the agent wrote its last line.
+         *
+         * @param container The task's container name.
+         * @return The row, or empty for a task that is not listed.
+         */
+        default java.util.Optional<Map<String, Object>> rowAtEnd(final String container) {
+            return row(container);
+        }
+
+        /**
          * Returns where a task's work landed, as its row answers it.
          *
          * @param project The task's project.
@@ -95,10 +106,25 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
         return new Reader() {
             @Override
             public java.util.Optional<Map<String, Object>> row(final String container) {
-                return inventory.tasks().stream()
+                return row(inventory, container);
+            }
+
+            @Override
+            public java.util.Optional<Map<String, Object>> rowAtEnd(final String container) {
+                return row(
+                        new TaskInventory(
+                                context,
+                                null,
+                                org.fuin.porelo.app.model.AgentEnding.over(context, container)),
+                        container);
+            }
+
+            private java.util.Optional<Map<String, Object>> row(
+                    final TaskInventory listed, final String container) {
+                return listed.tasks().stream()
                         .filter(task -> task.name().equals(container))
                         .findFirst()
-                        .map(inventory::row);
+                        .map(listed::row);
             }
 
             @Override
@@ -293,6 +319,8 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                 record -> {
                     record.put("endedAt", null);
                     record.put("end", null);
+                    record.remove("agentEnded");
+                    record.remove("ended");
                 });
     }
 
@@ -308,7 +336,24 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
      */
     public void runEnded(final String container, final ToolCalls calls, final int exitCode)
             throws IOException {
-        final Seen seen = seen(container);
+        runEnded(container, calls, exitCode, true);
+    }
+
+    /**
+     * Completes a task's record as {@link #runEnded(String, ToolCalls, int)} does, for a run whose
+     * agent may still be there.
+     *
+     * @param container Its container name.
+     * @param calls The run's tool calls.
+     * @param exitCode The run's exit code.
+     * @param over Whether the agent is known to be gone; otherwise a line it wrote just now is not
+     *     read as its end.
+     * @throws IOException If it cannot be written.
+     */
+    void runEnded(
+            final String container, final ToolCalls calls, final int exitCode, final boolean over)
+            throws IOException {
+        final Seen seen = seen(container, over ? reader::rowAtEnd : reader::row);
         update(
                 container,
                 record -> {
@@ -342,7 +387,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
      * @throws IOException If it cannot be written.
      */
     public void runSettled(final String container, final int exitCode) throws IOException {
-        final Seen seen = seen(container);
+        final Seen seen = seen(container, reader::rowAtEnd);
         update(
                 container,
                 record -> {
@@ -369,10 +414,13 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
     private record Seen(
             @Nullable Map<String, Object> row, @Nullable List<Map<String, Object>> landed) {}
 
-    private Seen seen(final String container) {
+    private Seen seen(
+            final String container,
+            final java.util.function.Function<String, java.util.Optional<Map<String, Object>>>
+                    rows) {
         Map<String, Object> row;
         try {
-            row = reader.row(container).orElse(Map.of());
+            row = rows.apply(container).orElse(Map.of());
         } catch (RuntimeException unreadable) {
             row = null;
         }
@@ -477,7 +525,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
         if (!TaskUsage.validTask(container)) {
             return;
         }
-        final Seen seen = seen(container);
+        final Seen seen = seen(container, reader::row);
         locked(
                 () -> {
                     final Path file = file(container);

@@ -1,0 +1,2 @@
+title: The record of an unattended run says how its agent ended, and its answer, as soon as the run is over; it left both out when the agent had written its last line less than ten seconds before, and never added them
+type: fixed

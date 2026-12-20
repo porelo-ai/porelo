@@ -144,6 +144,8 @@ public final class AgentEnding {
 
     private final Function<String, Waiting.@Nullable LastMessage> declared;
 
+    private final @Nullable String over;
+
     private final Map<String, Seen> seen = new ConcurrentHashMap<>();
 
     /**
@@ -201,10 +203,15 @@ public final class AgentEnding {
 
     /** Creates an ending reader from explicit dependencies. */
     public AgentEnding(final Parts parts) {
+        this(parts, null);
+    }
+
+    private AgentEnding(final Parts parts, final @Nullable String over) {
         this.commands = parts.commands();
         this.clock = parts.clock();
         this.reader = parts.reader();
         this.declared = parts.declared();
+        this.over = over;
     }
 
     /**
@@ -215,6 +222,18 @@ public final class AgentEnding {
      */
     public static AgentEnding of(PoreloContext context) {
         return new AgentEnding(Parts.of(context));
+    }
+
+    /**
+     * Creates it for a machine on which one task's run is known to be over: its log is read at
+     * once, since nothing writes it any more, while every other task's must still have been quiet.
+     *
+     * @param context The machine.
+     * @param container The task whose run is over.
+     * @return The reading.
+     */
+    public static AgentEnding over(final PoreloContext context, final String container) {
+        return new AgentEnding(Parts.of(context), container);
     }
 
     private static @Nullable AgentEnd readEnd(
@@ -305,7 +324,9 @@ public final class AgentEnding {
                     false,
                     true);
         }
-        return agent == null ? null : fromLog(container, running, agent, state, true);
+        return agent == null
+                ? null
+                : fromLog(container, running, agent, state, !container.equals(over));
     }
 
     /**
