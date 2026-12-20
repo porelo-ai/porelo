@@ -57,8 +57,10 @@ class GateSettersAfterUseTest {
         gate.passingOnWithin(Duration.ofSeconds(7));
         gate.passOn("porelo/task-1", COMMIT);
 
-        assertThat(first).isNotEqualTo(Duration.ofSeconds(7));
-        assertThat(lastPushTimeout()).isEqualTo(Duration.ofSeconds(7));
+        assertThat(first).isGreaterThan(Duration.ofSeconds(7));
+        assertThat(lastPushTimeout())
+                .as("what asking the upstream left of the limit")
+                .isBetween(Duration.ofSeconds(1), Duration.ofSeconds(7));
     }
 
     @Test

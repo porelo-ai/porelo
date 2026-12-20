@@ -1,0 +1,2 @@
+title: A task's push or approval replaces at the upstream only commits its own gate put there for that task; before, an online task's push, a push again after the host's forge had not answered, or the approval of a new task with a removed one's name could replace another's commits on the branch
+type: fixed

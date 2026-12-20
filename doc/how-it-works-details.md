@@ -180,8 +180,9 @@ porelo task start shop-work      # asks once to allow both settings, then starts
 
 The agent's branch `porelo/<task>` arrives in `~/shop-central.git` as soon as the task pushes it,
 never on the branch you have checked out. You take it as any other branch:
-`git fetch origin porelo/shop-work`, then merge it. The gate may push that branch with force, so
-keep no work of your own on it.
+`git fetch origin porelo/shop-work`, then merge it. The gate may replace its own
+commits there when the agent amends or rebases. It never replaces a commit of yours: the agent's next push is refused
+until its work contains it.
 
 In `guarded`, `approve` is the only command that sends work anywhere: `porelo approve` brings a
 checkout's task into that checkout as `porelo/<task>`, and `porelo gate approve` forwards a followed

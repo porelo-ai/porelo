@@ -283,10 +283,12 @@ against the gate on the host, and the container holds no key, no socket of one a
 classes differ in what the gate does with a push: `guarded` keeps it until a person approves it, `online` passes the
 task's own branch on at once, as `porelo/<task>` or the name the project's branch scheme makes, with the key the
 host lends, and fails the agent's push when the
-forge refuses. Anything but that branch is refused at the gate; a push with force to it goes through, since an agent
-that rebases needs it. Before the agent fetches, the gate fetches from the upstream, at most once every few seconds,
-so an agent fetching in a loop cannot make the host flood the forge with a person's key. A gate that reads the
-upstream from the host can also follow a repository on the same machine, which no container could reach.
+forge refuses. Anything but that branch is refused at the gate. An agent that amends or rebases may replace what stands
+there, but only a commit this gate sent itself: over anybody else's commit the gate pushes without force, so work that
+does not contain it is refused and nothing is lost. Before the agent fetches, the gate fetches from the upstream, at
+most once every few seconds, so an agent fetching in a loop cannot make the host flood the forge with a person's key. A
+gate that reads the upstream from the host can also follow a repository on the same machine, which no container could
+reach.
 
 ## A build is read from the host, never by the task
 

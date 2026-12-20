@@ -919,10 +919,11 @@ public class GitGate {
     }
 
     /**
-     * Forgets where an earlier task of this name landed its work, and nothing else of it: a new
-     * task of the name has landed nothing, and its row and a reader naming it would otherwise take
-     * the earlier task's work for its own. The task's own ref stays, which in a guarded project may
-     * hold work nobody reviewed yet.
+     * Forgets where an earlier task of this name landed its work and what this gate sent for it,
+     * and nothing else of it: a new task of the name has landed nothing, its row and a reader
+     * naming it would otherwise take the earlier task's work for its own, and its approval or push
+     * would replace the commits of the earlier task's open pull request. The task's own ref stays,
+     * which in a guarded project may hold work nobody reviewed yet.
      *
      * @param name The task's name, without the namespace prefix.
      */
@@ -986,9 +987,9 @@ public class GitGate {
      * Gives the upstream a task's work at once, as an {@code online} task's gate does while the
      * agent's push runs.
      *
-     * <p>With force, onto the task's own branch, which only the task writes: an agent that rebases
-     * pushes over its own earlier work, and nothing of anybody else's is under that name. With the
-     * key the host lends for the upstream; the container never holds it.
+     * <p>Onto the task's own branch, and only as a fast-forward: without the task's name nothing
+     * tells its earlier work from anybody else's, so nothing is replaced. With the key the host
+     * lends for the upstream; the container never holds it.
      *
      * @param branch The branch at the upstream, without {@code refs/heads/}.
      * @param commit What it is to point at.
@@ -1002,7 +1003,8 @@ public class GitGate {
     /**
      * Gives the upstream a task's work at once, as {@link #passOn(String, String)} does, and keeps
      * what went there as an approval keeps it: a pull request open from that branch is the task's
-     * own work, at that head.
+     * own work, at that head. An agent that rebases replaces what this gate put there for the same
+     * task, and nothing else.
      *
      * @param task The task's name, or {@code null} when the push names none: nothing is kept.
      * @param branch The branch at the upstream, without {@code refs/heads/}.

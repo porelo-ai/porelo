@@ -288,6 +288,26 @@ class HostPushTest {
         assertThat(forge.lastPush()).contains("--force-with-lease=refs/heads/porelo/fix:" + onTop);
     }
 
+    // Leased on whatever the forge holds, the push again would drop another's commit unseen.
+    @Test
+    void aPushAgainAfterAStallNeverReplacesACommitTheGateDidNotSend() throws IOException {
+        final String first = "1111111111111111111111111111111111111111";
+        final String stalled = "2222222222222222222222222222222222222222";
+        final String others = "5555555555555555555555555555555555555555";
+        final Forge forge = new Forge(java.util.Map.of(stalled, first));
+        final Path mirror = dir.resolve("mirror.git");
+        final Path conf = conf("git_port=3001\n");
+        assertThat(forgePush(forge, mirror, conf).passOn(first)).isNull();
+        forge.stallNextPush(true);
+        assertThat(forgePush(forge, mirror, conf).passOn(stalled)).isNotNull();
+        forge.held = others;
+
+        assertThat(forgePush(forge, mirror, conf).passOn(stalled)).as("refused").isNotNull();
+
+        assertThat(forge.held).as("the other's commit stays").isEqualTo(others);
+        assertThat(forge.lastPush()).contains("--no-force-with-lease");
+    }
+
     // The forge says nothing when asked before the push again either: the record is all there is.
     @Test
     void aPushAgainWhoseForgeDoesNotSayWhatItHoldsLeasesOnTheRecord() throws IOException {

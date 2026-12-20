@@ -266,14 +266,15 @@ final class Forwarder {
      */
     @org.jspecify.annotations.Nullable
     String passOn(@org.jspecify.annotations.Nullable String task, String branch, String commit) {
-        final String refused = passedOn(branch, commit);
+        final String refused = passedOn(task, branch, commit);
         if (refused == null && task != null) {
             access.gitIn("update-ref", landedRefs.forwardedRef(task, branch), commit);
         }
         return refused;
     }
 
-    private @org.jspecify.annotations.Nullable String passedOn(String branch, String commit) {
+    private @org.jspecify.annotations.Nullable String passedOn(
+            @org.jspecify.annotations.Nullable String task, String branch, String commit) {
         if (mode != GateMode.ONLINE) {
             return "this project's security class does not pass a push on; it waits for approval";
         }
@@ -285,33 +286,66 @@ final class Forwarder {
             return "no upstream is configured for this project";
         }
         try (GitCredentials.Lease lease = lending.get().forPush(upstreamUrl)) {
-            final List<String> all = new ArrayList<>(List.of("git"));
-            all.addAll(lease.arguments());
-            all.addAll(List.of("--git-dir", mirror.toString()));
-            all.addAll(
-                    List.of(
-                            "push",
-                            "--force",
-                            "--end-of-options",
-                            upstreamUrl,
-                            commit + ":refs/heads/" + branch));
+            final java.time.Duration limit = passOnLimit.get();
+            final long until = System.nanoTime() + limit.toNanos();
+            String at = null;
+            boolean leased = false;
+            // What the push has left of the limit; null until it starts.
+            java.time.Duration left = null;
             try {
+                at = upstreamHead(lease, upstreamUrl, branch);
+                final List<String> all = new ArrayList<>(List.of("git"));
+                all.addAll(lease.arguments());
+                all.addAll(List.of("--git-dir", mirror.toString(), "push"));
+                if (at != null && task != null && landedRefs.sentByThisGate(task, branch, at)) {
+                    // Only what this gate put there may go; anything else takes a fast-forward.
+                    leased = true;
+                    all.add("--force-with-lease=refs/heads/" + branch + ":" + at);
+                }
+                all.addAll(
+                        List.of("--end-of-options", upstreamUrl, commit + ":refs/heads/" + branch));
+                left = java.time.Duration.ofNanos(Math.max(1_000_000L, until - System.nanoTime()));
                 runner.runOrFail(
-                        Command.of(all)
-                                .withEnvironment(lease.environment())
-                                .withTimeout(passOnLimit.get()));
+                        Command.of(all).withEnvironment(lease.environment()).withTimeout(left));
                 return null;
             } catch (CommandException ex) {
                 final java.time.Duration waited = ex.limit();
+                if (waited != null && left == null) {
+                    return "the forge did not say within "
+                            + waited.toSeconds()
+                            + " s what "
+                            + branch
+                            + " holds, so nothing was pushed - push again";
+                }
                 if (waited != null) {
                     // It may have landed before the forge stalled: what it holds now decides.
                     final Boolean held = holds(lease, branch, commit);
                     if (Boolean.TRUE.equals(held)) {
                         return null;
                     }
+                    if (task != null) {
+                        // The forge may still take it: the next push then finds its own work.
+                        landedRefs.recordStalled(task, branch, commit);
+                    }
+                    // The whole limit when the push had what was left of it, else the runner's.
                     return new GateException.ForgeSilent(
-                                    waited, held != null, GateException.ForgeSilent.Again.PUSH)
+                                    waited.compareTo(left) < 0 ? waited : limit,
+                                    held != null,
+                                    GateException.ForgeSilent.Again.PUSH)
                             .getMessage();
+                }
+                if (leased && ex.standardError().contains("[rejected]")) {
+                    return branch
+                            + " moved at the upstream while this push ran; nothing was replaced -"
+                            + " push again";
+                }
+                if (at != null && ex.standardError().contains("[rejected]")) {
+                    return branch
+                            + " holds "
+                            + at
+                            + " at the upstream, which the pushed commit does not contain and this"
+                            + " gate did not put there; nothing was replaced - fetch, put the work"
+                            + " on top of it and push again, or ask the person";
                 }
                 final String help = lease.failure(ex).getMessage();
                 return help == null || help.equals(ex.getMessage())
@@ -321,6 +355,31 @@ final class Forwarder {
         } catch (GateException ex) {
             return ex.getMessage();
         }
+    }
+
+    /** Asks the upstream what a branch holds now; {@code null} when it has no such branch. */
+    private @org.jspecify.annotations.Nullable String upstreamHead(
+            final GitCredentials.Lease lease, final String upstream, final String branch) {
+        final List<String> all = new ArrayList<>(List.of("git"));
+        all.addAll(lease.arguments());
+        all.addAll(
+                List.of(
+                        "--git-dir",
+                        mirror.toString(),
+                        "ls-remote",
+                        "--end-of-options",
+                        upstream,
+                        "refs/heads/" + branch));
+        return runner.runOrFail(
+                        Command.of(all)
+                                .withEnvironment(lease.environment())
+                                .withTimeout(passOnLimit.get()))
+                .standardOutput()
+                .lines()
+                .filter(line -> line.endsWith("\trefs/heads/" + branch))
+                .map(line -> line.substring(0, line.indexOf('\t')))
+                .findFirst()
+                .orElse(null);
     }
 
     /**

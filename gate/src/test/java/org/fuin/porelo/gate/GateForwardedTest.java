@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,6 +84,152 @@ class GateForwardedTest {
         assertThat(online.forwarded("fix", "porelo/nameless"))
                 .as("a push that names no task keeps nothing")
                 .isEmpty();
+    }
+
+    // A person's commit on the task's branch would be lost, and nobody told.
+    @Test
+    void anOnlinePushNeverReplacesACommitItsGateDidNotPutThere() {
+        final GitGate online = new GitGate(runner, mirror, GateMode.ONLINE, upstream.toString());
+        assertThat(online.passOn("fix", "porelo/online", first)).isNull();
+        final Path person = dir.resolve("person");
+        git(dir, "clone", "-q", "-b", "porelo/online", upstream.toString(), person.toString());
+        git(person, "config", "user.name", "Person");
+        git(person, "config", "user.email", "person@example.org");
+        git(person, "commit", "--allow-empty", "-q", "-m", "a person's commit");
+        final String theirs = git(person, "rev-parse", "HEAD");
+        git(person, "push", "-q", "origin", "porelo/online");
+
+        assertThat(online.passOn("fix", "porelo/online", amended))
+                .as("refused, naming what is there")
+                .contains(theirs)
+                .contains("nothing was replaced");
+        assertThat(git(upstream, "rev-parse", "porelo/online"))
+                .as("the person's commit stays")
+                .isEqualTo(theirs);
+
+        git(work, "fetch", "-q", "origin", "porelo/online");
+        git(work, "checkout", "-q", "--detach", theirs);
+        git(work, "commit", "--allow-empty", "-q", "-m", "on top of theirs");
+        final String onTop = git(work, "rev-parse", "HEAD");
+        waiting("fix", onTop);
+        assertThat(online.passOn("fix", "porelo/online", onTop))
+                .as("work on top of it replaces nothing")
+                .isNull();
+        assertThat(git(upstream, "rev-parse", "porelo/online")).isEqualTo(onTop);
+    }
+
+    // An agent that rebases or amends must still reach its own branch.
+    @Test
+    void anOnlinePushReplacesWhatItsGatePutThere() {
+        final GitGate online = new GitGate(runner, mirror, GateMode.ONLINE, upstream.toString());
+        assertThat(online.passOn("fix", "porelo/online", first)).isNull();
+
+        assertThat(online.passOn("fix", "porelo/online", amended)).isNull();
+
+        assertThat(git(upstream, "rev-parse", "porelo/online")).isEqualTo(amended);
+    }
+
+    // The forge may take a push after the gate gave up on it: that is still the agent's own work.
+    @Test
+    void anOnlinePushReplacesWhatAStalledPushOfItsGateLeftThere() {
+        assertThat(online(stalling("push")).passOn("fix", "porelo/online", first))
+                .contains("did not answer");
+        git(upstream, "update-ref", "refs/heads/porelo/online", first);
+
+        assertThat(online(runner).passOn("fix", "porelo/online", amended)).isNull();
+
+        assertThat(git(upstream, "rev-parse", "porelo/online")).isEqualTo(amended);
+    }
+
+    // A stalled push is no permission to replace what somebody else put there meanwhile.
+    @Test
+    void anOnlinePushAfterAStalledOneNeverReplacesAnothersCommit() {
+        assertThat(online(stalling("push")).passOn("fix", "porelo/online", amended))
+                .contains("did not answer");
+        git(upstream, "update-ref", "refs/heads/porelo/online", first);
+
+        assertThat(online(runner).passOn("fix", "porelo/online", amended))
+                .contains(first)
+                .contains("nothing was replaced");
+
+        assertThat(git(upstream, "rev-parse", "porelo/online")).isEqualTo(first);
+    }
+
+    // A commit never sent must not count as this gate's own when somebody else brings it.
+    @Test
+    void anUpstreamThatDoesNotSayWhatItHoldsIsSentNothing() {
+        assertThat(online(stalling("ls-remote")).passOn("fix", "porelo/online", first))
+                .contains("nothing was pushed");
+        git(upstream, "update-ref", "refs/heads/porelo/online", first);
+
+        assertThat(online(runner).passOn("fix", "porelo/online", amended))
+                .contains("nothing was replaced");
+
+        assertThat(git(upstream, "rev-parse", "porelo/online")).isEqualTo(first);
+    }
+
+    // The branch held this gate's commit when asked, so it must not be called somebody else's.
+    @Test
+    void aBranchThatMovesWhileAnOnlinePushRunsIsNotReplaced() {
+        assertThat(online(runner).passOn("fix", "porelo/online", first)).isNull();
+        final String other = git(work, "rev-parse", "HEAD~1");
+        final CommandRunner racing =
+                command -> {
+                    if (command.arguments().contains("push")) {
+                        git(upstream, "update-ref", "refs/heads/porelo/online", other, first);
+                    }
+                    return runner.run(command);
+                };
+
+        assertThat(online(racing).passOn("fix", "porelo/online", amended))
+                .contains("moved at the upstream")
+                .doesNotContain("did not put there");
+
+        assertThat(git(upstream, "rev-parse", "porelo/online")).isEqualTo(other);
+    }
+
+    // A new task of a removed one's name would replace what the removed one sent.
+    @Test
+    void aForgottenTasksCommitsAreNoLongerItsNamesOwn() {
+        assertThat(online(runner).passOn("fix", "porelo/online", first)).isNull();
+        assertThat(online(stalling("push")).passOn("fix", "porelo/late", first))
+                .contains("did not answer");
+        git(upstream, "update-ref", "refs/heads/porelo/late", first);
+
+        online(runner).forget("fix");
+
+        for (final String branch : List.of("porelo/online", "porelo/late")) {
+            assertThat(online(runner).passOn("fix", branch, amended))
+                    .as(branch)
+                    .contains("nothing was replaced");
+            assertThat(git(upstream, "rev-parse", branch)).as(branch).isEqualTo(first);
+        }
+    }
+
+    // Its branch still carries the removed task's open pull request, whose commits would be lost.
+    @Test
+    void anApprovalOfANewTaskNeverReplacesWhatARemovedOneOfItsNameSent() {
+        gate(runner).forgetLanded("fix");
+
+        assertThatThrownBy(() -> gate(runner).approve("fix", "porelo/fix", amended))
+                .isInstanceOf(GateException.BranchExists.class);
+
+        assertThat(git(upstream, "rev-parse", "porelo/fix")).isEqualTo(first);
+        assertThat(gate(runner).pending()).as("its work still waits").contains("fix");
+    }
+
+    private GitGate online(final CommandRunner commands) {
+        return new GitGate(commands, mirror, GateMode.ONLINE, upstream.toString());
+    }
+
+    /** An upstream that never answers one of git's commands, which its limit then ends. */
+    private CommandRunner stalling(final String verb) {
+        return command -> {
+            if (command.arguments().contains(verb)) {
+                throw CommandException.timedOut(command, Duration.ofSeconds(10), "");
+            }
+            return runner.run(command);
+        };
     }
 
     // Rejecting every amendment forces duplicate branches and reviews for the same task.

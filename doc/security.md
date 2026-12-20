@@ -150,11 +150,12 @@ another to be judged and passed on is refused, so it can be pushed again.
 The gate
 refuses a push to any other branch, a tag, a deletion and any other repository, and a push
 with a commit that lacks a trailer the project asks for ([Running](running.md#a-task-with-commit-trailers)); a push with force
-to the task's own branch goes through, since an agent that rebases needs it.
+to the task's own branch goes through, since an agent that rebases needs it, as long as the branch holds at the
+upstream what this gate put there. A commit anybody else put there is never replaced: the push is refused.
 
 That branch is settled at the start: a
 start whose branch the upstream holds already, or whose project's pattern matches the upstream's default branch, is
-refused before anything is made, so a push with force never replaces work it did not make.
+refused before anything is made, so no task builds on a branch that is not its own.
 
 The gate fetches from
 the upstream when the task starts, as in `guarded`, and again before each fetch of the agent - at most

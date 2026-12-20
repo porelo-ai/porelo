@@ -1566,7 +1566,9 @@ a task's start makes the mirror.
 On the host's own forge, an amended approval may replace the task's branch only while its head is the last
 commit this gate forwarded for the same task, using `--force-with-lease` on that commit, and the same pull
 request follows the amendment. Other divergent work still refuses and offers another branch; off a host, where
-the branch may be one others build on, an amended approval always does.
+the branch may be one others build on, an amended approval always does. What was
+forwarded for a removed task is not a new task's of the same name: its approval onto that branch is refused
+unless its work builds on what the branch holds.
 
 If the forge refuses
 the pull request call, the command exits non-zero and names its status and message: the push has

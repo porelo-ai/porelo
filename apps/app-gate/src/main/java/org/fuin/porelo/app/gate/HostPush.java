@@ -29,10 +29,11 @@ import org.jspecify.annotations.Nullable;
  * kept beside the mirror once the forge took it: never another branch, never work it did not push.
  * Before its first push nothing is leased, so nothing is replaced.
  *
- * <p><strong>A push again after a stall is leased on what the forge holds.</strong> A forge may
- * take a push after the gate ended it and asked, so when the task's last pass-on ended with the
- * forge not holding it or not saying, the gate keeps that beside the record, and the next push asks
- * the forge with the same bounded {@code ls-remote} first and leases on its answer.
+ * <p><strong>A push again after a stall is leased on what the gate itself sent.</strong> A forge
+ * may take a push after the gate ended it and asked, so when a pass-on of the task ended with the
+ * forge not holding it or not saying, the gate keeps its commit beside the record, and the next
+ * push asks the forge with the same bounded {@code ls-remote} first. It leases on the answer only
+ * when that is the recorded or a stalled commit; over anything else it goes without force.
  *
  * <p><strong>The token reaches git through its credential protocol.</strong> It is in the push's
  * environment, which only this account and root can read, and {@code porelo vault credential}
@@ -210,7 +211,8 @@ final class HostPush {
             final Optional<Optional<String>> now =
                     forgeBranch(secret, base, branch, min(ASKING_AFTER, left.dividedBy(2)));
             if (now.isPresent()) {
-                leased = now.get().orElse(null);
+                final String held = now.get().orElse(null);
+                leased = held != null && sent(record, unsettled, held) ? held : null;
             }
         }
         final CommandResult before =
@@ -323,7 +325,11 @@ final class HostPush {
             }
             try {
                 Files.createDirectories(unsettled.getParent());
-                Files.writeString(unsettled, "");
+                Files.writeString(
+                        unsettled,
+                        commit + "\n",
+                        java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.APPEND);
             } catch (IOException written) {
                 // Not kept: the next push leases on the record, as before.
             }
@@ -408,6 +414,19 @@ final class HostPush {
      */
     static Path unsettled(final Path record) {
         return record.resolveSibling("." + record.getFileName() + GitGate.HOST_PUSH_UNSETTLED);
+    }
+
+    /** Whether this gate sent the commit: the one the forge took last, or one that stalled. */
+    private static boolean sent(final Path record, final Path unsettled, final String held) {
+        if (held.equals(lastPushed(record))) {
+            return true;
+        }
+        try {
+            return Files.readAllLines(unsettled).contains(held);
+        } catch (IOException ex) {
+            // Not known to be this gate's: nothing is replaced.
+            return false;
+        }
     }
 
     /** How long the gate asks after a push the forge did not answer, at most. */

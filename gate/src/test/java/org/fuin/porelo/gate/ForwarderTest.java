@@ -153,8 +153,9 @@ class ForwarderTest extends GitGateFixture {
                                                 url(server),
                                                 "HEAD:" + GitGate.INCOMING + "task-1"))
                         .hasMessageContaining("remote rejected")
-                        .hasMessageContaining("the forge did not answer within 2 s")
-                        .hasMessageContaining("whether it took the push is not known")
+                        .hasMessageContaining(
+                                "the forge did not say within 2 s what porelo/task-1 holds")
+                        .hasMessageContaining("nothing was pushed - push again")
                         .hasMessageNotContaining("refused it");
             }
             assertThat(Duration.between(started, java.time.Instant.now()))

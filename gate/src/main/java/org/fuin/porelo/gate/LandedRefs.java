@@ -63,6 +63,24 @@ final class LandedRefs {
     }
 
     /**
+     * Whether this gate sent a commit to a task's branch: the last one the upstream took, or one it
+     * had not taken when its push ended at the limit and may have taken since.
+     */
+    boolean sentByThisGate(final String task, final String branch, final String commit) {
+        return forwarded(task, branch).filter(commit::equals).isPresent()
+                || reader.resolves(stalledRef(task, branch, commit));
+    }
+
+    /** Keeps a commit whose push ended at its limit, which the upstream may take later. */
+    void recordStalled(final String task, final String branch, final String commit) {
+        access.gitIn("update-ref", stalledRef(task, branch, commit), commit);
+    }
+
+    private String stalledRef(final String task, final String branch, final String commit) {
+        return forwardedRef(task, branch) + "-stalled/" + commit;
+    }
+
+    /**
      * Returns the first of {@code <branch>-2}, {@code -3}, ... the upstream does not hold, for a
      * person whose approve met earlier work: a suggestion, never a force over the branch that is
      * taken.
@@ -155,14 +173,30 @@ final class LandedRefs {
     }
 
     /**
-     * Forgets where an earlier task of this name landed its work, and nothing else of it: a new
-     * task of the name has landed nothing, and its row and a reader naming it would otherwise take
-     * the earlier task's work for its own. The task's own ref stays, which in a guarded project may
-     * hold work nobody reviewed yet.
+     * Forgets where an earlier task of this name landed its work and what this gate sent for it,
+     * and nothing else of it: a new task of the name has landed nothing, its row and a reader
+     * naming it would otherwise take the earlier task's work for its own, and its approval or push
+     * would replace the commits of the earlier task's open pull request. The task's own ref stays,
+     * which in a guarded project may hold work nobody reviewed yet.
      */
     void forgetLanded(String name) {
         for (final Landed landed : landedIn(mirror, name)) {
             access.gitIn("update-ref", "-d", GitGate.LANDED + name + "/" + landed.branch());
+        }
+        forgetForwarded(name);
+    }
+
+    /**
+     * Forgets what this gate sent for a task: else a new one of its name may replace on the branch
+     * what the earlier one sent there.
+     */
+    private void forgetForwarded(final String name) {
+        for (final String ref :
+                access.gitIn("for-each-ref", "--format=%(refname)", GitGate.FORWARDED + name + "/")
+                        .standardOutput()
+                        .lines()
+                        .toList()) {
+            access.gitIn("update-ref", "-d", ref);
         }
     }
 
@@ -178,6 +212,7 @@ final class LandedRefs {
             access.gitIn("update-ref", "-d", GitGate.INCOMING + name);
         }
         forgetLanded(name);
+        forgetForwarded(name);
         final Path pushed = mirror.resolve(GitGate.HOST_PUSHED);
         final Path record = pushed.resolve(name).normalize();
         if (!pushed.normalize().equals(record.getParent())) {

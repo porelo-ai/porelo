@@ -120,7 +120,7 @@ A resumed task, and a task after the file changed, keeps its branch.
 ### Online branches
 
 An `online` task's push arrives under it at the upstream. A start whose branch the upstream holds already, or
-whose pattern matches the upstream's default branch, is refused, since the gate passes work on with force. Two
+whose pattern matches the upstream's default branch, is refused, since that branch is not the task's own. Two
 tasks of one repository never share a branch.
 
 ### Approval destination

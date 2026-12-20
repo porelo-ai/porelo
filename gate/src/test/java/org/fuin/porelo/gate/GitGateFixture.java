@@ -146,7 +146,7 @@ abstract class GitGateFixture {
                             @Override
                             public @org.jspecify.annotations.Nullable String passOn(
                                     String ref, String commit) {
-                                return gate.passOn("porelo/" + task, commit);
+                                return gate.passOn(task, "porelo/" + task, commit);
                             }
                         },
                         pace);
