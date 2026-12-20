@@ -151,7 +151,7 @@ final class Forwarder {
     /** Clears work that other repositories got, and that has no upstream of its own to go to. */
     void releasedElsewhere(final String name, final String branch, final String reviewed) {
         final String commit = forwardable(name, reviewed);
-        landedRefs.recordAccepted(name, commit);
+        landedRefs.recordApproved(name, commit);
         landedRefs.recordLanded(name, branch, commit);
         cleared(name, commit);
     }
@@ -184,7 +184,7 @@ final class Forwarder {
         if (landedRefs.goingOnAt(name, branch) != null) {
             landedRefs.recordSent(name, branch, pushed);
         }
-        landedRefs.recordAccepted(name, pushed);
+        landedRefs.recordApproved(name, pushed);
         landedRefs.recordLanded(name, branch, pushed);
         // Work that goes on in a pull request has one already.
         final String url =

@@ -196,6 +196,18 @@ class ContainerNameTest {
     }
 
     @Test
+    void refusesTheNameTheGateKeepsAnotherTasksRescuedWorkUnder() {
+        // Harm: task "fix-rescued" pushes to, replaces and removes what waits of task "fix".
+        assertThat(ContainerName.refusal("p", "fix-rescued"))
+                .get()
+                .asString()
+                .contains("not a task name")
+                .contains("-rescued");
+        assertThat(ContainerName.refusal("p", "fix-rescued-2")).isEmpty();
+        assertThat(ContainerName.refusal("p", "rescued")).isEmpty();
+    }
+
+    @Test
     void refusesTheNamesAMessageGivesTheRoomsPeopleAndAPerson() {
 
         // Its key would be certified for a sender the reader holds, or one that passes as a

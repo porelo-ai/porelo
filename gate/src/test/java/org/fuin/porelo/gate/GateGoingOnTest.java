@@ -342,6 +342,62 @@ class GateGoingOnTest {
     }
 
     @Test
+    void anApprovalOfKeptWorkNeverGoesOverWhatTheTaskSentSince() throws IOException {
+        // Harm: refused work the agent has long replaced takes the newer work off the branch.
+        online().goOnIn("next", BRANCH, head);
+        arrived("next", rewritten);
+        online().keepRefused("next", rewritten);
+        arrived("next", work1);
+        assertThat(online().passOn("next", BRANCH, work1)).isNull();
+        online().dropRefusedIn("next", work1);
+
+        assertThatThrownBy(() -> online().approve("next" + GitGate.RESCUED, BRANCH, rewritten))
+                .hasMessageContaining(work1)
+                .hasMessageContaining("nothing was replaced");
+        assertThatThrownBy(
+                        () ->
+                                gate(GateMode.ONLINE, signing())
+                                        .approveSigned(
+                                                "next" + GitGate.RESCUED,
+                                                BRANCH,
+                                                Files.createDirectory(dir.resolve("s1")),
+                                                rewritten))
+                .hasMessageContaining("nothing was replaced");
+
+        assertThat(upstreamAt()).isEqualTo(work1);
+        assertThat(online().rescuedWork("next")).as("it waits").isNotNull();
+    }
+
+    @Test
+    void anApprovalOfKeptWorkReplacesWhatTheBranchHeldWhenItWasKept() {
+        online().goOnIn("next", BRANCH, head);
+        arrived("next", work1);
+        assertThat(online().passOn("next", BRANCH, work1)).isNull();
+        arrived("next", rewritten);
+        online().keepRefused("next", rewritten);
+
+        online().approve("next" + GitGate.RESCUED, BRANCH, rewritten);
+
+        assertThat(upstreamAt()).isEqualTo(rewritten);
+    }
+
+    @Test
+    void anApprovalOfKeptWorkReplacesAPushTheForgeTookLate() {
+        online().goOnIn("next", BRANCH, head);
+        arrived("next", work1);
+        assertThat(gate(GateMode.ONLINE, stalling()).passOn("next", BRANCH, work1))
+                .contains("did not answer");
+        fetchable(work1);
+        git(upstream, "update-ref", "refs/heads/" + BRANCH, work1);
+        arrived("next", rewritten);
+        online().keepRefused("next", rewritten);
+
+        online().approve("next" + GitGate.RESCUED, BRANCH, rewritten);
+
+        assertThat(upstreamAt()).isEqualTo(rewritten);
+    }
+
+    @Test
     void aRemovedTaskWithNothingWaitingLeavesNoRecord() {
         final String before = refs();
         online().goOnIn("next", BRANCH, head);

@@ -39,6 +39,7 @@ class GoingOnPassingTest {
     private String head;
 
     private String next;
+    private @Nullable String failing;
 
     @BeforeEach
     void aBranchAtTheUpstreamAndAPushInTheMirror() {
@@ -68,6 +69,7 @@ class GoingOnPassingTest {
                     @Override
                     public @Nullable String passOn(final String ref, final String commit) {
                         passed.add(commit);
+                        if (failing != null) throw new org.fuin.porelo.gate.GateException(failing);
                         return forge;
                     }
                 });
@@ -107,10 +109,27 @@ class GoingOnPassingTest {
         final String record =
                 git(gate.mirror(), "for-each-ref", "--format=%(refname)", "refs/porelo/going-on/");
         Files.writeString(gate.mirror().resolve(record), "no commit\n");
-        assertThat(passing(BRANCH, false).passOn("ref", next)).contains("cannot be read");
+        assertThat(passing(BRANCH, false).passOn("ref", next))
+                .contains("could not pass the work on");
 
         assertThat(passed).as("nothing was sent").isEmpty();
         assertThat(gate.rescuedWork("fix")).isNotNull();
+    }
+
+    @Test
+    void whatAFailedGitSaysDoesNotReachTheAgent() {
+        // Harm: the agent reads the person's home directory and the upstream's own words.
+        gate.goOnIn("fix", BRANCH, head);
+        failing = "'git --git-dir " + gate.mirror() + " push' failed: remote: inner text";
+
+        assertThat(passing(BRANCH, false).passOn("ref", next))
+                .isEqualTo(
+                        "the gate could not pass the work on; the work is kept at the gate and"
+                                + " waits for the person");
+        assertThat(passing(BRANCH, false).passOn("ref", "0".repeat(39) + "1"))
+                .isEqualTo(
+                        "the gate could not pass the work on; and the gate could not keep the"
+                                + " work");
     }
 
     @Test

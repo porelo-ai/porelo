@@ -371,6 +371,14 @@ class TaskLifecycleCommandsTest {
     }
 
     @Test
+    void aRepositoryNamedLikeARescueGivesItsUnnamedTaskAnotherName(@TempDir Path dir) {
+        // Harm: the start chooses a name that it then refuses itself.
+        final PoreloContext context = context(dir);
+        tasks("");
+        assertThat(TaskNames.choose(context, "default", "fix-rescued").name()).isEqualTo("work");
+    }
+
+    @Test
     void aNameHeldByATaskIsSaidWithTheTaskAndTheNameTakenInstead(@TempDir Path dir)
             throws java.io.IOException {
         final PoreloContext context = context(dir);

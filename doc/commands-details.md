@@ -2997,9 +2997,10 @@ that would work.
 
 - A task name is lowercase letters, digits and hyphens, starts and ends with a letter or digit, is not
   only digits, is none of `people`, `person` and `review` (the names a message gives the room's people, a person's own
-  note and a review thread), does not begin with `porelo-`, the beginning of a container's name, and its name in a transport's
-  contract, `porelo-<project>-<task>`, is at most 64 characters. A container name such as
-  `porelo-myproject_backend` is taken as the task its recorded identity names, `backend`.
+  note and a review thread), does not begin with `porelo-`, the beginning of a container's name, or end in `-rescued`,
+  which the gate puts after a task's name for its rescued work, and its name in a transport's contract,
+  `porelo-<project>-<task>`, is at most 64 characters. A container name such as `porelo-myproject_backend` is taken
+  as the task its recorded identity names, `backend`.
 
 Task lookup checks the recorded container id and the project label or saved sidecar; the task and project
 are taken from those, never read out of the container's name. It accepts legacy `porelo-<project>-<task>`

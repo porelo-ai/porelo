@@ -293,6 +293,54 @@ class GateLandedTest {
     }
 
     @Test
+    void anApprovalOfWorkOnAnUnacceptedBaseDoesNotAcceptThatBase() {
+        // Harm: a certified task that reads the approved work leaves the base, which no judge and
+        // no person ever took, out of its own signature check.
+        final GitGate gate = gate();
+        final String onHeld = workOn(held);
+        for (final String name : List.of("next", "next" + GitGate.RESCUED)) {
+            gate.keepBase("next", held);
+            waiting(name, onHeld);
+            gate.approve(name, "porelo/" + name, onHeld);
+            assertThat(gate.accepted(onHeld)).as(name).isFalse();
+            assertThat(gate.accepted(held)).as(name).isFalse();
+        }
+
+        gate.recordAccepted(held);
+        waiting("next", onHeld);
+        gate.approve("next", "porelo/next-2", onHeld);
+        assertThat(gate.accepted(onHeld)).as("on a base somebody accepted").isTrue();
+    }
+
+    @Test
+    void whatTheJudgeAcceptedIsAcceptedWithItsBase() {
+        // The judge of a certified task checked an unaccepted base itself.
+        gate().keepBase("next", held);
+        final String onHeld = workOn(held);
+        waiting("next", onHeld);
+
+        gate().recordAccepted("next", onHeld);
+
+        assertThat(gate().accepted(onHeld)).isTrue();
+    }
+
+    @Test
+    void removingATaskNamedLikeARescueLeavesAnotherTasksRescuedWork() {
+        // Harm: work that waits for a person goes with a task that never made it.
+        waiting("fix" + GitGate.RESCUED, held);
+
+        gate().forget("fix" + GitGate.RESCUED);
+
+        assertThat(gate().commitAt(GitGate.INCOMING + "fix" + GitGate.RESCUED)).isEqualTo(held);
+    }
+
+    private String workOn(final String base) {
+        git(work, "checkout", "-q", "--detach", base);
+        git(work, "commit", "--allow-empty", "-q", "-m", "work on a base");
+        return git(work, "rev-parse", "HEAD");
+    }
+
+    @Test
     void aLookupGitCannotAnswerIsNoAnswer() {
         // Harm: a git that failed is read as an answer.
         final GitGate gate =

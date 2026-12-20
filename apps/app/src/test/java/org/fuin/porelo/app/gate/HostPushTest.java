@@ -373,6 +373,26 @@ class HostPushTest {
                 .exists();
     }
 
+    @Test
+    void aPullRequestsBranchIsNotSetInTheMirrorWhereItsHeadWouldCountAsJudged() throws Exception {
+        // Harm: another certified task builds on that head, and no judge ever sees it.
+        final java.util.List<String> set = new java.util.ArrayList<>();
+        final Forge forge = forgeWithAPullRequest();
+        final org.fuin.porelo.core.process.CommandRunner listening =
+                command -> {
+                    if (command.arguments().contains("update-ref")) set.add(command.describe());
+                    return forge.run(command);
+                };
+
+        assertThat(
+                        forgePush(listening, dir.resolve("mirror.git"), conf("git_port=3001\n"))
+                                .goingOnIn(new GitGate.GoingOn("porelo/old", HEAD), null)
+                                .passOn(MINE))
+                .isNull();
+
+        assertThat(set).isEmpty();
+    }
+
     // Plain, a push on top of another person's commit would pass as a fast-forward.
     @Test
     void aTaskThatGoesOnInAPullRequestNeverGoesOverAnothersCommitNotEvenAfterAStall()
@@ -413,7 +433,10 @@ class HostPushTest {
         assertThat(forge.pushes).isEmpty();
     }
 
-    private HostPush forgePush(final Forge forge, final Path mirror, final Path conf) {
+    private HostPush forgePush(
+            final org.fuin.porelo.core.process.CommandRunner forge,
+            final Path mirror,
+            final Path conf) {
         return new HostPush(
                 new PoreloContext(
                         forge,

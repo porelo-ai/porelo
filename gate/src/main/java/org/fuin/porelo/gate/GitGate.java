@@ -68,7 +68,7 @@ public class GitGate {
      * After a task's own ref: where what it never handed back is rescued to when the task is
      * removed - beside its reviewed work, never in it.
      */
-    public static final String RESCUED = "-rescued";
+    public static final String RESCUED = org.fuin.porelo.core.project.Project.RESCUED_SUFFIX;
 
     /**
      * Beside the mirror's refs, never served: a directory holding, per task, the commit a host's

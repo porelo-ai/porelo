@@ -1,0 +1,2 @@
+title: "A new task's name may not end in `-rescued`, where the gate keeps another task's rescued work; a task of that name could remove that work, and the start now refuses it and asks for another ending"
+type: fixed

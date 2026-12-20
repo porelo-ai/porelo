@@ -549,6 +549,12 @@ public record Project(
     public static final String TASK_NAME_PATTERN = "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
 
     /**
+     * What the gate puts after a task's name for the work it rescued of it; no new task's name ends
+     * so, or its work and another task's rescued work would be one.
+     */
+    public static final String RESCUED_SUFFIX = "-rescued";
+
+    /**
      * Returns the project an image of Porelo's belongs to.
      *
      * @param image The image's name after {@code porelo/}: a project's, or a repository's of it.

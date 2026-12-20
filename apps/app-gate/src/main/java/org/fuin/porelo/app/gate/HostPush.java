@@ -217,8 +217,8 @@ final class HostPush {
     }
 
     /**
-     * Sets, pushes and records the task's branch, while its lock is held; puts the mirror's branch
-     * back when the forge did not take it.
+     * Sets, pushes and records the task's own branch, while its lock is held; puts the mirror's
+     * branch back when the forge did not take it. A pull request's branch is only pushed.
      */
     private @Nullable String pushHeld(
             final String commit,
@@ -272,6 +272,44 @@ final class HostPush {
                 leased = held != null && sent(record, unsettled, held) ? held : null;
             }
         }
+        // The mirror's branches count as judged for every task's push: a pull request's head may
+        // hold what nobody judged, so its branch is not set there.
+        final @Nullable String was = onto == null ? mirrored(branch) : null;
+        if (onto == null) {
+            final String unset = mirror(branch, commit);
+            if (unset != null) return unset;
+        }
+        final @Nullable String failed;
+        try {
+            failed =
+                    push(
+                            commit,
+                            secret,
+                            base,
+                            branch,
+                            leased,
+                            java.time.Duration.ofNanos(until - System.nanoTime()),
+                            unsettled);
+        } catch (RuntimeException ex) {
+            if (onto == null) putBack(branch, was, commit);
+            throw ex;
+        }
+        if (failed != null) {
+            if (onto == null) putBack(branch, was, commit);
+            return failed;
+        }
+        try {
+            Files.createDirectories(record.getParent());
+            Files.writeString(record, commit + "\n");
+            Files.deleteIfExists(unsettled);
+        } catch (IOException ex) {
+            // Pushed all the same; the next amend is then refused as stale and says so.
+        }
+        return null;
+    }
+
+    /** The commit the mirror's branch holds, or {@code null}. */
+    private @Nullable String mirrored(final String branch) {
         final CommandResult before =
                 context.runner()
                         .run(
@@ -287,7 +325,11 @@ final class HostPush {
                                                 branch)
                                         .withChosenEnvironment(gitEnvironment()));
         final String found = before.successful() ? before.standardOutput().strip() : "";
-        final @Nullable String was = found.matches("[0-9a-f]{40}|[0-9a-f]{64}") ? found : null;
+        return found.matches("[0-9a-f]{40}|[0-9a-f]{64}") ? found : null;
+    }
+
+    /** Sets the mirror's branch; returns why it could not, or {@code null}. */
+    private @Nullable String mirror(final String branch, final String commit) {
         final CommandResult set =
                 context.runner()
                         .run(
@@ -306,32 +348,6 @@ final class HostPush {
                     + branchName()
                     + ": "
                     + printable(set.standardError().strip());
-        }
-        final @Nullable String failed;
-        try {
-            failed =
-                    push(
-                            commit,
-                            secret,
-                            base,
-                            branch,
-                            leased,
-                            java.time.Duration.ofNanos(until - System.nanoTime()),
-                            unsettled);
-        } catch (RuntimeException ex) {
-            putBack(branch, was, commit);
-            throw ex;
-        }
-        if (failed != null) {
-            putBack(branch, was, commit);
-            return failed;
-        }
-        try {
-            Files.createDirectories(record.getParent());
-            Files.writeString(record, commit + "\n");
-            Files.deleteIfExists(unsettled);
-        } catch (IOException ex) {
-            // Pushed all the same; the next amend is then refused as stale and says so.
         }
         return null;
     }

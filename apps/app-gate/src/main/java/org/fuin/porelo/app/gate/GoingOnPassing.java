@@ -64,7 +64,8 @@ final class GoingOnPassing implements GitHttpServer.Upstream {
                             ? "the gate does not know the branch this task goes on in"
                             : own.passOn(ref, commit);
         } catch (final RuntimeException ex) {
-            refused = String.valueOf(ex.getMessage());
+            refused = "the gate could not pass the work on";
+            said(ex);
         }
         if (refused == null) {
             gone(commit);
@@ -74,8 +75,14 @@ final class GoingOnPassing implements GitHttpServer.Upstream {
             gate.keepRefused(task, commit);
             return refused + "; the work is kept at the gate and waits for the person";
         } catch (final RuntimeException ex) {
-            return refused + "; and the gate could not keep the work: " + ex.getMessage();
+            said(ex);
+            return refused + "; and the gate could not keep the work";
         }
+    }
+
+    /** A failed git's words hold this machine's paths and the upstream's: never the agent's. */
+    private void said(final RuntimeException ex) {
+        System.err.println("porelo: pushing the work of " + task + ": " + ex.getMessage());
     }
 
     private boolean goesOn() {

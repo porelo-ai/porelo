@@ -226,6 +226,15 @@ public final class ContainerName {
                             + PREFIX
                             + "' begins a container's name, never a task's");
         }
+        if (task.endsWith(Project.RESCUED_SUFFIX)) {
+            return java.util.Optional.of(
+                    "'"
+                            + task
+                            + "' is not a task name: the gate keeps the rescued work of another"
+                            + " task under a name that ends in '"
+                            + Project.RESCUED_SUFFIX
+                            + "'; give it another ending");
+        }
         // Measured as the start gives it: project porelo's tasks are 'porelo_<task>'.
         final String container = encodedPrefix(project, null) + task;
         if (!project.isEmpty() && container.length() > MAX_LENGTH) {

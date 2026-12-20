@@ -364,6 +364,13 @@ final class LandedRefs {
                     + " is no longer at the upstream; nothing was pushed, and the branch is not made"
                     + " anew";
         }
+        if (name.endsWith(GitGate.RESCUED) && sentSinceKept(task, goingOn, at, commit)) {
+            return goingOn.branch()
+                    + " holds "
+                    + at
+                    + " at the upstream, which this task's gate put there after it kept this work;"
+                    + " nothing was replaced - reject this work if the newer one stands for it";
+        }
         if (at.equals(goingOn.head())
                 || at.equals(commit)
                 || sentByThisGate(task, goingOn.branch(), at)
@@ -375,6 +382,31 @@ final class LandedRefs {
                 + at
                 + " at the upstream, which is neither the commit this task started from nor one this"
                 + " gate put there; nothing was replaced";
+    }
+
+    /**
+     * Whether a branch holds what this gate sent there after it kept the refused work that is to go
+     * there now: the older work would replace the newer.
+     */
+    private boolean sentSinceKept(
+            final String task, final GitGate.GoingOn goingOn, final String at, final String kept) {
+        if (at.equals(kept) || at.equals(goingOn.head())) {
+            return false;
+        }
+        final List<String> then = heldWhenKept(task, goingOn.branch(), kept);
+        return !then.isEmpty() && !then.contains(at);
+    }
+
+    /** What this gate had sent to a branch when it kept refused work; none for other work. */
+    private List<String> heldWhenKept(final String task, final String branch, final String kept) {
+        return access.gitIn("for-each-ref", "--format=%(objectname)", keptRef(task, branch, kept))
+                .standardOutput()
+                .lines()
+                .toList();
+    }
+
+    private String keptRef(final String task, final String branch, final String kept) {
+        return forwardedRef(task, branch) + "-kept/" + kept + "/";
     }
 
     /** What a host's pass-on last pushed for a task, or {@code null}. */
@@ -397,11 +429,49 @@ final class LandedRefs {
 
     /** Keeps what the upstream may still take for a name on the branch its task goes on in. */
     void recordMaybeSent(final String name, final String branch, final String commit) {
-        recordStalled(taskOf(name), branch, commit);
+        final String task = taskOf(name);
+        recordStalled(task, branch, commit);
+        final String kept =
+                name.endsWith(GitGate.RESCUED) ? reader.commitAt(GitGate.INCOMING + name) : null;
+        if (kept != null && !heldWhenKept(task, branch, kept).isEmpty()) {
+            // This very work, signed anew: its next approval may replace it.
+            access.gitIn("update-ref", keptRef(task, branch, kept) + commit, commit);
+        }
     }
 
-    /** Keeps work the upstream did not take as the task's rescued work, for a person to decide. */
+    /**
+     * Keeps work the upstream did not take as the task's rescued work, for a person to decide, and
+     * with it what this gate had sent to the branch by then: an approval replaces nothing newer.
+     */
     void keepRefused(final String task, final String commit) {
+        GitGate.GoingOn goingOn;
+        try {
+            goingOn = goingOn(task);
+        } catch (GateException ex) {
+            // Kept all the same: no approval sends it while that record cannot be read.
+            goingOn = null;
+        }
+        if (goingOn != null) {
+            final String under = keptRef(task, goingOn.branch(), commit);
+            forgetUnder(under);
+            final String sent = forwarded(task, goingOn.branch()).orElse(goingOn.head());
+            access.gitIn("update-ref", under + sent, sent);
+            // One the upstream had not taken in time may be what it holds by now.
+            for (final String stalled :
+                    access.gitIn(
+                                    "for-each-ref",
+                                    "--format=%(objectname)",
+                                    forwardedRef(task, goingOn.branch()) + "-stalled/")
+                            .standardOutput()
+                            .lines()
+                            .toList()) {
+                access.gitIn("update-ref", under + stalled, stalled);
+            }
+            final String pushed = hostPushed(task);
+            if (pushed != null && reader.resolves(pushed + "^{commit}")) {
+                access.gitIn("update-ref", under + pushed, pushed);
+            }
+        }
         access.gitIn("update-ref", GitGate.INCOMING + task + GitGate.RESCUED, commit);
     }
 
@@ -436,6 +506,24 @@ final class LandedRefs {
         final GitGate.GoingOn goingOn = goingOn(name);
         if (goingOn == null || sharesOnlyAccepted(goingOn.head(), commit)) {
             recordAccepted(commit);
+        }
+    }
+
+    /**
+     * Keeps that a person approved a name's work, unless it stands on a part of its task's base
+     * that nobody accepted: the review does not show that part, and another task would leave it out
+     * of its own check with the work.
+     */
+    void recordApproved(final String name, final String commit) {
+        final String ref = GitGate.BASE + taskOf(name);
+        final CommandResult listed = access.gitIn("for-each-ref", "--format=%(objectname)", ref);
+        // git skips a broken ref with a warning and no failure: that is no task without a base.
+        if (listed.standardError().contains(ref)) {
+            throw new GateException("the base of '" + name + "' cannot be read");
+        }
+        final String base = listed.standardOutput().strip();
+        if (base.isEmpty() || sharesOnlyAccepted(base, commit)) {
+            recordAccepted(name, commit);
         }
     }
 
@@ -516,10 +604,11 @@ final class LandedRefs {
      * that work never went on, and waits. A new task of the same name otherwise met the old ref,
      * its plain push was refused with git's "fetch first", and an agent that followed the hint
      * pulled a removed task's work into its own. Where its work landed stays too, for a task that
-     * starts on it later, until a new task takes the name ({@link #forgetLanded}).
+     * starts on it later, until a new task takes the name ({@link #forgetLanded}). The ref of a
+     * name that ends in {@link GitGate#RESCUED} stays too: it may be another task's rescue.
      */
     void forget(String name) {
-        if (reader.resolves(GitGate.INCOMING + name)) {
+        if (!name.endsWith(GitGate.RESCUED) && reader.resolves(GitGate.INCOMING + name)) {
             access.gitIn("update-ref", "-d", GitGate.INCOMING + name);
         }
         if (reader.resolves(GitGate.INCOMING + name + GitGate.RESCUED) && goingOn(name) != null) {
