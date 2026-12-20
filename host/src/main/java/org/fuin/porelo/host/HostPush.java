@@ -139,7 +139,7 @@ final class HostPush {
                         login ->
                                 tasks.read(login).stream()
                                         .filter(task -> task.of(project))
-                                        .map(HostTasks.Task::name)
+                                        .map(HostTasks.Task::branch)
                                         .collect(java.util.stream.Collectors.toSet()),
                         updates -> verify(project, name, request, account, entry));
         return answer;

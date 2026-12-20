@@ -15,6 +15,7 @@ import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.HostKeys;
@@ -88,6 +89,78 @@ public final class StartCheck {
                 : ScopedValue.where(EFFORT, effort).call(checked::get);
     }
 
+    /**
+     * As {@link #check(PoreloContext, StartCheckRequest)}, and once everything else is ready reads
+     * the pull request the task would go on in, as Start does.
+     *
+     * @param context Where the agents, providers and vault come from.
+     * @param request The choices.
+     * @param pullRequests Reads the pull request.
+     * @return What was found.
+     */
+    public static Result check(
+            final PoreloContext context,
+            final StartCheckRequest request,
+            final GoesOnIn.Reader pullRequests) {
+        return goingOn(context, check(context, request), request, pullRequests);
+    }
+
+    /**
+     * Refuses a pull request the task cannot go on in, asked last, since it is read at its forge.
+     */
+    static Result goingOn(
+            final PoreloContext context,
+            final Result rest,
+            final StartCheckRequest request,
+            final GoesOnIn.Reader pullRequests) {
+        final String address = request.goesOnIn();
+        final @Nullable Path projectFile = request.projectFile();
+        final @Nullable String repository = request.repository();
+        if (rest.outcome() != Outcome.READY
+                || address == null
+                || projectFile == null
+                || repository == null) {
+            return rest;
+        }
+        final org.fuin.porelo.core.project.Project project =
+                context.projectReader().read(projectFile);
+        final org.fuin.porelo.core.project.Repository chosen =
+                GateSupport.repository(project, repository);
+        final @Nullable String taskName = request.taskName();
+        if (taskName != null
+                && new TaskIdentities(context).lookup(taskName, project.name())
+                        instanceof TaskIdentities.Found) {
+            return pullRequestRefused(
+                    "the task '" + taskName + "' is there and keeps the branch it started on");
+        }
+        final GoesOnIn found;
+        try {
+            found = pullRequests.read(project, chosen, address);
+        } catch (final GoesOnIn.Refused ex) {
+            return pullRequestRefused(String.valueOf(ex.getMessage()));
+        }
+        final String refused = TaskBranch.goingOnRefusal(project, chosen.name(), found.branch());
+        if (refused != null) {
+            return pullRequestRefused(refused);
+        }
+        // No container of its own to leave out: the task is not there.
+        final String holder =
+                TaskBranch.heldBy(context, project.name(), chosen.name(), found.branch(), "");
+        return holder == null
+                ? rest
+                : pullRequestRefused(TaskBranch.goingOnHeld(found.branch(), holder));
+    }
+
+    /**
+     * Answers a start that cannot go on in the pull request it names.
+     *
+     * @param detail Why, in the words the start refuses with.
+     * @return The answer.
+     */
+    public static Result pullRequestRefused(final String detail) {
+        return refused(Outcome.PULL_REQUEST_REFUSED, detail);
+    }
+
     /** The files given are refused first, then a start that reads one repository is settled. */
     private static Result givenRule(final PoreloContext context, final StartCheckRequest request) {
         final LandedBase landed = request.fromLanded();
@@ -102,6 +175,20 @@ public final class StartCheck {
                         !request.sources().isEmpty() || request.checkout() != null);
         if (landedRefused != null) {
             return landedRefused(landedRefused);
+        }
+        final String goingOnRefused =
+                LaunchRequest.goesOnInRefusal(
+                        request.goesOnIn(),
+                        request.from() != null,
+                        landed,
+                        request.branch(),
+                        request.upstream(),
+                        !request.needsRepository(),
+                        request.allRepositories(),
+                        request.readOnly(),
+                        !request.sources().isEmpty() || request.checkout() != null);
+        if (goingOnRefused != null) {
+            return pullRequestRefused(goingOnRefused);
         }
         final String givenRefused = TaskGiven.refusal(request.given());
         if (givenRefused != null) {
@@ -334,7 +421,8 @@ public final class StartCheck {
                                 repository,
                                 taskName,
                                 parameters,
-                                branch)
+                                branch,
+                                request.goesOnIn() != null)
                         : valued;
         final Result chosen =
                 withSettings(
@@ -413,6 +501,9 @@ public final class StartCheck {
                                         + task
                                         + "' is there and keeps the base it started on");
             }
+            if (request.goesOnIn() != null) {
+                return withoutSubtrees(context, rest, project, chosen);
+            }
             settled =
                     TaskBranch.settle(
                             project,
@@ -449,13 +540,36 @@ public final class StartCheck {
         } catch (final org.fuin.porelo.gate.GateException
                 | org.fuin.porelo.core.process.CommandException
                 | org.fuin.porelo.app.model.SubtreeSources.Unusable ex) {
-            // The start would fail on it too; a question is answered, never broken off.
-            return refused(
-                    Outcome.SOURCES_REFUSED,
-                    "the repositories its checkout is made of could not be read ("
-                            + ex.getClass().getSimpleName()
-                            + ")");
+            return sourcesUnread(ex);
         }
+    }
+
+    /** Refuses a repository made of subtrees, which no start goes on in a pull request of. */
+    private static Result withoutSubtrees(
+            final PoreloContext context,
+            final Result rest,
+            final org.fuin.porelo.core.project.Project project,
+            final org.fuin.porelo.core.project.Repository repository) {
+        try {
+            return SourceStart.ofSubtrees(context, project, repository)
+                    ? pullRequestRefused(TaskBranch.OF_SUBTREES)
+                    : rest;
+        } catch (final org.fuin.porelo.gate.GateException
+                | org.fuin.porelo.core.process.CommandException ex) {
+            return sourcesUnread(ex);
+        }
+    }
+
+    /** The start would fail on it too; a question is answered, never broken off. */
+    private static Result sourcesUnread(final RuntimeException ex) {
+        return refused(Outcome.SOURCES_REFUSED, sourcesUnreadWords(ex));
+    }
+
+    /** Says that what a checkout is made of could not be read, naming the failure's kind alone. */
+    static String sourcesUnreadWords(final RuntimeException ex) {
+        return "the repositories its checkout is made of could not be read ("
+                + ex.getClass().getSimpleName()
+                + ")";
     }
 
     /**
@@ -615,6 +729,13 @@ public final class StartCheck {
          * it cannot go with. {@code detail} says which.
          */
         LANDED_REFUSED,
+
+        /**
+         * The pull request the start names is none it can go on in: merged or closed, of another
+         * repository, from a fork, on a branch no task may work on or that a task holds, or named
+         * beside an option it cannot go with. {@code detail} says which.
+         */
+        PULL_REQUEST_REFUSED,
 
         /** The files a start would be given are refused. {@code detail} says why, as Start does. */
         GIVEN_REFUSED,
@@ -1327,6 +1448,8 @@ public final class StartCheck {
      * @param taskName The task's name, or {@code null}.
      * @param parameters The values handed in.
      * @param branch The branch named outright, or {@code null}.
+     * @param goesOn Whether the task takes a pull request's branch, which is judged once read, and
+     *     none of the scheme's.
      * @return The answer.
      */
     static Result withBranch(
@@ -1336,7 +1459,8 @@ public final class StartCheck {
             @Nullable String repository,
             @Nullable String taskName,
             Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-            @Nullable String branch) {
+            @Nullable String branch,
+            boolean goesOn) {
         if (rest.outcome() == Outcome.NO_PROJECT_FILE
                 || rest.outcome() == Outcome.BAD_TASK_NAME
                 || rest.outcome() == Outcome.PARAMETER_REFUSED
@@ -1368,7 +1492,8 @@ public final class StartCheck {
                         : new TaskIdentities(context).taskOf(taskName, project.name());
         final TaskBranch.Settled settled =
                 TaskBranch.settle(project, chosen.name(), task, values, branch);
-        if (settled.refused() == null) {
+        final String refused = goesOn ? null : settled.refused();
+        if (refused == null) {
             // A trailer the project asks of each commit is filled as the start fills it, so a value
             // it cannot be filled with is refused here, naming the trailer.
             try {
@@ -1385,11 +1510,7 @@ public final class StartCheck {
             return rest;
         }
         return new Result(
-                Outcome.BRANCH_REFUSED,
-                rest.agent(),
-                rest.provider(),
-                rest.credential(),
-                settled.refused());
+                Outcome.BRANCH_REFUSED, rest.agent(), rest.provider(), rest.credential(), refused);
     }
 
     /**

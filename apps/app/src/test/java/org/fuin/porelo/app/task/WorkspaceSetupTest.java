@@ -576,6 +576,20 @@ class WorkspaceSetupTest {
                 .isInstanceOf(org.fuin.porelo.gate.LandedBaseRefused.class);
     }
 
+    @Test
+    void onlyAnOnlineStartThatGoesOnInAPullRequestOpensOnABranchTheUpstreamHolds()
+            throws Exception {
+        final Rescued online = onlineWithAnEarlierTask();
+        final WorkspaceSetup own = new WorkspaceSetup(online.context(), "n", null, "front");
+        own.forgeBranch("porelo/held");
+        assertThat(opened(own, online)).as("a branch of its own").isNull();
+
+        final WorkspaceSetup goingOn = new WorkspaceSetup(online.context(), "n", null, "front");
+        goingOn.forgeBranch("porelo/held");
+        goingOn.goingOn(true);
+        assertThat(opened(goingOn, online)).as("the pull request's branch").isNotNull();
+    }
+
     /** An online project whose earlier task {@code b} left its last push and where it landed. */
     private Rescued onlineWithAnEarlierTask() throws Exception {
         final Path front = upstream("front", "index.html");

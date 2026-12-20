@@ -1138,6 +1138,19 @@ method Start(
   # task named, and its review shows its own commits against it. A resume keeps its base and takes no new one. Not
   # offered through a task's MCP start.
   fromLanded: ?LandedBase,
+  # Goes on in an open pull request of this task's repository whose own task is gone, by its address as Place.pullRequest
+  # takes one: the task works on that pull request's branch, starts from its head, and what it passes on goes to that same
+  # branch, so no second pull request is made. Checked before anything is made: one that is merged or closed is refused
+  # with reason "pull_request_ended", one whose branch no longer stands at the head its forge answered with
+  # "pull_request_moved", and one whose branch a task of this machine still holds, a stopped one included, with
+  # "branch_taken". One of another repository, from a fork, whose forge does not say its branch or that branch's owner, on
+  # the repository's default branch, or on a branch branch.pattern does not match is refused with exitCode 64. So are
+  # every pull request of a repository made of subtrees, whose sources have branches of their own, and
+  # goesOnIn beside from, fromLanded, branch, upstream, noGate, allRepositories, readOnly, sources, checkout or a place at
+  # another task's work. An address that is none is org.varlink.service.InvalidParameter; a forge that is not known or
+  # cannot be read is UnknownForge, NoSuchPullRequest or PlaceUnreadable, as for a place. A task brought back keeps its
+  # branch and takes no new one. Not offered through a task's MCP start.
+  goesOnIn: ?string,
   # Runs with no workspace and no git gate: the agent gets an empty directory and can commit
   # nowhere.
   noGate: ?bool,
@@ -1343,7 +1356,7 @@ method Start(
   # Starting branch and source, once settled; independent of the task forge branch.
   baseBranch: ?string,
   # CHECKOUT, FROM, PROJECT or DEFAULT; LANDED for a start with fromLanded, whose baseBranch is the branch the work
-  # landed on.
+  # landed on; PULL_REQUEST for one with goesOnIn, whose baseBranch is the pull request's branch.
   baseSource: ?string,
   # The full commit the task really started from, on the final reply of a start that made a task with a gate, with
   # fromLanded or without. Absent where there is none, as in a repository that holds no commit yet.
@@ -1395,6 +1408,9 @@ method Start(
   # "branch_taken" (64): another task of this machine works on the task's branch.
   # "earlier_work" (65): earlier work under the task's name waits at its gate.
   # "landed_moved" (65): the landed work fromLanded names is another commit than the one it pins; nothing was made.
+  # "pull_request_ended" (65): the pull request goesOnIn names is merged or closed; nothing was made.
+  # "pull_request_moved" (65): the branch of the pull request goesOnIn names is not at the head its forge answered;
+  # nothing was made.
   # "secrets_found" (65): what the task would be given holds a secret.
   # "gate_not_open" (69): the task needs its gate, and the gate did not open.
   # "conversations_unreachable" (69): the task cannot take part in the conversation its start names.
@@ -1820,6 +1836,9 @@ type StartOutcome (
   # named, another commit than the one pinned, or an option it cannot go with. 'detail' says which, in the words
   # Start refuses with (exitCode 64, or 65 for a commit that moved).
   LANDED_REFUSED,
+  # goesOnIn names a pull request the task cannot go on in, or stands beside an option it cannot go with. 'detail' says
+  # why, in the words Start refuses with (exitCode 64, or 65 for one that ended or moved).
+  PULL_REQUEST_REFUSED,
   # given holds a name that is no file's, more than 16 files, one over 1 MiB, or more than one
   # message carries. 'detail' says which, in the words Start refuses with (exitCode 64).
   GIVEN_REFUSED,
@@ -1966,6 +1985,9 @@ method CanStart(
   # The landed work the run would start on, as Start takes it; only checked, nothing started. One Start would refuse
   # is LANDED_REFUSED.
   fromLanded: ?LandedBase,
+  # The open pull request the run would go on in, as Start takes it; read at its forge, nothing started. One Start would
+  # refuse is PULL_REQUEST_REFUSED; a forge that cannot be read is the same error as at Start.
+  goesOnIn: ?string,
   # The upstream override, as Start takes it; only checked, nothing started.
   upstream: ?string,
   # The run's rights, as Start takes them; refused by the same errors.

@@ -267,6 +267,41 @@ several, and the `commit` the caller expects.
 `allRepositories`, `sources`, or a place at another task's work. The command line has no option for it, and a task's
 own endpoint refuses it.
 
+### Going on in a pull request
+
+A new task can go on in an open pull request whose own task is gone: Tasks1 `Start` and `CanStart` take `goesOnIn`,
+the pull request's address. The task works on that pull request's branch, so no second pull request is made.
+
+- **The pull request is read at its forge**, with the project's read credential. One that is merged or closed is refused
+  with the reason `pull_request_ended`.
+- **Its branch must be the project's own to work on.** A pull request of another repository, one from a fork, one whose
+  forge does not say the branch or its owner, the repository's default branch, and a branch `branch.pattern` does not
+  match are refused with 64. So is a repository made of subtrees, whose sources have branches of their own.
+- **One task holds a branch.** A branch a task of this machine still holds, a stopped one included, is refused with the
+  reason `branch_taken`; removing that task frees it. Off a host, each start with a gate claims its branch with its
+  name, so of two starts at once one is refused.
+- **The task starts from the pull request's head.** The gate fetches that one branch and keeps the commit as the task's
+  base, as for landed work. A branch that is not at the head the forge answered is refused with the reason
+  `pull_request_moved`. A start that is refused leaves neither a base nor a record of the branch.
+- **What the task pushes goes to that branch alone.** The gate keeps the branch and the starting head for the task's
+  life, so both are the same after a restart of the daemon or the machine. A gate that cannot read them refuses the
+  push.
+- **Nobody else's commit is replaced.** A push, the host's and an approval included, goes only over the starting head or
+  what this gate itself last put there. Over anything else it is refused, also where it would be a fast-forward, and so
+  it is when the branch is gone.
+- **Refused work waits for you.** The gate keeps it as `<task>-rescued` and tells the agent so. `porelo gate pending`
+  shows it in every security class, and removing the task leaves it. It goes once a later push that contains it went
+  through.
+- **An approval asks whether the pull request is still open**, and opens none. With none open from that branch the work
+  waits, and `porelo gate approve --branch` sends it to another branch.
+- **A certified task signs its own commits only.** Its signature and trailer checks leave out the history of the
+  recorded starting head, by its commit id. That head does not count as accepted for it: work on top of it is accepted
+  only when that head is, and a review says when its base is work nobody accepted.
+
+`goesOnIn` goes with no other choice of the branch, the base or the workspace: `from`, `fromLanded`, `branch`,
+`upstream`, `noGate`, `readOnly`, `allRepositories`, `sources`, `checkout`, or a place at another task's work. The
+command line has no option for it, and a task's own endpoint refuses it.
+
 ### Reading a waiting push
 
 Work still waiting at the gate is seen only by a task started to read exactly that push:

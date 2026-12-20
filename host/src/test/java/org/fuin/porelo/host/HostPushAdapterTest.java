@@ -974,6 +974,45 @@ class HostPushAdapterTest {
                 .startsWith("HTTP/1.1 200 OK");
     }
 
+    // A task that goes on in an earlier one's branch pushes that one, and no other.
+    @Test
+    void aTaskThatGoesOnInABranchPushesThatOneAlone() throws Exception {
+        final var f = new Fixture();
+        f.tree.person("alice", "member=alpha project-admin\n", "");
+        final var task =
+                HostJson.object(
+                        HostJson.parse(
+                                HostReadFixture.task(
+                                        "alice", "next", HostReadFixture.FINGERPRINT)));
+        task.put("goes_on_in", "porelo/earlier");
+        final Path record =
+                f.tree.put(
+                        "/var/lib/porelo-host/tasks/alice/alpha/next.json", HostJson.write(task));
+        assertThat(deletion(f, "porelo/earlier")).startsWith("HTTP/1.1 200 OK");
+        assertThat(deletion(f, "porelo/next")).startsWith("HTTP/1.1 403 Forbidden");
+        assertThat(deletion(f, "main")).startsWith("HTTP/1.1 403 Forbidden");
+
+        Files.delete(record);
+        task.put("ended", true);
+        f.tree.put(
+                "/var/lib/porelo-host/tasks/alice/alpha/ended/"
+                        + HostTasks.endedName(HostReadFixture.FINGERPRINT),
+                HostJson.write(task));
+        assertThat(deletion(f, "porelo/earlier"))
+                .as("the right ends with the task")
+                .startsWith("HTTP/1.1 403 Forbidden");
+    }
+
+    /** Alice's task account deletes a branch, which needs its right to it and no verifier. */
+    private static String deletion(Fixture f, String branch) throws Exception {
+        return f.serve(
+                request(
+                        FIELDS.replace("pusher alice", "pusher porelo-alice")
+                                + "\n\n"
+                                + line(OLD, ZERO, "refs/heads/" + branch)),
+                f.uid);
+    }
+
     // A crashed first append cannot turn unknown pre-hook history into an empty answer.
     @Test
     void followDoesNotPublishAnEmptyPrivateLedger() throws Exception {

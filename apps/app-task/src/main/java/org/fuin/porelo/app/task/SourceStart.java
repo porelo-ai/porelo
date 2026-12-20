@@ -117,33 +117,15 @@ public final class SourceStart {
             final @Nullable String from,
             final @Nullable String landed,
             final @Nullable String branch) {
-        if (project.securityClass() == SecurityClass.OFFLINE) {
+        final SubtreeHistory.Reading reading = here(context, project, repository, from, landed);
+        if (reading == null) {
             return Found.NOTHING;
         }
-        final String given = repository.upstream();
-        final String upstream =
-                given != null && given.startsWith("file:///")
-                        ? given.substring("file://".length())
-                        : given;
-        final Path place;
-        if (landed == null && upstream != null && SourceInputs.isLocal(upstream)) {
-            place = Path.of(upstream);
-        } else if (UpstreamProbe.mirrored(context, project, repository)) {
-            place = GateSupport.mirror(context, project, repository);
-        } else {
-            return Found.NOTHING;
-        }
-        final String base = from != null ? from : project.baseBranch();
         return found(
                 context,
                 project,
                 repository,
-                read(
-                        context,
-                        place,
-                        landed != null
-                                ? landed
-                                : base == null ? "HEAD" : SourceInputs.branch(base)),
+                reading,
                 null,
                 null,
                 branch,
@@ -159,6 +141,77 @@ public final class SourceStart {
                                                 .map(java.util.Optional::ofNullable)
                                                 .toList()),
                                 ask));
+    }
+
+    /**
+     * Says whether a repository is made of subtrees, from what this machine already has of its
+     * starting branch. Asks no source.
+     *
+     * @param context The machine.
+     * @param project The project.
+     * @param repository The repository.
+     * @return Whether it is; {@code false} where this machine has nothing of it yet.
+     */
+    static boolean ofSubtrees(
+            final PoreloContext context, final Project project, final Repository repository) {
+        return madeOfSubtrees(context, project, repository, null);
+    }
+
+    /**
+     * As {@link #ofSubtrees}, of the starting branch and of a commit its mirror holds.
+     *
+     * @param context The machine.
+     * @param project The project.
+     * @param repository The repository.
+     * @param commit The commit a task starts from.
+     * @return Whether either is.
+     */
+    static boolean ofSubtreesAt(
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final String commit) {
+        return madeOfSubtrees(context, project, repository, null)
+                || madeOfSubtrees(context, project, repository, commit);
+    }
+
+    private static boolean madeOfSubtrees(
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final @Nullable String commit) {
+        final SubtreeHistory.Reading reading = here(context, project, repository, null, commit);
+        return reading != null && !reading.subtrees().isEmpty();
+    }
+
+    /** What this machine has of the commit a start is made from; none where it has nothing yet. */
+    private static SubtreeHistory.@Nullable Reading here(
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final @Nullable String from,
+            final @Nullable String landed) {
+        if (project.securityClass() == SecurityClass.OFFLINE) {
+            return null;
+        }
+        final String given = repository.upstream();
+        final String upstream =
+                given != null && given.startsWith("file:///")
+                        ? given.substring("file://".length())
+                        : given;
+        final Path place;
+        if (landed == null && upstream != null && SourceInputs.isLocal(upstream)) {
+            place = Path.of(upstream);
+        } else if (UpstreamProbe.mirrored(context, project, repository)) {
+            place = GateSupport.mirror(context, project, repository);
+        } else {
+            return null;
+        }
+        final String base = from != null ? from : project.baseBranch();
+        return read(
+                context,
+                place,
+                landed != null ? landed : base == null ? "HEAD" : SourceInputs.branch(base));
     }
 
     /** How the sources of one checkout are asked: anew, or from what was heard just before. */

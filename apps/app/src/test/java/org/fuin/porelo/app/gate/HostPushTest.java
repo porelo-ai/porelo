@@ -327,6 +327,92 @@ class HostPushTest {
         assertThat(forge.asked).as("once after the stall, once before the push again").isEqualTo(2);
     }
 
+    private static final String HEAD = "1111111111111111111111111111111111111111";
+
+    private static final String MINE = "2222222222222222222222222222222222222222";
+
+    private static final String NEXT = "3333333333333333333333333333333333333333";
+
+    private static final String OTHERS = "5555555555555555555555555555555555555555";
+
+    private @org.jspecify.annotations.Nullable String approved;
+
+    private HostPush goingOn(final Forge forge, final Path mirror, final Path conf) {
+        return forgePush(forge, mirror, conf)
+                .goingOnIn(new GitGate.GoingOn("porelo/old", HEAD), approved);
+    }
+
+    private static Forge forgeWithAPullRequest() {
+        // No commit stands on another, so each push is one only a lease can take.
+        final Forge forge = new Forge(java.util.Map.of());
+        forge.branch = "refs/heads/porelo/old";
+        forge.held = HEAD;
+        return forge;
+    }
+
+    @Test
+    void aTaskThatGoesOnInAPullRequestReplacesItsHeadAndThenItsOwnLastPush() throws IOException {
+        final Forge forge = forgeWithAPullRequest();
+        final Path mirror = dir.resolve("mirror.git");
+        final Path conf = conf("git_port=3001\n");
+
+        assertThat(goingOn(forge, mirror, conf).passOn(MINE)).isNull();
+        assertThat(forge.lastPush())
+                .contains("--force-with-lease=refs/heads/porelo/old:" + HEAD)
+                .endsWith(MINE + ":refs/heads/porelo/old");
+        assertThat(goingOn(forge, mirror, conf).passOn(NEXT)).isNull();
+        assertThat(forge.lastPush()).contains("--force-with-lease=refs/heads/porelo/old:" + MINE);
+
+        forge.held = OTHERS;
+        approved = OTHERS;
+        assertThat(goingOn(forge, mirror, conf).passOn(MINE))
+                .as("an approval put it there")
+                .isNull();
+        assertThat(mirror.resolve(GitGate.HOST_PUSHED).resolve(".old.lock"))
+                .as("one lock for the branch, whichever task pushes there")
+                .exists();
+    }
+
+    // Plain, a push on top of another person's commit would pass as a fast-forward.
+    @Test
+    void aTaskThatGoesOnInAPullRequestNeverGoesOverAnothersCommitNotEvenAfterAStall()
+            throws IOException {
+        final Forge forge = forgeWithAPullRequest();
+        final Path mirror = dir.resolve("mirror.git");
+        final Path conf = conf("git_port=3001\n");
+        forge.parents.put(NEXT, OTHERS);
+        forge.held = OTHERS;
+
+        assertThat(goingOn(forge, mirror, conf).passOn(NEXT))
+                .contains(OTHERS)
+                .contains("nothing was replaced");
+
+        forge.held = HEAD;
+        forge.stallNextPush(true);
+        assertThat(goingOn(forge, mirror, conf).passOn(MINE)).contains("did not answer");
+        forge.held = OTHERS;
+        assertThat(goingOn(forge, mirror, conf).passOn(NEXT)).contains("nothing was replaced");
+        assertThat(forge.held).isEqualTo(OTHERS);
+
+        forge.takeTheStalledPush();
+        assertThat(goingOn(forge, mirror, conf).passOn(NEXT)).as("its own, taken late").isNull();
+        assertThat(forge.lastPush()).contains("--force-with-lease=refs/heads/porelo/old:" + MINE);
+    }
+
+    @Test
+    void aPullRequestsBranchThatIsGoneOrNotSaidGetsNothing() throws IOException {
+        final Forge forge = forgeWithAPullRequest();
+        final Path mirror = dir.resolve("mirror.git");
+        final Path conf = conf("git_port=3001\n");
+
+        forge.held = null;
+        assertThat(goingOn(forge, mirror, conf).passOn(MINE)).contains("no longer at the forge");
+        forge.silentWhenAsked = true;
+        assertThat(goingOn(forge, mirror, conf).passOn(MINE)).contains("nothing was pushed");
+
+        assertThat(forge.pushes).isEmpty();
+    }
+
     private HostPush forgePush(final Forge forge, final Path mirror, final Path conf) {
         return new HostPush(
                 new PoreloContext(
@@ -347,7 +433,7 @@ class HostPushTest {
      */
     private static final class Forge implements org.fuin.porelo.core.process.CommandRunner {
 
-        private static final String BRANCH = "refs/heads/porelo/fix";
+        String branch = "refs/heads/porelo/fix";
 
         final java.util.Map<String, String> parents;
 
@@ -393,7 +479,7 @@ class HostPushTest {
                     throw org.fuin.porelo.core.process.CommandException.timedOut(
                             command, java.util.Objects.requireNonNull(command.timeout()), "");
                 }
-                return result(command, 0, held == null ? "" : held + "\t" + BRANCH + "\n");
+                return result(command, 0, held == null ? "" : held + "\t" + branch + "\n");
             }
             if (!arguments.contains("push")) {
                 return result(command, 0, "");

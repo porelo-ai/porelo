@@ -34,9 +34,10 @@ final class PushJudgement {
         boolean contains(String login);
     }
 
+    /** The branches a person's live tasks may push, each as {@code porelo/<task>}. */
     @FunctionalInterface
     interface Tasks {
-        Set<String> names(String login);
+        Set<String> branches(String login);
     }
 
     @FunctionalInterface
@@ -115,10 +116,10 @@ final class PushJudgement {
         if (!login.equals(pusher) && !hostAccount) {
             if (!login.matches(HostRecords.USER) || !people.contains(login))
                 return new Answer(403, "porelo: " + pusher + " names no person of this host\n");
-            final Set<String> own = tasks.names(login);
+            final Set<String> own = tasks.branches(login);
             for (var update : updates) {
-                if (!own.contains(update.ref().replaceFirst("^refs/heads/porelo/", ""))
-                        || !update.ref().startsWith("refs/heads/porelo/"))
+                if (!update.ref().startsWith("refs/heads/porelo/")
+                        || !own.contains(update.ref().substring("refs/heads/".length())))
                     return new Answer(
                             403,
                             "porelo: "

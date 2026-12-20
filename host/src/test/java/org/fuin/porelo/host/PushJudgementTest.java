@@ -218,7 +218,10 @@ class PushJudgementTest {
                 PushRequest.updates(lines),
                 pusher,
                 Set.of("alice", "bob")::contains,
-                login -> login.equals("alice") ? Set.of("fix-1", "fix-2") : Set.of("bobs-task"),
+                login ->
+                        login.equals("alice")
+                                ? Set.of("porelo/fix-1", "porelo/fix-2")
+                                : Set.of("porelo/bobs-task"),
                 updates -> accepted(updates.getLast().ref()));
     }
 
@@ -243,7 +246,7 @@ class PushJudgementTest {
                                 line(OLD, NEXT, "refs/heads/porelo/fix-1") + line(OLD, NEXT, ref)),
                         "porelo-alice",
                         login -> true,
-                        login -> Set.of("fix-1"),
+                        login -> Set.of("porelo/fix-1"),
                         updates -> {
                             throw new AssertionError(
                                     "A foreign task ref must never reach the verifier");
@@ -279,7 +282,7 @@ class PushJudgementTest {
                         updates,
                         "porelo-alice",
                         login -> true,
-                        login -> Set.of("fix-1", "fix-2"),
+                        login -> Set.of("porelo/fix-1", "porelo/fix-2"),
                         given -> {
                             assertThat(given)
                                     .as("old SHA and zero old SHA must reach the library unchanged")
@@ -305,7 +308,7 @@ class PushJudgementTest {
                         PushRequest.updates(line(OLD, ZERO, "refs/heads/porelo/fix-1")),
                         "porelo-alice",
                         login -> true,
-                        login -> Set.of("fix-1"),
+                        login -> Set.of("porelo/fix-1"),
                         updates -> {
                             throw new AssertionError("A deletion has no objects to verify");
                         });

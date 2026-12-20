@@ -11,6 +11,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.taskstate.TaskGiven;
@@ -451,7 +452,7 @@ class StartCheckTest {
 
         final StartCheck.Result chore =
                 StartCheck.withBranch(
-                        context(dir), ready, project, "uc", "fix", given("chore"), null);
+                        context(dir), ready, project, "uc", "fix", given("chore"), null, false);
         assertThat(chore.outcome()).isEqualTo(StartCheck.Outcome.BRANCH_REFUSED);
         assertThat(chore.detail()).contains("chore/porelo/fix").contains("(feature|bugfix)");
 
@@ -463,7 +464,8 @@ class StartCheckTest {
                                         "uc",
                                         "fix",
                                         given("bugfix"),
-                                        null)
+                                        null,
+                                        false)
                                 .outcome())
                 .isEqualTo(StartCheck.Outcome.READY);
         assertThat(
@@ -474,7 +476,8 @@ class StartCheckTest {
                                         "uc",
                                         "fix",
                                         given("bugfix"),
-                                        "main")
+                                        "main",
+                                        false)
                                 .detail())
                 .as("a branch named outright is judged as well")
                 .contains("--branch");
@@ -500,7 +503,7 @@ class StartCheckTest {
 
         final StartCheck.Result unnamed =
                 StartCheck.withBranch(
-                        context(dir), ready, project, "uc", null, given("chore"), null);
+                        context(dir), ready, project, "uc", null, given("chore"), null, false);
         assertThat(unnamed.outcome()).isEqualTo(StartCheck.Outcome.BRANCH_REFUSED);
         assertThat(unnamed.detail()).contains("chore/porelo/uc");
 
@@ -512,7 +515,8 @@ class StartCheckTest {
                                         "uc",
                                         "porelo-uc-fix",
                                         given("bugfix"),
-                                        null)
+                                        null,
+                                        false)
                                 .outcome())
                 .as("bugfix/porelo/fix, not bugfix/porelo/porelo-uc-fix")
                 .isEqualTo(StartCheck.Outcome.READY);
@@ -524,7 +528,8 @@ class StartCheckTest {
                                         "elsewhere",
                                         "fix",
                                         given("bugfix"),
-                                        "main")
+                                        "main",
+                                        false)
                                 .outcome())
                 .as("an unknown repository is the repository check's to say")
                 .isEqualTo(StartCheck.Outcome.READY);
@@ -557,7 +562,8 @@ class StartCheckTest {
                                         "uc",
                                         "porelo-uc_fix",
                                         given("bugfix"),
-                                        null)
+                                        null,
+                                        false)
                                 .outcome())
                 .as("bugfix/porelo/fix, not bugfix/porelo/porelo-uc_fix")
                 .isEqualTo(StartCheck.Outcome.READY);
@@ -1406,5 +1412,80 @@ class StartCheckTest {
 
         assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.LANDED_REFUSED);
         assertThat(refused.detail()).isEqualTo(LaunchRequest.landedBeside("--from"));
+    }
+
+    private static final String PULL = "https://forge.example.org/uc/backend/pull/7";
+
+    private static StartCheck.Result goingOn(
+            final PoreloContext context, final Path project, final GoesOnIn.Reader reader) {
+        return StartCheck.goingOn(
+                context,
+                READY,
+                StartCheckRequest.builder()
+                        .projectFile(project)
+                        .taskName("next")
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .repository("backend")
+                        .goesOnIn(PULL)
+                        .build(),
+                reader);
+    }
+
+    @Test
+    void aPullRequestNoTaskCanGoOnInIsRefusedInTheReadersWords(@TempDir Path dir) throws Exception {
+        final StartCheck.Result refused =
+                goingOn(
+                        context(dir),
+                        upstreams(dir),
+                        (project, repository, address) -> {
+                            assertThat(repository.name()).isEqualTo("backend");
+                            assertThat(address).isEqualTo(PULL);
+                            throw new GoesOnIn.Refused("it is merged", true);
+                        });
+        assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.PULL_REQUEST_REFUSED);
+        assertThat(refused.detail()).isEqualTo("it is merged");
+    }
+
+    @Test
+    void aPullRequestsBranchThePatternRefusesOrATaskHoldsIsRefused(@TempDir Path dir)
+            throws Exception {
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        final PoreloContext context = context(dir).withRuntimes(settings -> runtime);
+        final Path project = upstreams(dir);
+        assertThat(goingOn(context, project, (of, at, url) -> new GoesOnIn("fix", "a")).detail())
+                .startsWith("the pull request's branch 'fix' is not one");
+        assertThat(
+                        goingOn(context, project, (of, at, url) -> new GoesOnIn("porelo/old", "a"))
+                                .outcome())
+                .as("every check passed")
+                .isEqualTo(StartCheck.Outcome.READY);
+
+        // Stopped, which holds it as a running one does.
+        TaskRunCommandTest.holdingBranch(context, "porelo-uc_old", "porelo/old");
+        final var stopped =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
+                        "porelo-uc_old", "b".repeat(64));
+        stopped.labels.put(org.fuin.porelo.wire.Sidecar.PROJECT_LABEL, "uc");
+        stopped.labels.put(org.fuin.porelo.wire.Sidecar.REPOSITORY_LABEL, "backend");
+        runtime.state().tasks.put(stopped.name, stopped);
+        final StartCheck.Result held =
+                goingOn(context, project, (of, at, url) -> new GoesOnIn("porelo/old", "a"));
+        assertThat(held.outcome()).isEqualTo(StartCheck.Outcome.PULL_REQUEST_REFUSED);
+        assertThat(held.detail()).isEqualTo(TaskBranch.goingOnHeld("porelo/old", "porelo-uc_old"));
+    }
+
+    @Test
+    void aPullRequestBesideAnotherBranchIsRefusedBeforeItIsRead(@TempDir Path dir) {
+        final StartCheck.Result refused =
+                StartCheck.check(
+                        context(dir),
+                        absent(dir).branch("porelo/x").goesOnIn(PULL).build(),
+                        (project, repository, address) -> {
+                            throw new AssertionError("read");
+                        });
+        assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.PULL_REQUEST_REFUSED);
+        assertThat(refused.detail()).isEqualTo(LaunchRequest.goesOnInBeside("--branch"));
     }
 }

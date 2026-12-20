@@ -32,6 +32,10 @@ final class RequestCheck implements LaunchStep<Requested, Requested> {
         if (landedRefused != null) {
             return wrongUse(landedRefused);
         }
+        final String goingOnRefused = request.goesOnInRefusal();
+        if (goingOnRefused != null) {
+            return wrongUse(goingOnRefused);
+        }
         final String readingRefused = request.allRepositoriesRefusal();
         if (readingRefused != null) {
             return wrongUse(readingRefused);

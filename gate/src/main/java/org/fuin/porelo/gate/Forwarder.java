@@ -110,7 +110,15 @@ final class Forwarder {
             push.addAll(List.of("--end-of-options", upstream, commit + ":refs/heads/" + branch));
             final List<String> arguments = new ArrayList<>(List.of("--git-dir", mirror.toString()));
             arguments.addAll(push);
-            forwardWithin(lease, arguments, branch, commit);
+            try {
+                forwardWithin(lease, arguments, branch, commit);
+            } catch (GateException.ForgeSilent ex) {
+                if (landedRefs.goingOnAt(name, branch) != null) {
+                    // The forge may still take it: the next approval then finds its own work.
+                    landedRefs.recordMaybeSent(name, branch, commit);
+                }
+                throw ex;
+            }
         }
         return completeApproval(name, branch, commit, commit);
     }
@@ -143,7 +151,7 @@ final class Forwarder {
     /** Clears work that other repositories got, and that has no upstream of its own to go to. */
     void releasedElsewhere(final String name, final String branch, final String reviewed) {
         final String commit = forwardable(name, reviewed);
-        landedRefs.recordAccepted(commit);
+        landedRefs.recordAccepted(name, commit);
         landedRefs.recordLanded(name, branch, commit);
         cleared(name, commit);
     }
@@ -172,10 +180,15 @@ final class Forwarder {
             String name, String branch, String reviewed, String pushed) {
         // A refused API call still leaves a push to recognize on the next approval.
         access.gitIn("update-ref", landedRefs.forwardedRef(name, branch), pushed);
-        landedRefs.recordAccepted(pushed);
+        final GitGate.GoingOn goingOn = landedRefs.goingOn(name);
+        if (landedRefs.goingOnAt(name, branch) != null) {
+            landedRefs.recordSent(name, branch, pushed);
+        }
+        landedRefs.recordAccepted(name, pushed);
         landedRefs.recordLanded(name, branch, pushed);
+        // Work that goes on in a pull request has one already.
         final String url =
-                !reviewConfigured.getAsBoolean()
+                goingOn != null || !reviewConfigured.getAsBoolean()
                         ? null
                         : opener.open(
                                 name,
@@ -185,6 +198,20 @@ final class Forwarder {
                                         .strip());
         cleared(name, reviewed);
         return url;
+    }
+
+    /** Returns the head an approval may replace on the branch its task goes on in, or refuses. */
+    private String ownHead(
+            final String name,
+            final GitGate.GoingOn goingOn,
+            final String listed,
+            final String commit) {
+        final String at = listed.isEmpty() ? null : listed.split("\\s+")[0];
+        final String refused = landedRefs.notItsOwn(name, goingOn, at, commit);
+        if (at == null || refused != null) {
+            throw new GateException(String.valueOf(refused));
+        }
+        return at;
     }
 
     /**
@@ -215,6 +242,10 @@ final class Forwarder {
                                 "refs/heads/" + branch)
                         .standardOutput()
                         .strip();
+        final GitGate.GoingOn goingOn = landedRefs.goingOnAt(task, branch);
+        if (goingOn != null) {
+            return ownHead(task, goingOn, listed, commit);
+        }
         if (listed.isEmpty()) {
             return null;
         }
@@ -295,11 +326,25 @@ final class Forwarder {
             // What the push has left of the limit; null until it starts.
             java.time.Duration left = null;
             try {
+                final GitGate.GoingOn goingOn = task == null ? null : landedRefs.goingOn(task);
+                if (goingOn != null && task != null && landedRefs.goingOnAt(task, branch) == null) {
+                    return "this task goes on in "
+                            + goingOn.branch()
+                            + ", and its work goes to no other branch; nothing was pushed";
+                }
                 at = upstreamHead(lease, upstreamUrl, branch);
+                if (goingOn != null && task != null) {
+                    final String notOwn = landedRefs.notItsOwn(task, goingOn, at, commit);
+                    if (notOwn != null) {
+                        return notOwn;
+                    }
+                }
                 final List<String> all = new ArrayList<>(List.of("git"));
                 all.addAll(lease.arguments());
                 all.addAll(List.of("--git-dir", mirror.toString(), "push"));
-                if (at != null && task != null && landedRefs.sentByThisGate(task, branch, at)) {
+                if (at != null
+                        && task != null
+                        && (goingOn != null || landedRefs.sentByThisGate(task, branch, at))) {
                     // Only what this gate put there may go; anything else takes a fast-forward.
                     leased = true;
                     all.add("--force-with-lease=refs/heads/" + branch + ":" + at);
@@ -536,6 +581,7 @@ final class Forwarder {
         }
         access.gitAt(target, "config", "core.hooksPath", noHooks.toString());
         final String pushed;
+        final GitGate.GoingOn goingOn = landedRefs.goingOnAt(name, branch);
         try (GitCredentials.Lease lease = lending.get().forPush(upstream)) {
             final String listed =
                     access.gitWith(
@@ -546,6 +592,7 @@ final class Forwarder {
                                     "refs/heads/" + branch)
                             .standardOutput()
                             .strip();
+            final String owned = goingOn == null ? null : ownHead(name, goingOn, listed, commit);
             access.gitAtWith(
                     lease,
                     target,
@@ -555,6 +602,12 @@ final class Forwarder {
                     upstream,
                     listed.isEmpty() ? "HEAD" : "refs/heads/" + branch);
             access.gitAt(target, "checkout", "--quiet", "-B", branch, "FETCH_HEAD");
+            if (owned != null
+                    && !owned.equals(
+                            access.gitAt(target, "rev-parse", "HEAD").standardOutput().strip())) {
+                throw new GateException(
+                        branch + " moved at the upstream meanwhile; nothing was replaced");
+            }
             access.gitAt(
                     target,
                     "fetch",
@@ -607,17 +660,20 @@ final class Forwarder {
                                 + ")");
             }
             pushed = access.gitAt(target, "rev-parse", "HEAD").standardOutput().strip();
-            forwardWithin(
-                    lease,
-                    List.of(
-                            "-C",
-                            target,
-                            "push",
-                            "--end-of-options",
-                            upstream,
-                            "HEAD:refs/heads/" + branch),
-                    branch,
-                    pushed);
+            final List<String> push = new ArrayList<>(List.of("-C", target, "push"));
+            if (owned != null) {
+                push.add("--force-with-lease=refs/heads/" + branch + ":" + owned);
+            }
+            push.addAll(List.of("--end-of-options", upstream, "HEAD:refs/heads/" + branch));
+            try {
+                forwardWithin(lease, push, branch, pushed);
+            } catch (GateException.ForgeSilent ex) {
+                if (owned != null) {
+                    access.gitIn("fetch", "--quiet", "--end-of-options", target, "HEAD");
+                    landedRefs.recordMaybeSent(name, branch, pushed);
+                }
+                throw ex;
+            }
             access.gitIn("fetch", "--quiet", "--end-of-options", target, "HEAD");
         }
         return completeApproval(name, branch, commit, pushed);

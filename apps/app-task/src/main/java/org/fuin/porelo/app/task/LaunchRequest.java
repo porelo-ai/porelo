@@ -52,6 +52,7 @@ import org.jspecify.annotations.Nullable;
  * @param conversation The conversation of its project the task is put into, its name checked, or
  *     {@code null} for none; fixed when the task is made.
  * @param fromLanded The landed work the task starts on, or {@code null} for a branch.
+ * @param goesOnIn The address of the open pull request the task goes on in, or {@code null}.
  */
 public record LaunchRequest(
         String task,
@@ -90,7 +91,8 @@ public record LaunchRequest(
         java.util.List<ChosenSource> sources,
         @Nullable NewCheckout checkout,
         @Nullable String conversation,
-        @Nullable LandedBase fromLanded) {
+        @Nullable LandedBase fromLanded,
+        @Nullable String goesOnIn) {
 
     /** Keeps the files in the order they were given, and unchangeable. */
     public LaunchRequest {
@@ -274,6 +276,7 @@ public record LaunchRequest(
         builder.checkout = checkout;
         builder.conversation = conversation;
         builder.fromLanded = fromLanded;
+        builder.goesOnIn = goesOnIn;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -343,6 +346,8 @@ public record LaunchRequest(
         private @Nullable String conversation;
 
         private @Nullable LandedBase fromLanded;
+
+        private @Nullable String goesOnIn;
 
         private Builder() {}
 
@@ -809,6 +814,18 @@ public record LaunchRequest(
         }
 
         /**
+         * Sets {@code goesOnIn}. Defaults to {@code null}.
+         *
+         * @param value The address of the open pull request to go on in, or {@code null}.
+         * @return This builder.
+         */
+        public Builder goesOnIn(final @Nullable String value) {
+            this.goesOnIn = value;
+            supplied.add("goesOnIn");
+            return this;
+        }
+
+        /**
          * Builds the LaunchRequest.
          *
          * @return The LaunchRequest.
@@ -858,7 +875,8 @@ public record LaunchRequest(
                     sources,
                     checkout,
                     conversation,
-                    fromLanded);
+                    fromLanded,
+                    goesOnIn);
         }
     }
 
@@ -982,6 +1000,79 @@ public record LaunchRequest(
      */
     public static String landedBeside(final String named) {
         return "a start on landed work has its base and its gate already, so it takes no " + named;
+    }
+
+    /**
+     * Says why this request cannot go on in the pull request it names, as far as the request alone
+     * shows, or {@code null}.
+     *
+     * @return The refusal, a usage error; {@code null} when it names none, or may.
+     */
+    public @Nullable String goesOnInRefusal() {
+        return goesOnInRefusal(
+                goesOnIn,
+                base != null && "FROM".equals(base.source()),
+                fromLanded,
+                branch,
+                upstream,
+                noGate,
+                allRepositories,
+                readOnly,
+                !sources.isEmpty() || checkout != null);
+    }
+
+    /** As {@link #goesOnInRefusal()}, checked alike by a launch and its preflight. */
+    static @Nullable String goesOnInRefusal(
+            final @Nullable String goesOnIn,
+            final boolean from,
+            final @Nullable LandedBase fromLanded,
+            final @Nullable String branch,
+            final @Nullable String upstream,
+            final boolean noGate,
+            final boolean allRepositories,
+            final boolean readOnly,
+            final boolean sources) {
+        if (goesOnIn == null) {
+            return null;
+        }
+        final java.util.List<String> named = new java.util.ArrayList<>();
+        if (from) {
+            named.add("--from");
+        }
+        if (fromLanded != null) {
+            named.add("landed work to start on");
+        }
+        if (branch != null) {
+            named.add("--branch");
+        }
+        if (upstream != null) {
+            named.add("--upstream");
+        }
+        if (noGate) {
+            named.add("--no-gate");
+        }
+        if (allRepositories) {
+            named.add("--all-repositories");
+        }
+        if (readOnly) {
+            named.add("--read-only");
+        }
+        if (sources) {
+            named.add("--source");
+        }
+        return named.isEmpty() ? null : goesOnInBeside(String.join(", ", named));
+    }
+
+    /**
+     * Says what a start that goes on in a pull request cannot go with.
+     *
+     * @param named What was named beside it.
+     * @return The refusal.
+     */
+    public static String goesOnInBeside(final String named) {
+        return "a start that goes on in a pull request has its branch, its base and its gate"
+                + " already, so it takes no "
+                + named;
     }
 
     /** The incompatible read-only options, checked alike by a launch and its preflight. */

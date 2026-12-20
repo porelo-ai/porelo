@@ -228,6 +228,50 @@ public final class TaskBranch {
     }
 
     /**
+     * Why a repository made of subtrees takes no such start: each source has a branch of its own.
+     */
+    static final String OF_SUBTREES =
+            "a start that goes on in a pull request cannot work on a repository made of subtrees:"
+                    + " the pull request holds this repository's branch alone";
+
+    /**
+     * Says why the project's scheme refuses the branch of a pull request a task would go on in.
+     *
+     * @param project The project.
+     * @param repository The repository's name.
+     * @param branch The pull request's branch.
+     * @return The refusal, or {@code null} when the task may work on it.
+     */
+    static @Nullable String goingOnRefusal(
+            final Project project, final String repository, final String branch) {
+        final BranchScheme scheme = project.branchScheme(repository);
+        return scheme.accepts(branch) && BranchScheme.refFormat(branch)
+                ? null
+                : "the pull request's branch '"
+                        + branch
+                        + "' is not one the project's branch.pattern "
+                        + scheme.pattern()
+                        + " accepts";
+    }
+
+    /**
+     * Says why a task cannot go on in a pull request whose branch another task holds.
+     *
+     * @param branch The branch.
+     * @param container The other task's container.
+     * @return The refusal.
+     */
+    static String goingOnHeld(final String branch, final String container) {
+        return "the pull request's branch '"
+                + branch
+                + "' is still "
+                + container
+                + "'s, and a stopped task keeps its branch; 'porelo task remove "
+                + container
+                + "' frees it";
+    }
+
+    /**
      * Returns the task of the same project and repository that already carries a branch: two would
      * pass their work on onto one, and one of them would move the other's.
      *

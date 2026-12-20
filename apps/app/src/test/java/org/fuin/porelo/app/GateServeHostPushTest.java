@@ -27,7 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 class GateServeHostPushTest {
 
     private static final String REFUSED =
-            "porelo: --host-push takes <project>/<repo>, with --pass-on and without --branch";
+            "porelo: --host-push takes <project>/<repo>, with --pass-on";
 
     private final CommandRunner runner = new ProcessCommandRunner();
 
@@ -66,12 +66,10 @@ class GateServeHostPushTest {
     void aHostPushIsRefusedUnlessItNamesOneRepositoryOfAPassedOnTasksOwnBranch() {
 
         // The value names the repository of the host's forge pushed to, with the task's token: a
-        // path climbing out or a second word would push somewhere nobody named, and a pass-on told
-        // another branch would push one the host does not.
+        // path climbing out or a second word would push somewhere nobody named.
         final List<List<String>> refused =
                 List.of(
                         List.of("--host-push", "demo/repo"),
-                        List.of("--host-push", "demo/repo", "--pass-on", "--branch", "fix"),
                         List.of("--host-push", "demo", "--pass-on"),
                         List.of("--host-push", "demo/a/b", "--pass-on"),
                         List.of("--host-push", "../x/y", "--pass-on"),
@@ -97,6 +95,17 @@ class GateServeHostPushTest {
         assertThat(run.err()).doesNotContain(REFUSED);
         assertThat(run.code()).as(run.err()).isZero();
         assertThat(run.out()).contains("passing refs/porelo/incoming/fix on as porelo/fix");
+        assertThat(
+                        serve(
+                                        List.of(
+                                                "--host-push",
+                                                "demo/repo",
+                                                "--pass-on",
+                                                "--branch",
+                                                "porelo/old"))
+                                .out())
+                .as("the branch of the pull request a task goes on in")
+                .contains("passing refs/porelo/incoming/fix on as porelo/old");
     }
 
     @Test

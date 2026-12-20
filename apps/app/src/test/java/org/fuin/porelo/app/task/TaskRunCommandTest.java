@@ -15974,6 +15974,96 @@ public class TaskRunCommandTest {
     }
 
     @Test
+    void aStartInAPullRequestRefusedAfterItKeptItsBaseTakesEverythingAway(@TempDir Path dir)
+            throws Exception {
+        // Harm: a later task of the name may replace commits on a branch it never went on in.
+        startWithAKeyInTheTree(dir, "refuse", false);
+        final PoreloContext context = repositoryImageContext(dir);
+        final Path projectFile = ProjectSource.resolve(context, "uc").file();
+        final var project = ProjectReader.plain().read(projectFile);
+        final org.fuin.porelo.gate.GitGate gate =
+                GateSupport.gate(context, project, project.ownRepository(), null, null);
+        final Path upstream = dir.resolve("upstream");
+        git(upstream, "branch", "porelo/old");
+        final String head = git(upstream, "rev-parse", "HEAD").strip();
+        final String before = git(gate.mirror(), "for-each-ref");
+
+        assertThat(goingOn(context, projectFile, head, "porelo/old"))
+                .as("refused for the key: %s", err)
+                .isEqualTo(StartRefusal.SECRETS_FOUND);
+        assertThat(out.toString())
+                .as("the start kept its base first")
+                .contains("starts from    porelo/old (the pull request it goes on in)");
+        assertThat(git(gate.mirror(), "for-each-ref")).isEqualTo(before);
+
+        assertThat(goingOn(context, projectFile, "a".repeat(40), "porelo/old"))
+                .as("the branch moved since its forge answered: %s", err)
+                .isEqualTo(StartRefusal.PULL_REQUEST_MOVED);
+        assertThat(git(gate.mirror(), "for-each-ref")).isEqualTo(before);
+
+        // Only the fetched branch shows that the repository is made of subtrees.
+        git(upstream, "checkout", "-q", "porelo/old");
+        final Path lib = Files.createDirectories(dir.resolve("lib"));
+        git(lib, "init", "-q");
+        git(lib, "commit", "--allow-empty", "-q", "-m", "Begin");
+        Files.writeString(lib.resolve("lib.txt"), "lib");
+        git(lib, "add", "lib.txt");
+        git(lib, "commit", "-q", "-m", "Add a file");
+        git(upstream, "subtree", "add", "-q", "--squash", "--prefix=lib", lib.toString(), "main");
+        final String withLib = git(upstream, "rev-parse", "HEAD").strip();
+        git(upstream, "checkout", "-q", "-");
+        assertThat(goingOn(context, projectFile, withLib, "porelo/old"))
+                .as("made of subtrees: %s", err)
+                .isEqualTo(StartRefusal.WRONG_USE);
+        assertThat(git(gate.mirror(), "for-each-ref")).isEqualTo(before);
+        assertThat(runner.lines()).noneMatch(line -> line.contains("podman create"));
+    }
+
+    private StartRefusal goingOn(
+            final PoreloContext context,
+            final Path projectFile,
+            final String head,
+            final String branch) {
+        err.getBuffer().setLength(0);
+        out.getBuffer().setLength(0);
+        final LaunchRequest asked =
+                LaunchRequest.builder()
+                        .task("next")
+                        .projectFile(projectFile)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(false)
+                        .minutes(60)
+                        .repository("uc")
+                        .goesOnIn("https://forge.example/uc/uc/pull/7")
+                        .build();
+        final StartResult ended =
+                new TaskLaunch(
+                                context,
+                                asked,
+                                new StartSteps(step -> {}),
+                                LaunchOptions.builder(asked)
+                                        .readingPullRequests(
+                                                (of, at, address) ->
+                                                        new org.fuin.porelo.app.model.GoesOnIn(
+                                                                branch, head))
+                                        .build())
+                        .launch(
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)),
+                                running -> {
+                                    throw new AssertionError("a refused launch must never start");
+                                });
+        return ((StartResult.Refused) ended).reason();
+    }
+
+    @Test
     void aProjectThatWarnsSaysTheFindingAndStarts(@TempDir Path dir) throws Exception {
         final int code = startWithAKeyInTheTree(dir, "warn", false);
 
@@ -16597,7 +16687,7 @@ public class TaskRunCommandTest {
     }
 
     /** Records {@code branch} as the forge branch of the task {@code container} already holds. */
-    private static void holdingBranch(
+    static void holdingBranch(
             final PoreloContext context, final String container, final String branch)
             throws IOException {
         new org.fuin.porelo.wire.TaskProfile(

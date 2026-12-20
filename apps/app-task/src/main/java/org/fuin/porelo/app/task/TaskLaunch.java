@@ -32,6 +32,7 @@ import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.ImageChoice;
@@ -2523,9 +2524,11 @@ public final class TaskLaunch {
                         this::heldStart,
                         this::readProject,
                         this::makeCheckout,
+                        this::readPullRequest,
                         this::settleRepository,
                         this::sayTaskAndImage,
                         this::settleValuesAndBranch,
+                        this::claimBranch,
                         this::settleProjectEgress,
                         this::dryRun,
                         this::refusedByMachine,
@@ -2641,6 +2644,11 @@ public final class TaskLaunch {
                                             LaunchRequest.landedBeside(
                                                     "place at another task's work")),
                                     false)));
+        }
+        if (request.goesOnIn() != null && options.startParts().parts().readsAnothersWork()) {
+            return refusedGoingOn(
+                    StartRefusal.WRONG_USE,
+                    LaunchRequest.goesOnInBeside("place at another task's work"));
         }
         return ended(
                 new RequestCheck(launchParts()).run(new Requested(request), reporter.notices()));
@@ -2830,6 +2838,109 @@ public final class TaskLaunch {
             case StepOutcome.Refused<?> refused -> java.util.Optional.of(refused.refusal());
             case StepOutcome.Ended<?> ended -> java.util.Optional.of(ended.result());
         };
+    }
+
+    /** The pull request this start goes on in, once read; {@code null} for every other start. */
+    private @Nullable GoesOnIn goesOn;
+
+    private java.util.Optional<StartResult> refusedGoingOn(
+            final StartRefusal reason, final String detail) {
+        return ended(
+                new StepOutcome.Refused<>(
+                        new StartResult.Refused(reason, java.util.List.of(detail), true)));
+    }
+
+    /** Reads the pull request the start goes on in, before the task's name is claimed. */
+    private java.util.Optional<StartResult> readPullRequest(final LaunchReporter reporter) {
+        final String address = request.goesOnIn();
+        if (address == null) {
+            return CARRY_ON;
+        }
+        final Project project = underway.project();
+        final org.fuin.porelo.core.project.Repository repository;
+        try {
+            repository = chosenRepository(project);
+        } catch (ProjectException ex) {
+            // Refused by the next step, as for every start.
+            return CARRY_ON;
+        }
+        try {
+            if (SourceStart.ofSubtrees(context, project, repository)) {
+                return refusedGoingOn(StartRefusal.WRONG_USE, TaskBranch.OF_SUBTREES);
+            }
+        } catch (final org.fuin.porelo.gate.GateException
+                | org.fuin.porelo.core.process.CommandException ex) {
+            return refusedGoingOn(StartRefusal.SOURCES_REFUSED, StartCheck.sourcesUnreadWords(ex));
+        }
+        final GoesOnIn read;
+        try {
+            read = options.pullRequests().read(project, repository, address);
+        } catch (GoesOnIn.Refused ex) {
+            return refusedGoingOn(
+                    ex.moved()
+                            ? StartRefusal.PULL_REQUEST_MOVED
+                            : ex.ended() ? StartRefusal.PULL_REQUEST_ENDED : StartRefusal.WRONG_USE,
+                    String.valueOf(ex.getMessage()));
+        }
+        final String refused = TaskBranch.goingOnRefusal(project, repository.name(), read.branch());
+        if (refused != null) {
+            return refusedGoingOn(StartRefusal.WRONG_USE, refused);
+        }
+        goesOn = read;
+        return CARRY_ON;
+    }
+
+    /**
+     * Claims the task's branch beside its name, so that of two starts at once one is refused, and
+     * then refuses a start that goes on in a pull request whose branch a task holds.
+     */
+    private java.util.Optional<StartResult> claimBranch(final LaunchReporter reporter)
+            throws java.io.IOException {
+        final String branch = forgeBranch;
+        final org.fuin.porelo.core.project.Repository repository = workedOn;
+        if (branch == null || repository == null) {
+            return CARRY_ON;
+        }
+        final TaskReservations.Lease held = reservation;
+        // On a host the record its start makes holds the branch, for every account.
+        final String claimed =
+                held == null || onHost()
+                        ? null
+                        : held.claimBranch(repository.name(), branch).orElse(null);
+        final GoesOnIn going = goesOn;
+        final Project project = underway.project();
+        if (going == null) {
+            return claimed == null
+                    ? CARRY_ON
+                    : refusedBranch(branch, branchOfAnother(branch, claimed));
+        }
+        final String holder =
+                claimed != null
+                        ? claimed
+                        : TaskBranch.heldBy(
+                                context,
+                                project.name(),
+                                repository.name(),
+                                branch,
+                                startContainer(project));
+        return holder == null
+                ? CARRY_ON
+                : refusedBranch(branch, TaskBranch.goingOnHeld(branch, holder));
+    }
+
+    private java.util.Optional<StartResult> refusedBranch(
+            final String branch, final String detail) {
+        heldElsewhere = new BranchTaken(request.task(), branch, detail);
+        return refusedGoingOn(StartRefusal.BRANCH_TAKEN, detail);
+    }
+
+    private static String branchOfAnother(final String branch, final String container) {
+        return "the task's branch '"
+                + branch
+                + "' is "
+                + container
+                + "'s already, and two tasks would pass their work on onto one; name another"
+                + " with --branch or other values";
     }
 
     /**
@@ -3985,6 +4096,8 @@ public final class TaskLaunch {
                                         startingBranch =
                                                 landedOr(
                                                         workspace.gate(),
+                                                        project,
+                                                        at.repository(),
                                                         reporter.notices(),
                                                         () ->
                                                                 TaskBase.select(
@@ -5052,8 +5165,12 @@ public final class TaskLaunch {
                                             final @Nullable String certificate) {
                                         final String forgeToken =
                                                 certificate == null
-                                                        ? host.startUncertified(request.task())
-                                                        : host.start(request.task(), certificate);
+                                                        ? host.startUncertified(
+                                                                request.task(), goesOnBranch())
+                                                        : host.start(
+                                                                request.task(),
+                                                                certificate,
+                                                                goesOnBranch());
                                         return forgeToken.isEmpty()
                                                 ? ""
                                                 : new TaskSecrets(context)
@@ -6263,8 +6380,25 @@ public final class TaskLaunch {
     /** Keeps the landed work this start names as its base, or settles another. */
     private @Nullable TaskBase landedOr(
             final org.fuin.porelo.gate.GitGate gate,
+            final Project project,
+            final org.fuin.porelo.core.project.Repository repository,
             final StartNotices notices,
             final java.util.function.Supplier<@Nullable TaskBase> other) {
+        final GoesOnIn going = goesOn;
+        if (going != null) {
+            gate.goOnIn(request.task(), going.branch(), going.head());
+            undo.add(
+                    () -> {
+                        if (!taskMade || forgotten) {
+                            takeBackGoingOn(gate, request.task(), going, notices);
+                        }
+                    });
+            // Before its first mirror this machine could not tell.
+            if (SourceStart.ofSubtreesAt(context, project, repository, going.head())) {
+                throw new ProjectException(TaskBranch.OF_SUBTREES);
+            }
+            return new TaskBase(going.branch(), TaskBase.PULL_REQUEST);
+        }
         if (request.fromLanded() == null) {
             return other.get();
         }
@@ -6279,6 +6413,34 @@ public final class TaskLaunch {
         return new TaskBase(kept.branch(), TaskBase.LANDED);
     }
 
+    private @Nullable String goesOnBranch() {
+        final GoesOnIn going = goesOn;
+        return going == null ? null : going.branch();
+    }
+
+    /** As {@link #takeBackBase}, with where the task's work would have gone. */
+    private static void takeBackGoingOn(
+            final org.fuin.porelo.gate.GitGate gate,
+            final String task,
+            final GoesOnIn going,
+            final StartNotices notices) {
+        try {
+            gate.takeBackGoingOn(task, going.branch(), going.head());
+            TaskBase.takeBackForGate(gate.mirror(), task);
+        } catch (final org.fuin.porelo.gate.GateException | java.io.UncheckedIOException ex) {
+            baseStays(task, notices);
+        }
+    }
+
+    private static void baseStays(final String task, final StartNotices notices) {
+        TaskLaunch.warn(
+                notices,
+                StartLines.PREFIX
+                        + "the gate still keeps the base of "
+                        + task
+                        + ", which did not start; the next start of that name forgets it");
+    }
+
     /** Takes a kept base back; a failure is said and never replaces what the start answers. */
     private static void takeBackBase(
             final org.fuin.porelo.gate.GitGate gate,
@@ -6288,12 +6450,7 @@ public final class TaskLaunch {
         try {
             gate.takeBackBase(task, commit);
         } catch (final org.fuin.porelo.gate.GateException ex) {
-            TaskLaunch.warn(
-                    notices,
-                    StartLines.PREFIX
-                            + "the gate still keeps the base of "
-                            + task
-                            + ", which did not start; the next start of that name forgets it");
+            baseStays(task, notices);
         }
     }
 
@@ -6354,6 +6511,11 @@ public final class TaskLaunch {
      */
     private @Nullable String settleForgeBranch(
             final Project project, final org.fuin.porelo.core.project.Repository repository) {
+        if (request.goesOnIn() != null) {
+            // The pull request's, judged when it was read; unknown until then.
+            forgeBranch = goesOn == null ? null : goesOn.branch();
+            return null;
+        }
         final TaskBranch.Settled settled =
                 TaskBranch.settle(
                         project, repository.name(), request.task(), values, request.branch());
@@ -6384,14 +6546,7 @@ public final class TaskLaunch {
                         workedOn.name(),
                         forgeBranch,
                         startContainer(project));
-        return other == null
-                ? null
-                : "the task's branch '"
-                        + forgeBranch
-                        + "' is "
-                        + other
-                        + "'s already, and two tasks would pass their work on onto one; name another"
-                        + " with --branch or other values";
+        return other == null ? null : branchOfAnother(forgeBranch, other);
     }
 
     private CredentialWiring wiring() {
@@ -6488,6 +6643,7 @@ public final class TaskLaunch {
                     new WorkspaceSetup(
                             context, request.task(), request.upstream(), request.repository());
             workspace.onLandedWork(request.fromLanded());
+            workspace.goingOn(request.goesOnIn() != null);
         }
         return workspace;
     }
@@ -6603,7 +6759,8 @@ public final class TaskLaunch {
                 issued.principal(),
                 file,
                 // The host's own forge names a project's organization after the project.
-                onHost() ? hostRepository : null);
+                onHost() ? hostRepository : null,
+                goesOnBranch());
     }
 
     /** The agent of the person starting the task, or {@code null} when there is none. */

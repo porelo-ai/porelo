@@ -73,6 +73,14 @@ public sealed interface StartAsks permits StartRequest, CanStartRequest {
     @Nullable LandedBase fromLandedAsked();
 
     /**
+     * Returns the open pull request the task goes on in.
+     *
+     * @return Its address, or {@code null} when the call named none.
+     * @throws BadRequest Naming {@code goesOnIn} for an address that is no pull request's.
+     */
+    @Nullable String goesOnInAsked();
+
+    /**
      * Returns the place the call names.
      *
      * @return It, or {@code null} when the call named none.

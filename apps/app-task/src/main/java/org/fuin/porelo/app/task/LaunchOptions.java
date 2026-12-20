@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.EcosystemDetector;
+import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.vault.AgentSignInRuns;
@@ -63,6 +64,8 @@ public final class LaunchOptions {
 
     private final @Nullable Consumer<String> runLines;
 
+    private final GoesOnIn.Reader pullRequests;
+
     private LaunchOptions(final Builder builder) {
         this.adapters = builder.adapters;
         this.nameNote = builder.nameNote;
@@ -85,6 +88,7 @@ public final class LaunchOptions {
         this.centralUpToDate = builder.centralUpToDate;
         this.givenFilter = builder.givenFilter;
         this.runLines = builder.runLines;
+        this.pullRequests = builder.pullRequests;
     }
 
     /**
@@ -216,6 +220,11 @@ public final class LaunchOptions {
         return runLines;
     }
 
+    /** Reads the open pull request a start goes on in. */
+    GoesOnIn.Reader pullRequests() {
+        return pullRequests;
+    }
+
     /** Collects a launch's options, checking each as it is given. */
     public static final class Builder {
 
@@ -262,6 +271,11 @@ public final class LaunchOptions {
         private GivenScreen.@Nullable Filter givenFilter;
 
         private @Nullable Consumer<String> runLines;
+
+        private GoesOnIn.Reader pullRequests =
+                (project, repository, address) -> {
+                    throw new IllegalStateException("nothing reads pull requests for this launch");
+                };
 
         private Builder(final boolean taskNamed) {
             this.taskNamed = taskNamed;
@@ -505,6 +519,17 @@ public final class LaunchOptions {
          */
         public Builder followRun(final Consumer<String> lines) {
             this.runLines = Objects.requireNonNull(lines, "lines");
+            return this;
+        }
+
+        /**
+         * Says who reads the open pull request the request names to go on in.
+         *
+         * @param reader The reader.
+         * @return This builder.
+         */
+        public Builder readingPullRequests(final GoesOnIn.Reader reader) {
+            this.pullRequests = Objects.requireNonNull(reader, "reader");
             return this;
         }
 

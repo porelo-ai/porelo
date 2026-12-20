@@ -35,15 +35,27 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
     /** The source of a base another task landed, whose branch is the one it landed on. */
     public static final String LANDED = "LANDED";
 
+    /** The source of a base that is the head of the pull request the task goes on in. */
+    public static final String PULL_REQUEST = "PULL_REQUEST";
+
     /**
-     * Returns the ref of the mirror this base is read from: a landed one's is kept for the task
-     * itself, since the branch it landed on is in no mirror.
+     * Tells whether the gate keeps the base for the task itself, its branch being in no mirror.
+     *
+     * @return Whether it does.
+     */
+    public boolean kept() {
+        return LANDED.equals(source) || PULL_REQUEST.equals(source);
+    }
+
+    /**
+     * Returns the ref of the mirror this base is read from: a landed one's and a pull request's are
+     * kept for the task itself.
      *
      * @param task The task that starts from it.
      * @return The ref in full.
      */
     public String ref(final String task) {
-        return LANDED.equals(source) ? GitGate.BASE + task : "refs/heads/" + branch;
+        return kept() ? GitGate.BASE + task : "refs/heads/" + branch;
     }
 
     /** Durable, host-owned start information. */
@@ -208,6 +220,15 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
         }
     }
 
+    /** Takes back what {@link #writeForGate} kept for a start that was refused after it. */
+    public static void takeBackForGate(final Path mirror, final String task) {
+        try {
+            Files.deleteIfExists(gateRecord(mirror, task).resolve(FILE));
+        } catch (final IOException ex) {
+            throw new UncheckedIOException("could not take back the starting branch", ex);
+        }
+    }
+
     /** Reads the choice retained with a mirror's pending work. */
     public static @Nullable TaskBase waiting(Path mirror, String task) {
         return readFrom(gateRecord(mirror, task));
@@ -303,6 +324,7 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
             case "CHECKOUT" -> "your checkout";
             case "FROM" -> "named with --from";
             case LANDED -> "landed by another task";
+            case PULL_REQUEST -> "the pull request it goes on in";
             case "PROJECT" -> "base_branch in project.yml";
             default -> "the repository's default branch";
         };

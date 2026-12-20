@@ -319,6 +319,8 @@ the socket reaches.
 - The forge may still take that push after the gate asked, so the push again first asks the forge what the task's
   branch holds. It replaces that only when this gate sent it, the stalled push included; a commit anybody else put there
   stays, and the push is refused.
+- A task that [goes on in a pull request](how-it-works-details.md#going-on-in-a-pull-request) pushes to that pull
+  request's branch. Its refused work is kept at the gate and waits for you.
 - A person's approval forwards within the same limit, and on a silent forge it ends with the same words,
   telling the person to approve again: that sends the same reviewed commit to the same branch.
 - When the project file names the forge, Porelo follows every commit the task pushes and hands the build's

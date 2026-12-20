@@ -56,6 +56,12 @@ final class HostPush {
 
     private final Path forgeConf;
 
+    /** The pull request's branch the task goes on in, or {@code null} for one of its own. */
+    private org.fuin.porelo.gate.GitGate.@Nullable GoingOn goingOn;
+
+    /** What an approval last sent to that branch, or {@code null}. */
+    private @Nullable String approved;
+
     /** How long the push may wait for the forge. */
     private java.time.Duration limit = org.fuin.porelo.core.project.Limits.DEFAULT_PASS_ON;
 
@@ -121,6 +127,24 @@ final class HostPush {
     }
 
     /**
+     * Returns this push onto a pull request's branch, where it replaces only what the task started
+     * from and what this gate put there.
+     *
+     * @param onto The branch and the starting commit.
+     * @param sent What an approval last sent there, or {@code null}.
+     * @return This push.
+     */
+    HostPush goingOnIn(final GitGate.GoingOn onto, final @Nullable String sent) {
+        this.goingOn = onto;
+        this.approved = sent;
+        return this;
+    }
+
+    private String branchName() {
+        return goingOn == null ? "porelo/" + task : goingOn.branch();
+    }
+
+    /**
      * Passes a commit on as the task's branch.
      *
      * @param commit What the branch is to point at.
@@ -130,9 +154,11 @@ final class HostPush {
         // What reaches git's arguments and the URL is checked here, not trusted from the caller.
         if (!task.matches("[A-Za-z0-9][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*")
                 || !repository.matches(SEGMENT + "/" + SEGMENT)
+                || !branchName().matches("[A-Za-z0-9][A-Za-z0-9._/-]*")
+                || !org.fuin.porelo.core.project.BranchScheme.refFormat(branchName())
                 || !commit.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
-            return "the gate refuses to pass on porelo/"
-                    + printable(task)
+            return "the gate refuses to pass on "
+                    + printable(branchName())
                     + " to "
                     + printable(repository);
         }
@@ -150,7 +176,7 @@ final class HostPush {
             return forgeConf + " names no valid git_port";
         }
         final String base = "http://127.0.0.1:" + port;
-        final String branch = "refs/heads/porelo/" + task;
+        final String branch = "refs/heads/" + branchName();
         final Path record = mirror.resolve(GitGate.HOST_PUSHED).resolve(task);
         final long until = System.nanoTime() + limit.toNanos();
         try {
@@ -159,23 +185,29 @@ final class HostPush {
             // wait for the other is part of this push's limit, not before it.
             final Optional<Optional<String>> done =
                     FileLocks.holdingWithin(
-                            record.resolveSibling("." + task + ".lock"),
+                            // One lock a branch, whichever task's name pushes there.
+                            record.resolveSibling(
+                                    "."
+                                            + branchName()
+                                                    .replaceFirst("^porelo/", "")
+                                                    .replace('/', ':')
+                                            + ".lock"),
                             limit,
                             context.limits(),
                             () ->
                                     Optional.ofNullable(
                                             pushHeld(commit, secret, base, branch, record, until)));
             if (done.isEmpty()) {
-                return "another push of porelo/"
-                        + task
+                return "another push of "
+                        + branchName()
                         + " held it longer than "
                         + limit.toSeconds()
                         + " s; nothing was passed on - push again";
             }
             return done.get().orElse(null);
         } catch (IOException ex) {
-            return "the gate could not lock porelo/"
-                    + task
+            return "the gate could not lock "
+                    + branchName()
                     + ": "
                     + printable(String.valueOf(ex.getMessage()));
         } catch (CommandException ex) {
@@ -197,15 +229,40 @@ final class HostPush {
             final long until) {
         final java.time.Duration left = java.time.Duration.ofNanos(until - System.nanoTime());
         if (left.compareTo(java.time.Duration.ofSeconds(1)) < 0) {
-            return "another push of porelo/"
-                    + task
+            return "another push of "
+                    + branchName()
                     + " held it longer than "
                     + limit.toSeconds()
                     + " s; nothing was passed on - push again";
         }
         final Path unsettled = unsettled(record);
         @Nullable String leased = lastPushed(record);
-        if (Files.exists(unsettled)) {
+        final GitGate.GoingOn onto = goingOn;
+        if (onto != null) {
+            final Optional<Optional<String>> now =
+                    forgeBranch(secret, base, branch, min(ASKING_AFTER, left.dividedBy(2)));
+            if (now.isEmpty()) {
+                return "the forge did not say what "
+                        + branchName()
+                        + " holds, so nothing was pushed - push again";
+            }
+            leased = now.get().orElse(null);
+            if (leased == null) {
+                return branchName()
+                        + " is no longer at the forge; nothing was pushed, and the branch is not"
+                        + " made anew";
+            }
+            if (!leased.equals(onto.head())
+                    && !leased.equals(commit)
+                    && !leased.equals(approved)
+                    && !sent(record, unsettled, leased)) {
+                return branchName()
+                        + " holds "
+                        + leased
+                        + " at the forge, which is neither the commit this task started from nor"
+                        + " one this gate put there; nothing was replaced";
+            }
+        } else if (Files.exists(unsettled)) {
             // The forge may have taken the stalled push after the gate asked: the record lags.
             // At most half of what is left, so the push keeps the other half.
             final Optional<Optional<String>> now =
@@ -245,8 +302,8 @@ final class HostPush {
                                                 commit)
                                         .withChosenEnvironment(gitEnvironment()));
         if (!set.successful()) {
-            return "the gate could not set porelo/"
-                    + task
+            return "the gate could not set "
+                    + branchName()
                     + ": "
                     + printable(set.standardError().strip());
         }
@@ -341,8 +398,8 @@ final class HostPush {
                     .getMessage();
         }
         if (!pushed.successful()) {
-            return "the host's forge did not take porelo/"
-                    + task
+            return "the host's forge did not take "
+                    + branchName()
                     + " (exit "
                     + pushed.exitCode()
                     + "): "

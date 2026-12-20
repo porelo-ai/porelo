@@ -805,6 +805,8 @@ public class GitHttpServer implements AutoCloseable {
         command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.PINNED));
         // What the gate accepted may be work of any task.
         command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.ACCEPTED));
+        // Where a task's work goes is the gate's own record.
+        command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.GOING_ON));
         // The base of a task is its own: what another task started on is not another's to read.
         command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.BASE));
         if (ref != null && ref.startsWith(GitGate.INCOMING)) {

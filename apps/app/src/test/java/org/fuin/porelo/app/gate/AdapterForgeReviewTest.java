@@ -540,4 +540,32 @@ class AdapterForgeReviewTest {
                 .isInstanceOf(FeatureLocks.Taken.class);
         ((FeatureLocks.Taken) after).lock().close();
     }
+
+    @Test
+    void theBranchAndItsOwnerAreHandedOnAsTheForgeSaidThem() throws Exception {
+        adapter.answers.add(
+                new ReviewFacts(
+                        FACTS.repository(),
+                        FACTS.head(),
+                        FACTS.base(),
+                        FACTS.mergeBase(),
+                        FACTS.state(),
+                        false,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new org.fuin.porelo.build.api.PullRequestOpening(
+                                null, null, "porelo/old", "uc", "main", null)));
+        adapter.answers.add(FACTS);
+
+        final AdapterForgeReview.Sourced said = review.sourced(REF, LENT);
+        assertThat(said.branch()).isEqualTo("porelo/old");
+        assertThat(said.sourceOwner()).isEqualTo("uc");
+        assertThat(said.facts().head()).isEqualTo(FACTS.head());
+
+        final AdapterForgeReview.Sourced unsaid = review.sourced(REF, LENT);
+        assertThat(unsaid.branch()).as("what the forge does not say").isNull();
+        assertThat(unsaid.sourceOwner()).isNull();
+    }
 }

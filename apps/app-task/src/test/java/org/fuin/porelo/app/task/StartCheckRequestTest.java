@@ -43,6 +43,7 @@ class StartCheckRequestTest {
                 .sources(List.of(new ChosenSource("s", "main", "dir")))
                 .checkout(new NewCheckout("/f", "c"))
                 .fromLanded(new LandedBase("a", "main", null))
+                .goesOnIn("https://forge.example/a/b/pull/7")
                 .build();
     }
 
@@ -110,6 +111,7 @@ class StartCheckRequestTest {
                                 null,
                                 List.of(),
                                 null,
+                                null,
                                 null));
     }
 
@@ -171,6 +173,7 @@ class StartCheckRequestTest {
         assertThat(full.from()).as("from").isEqualTo("main");
         assertThat(full.upstream()).as("upstream").isEqualTo("u");
         assertThat(full.fromLanded()).as("fromLanded").isEqualTo(new LandedBase("a", "main", null));
+        assertThat(full.goesOnIn()).as("goesOnIn").isEqualTo("https://forge.example/a/b/pull/7");
     }
 
     @Test
@@ -195,6 +198,7 @@ class StartCheckRequestTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final StartCheckRequest.Builder reversed = StartCheckRequest.builder();
+        reversed.goesOnIn("https://forge.example/a/b/pull/7");
         reversed.fromLanded(new LandedBase("a", "main", null));
         reversed.checkout(new NewCheckout("/f", "c"));
         reversed.sources(List.of(new ChosenSource("s", "main", "dir")));

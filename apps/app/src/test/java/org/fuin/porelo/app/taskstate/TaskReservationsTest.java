@@ -612,6 +612,54 @@ class TaskReservationsTest {
         }
     }
 
+    // Harm: two starts at once both find the branch free, and their tasks move it against each
+    // other.
+    @Test
+    void aBranchIsClaimedOnceAndFreedAsTheNameIs() throws Exception {
+        final TaskReservations reservations = new TaskReservations(context());
+        try (var first = reservations.start("web", "x", "porelo-web-x");
+                var second = reservations.start("web", "y", "porelo-web-y");
+                var elsewhere = reservations.start("api", "z", "porelo-api-z")) {
+            assertThat(first.claimBranch("shop", "porelo/old")).isEmpty();
+            assertThat(first.claimBranch("shop", "porelo/old")).as("its own again").isEmpty();
+            assertThat(second.claimBranch("shop", "porelo/old")).contains("porelo-web-x");
+            assertThat(second.claimBranch("docs", "porelo/old"))
+                    .as("the same name in another repository")
+                    .isEmpty();
+            assertThat(elsewhere.claimBranch("shop", "porelo/old"))
+                    .as("in another project")
+                    .isEmpty();
+
+            assertThat(first.withdraw()).isTrue();
+            assertThat(second.claimBranch("shop", "porelo/old"))
+                    .as("freed with the name")
+                    .isEmpty();
+        }
+        try (var again = reservations.start("web", "x", "porelo-web-x")) {
+            assertThat(again.claimBranch("shop", "porelo/old"))
+                    .as("a start that ended without its container keeps it, as it keeps its name")
+                    .contains("porelo-web-y");
+            reservations.retire("porelo-web-y");
+            assertThat(again.claimBranch("shop", "porelo/old")).isEmpty();
+        }
+    }
+
+    // Harm: the claim that cannot be read is the one that holds the branch.
+    @Test
+    void aClaimThatDoesNotReadRefusesTheBranch() throws Exception {
+        final PoreloContext context = context();
+        final TaskReservations reservations = new TaskReservations(context);
+        try (var other = reservations.start("web", "x", "porelo-web-x")) {}
+        Files.writeString(context.paths().tasks().identity("porelo-web-x"), "{}");
+
+        try (var claim = reservations.start("web", "y", "porelo-web-y")) {
+            assertThatThrownBy(() -> claim.claimBranch("shop", "porelo/old"))
+                    .isInstanceOfSatisfying(
+                            TaskReservations.ContainerNameTaken.class,
+                            taken -> assertThat(taken.container).isEqualTo("porelo-web-x"));
+        }
+    }
+
     @Test
     void aRecoveredAttemptIsNeverWithdrawnByTheStartThatTookItBack() throws Exception {
         // An earlier start that died may have made state and secrets its claim still protects.

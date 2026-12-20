@@ -379,10 +379,29 @@ class GateServingTest {
                                 null,
                                 "bugfix/porelo/shell",
                                 new GateWiring.Certified(
-                                        "task:uc:shell", state.resolve("certifiers"), "uc/uc")))
+                                        "task:uc:shell",
+                                        state.resolve("certifiers"),
+                                        "uc/uc",
+                                        null)))
                 .contains("--pass-on")
                 .containsSequence("--host-push", "uc/uc")
                 .doesNotContain("--branch");
+        assertThat(
+                        GateWiring.serving(
+                                project("online"),
+                                "127.0.0.1",
+                                9418,
+                                state,
+                                "shell",
+                                null,
+                                "porelo/old",
+                                new GateWiring.Certified(
+                                        "task:uc:shell",
+                                        state.resolve("certifiers"),
+                                        "uc/uc",
+                                        "porelo/old")))
+                .as("on the recorded command line, so a resumed task goes on where it did")
+                .containsSequence("--host-push", "uc/uc", "--branch", "porelo/old");
     }
 
     @Test

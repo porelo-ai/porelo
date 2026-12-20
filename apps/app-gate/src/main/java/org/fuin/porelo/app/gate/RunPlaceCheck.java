@@ -573,7 +573,7 @@ public final class RunPlaceCheck {
         }
     }
 
-    private static boolean within(
+    static boolean within(
             final Project project, final @Nullable String upstream, final PullRequestRef ref) {
         return upstream != null
                 && within(
@@ -612,14 +612,24 @@ public final class RunPlaceCheck {
                 return false;
             }
         }
-        final int scheme = trimmed.indexOf("://");
+        final String path = path(trimmed);
+        final String at = ref.url().normalize().getPath();
+        return !path.isEmpty()
+                && at != null
+                && at.toLowerCase(java.util.Locale.ROOT)
+                        .startsWith("/" + path.toLowerCase(java.util.Locale.ROOT) + "/");
+    }
+
+    /** The repository's path in its address, without slashes around it and without {@code .git}. */
+    static String path(final String address) {
+        final int scheme = address.indexOf("://");
         final String rest;
         if (scheme >= 0) {
-            final String after = trimmed.substring(scheme + "://".length());
+            final String after = address.substring(scheme + "://".length());
             final int slash = after.indexOf('/');
             rest = slash < 0 ? "" : after.substring(slash);
         } else {
-            rest = trimmed.substring(trimmed.indexOf(':') + 1);
+            rest = address.substring(address.indexOf(':') + 1);
         }
         String path = rest;
         while (path.startsWith("/")) {
@@ -631,11 +641,7 @@ public final class RunPlaceCheck {
         if (path.endsWith(".git")) {
             path = path.substring(0, path.length() - ".git".length());
         }
-        final String at = ref.url().normalize().getPath();
-        return !path.isEmpty()
-                && at != null
-                && at.toLowerCase(java.util.Locale.ROOT)
-                        .startsWith("/" + path.toLowerCase(java.util.Locale.ROOT) + "/");
+        return path;
     }
 
     /** The port an address reaches: the one it names, else its scheme's default. */
@@ -934,6 +940,15 @@ public final class RunPlaceCheck {
      * or hold a token for.
      */
     private ForgeInstance forge(
+            final URI url,
+            final String host,
+            final org.fuin.porelo.core.project.@Nullable ServiceInstance named) {
+        return forge(forges, url, host, named);
+    }
+
+    /** As {@link #forge(URI, String, org.fuin.porelo.core.project.ServiceInstance)}, at forges. */
+    static ForgeInstance forge(
+            final Forges forges,
             final URI url,
             final String host,
             final org.fuin.porelo.core.project.@Nullable ServiceInstance named) {

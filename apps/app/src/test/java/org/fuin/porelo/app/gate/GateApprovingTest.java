@@ -93,6 +93,118 @@ class GateApprovingTest {
     }
 
     @Test
+    void workWhosePullRequestIsNoLongerOpenGoesNowhere() {
+        parts.closed = new GateException("no pull request is open from porelo/old");
+        parts.sources = List.of();
+
+        assertThatThrownBy(
+                        () -> new GateApproving(parts).approve(request(false, GateCaller.DAEMON)))
+                .isSameAs(parts.closed);
+
+        assertThat(parts.calls).as("neither sent nor recorded").isEmpty();
+    }
+
+    @Test
+    void thePullRequestIsAskedOfTheGatesOwnRepositoryAndWithNoneOpenTheWorkWaits()
+            throws Exception {
+        final PoreloContext context =
+                new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(
+                                new XdgPaths(
+                                        dir.resolve("c"),
+                                        dir.resolve("d"),
+                                        dir.resolve("s"),
+                                        dir.resolve("r"),
+                                        dir),
+                                dir.resolve("bin")),
+                        arguments -> 0);
+        final Path file = context.paths().projects().defaultProjectFile("uc");
+        Files.createDirectories(file.getParent());
+        Files.writeString(
+                file,
+                """
+                project:
+                  name: "uc"
+                  security_class: "guarded"
+                image:
+                  from: "ubuntu:24.04"
+                repositories:
+                  other:
+                    upstream: "https://forge.example.org/uc/other.git"
+                  backend:
+                    upstream: "https://forge.example.org/uc/backend.git"
+                """);
+        final Project project = GateSupport.project(ProjectReader.plain(), file);
+        final GitGate backend =
+                GateSupport.gate(
+                        context,
+                        project,
+                        java.util.Objects.requireNonNull(project.repository("backend"), "backend"),
+                        null,
+                        null);
+        final java.util.concurrent.atomic.AtomicReference<java.util.Optional<String>> open =
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        java.util.Optional.of("https://forge.example.org/uc/backend/pull/7"));
+        final List<String> asked = new ArrayList<>();
+        final RunPlaceCheck check =
+                new RunPlaceCheck(
+                        context,
+                        new RunPlaceCheck.Forges() {
+                            @Override
+                            public java.util.Optional<org.fuin.porelo.gate.review.ForgeInstance> of(
+                                    final java.net.URI url,
+                                    final org.fuin.porelo.core.project.@Nullable ServiceInstance
+                                            named) {
+                                return java.util.Optional.of(
+                                        new org.fuin.porelo.gate.review.ForgeInstance(
+                                                "forge.example.org",
+                                                "forge-a",
+                                                org.fuin.porelo.gate.review.CommentReading.EXTENDED,
+                                                new org.fuin.porelo.core.project.ServiceInstance(
+                                                        "forge-a",
+                                                        "https://forge.example.org/",
+                                                        null)));
+                            }
+
+                            @Override
+                            public boolean installed(final String adapter) {
+                                return true;
+                            }
+
+                            @Override
+                            public java.util.Optional<Boolean> holds(
+                                    final org.fuin.porelo.gate.review.ReviewNeed need) {
+                                return java.util.Optional.of(true);
+                            }
+                        },
+                        new OwnPullRequests(
+                                (name, api, credential, upstream, branch) -> {
+                                    asked.add(upstream + " " + branch);
+                                    return open.get();
+                                },
+                                entry ->
+                                        new org.fuin.porelo.gate.review.ForgeCredential(
+                                                org.fuin.porelo.app.base.ReviewStandIns.id(entry),
+                                                "lent")),
+                        RunPlaceCheck.PullRequestStarts.NONE);
+
+        GateApproving.requireOpen(context, check, "uc", backend, "porelo/old");
+        open.set(java.util.Optional.empty());
+        assertThatThrownBy(
+                        () ->
+                                GateApproving.requireOpen(
+                                        context, check, "uc", backend, "porelo/old"))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("no pull request is open from porelo/old")
+                .hasMessageContaining("the work still waits");
+
+        assertThat(asked)
+                .hasSize(2)
+                .allMatch("https://forge.example.org/uc/backend.git porelo/old"::equals);
+    }
+
+    @Test
     void aSignedApprovalIsRecordedAsSignedAtTheTerminal() {
         new GateApproving(parts).approve(request(true, GateCaller.TERMINAL));
 
@@ -237,6 +349,15 @@ class GateApprovingTest {
         private List<SourceReleases.Push> sources = List.of();
         private @Nullable List<SourceReleases.Push> left;
         private boolean alone;
+        private @Nullable GateException closed;
+
+        @Override
+        public void pullRequestOpen(
+                final String project, final GitGate gate, final String name, final String branch) {
+            if (closed != null) {
+                throw closed;
+            }
+        }
 
         @Override
         public boolean sourcesAlone(final String project, final GitGate gate) {

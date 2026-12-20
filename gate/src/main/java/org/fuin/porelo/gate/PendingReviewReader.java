@@ -138,6 +138,26 @@ final class PendingReviewReader {
                 .successful();
     }
 
+    /** Returns the newest commits two commits share; none when they share no history. */
+    List<String> shared(final String one, final String other) {
+        final CommandResult found =
+                runner.run(
+                        Command.of(
+                                List.of(
+                                        "git",
+                                        "--git-dir",
+                                        mirror.toString(),
+                                        "merge-base",
+                                        "--all",
+                                        one,
+                                        other)));
+        // Exit 1 without a word is git's answer that the two share nothing.
+        if (!found.successful() && !(found.exitCode() == 1 && found.standardError().isBlank())) {
+            throw new GateException("git could not say what " + other + " stands on");
+        }
+        return found.standardOutput().lines().map(String::strip).toList();
+    }
+
     /** Returns what an incoming ref would change, as a patch. */
     String review(String name, @Nullable String against) {
         final Waiting waiting = pendingWork(name);

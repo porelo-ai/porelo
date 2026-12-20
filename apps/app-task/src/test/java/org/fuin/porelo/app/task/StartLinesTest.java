@@ -72,6 +72,8 @@ class StartLinesTest {
         assertThat(StartRefusal.AGENT_MISSING.exitCode()).isEqualTo(69);
         assertThat(StartRefusal.AGENT_UNAVAILABLE.exitCode()).isEqualTo(69);
         assertThat(StartRefusal.BRANCH_TAKEN.exitCode()).isEqualTo(64);
+        assertThat(StartRefusal.PULL_REQUEST_ENDED.exitCode()).isEqualTo(65);
+        assertThat(StartRefusal.PULL_REQUEST_MOVED.exitCode()).isEqualTo(65);
         assertThat(StartRefusal.EARLIER_WORK.exitCode()).isEqualTo(65);
         assertThat(StartRefusal.SECRETS_FOUND.exitCode()).isEqualTo(65);
         assertThat(StartRefusal.GATE_NOT_OPEN.exitCode()).isEqualTo(69);

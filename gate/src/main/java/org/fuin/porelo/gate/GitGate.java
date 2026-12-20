@@ -51,6 +51,12 @@ public class GitGate {
     static final String ACCEPTED = "refs/porelo/accepted/";
 
     /**
+     * The branch a task goes on in, as {@code <task>/<upstream and branch, hashed>/<branch>} at the
+     * head it started from. Hidden from every task.
+     */
+    static final String GOING_ON = "refs/porelo/going-on/";
+
+    /**
      * Where a task's work landed.
      *
      * @param branch The branch it was forwarded to.
@@ -1005,6 +1011,71 @@ public class GitGate {
     }
 
     /**
+     * The branch of an open pull request a task goes on in.
+     *
+     * @param branch The branch, which alone gets the task's work.
+     * @param head The full commit the task started from.
+     */
+    public record GoingOn(String branch, String head) {}
+
+    /**
+     * Starts a task on the head of a pull request's branch: fetches that branch alone as the task's
+     * base, and keeps where the task's work goes and what it may replace there.
+     *
+     * @param task The new task.
+     * @param branch The pull request's branch.
+     * @param head The full commit its forge answered.
+     * @throws GateException.PullRequestMoved When the branch does not hold that very commit;
+     *     nothing is kept.
+     */
+    public void goOnIn(final String task, final String branch, final String head) {
+        landedRefs.goOnIn(task, branch, head);
+    }
+
+    /**
+     * Takes back what {@link #goOnIn} kept for a start that was refused after it.
+     *
+     * @param task The task that did not start.
+     * @param branch The pull request's branch.
+     * @param head The full commit its start kept.
+     */
+    public void takeBackGoingOn(final String task, final String branch, final String head) {
+        landedRefs.takeBackGoingOn(task, branch, head);
+    }
+
+    /**
+     * Returns the branch a task goes on in.
+     *
+     * @param name The task's name, or that of its rescued work.
+     * @return The branch and the starting commit, or {@code null} for a task with a branch of its
+     *     own.
+     * @throws GateException When the record is there and cannot be read.
+     */
+    public @Nullable GoingOn goingOn(final String name) {
+        return landedRefs.goingOn(name);
+    }
+
+    /**
+     * Keeps a push the upstream did not take as the task's rescued work, which waits for a person.
+     *
+     * @param task The task.
+     * @param commit The full commit.
+     */
+    public void keepRefused(final String task, final String commit) {
+        landedRefs.keepRefused(task, commit);
+    }
+
+    /**
+     * Drops what {@link #keepRefused} kept, when what went to the upstream since contains it.
+     *
+     * @param task The task.
+     * @param commit The full commit that went.
+     */
+    public void dropRefusedIn(final String task, final String commit) {
+        landedRefs.dropRefusedIn(task, commit);
+    }
+
+    /**
      * Returns the ref that keeps the landed work a task was started on.
      *
      * @param task The task.
@@ -1025,6 +1096,17 @@ public class GitGate {
     }
 
     /**
+     * Keeps that a task's work was accepted, unless it stands on a part of the pull request the
+     * task goes on in that nobody accepted.
+     *
+     * @param name The task's name, or that of its rescued work.
+     * @param commit The full commit.
+     */
+    public void recordAccepted(final String name, final String commit) {
+        landedRefs.recordAccepted(name, commit);
+    }
+
+    /**
      * Whether the gate accepted this very commit, or the mirror's main branch holds it. Nothing is
      * inferred from a commit before or after it.
      *
@@ -1037,7 +1119,7 @@ public class GitGate {
     }
 
     /**
-     * Forgets the base an earlier task of this name was started on.
+     * Forgets the base an earlier task of this name was started on, and the branch it went on in.
      *
      * @param task The name a new task takes.
      */

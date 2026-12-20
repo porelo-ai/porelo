@@ -6,6 +6,7 @@ import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.LandedBaseRefused;
 import org.jspecify.annotations.Nullable;
 
@@ -205,6 +206,13 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
         if (earlier != null) {
             return refused(StartRefusal.EARLIER_WORK, earlier);
         }
+        if (workspace == null && gated && input.request().goesOnIn() != null) {
+            // In every mode: without its gate it would not work on the pull request it names.
+            return refused(
+                    StartRefusal.GATE_NOT_OPEN,
+                    "the gate did not open, so the task cannot go on in the pull request: fix what"
+                            + " is said above");
+        }
         final ProjectException previewRefusal = input.previewRefusal();
         if (workspace == null && previewRefusal != null) {
             return refused(
@@ -243,6 +251,13 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
                 return refused(
                         ex.moved() ? StartRefusal.LANDED_MOVED : StartRefusal.WRONG_USE,
                         String.valueOf(ex.getMessage()));
+            } catch (GateException.PullRequestMoved ex) {
+                return refused(StartRefusal.PULL_REQUEST_MOVED, String.valueOf(ex.getMessage()));
+            } catch (GateException ex) {
+                if (input.request().goesOnIn() == null) {
+                    throw ex;
+                }
+                return refused(StartRefusal.GATE_NOT_OPEN, String.valueOf(ex.getMessage()));
             } catch (ProjectException ex) {
                 return refused(StartRefusal.WRONG_USE, String.valueOf(ex.getMessage()));
             }

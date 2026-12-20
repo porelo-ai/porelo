@@ -157,9 +157,14 @@ That branch is settled at the start: a
 start whose branch the upstream holds already, or whose project's pattern matches the upstream's default branch, is
 refused before anything is made, so no task builds on a branch that is not its own.
 
+A task that [goes on in a pull request](how-it-works-details.md#going-on-in-a-pull-request) pushes to that pull
+request's branch instead. There the gate replaces only the head the task started from and what it put there itself; any
+other push is refused and its work waits for you.
+
 Where the task has a certificate, every commit it pushes must carry the task's own signature. Left out is what the
 mirror's branches and tags hold already. The landed work it starts on or reads is left out only where the gate
-[accepted that very commit](how-it-works-details.md#starting-on-landed-work) or the main branch holds it. A push the
+[accepted that very commit](how-it-works-details.md#starting-on-landed-work) or the main branch holds it. For a task that
+goes on in a pull request, the head it started from is left out too, for that task alone. A push the
 gate cannot judge, for whatever reason, is refused and its ref put back.
 
 The gate fetches from

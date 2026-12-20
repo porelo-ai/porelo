@@ -31,6 +31,7 @@ import org.jspecify.annotations.Nullable;
  * @param sources The repositories a new checkout would be made of; none for a start on one there.
  * @param checkout Where it would be made, or {@code null}.
  * @param fromLanded The landed work the task would start on, or {@code null}.
+ * @param goesOnIn The address of the open pull request the task would go on in, or {@code null}.
  */
 public record StartCheckRequest(
         @Nullable Path projectFile,
@@ -52,7 +53,8 @@ public record StartCheckRequest(
         @Nullable String upstream,
         java.util.List<ChosenSource> sources,
         @Nullable NewCheckout checkout,
-        @Nullable LandedBase fromLanded) {
+        @Nullable LandedBase fromLanded,
+        @Nullable String goesOnIn) {
 
     /**
      * Returns a builder that demands every component in {@link Builder#REQUIRED} and gives the
@@ -91,6 +93,7 @@ public record StartCheckRequest(
         builder.sources = sources;
         builder.checkout = checkout;
         builder.fromLanded = fromLanded;
+        builder.goesOnIn = goesOnIn;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -131,6 +134,8 @@ public record StartCheckRequest(
         private @Nullable NewCheckout checkout;
 
         private @Nullable LandedBase fromLanded;
+
+        private @Nullable String goesOnIn;
 
         private Builder() {}
 
@@ -376,6 +381,18 @@ public record StartCheckRequest(
         }
 
         /**
+         * Sets {@code goesOnIn}. Defaults to {@code null}.
+         *
+         * @param value The address of the open pull request to go on in, or {@code null}.
+         * @return This builder.
+         */
+        public Builder goesOnIn(final @Nullable String value) {
+            this.goesOnIn = value;
+            supplied.add("goesOnIn");
+            return this;
+        }
+
+        /**
          * Builds the StartCheckRequest.
          *
          * @return The StartCheckRequest.
@@ -408,7 +425,8 @@ public record StartCheckRequest(
                     upstream,
                     sources,
                     checkout,
-                    fromLanded);
+                    fromLanded,
+                    goesOnIn);
         }
     }
 }

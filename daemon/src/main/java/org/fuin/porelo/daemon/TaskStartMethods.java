@@ -94,11 +94,13 @@ final class TaskStartMethods {
                         .effort(asked.effortAsked())
                         .from(orNull(asked.from()))
                         .fromLanded(asked.fromLandedAsked())
+                        .goesOnIn(asked.goesOnInAsked())
                         // As Start reads it: a leading dash is InvalidParameter here too.
                         .upstream(asked.upstreamAsked())
                         .sources(asked.chosenSources())
                         .checkout(asked.newCheckout())
-                        .build());
+                        .build(),
+                RunPlaces.pullRequests(context));
     }
 
     /**
@@ -319,7 +321,11 @@ final class TaskStartMethods {
                         ? org.fuin.porelo.app.task.StartCheck.landedRefused(
                                 org.fuin.porelo.app.task.LaunchRequest.landedBeside(
                                         "place at another task's work"))
-                        : canStart(context, request, named);
+                        : readsAnothersWork && request.goesOnInAsked() != null
+                                ? org.fuin.porelo.app.task.StartCheck.pullRequestRefused(
+                                        org.fuin.porelo.app.task.LaunchRequest.goesOnInBeside(
+                                                "place at another task's work"))
+                                : canStart(context, request, named);
         final Map<String, Object> answer = new LinkedHashMap<>(checked.asMap());
         // What the host offers, asked only when it is the question: it reaches the
         // network.

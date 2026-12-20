@@ -202,4 +202,19 @@ class ClaimFileTest {
                                 Files.getPosixFilePermissions(claims.claim(NAME).getParent())))
                 .isEqualTo("rwx------");
     }
+
+    @Test
+    void aClaimedBranchReadsBackAndStaysWhenAnotherProcessTakesTheClaimOver() throws IOException {
+        final ClaimFile claims = claims();
+        final Claim claimed = reserved().on(new ClaimFile.Branch("shop", "porelo/x"));
+        claims.write(claimed, false);
+
+        assertThat(claims.required(NAME)).isEqualTo(claimed);
+        assertThat(claimed.held(0, "").branch()).isEqualTo(claimed.branch());
+        final Path file = claims.claim(NAME);
+        Files.writeString(file, Files.readString(file).replace("\"repository\":\"shop\",", ""));
+        assertThatThrownBy(() -> claims.required(NAME))
+                .as("a branch of no repository")
+                .isInstanceOf(IOException.class);
+    }
 }

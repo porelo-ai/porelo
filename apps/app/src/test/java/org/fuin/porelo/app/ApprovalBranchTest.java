@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.ApprovalBranch;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -80,6 +81,61 @@ class ApprovalBranchTest {
                 .isEqualTo("refs/heads/develop");
     }
 
+    @Test
+    void workThatGoesOnInAPullRequestGoesToItsBranchWhateverItsTasksRecordsSay() {
+        final PoreloContext context =
+                context(new org.fuin.porelo.core.process.ProcessCommandRunner());
+        final Project project = project("");
+        final Path upstream = dir.resolve("upstream.git");
+        final org.fuin.porelo.gate.GitGate gate =
+                new org.fuin.porelo.gate.GitGate(
+                        context.runner(),
+                        GateSupport.mirror(context, project, project.ownRepository()),
+                        org.fuin.porelo.gate.GateMode.GATEKEEPING,
+                        upstream.toString());
+        git("init", "-q", "--bare", "-b", "main", upstream.toString());
+        final String head =
+                git(
+                        "-C",
+                        upstream.toString(),
+                        "-c",
+                        "user.name=T",
+                        "-c",
+                        "user.email=t@example.com",
+                        "commit-tree",
+                        git(
+                                "-C",
+                                upstream.toString(),
+                                "hash-object",
+                                "-w",
+                                "-t",
+                                "tree",
+                                "/dev/null"),
+                        "-m",
+                        "head");
+        git("-C", upstream.toString(), "update-ref", "refs/heads/porelo/old", head);
+        gate.initialize();
+        gate.goOnIn("fix", "porelo/old", head);
+
+        for (final String push : java.util.List.of("fix", "fix-rescued")) {
+            assertThat(ApprovalBranch.of(context, project, project.ownRepository(), push, null))
+                    .as(push)
+                    .isEqualTo("porelo/old");
+        }
+        assertThat(ApprovalBranch.of(context, project, project.ownRepository(), "fix", "main"))
+                .as("a person may name another")
+                .isEqualTo("main");
+    }
+
+    private String git(final String... arguments) {
+        final java.util.List<String> all = new java.util.ArrayList<>(java.util.List.of("git"));
+        all.addAll(java.util.List.of(arguments));
+        return new org.fuin.porelo.core.process.ProcessCommandRunner()
+                .runOrFail(org.fuin.porelo.core.process.Command.of(all))
+                .standardOutput()
+                .strip();
+    }
+
     private static final String HEAD =
             """
             project:
@@ -99,6 +155,10 @@ class ApprovalBranchTest {
     @TempDir Path dir;
 
     private PoreloContext context() {
+        return context(new FakeCommandRunner());
+    }
+
+    private PoreloContext context(final org.fuin.porelo.core.process.CommandRunner runner) {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -109,10 +169,7 @@ class ApprovalBranchTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(
-                        new FakeCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0)
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 

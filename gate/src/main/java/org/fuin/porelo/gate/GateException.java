@@ -83,6 +83,35 @@ public class GateException extends RuntimeException {
     }
 
     /**
+     * The branch of a pull request a task was to go on in is not at the head its forge answered.
+     */
+    public static final class PullRequestMoved extends GateException {
+
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * Constructor.
+         *
+         * @param branch The pull request's branch.
+         * @param expected The head the forge answered.
+         * @param at What the branch holds, or {@code null} when it is not there.
+         */
+        public PullRequestMoved(
+                final String branch,
+                final String expected,
+                final @org.jspecify.annotations.Nullable String at) {
+            super(
+                    "the pull request's branch '"
+                            + branch
+                            + (at == null
+                                    ? "' is not at the upstream"
+                                    : "' holds " + at + " at the upstream")
+                            + ", and its forge answered "
+                            + expected);
+        }
+    }
+
+    /**
      * A push moved after a person reviewed it, so nothing was forwarded: what goes is what was
      * read.
      */

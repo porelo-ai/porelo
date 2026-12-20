@@ -25,6 +25,12 @@ final class HostTasks {
             DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss")
                     .withResolverStyle(ResolverStyle.STRICT);
 
+    /** What a task's branch at the forge is named by: this and a task's name. */
+    private static final String BRANCH = "porelo/";
+
+    /** The record's field for the branch of an earlier task this one goes on in. */
+    private static final String GOES_ON_IN = "goes_on_in";
+
     private final HostFiles files;
     private final ProjectRuntime runtime;
     private final Clock clock;
@@ -47,10 +53,58 @@ final class HostTasks {
         }
     }
 
-    String start(HostPerson person, String task, InputStream input) throws IOException {
+    /**
+     * Refuses a branch to go on in that is not another task's.
+     *
+     * @param task The task that would go on.
+     * @param branch The branch as given.
+     */
+    static void checkGoesOnIn(String task, String branch) {
+        if (!isTaskBranch(branch)) {
+            throw new HostRefusal(
+                    64, "--goes-on-in takes the branch of an earlier task, porelo/<task>");
+        }
+        if (branch.equals(BRANCH + task)) {
+            throw new HostRefusal(
+                    64, "--goes-on-in " + branch + " is the own branch of task " + task);
+        }
+    }
+
+    private static boolean isTaskBranch(String branch) {
+        return branch.matches("porelo/[a-z0-9][a-z0-9._-]{0,63}");
+    }
+
+    /**
+     * Records a task and answers its forge token.
+     *
+     * @param person Who starts it.
+     * @param task Its name.
+     * @param goesOnIn The branch of an earlier task it goes on in, or {@code null} for its own.
+     * @param input Its certificate, or nothing.
+     * @return The token, or "" on a host without a forge.
+     * @throws IOException When the input or the host's files cannot be read.
+     */
+    String start(HostPerson person, String task, @Nullable String goesOnIn, InputStream input)
+            throws IOException {
+        if (goesOnIn == null) {
+            return startOn(person, task, null, input);
+        }
+        try {
+            return startOn(person, task, goesOnIn, input);
+        } catch (HostRefusal ex) {
+            final String message = String.valueOf(ex.getMessage());
+            if (message.contains(goesOnIn)) throw ex;
+            // A refusal for another reason still says which branch the task does not go on in.
+            throw new HostRefusal(ex.exitCode(), "branch " + goesOnIn + ": " + message);
+        }
+    }
+
+    private String startOn(
+            HostPerson person, String task, @Nullable String goesOnIn, InputStream input)
+            throws IOException {
         final byte[] supplied = input.readNBytes(HostCertificate.MAXIMUM + 1);
         if (supplied.length == 0) {
-            return startUncertified(person, task);
+            return startUncertified(person, task, goesOnIn);
         }
         final HostRecords records = new HostRecords(files);
         final HostRecords.Person admitted = records.admitted(person.login());
@@ -86,7 +140,7 @@ final class HostTasks {
                                 + " is recorded for another task");
             }
         }
-        return recordAndToken(person.login(), project, task, entry);
+        return recordAndToken(person.login(), project, task, goesOnIn, entry);
     }
 
     /**
@@ -94,7 +148,8 @@ final class HostTasks {
      * holds the switch {@code start-uncertified}, for a person in {@code porelo-people}, in the
      * project {@code default} whatever the organization says. No flag of the caller's reaches this.
      */
-    private String startUncertified(HostPerson person, String task) throws IOException {
+    private String startUncertified(HostPerson person, String task, @Nullable String goesOnIn)
+            throws IOException {
         if (!HostTestMode.holds(files, HostTestMode.START_UNCERTIFIED)) {
             throw new HostRefusal(
                     65,
@@ -112,6 +167,7 @@ final class HostTasks {
                 person.login(),
                 "default",
                 task,
+                goesOnIn,
                 fields(
                         "task",
                         task,
@@ -140,21 +196,101 @@ final class HostTasks {
     static final String TOKEN = "porelo-task-";
 
     private String recordAndToken(
-            String login, String project, String task, Map<String, @Nullable Object> entry)
+            String login,
+            String project,
+            String task,
+            @Nullable String goesOnIn,
+            Map<String, @Nullable Object> started)
             throws IOException {
+        checkBranch(login, project, task, goesOnIn);
+        final Map<String, @Nullable Object> entry = new java.util.LinkedHashMap<>(started);
+        if (goesOnIn != null) {
+            entry.put(GOES_ON_IN, goesOnIn);
+        }
         final var config = runtime.configuration(login);
         if (config != null) {
             runtime.personEndpoint(config);
         }
-        publish(login, project, task, entry);
+        final Path made = publish(login, project, task, entry);
         if (config == null) {
             return "";
         }
+        boolean answered = false;
         try (var session = runtime.session(login)) {
             final String identity = "porelo-" + login;
             final String name = token(project, task);
             session.drop(identity, java.util.Set.of(name));
-            return session.token(identity, "write:repository,read:package", name);
+            final String token = session.token(identity, "write:repository,read:package", name);
+            answered = true;
+            return token;
+        } finally {
+            // A refused start leaves no record of its own, which would hold its branch.
+            if (!answered && made != null) {
+                Files.deleteIfExists(made);
+            }
+        }
+    }
+
+    /**
+     * Refuses a start whose branch is another task's in the project: a live task goes on in it, or
+     * the earlier task it would go on in has not ended or is not provably this person's. A name
+     * alone proves nothing, since anyone in the project may have had a task of it.
+     */
+    private void checkBranch(String login, String project, String task, @Nullable String goesOnIn) {
+        final String branch = goesOnIn == null ? BRANCH + task : goesOnIn;
+        // The start's own live record is no other task: the same start again keeps it.
+        final List<Task> others =
+                readAll().stream()
+                        .filter(each -> each.startedFor(project))
+                        .filter(
+                                each ->
+                                        each.ended()
+                                                || !each.login().equals(login)
+                                                || !each.name().equals(task))
+                        .toList();
+        for (Task other : others) {
+            if (!other.ended() && branch.equals(other.goesOnIn())) {
+                throw new HostRefusal(
+                        65,
+                        "branch "
+                                + branch
+                                + " of project "
+                                + project
+                                + " is worked on by task "
+                                + other.name());
+            }
+        }
+        if (goesOnIn == null) {
+            return;
+        }
+        final String earlier = goesOnIn.substring(BRANCH.length());
+        final String refused = "branch " + branch + ": ";
+        final List<Task> named =
+                others.stream().filter(each -> each.name().equals(earlier)).toList();
+        if (named.stream().anyMatch(each -> !each.login().equals(login))) {
+            throw new HostRefusal(
+                    65,
+                    refused
+                            + "task "
+                            + earlier
+                            + " of project "
+                            + project
+                            + " is also recorded for another person");
+        }
+        if (named.stream().anyMatch(each -> !each.ended())) {
+            throw new HostRefusal(
+                    65, refused + "task " + earlier + " of project " + project + " has not ended");
+        }
+        if (named.isEmpty()) {
+            throw new HostRefusal(
+                    65,
+                    refused
+                            + "no ended task "
+                            + earlier
+                            + " of "
+                            + login
+                            + " is recorded in project "
+                            + project);
         }
     }
 
@@ -286,7 +422,8 @@ final class HostTasks {
         return null;
     }
 
-    private void publish(
+    /** Records a task; answers the record made, or {@code null} when it was there already. */
+    private @Nullable Path publish(
             String login, String project, String task, Map<String, @Nullable Object> entry)
             throws IOException {
         try {
@@ -311,15 +448,27 @@ final class HostTasks {
             try {
                 try {
                     Files.createLink(target, temporary);
-                    return;
+                    return target;
                 } catch (FileAlreadyExistsException ex) {
+                    final var recorded = taskRecord(target, login, project, task);
                     if (!java.util.Objects.equals(
-                            entry.get("certificate"),
-                            taskRecord(target, login, project, task).get("certificate"))) {
+                            entry.get("certificate"), recorded.get("certificate"))) {
                         throw new HostRefusal(
                                 65,
                                 "task " + task + " is recorded already, with another certificate");
                     }
+                    final Object asked = entry.get(GOES_ON_IN);
+                    if (!java.util.Objects.equals(asked, recorded.get(GOES_ON_IN))) {
+                        throw new HostRefusal(
+                                65,
+                                "task "
+                                        + task
+                                        + " is recorded already, with "
+                                        + (asked == null
+                                                ? "branch " + recorded.get(GOES_ON_IN)
+                                                : "another branch than " + asked));
+                    }
+                    return null;
                 }
             } finally {
                 Files.deleteIfExists(temporary);
@@ -379,6 +528,22 @@ final class HostTasks {
         /** The name of the task's forge token. */
         String token() {
             return HostTasks.token(project, name);
+        }
+
+        /** Whether the task has ended; its record grants nothing any more. */
+        boolean ended() {
+            return Boolean.TRUE.equals(entry.get("ended"));
+        }
+
+        /** The branch of an earlier task this one goes on in, or {@code null} for its own. */
+        @Nullable String goesOnIn() {
+            return entry.get(GOES_ON_IN) instanceof String branch ? branch : null;
+        }
+
+        /** The one branch the task pushes, without {@code refs/heads/}. */
+        String branch() {
+            final String other = goesOnIn();
+            return other == null ? BRANCH + name : other;
         }
 
         boolean visibleTo(HostRecords.Person person) {
@@ -509,6 +674,10 @@ final class HostTasks {
                                     && !entry.containsKey("principals")
                             : entry.get("certificate") instanceof String
                                     && entry.get("fingerprint") instanceof String;
+            if (entry.containsKey(GOES_ON_IN)
+                    && !(entry.get(GOES_ON_IN) instanceof String branch && isTaskBranch(branch))) {
+                throw new IllegalArgumentException("Invalid branch to go on in");
+            }
             if (!task.equals(entry.get("task"))
                     || !login.equals(entry.get("login"))
                     || !wellFormed

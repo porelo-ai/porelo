@@ -27,6 +27,24 @@ final class RunPlaces {
     private RunPlaces() {}
 
     /**
+     * Returns what reads the pull request a start goes on in, a forge that cannot be read answered
+     * as for a place.
+     *
+     * @param context The machine.
+     * @return The reader, throwing {@link VarlinkException} for such a forge.
+     */
+    static org.fuin.porelo.app.model.GoesOnIn.Reader pullRequests(final PoreloContext context) {
+        return (project, repository, address) -> {
+            try {
+                return org.fuin.porelo.app.gate.PullRequestToGoOnIn.of(context)
+                        .read(project, repository, address);
+            } catch (RunPlaceCheck.Refused refused) {
+                throw new VarlinkException(refused.refusal().error(), refused.refusal().fields());
+            }
+        };
+    }
+
+    /**
      * Returns the parts and place a start names, with the check every start asks.
      *
      * @param context The machine.
@@ -44,7 +62,14 @@ final class RunPlaces {
             final Path projectFile,
             final String task,
             final @Nullable String repository) {
-        return taken(context, parameters, projectFile, task, repository, RunPlaceCheck.of(context));
+        return taken(
+                context,
+                parameters,
+                projectFile,
+                task,
+                repository,
+                RunPlaceCheck.of(context),
+                pullRequests(context));
     }
 
     /**
@@ -79,7 +104,8 @@ final class RunPlaces {
                 projectFile,
                 task,
                 repository,
-                new RunPlaceCheck(context, forges, starts));
+                new RunPlaceCheck(context, forges, starts),
+                pullRequests(context));
     }
 
     /**
@@ -92,6 +118,7 @@ final class RunPlaces {
      * @param repository The task's repository, or {@code null} when the start names none.
      * @param forges This machine's forges, adapters and vault, for a pull request's place.
      * @param own Finds a task's own pull request, open from its branch.
+     * @param pullRequests Reads the pull request a start goes on in.
      * @param starts Told of a start at a pull request once its checks passed.
      * @return The parts and place.
      * @throws VarlinkException As the other forms.
@@ -104,6 +131,7 @@ final class RunPlaces {
             final @Nullable String repository,
             final RunPlaceCheck.Forges forges,
             final OwnPullRequests own,
+            final org.fuin.porelo.app.model.GoesOnIn.Reader pullRequests,
             final RunPlaceCheck.PullRequestStarts starts) {
         return taken(
                 context,
@@ -111,7 +139,8 @@ final class RunPlaces {
                 projectFile,
                 task,
                 repository,
-                new RunPlaceCheck(context, forges, own, starts));
+                new RunPlaceCheck(context, forges, own, starts),
+                pullRequests);
     }
 
     private static StartParts taken(
@@ -120,7 +149,8 @@ final class RunPlaces {
             final Path projectFile,
             final String task,
             final @Nullable String repository,
-            final RunPlaceCheck check) {
+            final RunPlaceCheck check,
+            final org.fuin.porelo.app.model.GoesOnIn.Reader pullRequests) {
         final TaskParts.Asked asked = asked(parameters);
         final RunPlaceCheck.Place place = place(parameters);
         final Once recorded = new Once(() -> recorded(context, projectFile, task));
@@ -151,7 +181,8 @@ final class RunPlaces {
                                         parameters,
                                         projectFile,
                                         task,
-                                        placeRepository);
+                                        placeRepository,
+                                        pullRequests);
                     },
                     () -> {
                         final TaskBranch.@Nullable Recorded found = recorded.get();
@@ -225,8 +256,21 @@ final class RunPlaces {
             final StartAsks parameters,
             final Path projectFile,
             final String task,
-            final @Nullable String repository) {
+            final @Nullable String repository,
+            final org.fuin.porelo.app.model.GoesOnIn.Reader pullRequests) {
         try {
+            final String goesOnIn = parameters.goesOnInAsked();
+            if (goesOnIn != null) {
+                final org.fuin.porelo.core.project.Project project =
+                        projectReader.read(projectFile);
+                return pullRequests
+                        .read(
+                                project,
+                                org.fuin.porelo.app.model.GateSupport.repository(
+                                        project, repository),
+                                goesOnIn)
+                        .branch();
+            }
             return TaskBranch.of(
                     projectReader,
                     projectFile,
@@ -234,7 +278,10 @@ final class RunPlaces {
                     task,
                     parameters.values(),
                     parameters.branchAsked());
-        } catch (RuntimeException ex) {
+        } catch (VarlinkException ex) {
+            // A forge that is not known or cannot be read, answered as for a place.
+            throw ex;
+        } catch (RuntimeException | org.fuin.porelo.app.model.GoesOnIn.Refused ex) {
             // Values the launch refuses are refused by it, in its own words.
             return null;
         }

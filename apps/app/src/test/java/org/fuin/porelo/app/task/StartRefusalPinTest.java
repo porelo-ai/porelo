@@ -20,6 +20,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.HostKinds;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.taskstate.TaskReservations;
@@ -299,6 +300,111 @@ class StartRefusalPinTest {
         assertThat(described())
                 .as("how the start ended, as a value")
                 .isEqualTo("refused WRONG_USE, nothing created");
+    }
+
+    private static final String PULL = "https://forge.example/uc/acme/pull/7";
+
+    private TaskLaunch goingOn(
+            final PoreloContext context, final Path file, final GoesOnIn.Reader reader) {
+        final LaunchRequest asked = request(file).goesOnIn(PULL).build();
+        return new TaskLaunch(
+                context,
+                asked,
+                new StartSteps(step -> {}, new PrintWriter(err)),
+                LaunchOptions.builder(asked).readingPullRequests(reader).build());
+    }
+
+    @Test
+    void pullRequestThatEnded(@TempDir Path dir) throws Exception {
+        assertRefusal(
+                goingOn(
+                        context(dir),
+                        projectFile(dir, MINIMAL),
+                        (project, repository, address) -> {
+                            throw new GoesOnIn.Refused(address + " is merged", true);
+                        }),
+                65,
+                """
+                porelo: https://forge.example/uc/acme/pull/7 is merged
+                porelo: nothing was created
+                """);
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused PULL_REQUEST_ENDED, nothing created");
+    }
+
+    @Test
+    void pullRequestNoTaskCanGoOnIn(@TempDir Path dir) throws Exception {
+        assertRefusal(
+                goingOn(
+                        context(dir),
+                        projectFile(dir, MINIMAL),
+                        (project, repository, address) -> {
+                            throw new GoesOnIn.Refused("from a fork", false);
+                        }),
+                64,
+                "porelo: from a fork\nporelo: nothing was created\n");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused WRONG_USE, nothing created");
+    }
+
+    @Test
+    void pullRequestsBranchOutsidePattern(@TempDir Path dir) throws Exception {
+        assertRefusal(
+                goingOn(
+                        context(dir),
+                        projectFile(dir, MINIMAL),
+                        (project, repository, address) -> new GoesOnIn("fix", "a".repeat(40))),
+                64,
+                """
+                porelo: the pull request's branch 'fix' is not one the project's branch.pattern ^porelo/.+$ accepts
+                porelo: nothing was created
+                """);
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused WRONG_USE, nothing created");
+    }
+
+    @Test
+    void pullRequestsBranchOfAStoppedTask(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        runner.answering(
+                "ps",
+                "porelo-acme_old\tExited (0) 4 minutes ago\t1700000000\t1700000100\tacme\tguarded\tacme\t\n");
+        TaskRunCommandTest.holdingBranch(context, "porelo-acme_old", "porelo/old");
+        final TaskLaunch launch =
+                goingOn(
+                        context,
+                        projectFile(dir, MINIMAL),
+                        (project, repository, address) ->
+                                new GoesOnIn("porelo/old", "a".repeat(40)));
+        final String said =
+                "the pull request's branch 'porelo/old' is still porelo-acme_old's, and a stopped"
+                        + " task keeps its branch; 'porelo task remove porelo-acme_old' frees it";
+        assertRefusal(launch, 64, "porelo: " + said + "\nporelo: nothing was created\n");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused BRANCH_TAKEN, nothing created");
+        assertThat(launch.branchTaken())
+                .as("what a caller of the daemon gets")
+                .isEqualTo(new TaskLaunch.BranchTaken("t1", "porelo/old", said));
+    }
+
+    @Test
+    void pullRequestThatMoved(@TempDir Path dir) throws Exception {
+        assertRefusal(
+                goingOn(
+                        context(dir),
+                        projectFile(dir, MINIMAL),
+                        (project, repository, address) -> {
+                            throw GoesOnIn.Refused.moved("its branch moved");
+                        }),
+                65,
+                "porelo: its branch moved\nporelo: nothing was created\n");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused PULL_REQUEST_MOVED, nothing created");
     }
 
     @Test

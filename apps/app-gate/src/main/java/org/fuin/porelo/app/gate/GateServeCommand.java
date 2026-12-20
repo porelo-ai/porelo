@@ -111,7 +111,8 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
             paramLabel = "NAME",
             description =
                     "The task's branch at the forge, as its start settled it against the project file of"
-                            + " its day; porelo/<task> when not given. Only with --pass-on, and only a name git takes.")
+                            + " its day; porelo/<task> when not given. Only with --pass-on, and only a name git takes."
+                            + " Beside --host-push only for a task that goes on in a pull request, whose branch it is.")
     private @Nullable String branchName;
 
     @Option(
@@ -136,7 +137,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
             paramLabel = "<project>/<repo>",
             description =
                     "On a host: the task's branch, porelo/<task>, is pushed to this repository of the"
-                            + " host's forge on its loopback, with the task's own token. Only with --pass-on, not with --branch.")
+                            + " host's forge on its loopback, with the task's own token. Only with --pass-on.")
     private @Nullable String hostPush;
 
     @Option(
@@ -204,21 +205,24 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
     private GitHttpServer.Upstream hostPushing(
             final GitGate gate, final Project project, final String ref, final String repository) {
         final String task = ref.substring(GitGate.INCOMING.length());
-        final HostPush push =
-                new HostPush(
-                                context,
-                                gate.mirror(),
-                                task,
-                                repository,
-                                forgeToken(context, project.name(), task))
-                        .within(passingOnWithin(project));
+        final java.util.function.Supplier<java.util.Optional<String>> token =
+                forgeToken(context, project.name(), task);
         return new GitHttpServer.Upstream() {
             @Override
             public void refresh() {}
 
             @Override
             public @Nullable String passOn(String taken, String commit) {
-                return push.passOn(commit);
+                final HostPush push =
+                        new HostPush(context, gate.mirror(), task, repository, token)
+                                .within(passingOnWithin(project));
+                final GitGate.GoingOn goingOn = gate.goingOn(task);
+                return (goingOn == null
+                                ? push
+                                : push.goingOnIn(
+                                        goingOn,
+                                        gate.forwarded(task, goingOn.branch()).orElse(null)))
+                        .passOn(commit);
             }
         };
     }
@@ -496,11 +500,9 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
             }
             if (hostPush != null
                     && (!passOn
-                            || branchName != null
                             || !hostPush.matches(
                                     "[A-Za-z0-9_][A-Za-z0-9._-]*/[A-Za-z0-9_][A-Za-z0-9._-]*"))) {
-                err.println(
-                        "porelo: --host-push takes <project>/<repo>, with --pass-on and without --branch");
+                err.println("porelo: --host-push takes <project>/<repo>, with --pass-on");
                 err.flush();
                 return 2;
             }
@@ -542,13 +544,19 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
             final GitHttpServer.Upstream through =
                     branch == null
                             ? null
-                            : hostPush != null
-                                    ? hostPushing(
-                                            gate,
-                                            project,
-                                            java.util.Objects.requireNonNull(ref),
-                                            hostPush)
-                                    : unlessMade(project, gate, ref, passingOn(gate, ref, branch));
+                            : new GoingOnPassing(
+                                    gate,
+                                    java.util.Objects.requireNonNull(ref)
+                                            .substring(GitGate.INCOMING.length()),
+                                    branch,
+                                    hostPush != null && branchName != null,
+                                    hostPush != null
+                                            ? hostPushing(gate, project, ref, hostPush)
+                                            : unlessMade(
+                                                    project,
+                                                    gate,
+                                                    ref,
+                                                    passingOn(gate, ref, branch)));
             if (pinned != null && (ref != null || passOn)) {
                 err.println("porelo: a reviewer's gate (--pinned) takes no --ref or --pass-on");
                 err.flush();
@@ -725,6 +733,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
             final GitGate gate, final String ref, final String by, final Path allowed) {
         return accepting(
                 gate,
+                ref.substring(GitGate.INCOMING.length()),
                 (old, commit) ->
                         new SignedArrivals(
                                         gate.mirror(),
@@ -743,16 +752,17 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
      * gate accepted that very commit: a gate that ended while it judged leaves the ref unjudged.
      *
      * @param gate The gate.
+     * @param task The task that pushes.
      * @param signatures The judge.
      * @return A judge answering as {@code signatures} does.
      */
     static GitHttpServer.Arrivals accepting(
-            final GitGate gate, final GitHttpServer.Arrivals signatures) {
+            final GitGate gate, final String task, final GitHttpServer.Arrivals signatures) {
         return (old, commit) -> {
             final boolean judged = !SignedArrivals.ZERO.equals(old) && gate.accepted(old);
             final String refused = signatures.judge(judged ? old : SignedArrivals.ZERO, commit);
             if (refused == null) {
-                gate.recordAccepted(commit);
+                gate.recordAccepted(task, commit);
             }
             return refused;
         };
@@ -761,7 +771,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
     /**
      * Returns the commits the served task brings without their being its own: its base, and where
      * the tasks it was started to read landed, each only when that very commit was accepted or is
-     * on the main branch.
+     * on the main branch; and the head of the pull request it goes on in, which the upstream holds.
      *
      * @param gate The gate.
      * @param ref The ref the task pushes to.
@@ -772,10 +782,9 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
     static java.util.List<String> acceptedElsewhere(
             final GitGate gate, final String ref, final java.util.List<String> reads) {
         final java.util.Set<String> commits = new java.util.LinkedHashSet<>();
-        final String base =
-                ref.startsWith(GitGate.INCOMING)
-                        ? gate.commitAt(GitGate.BASE + ref.substring(GitGate.INCOMING.length()))
-                        : null;
+        final String served =
+                ref.startsWith(GitGate.INCOMING) ? ref.substring(GitGate.INCOMING.length()) : null;
+        final String base = served == null ? null : gate.commitAt(GitGate.BASE + served);
         if (base != null) {
             commits.add(base);
         }
@@ -784,6 +793,10 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                 .filter(task -> task.matches(Project.TASK_NAME_PATTERN))
                 .flatMap(task -> gate.landed(task).stream())
                 .forEach(landed -> commits.add(landed.commit()));
-        return commits.stream().filter(gate::accepted).toList();
+        final GitGate.GoingOn goingOn = served == null ? null : gate.goingOn(served);
+        final String head = goingOn == null ? null : goingOn.head();
+        return commits.stream()
+                .filter(commit -> commit.equals(head) || gate.accepted(commit))
+                .toList();
     }
 }

@@ -14,6 +14,7 @@ import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.RootOwnedFile;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A task's start and end told to the host it runs on, through the host's own helper for its
@@ -105,14 +106,12 @@ public final class HostPerson {
      *
      * @param task The task's name.
      * @param certificate Its certificate line.
+     * @param goesOnIn The branch of the pull request it goes on in, or {@code null}.
      * @return The forge token, or {@code ""} on a host without a forge.
      * @throws Refused If the host refused it, or could not be asked.
      */
-    public String start(String task, String certificate) {
-        final CommandResult started =
-                run(
-                        HostForgeLending.onHost(program, "task", "start", task)
-                                .withInput(certificate + "\n"));
+    public String start(String task, String certificate, @Nullable String goesOnIn) {
+        final CommandResult started = run(startOf(task, goesOnIn).withInput(certificate + "\n"));
         final String token = started.standardOutput();
         // One line end a helper may print after the token is no part of it.
         return token.endsWith("\n") ? token.substring(0, token.length() - 1) : token;
@@ -123,14 +122,20 @@ public final class HostPerson {
      * switch {@code start-uncertified} holds: the empty input is how it is asked.
      *
      * @param task The task's name.
+     * @param goesOnIn The branch of the pull request it goes on in, or {@code null}.
      * @return The forge token, or {@code ""} on a host without a forge.
      * @throws Refused If the host refused it, or could not be asked.
      */
-    public String startUncertified(String task) {
-        final CommandResult started =
-                run(HostForgeLending.onHost(program, "task", "start", task).withInput(""));
+    public String startUncertified(String task, @Nullable String goesOnIn) {
+        final CommandResult started = run(startOf(task, goesOnIn).withInput(""));
         final String token = started.standardOutput();
         return token.endsWith("\n") ? token.substring(0, token.length() - 1) : token;
+    }
+
+    private Command startOf(final String task, final @Nullable String goesOnIn) {
+        return goesOnIn == null
+                ? HostForgeLending.onHost(program, "task", "start", task)
+                : HostForgeLending.onHost(program, "task", "start", "--goes-on-in", goesOnIn, task);
     }
 
     /** The one test switch Porelo acts on: a task may start without a certificate. */

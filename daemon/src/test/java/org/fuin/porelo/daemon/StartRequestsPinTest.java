@@ -355,6 +355,8 @@ class StartRequestsPinTest {
                     refused.put(dryRun("rights", List.of("nope")), "rights");
                     refused.put(dryRun("readLanded", 5), "readLanded");
                     refused.put(dryRun("fromLanded", "a"), "fromLanded");
+                    refused.put(dryRun("goesOnIn", 5), "goesOnIn");
+                    refused.put(dryRun("goesOnIn", "pull/7"), "goesOnIn");
                     refused.put(dryRun("fromLanded", Map.of("task", "../a")), "fromLanded");
                     refused.put(
                             dryRun("fromLanded", Map.of("task", "a", "commit", "main")),
@@ -455,6 +457,7 @@ class StartRequestsPinTest {
                     refused.put(fields("project", PROJECT, "branch", 5), "branch");
                     refused.put(fields("project", PROJECT, "from", 5), "from");
                     refused.put(fields("project", PROJECT, "fromLanded", "a"), "fromLanded");
+                    refused.put(fields("project", PROJECT, "goesOnIn", "pull/7"), "goesOnIn");
                     refused.put(fields("project", PROJECT, "credentials", "x"), "credentials");
                     refused.put(fields("project", PROJECT, "short", 5), "short");
                     refused.put(fields("project", PROJECT, "effort", 5), "effort");
@@ -652,6 +655,48 @@ class StartRequestsPinTest {
                                         .containsEntry("outcome", "LANDED_REFUSED")
                                         .containsEntry("detail", said);
                             });
+                });
+    }
+
+    @Test
+    void aStartThatGoesOnInAPullRequestIsRefusedAlikeByStartAndItsPreflight() throws Exception {
+        Files.createDirectories(dir.resolve("data/porelo/mirrors/" + PROJECT + ".git"));
+        runner.answering("--format=%H%n%s", "a".repeat(40) + "\nother work\n");
+        pushedBy("other");
+        final String address = "https://forge.example/uc/shop/pull/7";
+        serving(
+                client -> {
+                    final Map<Map<String, Object>, String> refused = new LinkedHashMap<>();
+                    for (final String option : List.of("branch", "from")) {
+                        refused.put(
+                                dryRun("goesOnIn", address, option, "porelo/x"),
+                                org.fuin.porelo.app.task.LaunchRequest.goesOnInBeside(
+                                        "--" + option));
+                    }
+                    refused.put(
+                            dryRun(
+                                    "goesOnIn",
+                                    address,
+                                    "rights",
+                                    List.of("reply"),
+                                    "place",
+                                    Map.of("gatePush", Map.of("name", "other"))),
+                            org.fuin.porelo.app.task.LaunchRequest.goesOnInBeside(
+                                    "place at another task's work"));
+                    refused.forEach(
+                            (call, said) -> {
+                                wrongUse(answer(client, "Start", call), said);
+                                final Map<String, Object> asked = new LinkedHashMap<>(call);
+                                asked.remove("dryRun");
+                                assertThat(answer(client, "CanStart", asked))
+                                        .as("the preflight of %s", call)
+                                        .containsEntry("ready", false)
+                                        .containsEntry("outcome", "PULL_REQUEST_REFUSED")
+                                        .containsEntry("detail", said);
+                            });
+                    wrongUse(
+                            answer(client, "Start", dryRun("goesOnIn", address)),
+                            "is not one of the repository");
                 });
     }
 

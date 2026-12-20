@@ -249,6 +249,38 @@ public final class TaskReservations {
                     });
         }
 
+        /**
+         * Claims the branch the task's work goes to, beside its name and for as long as it: two
+         * starts at once would otherwise both find it free.
+         *
+         * @param repository The repository's name in the task's project.
+         * @param branch The branch, without {@code refs/heads/}.
+         * @return The actual name of another task that has claimed it; empty once it is claimed.
+         * @throws ContainerNameTaken When another task's claim does not read.
+         * @throws IOException When the claims cannot be listed or written.
+         */
+        public java.util.Optional<String> claimBranch(String repository, String branch)
+                throws IOException {
+            return locked(
+                    () -> {
+                        final Claim own = claims.required(container);
+                        if (!own.attempt().equals(attempt))
+                            throw taken(own.project(), own.task(), container, own);
+                        final var wanted = new ClaimFile.Branch(repository, branch);
+                        for (String other : claims.claimed(name -> !name.equals(container))) {
+                            // One that does not read may hold the branch, so it refuses the start.
+                            final Claim claim = claims.read(other, own.project(), own.task());
+                            if (claim != null
+                                    && claim.stage() != Stage.RETIRED
+                                    && claim.project().equals(own.project())
+                                    && wanted.equals(claim.branch()))
+                                return java.util.Optional.of(other);
+                        }
+                        claims.write(own.on(wanted), true);
+                        return java.util.Optional.empty();
+                    });
+        }
+
         /** Called only after both copies of podman's id have been recorded. */
         public void created(String id) throws IOException {
             locked(
@@ -266,7 +298,8 @@ public final class TaskReservations {
                                         Stage.CREATED,
                                         id,
                                         old.pid(),
-                                        old.started()),
+                                        old.started(),
+                                        old.branch()),
                                 true);
                         return Boolean.TRUE;
                     });
@@ -403,7 +436,8 @@ public final class TaskReservations {
                             recorded == null ? old.stage() : Stage.CREATED,
                             recorded == null ? old.id() : recorded,
                             ProcessHandle.current().pid(),
-                            processStart());
+                            processStart(),
+                            old.branch());
             claims.write(next, true);
             // A recorded id survived reconcile only with its container listed under it.
             return new Lease(next, recorded != null, false);
@@ -704,7 +738,8 @@ public final class TaskReservations {
                                             Stage.CREATED,
                                             id,
                                             old.pid(),
-                                            old.started());
+                                            old.started(),
+                                            old.branch());
                             claims.write(old, true);
                         }
                     }

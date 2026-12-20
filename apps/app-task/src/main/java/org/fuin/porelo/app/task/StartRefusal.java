@@ -126,6 +126,12 @@ public enum StartRefusal {
     /** The landed work the start pins is another commit by now; nothing was made. */
     LANDED_MOVED(65),
 
+    /** The pull request the task would go on in is merged or closed; nothing was made. */
+    PULL_REQUEST_ENDED(65),
+
+    /** The branch of the pull request the task would go on in left its head; nothing was made. */
+    PULL_REQUEST_MOVED(65),
+
     /** What the task would be given holds a secret. */
     SECRETS_FOUND(65),
 

@@ -218,6 +218,51 @@ Feature: A task's runs at a pull request on a forge, each answer released before
         And no log the task left contains the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         And a script runs "porelo task remove {task} --force" about the task
 
+    # The pull request's own task is gone; the new one works on its branch and opens none of its own.
+    Scenario: a task goes on in an open pull request, and what it pushes lands on that pull request's branch
+        Given the suite runs as an unprivileged user
+        And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-author"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-review" for the instance "stub-forge@{forge}/" of kind "token"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "forge-token" for the instance "stub-forge@https://forge.example/" of kind "token"
+        Given an online project called "continued" pushing to "{forge}/shop/app" on the stub git forge, whose project file also says:
+            """
+            builds:
+              adapter: "stub-forge"
+              address: https://forge.example/
+              credential: "forge-token"
+            """
+        When a task called "first" is started in "continued" through the daemon for the stub agent and left running
+        And the task "first" pushes a change to its gate
+        Given the stub forge has the pull request "{forge}/shop/app/pull/49" from the task's branch in "continued", opened by "porelo-author"
+        When a script runs "porelo task remove {task} --force" about the task
+        Then it exits zero
+        When a task called "second" is started in "continued" through the daemon for the stub agent to go on in "{forge}/shop/app/pull/49" and left running
+        Then its output has a line matching '.*"baseSource" *: *"PULL_REQUEST".*'
+        When a script runs "podman exec --user agent {task} git -C /workspace log -1 --format=%s" about the task
+        Then its output contains "acceptance: the change of first"
+        When the task "second" pushes a change to its gate
+        And a script runs:
+            """
+            cd ~/continued/.git/upstream.git
+            git for-each-ref --format='branch %(refname:short)' refs/heads
+            git log --format='first-parent %s' --first-parent -2 porelo/first
+            calls="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-forge/forge-calls.jsonl"
+            if [ -e "$calls" ] && grep -q OpenPullRequest "$calls"; then echo "a pull request was opened"; fi
+            """
+        Then its output contains "branch porelo/first"
+        And its output contains "first-parent acceptance: the change of second"
+        And its output contains "first-parent acceptance: the change of first"
+        And its output does not contain "branch porelo/second"
+        And its output does not contain "a pull request was opened"
+        And a script runs "porelo task remove {task} --force" about the task
+
     Scenario: what is open at a pull request of an online project is gone once the task's answer went out at once
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set

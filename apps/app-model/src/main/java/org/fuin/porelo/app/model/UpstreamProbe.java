@@ -438,6 +438,45 @@ public final class UpstreamProbe {
     }
 
     /**
+     * What an upstream says of two of its branches.
+     *
+     * @param main The branch its {@code HEAD} names.
+     * @param beside The full commit of the branch asked for with it, or {@code null} without one.
+     */
+    public record Heads(String main, @org.jspecify.annotations.Nullable String beside) {}
+
+    /**
+     * Asks an upstream for its default branch, and where another one stands.
+     *
+     * @param context The machine.
+     * @param lending What lends the credential for the address.
+     * @param url The address.
+     * @param beside The other branch.
+     * @return Both, or empty when they cannot be read or {@code HEAD} names no branch.
+     */
+    public static java.util.Optional<Heads> heads(
+            final PoreloContext context,
+            final GitCredentials lending,
+            final String url,
+            final String beside) {
+        try {
+            final org.fuin.porelo.gate.SourceRemote.Branches read =
+                    new org.fuin.porelo.gate.SourceRemote(
+                                    UnattendedGit.runner(context),
+                                    lending,
+                                    lent -> bounded(lent, context.limits()),
+                                    context.limits().services(LISTING))
+                            .branches(url, List.of(beside));
+            final String main = read.defaultBranch();
+            return main == null
+                    ? java.util.Optional.empty()
+                    : java.util.Optional.of(new Heads(main, read.commits().get(beside)));
+        } catch (final RuntimeException ex) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /**
      * Says which part of the account's TLS trust could not be set up, in fixed words and with the
      * file this account owns for that part, recomputed here: a lending can throw the refusal too,
      * so nothing it carries but its reason is shown.

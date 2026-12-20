@@ -160,6 +160,7 @@ class StartRequestTest {
         call.put("minutes", 0L);
         call.put("readLanded", List.of("../x"));
         call.put("fromLanded", Map.of("task", "../x"));
+        call.put("goesOnIn", "pull/7");
         call.put("place", Map.of("pullRequest", "1", "ownPullRequest", true));
 
         final StartRequest read = StartRequest.from(call);
@@ -167,7 +168,13 @@ class StartRequestTest {
         assertThat(read.unread().keySet())
                 .as("every field a value of the contract's type can be kept unread in")
                 .containsExactlyInAnyOrder(
-                        "mode", "subagents", "minutes", "readLanded", "fromLanded", "place");
+                        "mode",
+                        "subagents",
+                        "minutes",
+                        "readLanded",
+                        "fromLanded",
+                        "goesOnIn",
+                        "place");
         assertThat(read.subagentsRefusal()).as("the number sent, as sent").endsWith(", not -1");
         assertThat(read.noAgentRefusal())
                 .as("each field only an agent takes, the unbounded subagents among them")
@@ -233,5 +240,38 @@ class StartRequestTest {
                             BadRequest.class,
                             bad -> assertThat(bad.field()).isEqualTo("fromLanded"));
         }
+    }
+
+    // Harm: an address that is none is taken for a start without one, on a branch of its own.
+    @Test
+    void anAddressThatIsNoPullRequestsIsRefusedNamingTheField() {
+        for (final String address :
+                List.of(
+                        "",
+                        "7",
+                        "http://forge.example/a/b/pull/7",
+                        "https://u@f.example/a/b/7",
+                        "https://forge.example/a/b/pull/x",
+                        "https://forge.example/a/b c/7")) {
+            assertThatThrownBy(() -> StartRequest.from(Map.of("goesOnIn", address)).goesOnInAsked())
+                    .as("'%s'", address)
+                    .isInstanceOfSatisfying(
+                            BadRequest.class, bad -> assertThat(bad.field()).isEqualTo("goesOnIn"));
+            assertThatThrownBy(
+                            () -> CanStartRequest.from(Map.of("goesOnIn", address)).goesOnInAsked())
+                    .as("asked first: '%s'", address)
+                    .isInstanceOf(BadRequest.class);
+        }
+    }
+
+    @Test
+    void theAddressIsKeptAsSentWhilePoreloSettlesTheStart() {
+        final String address = "https://forge.example/a/b/pull/7";
+        final StartRequest read = StartRequest.from(Map.of("goesOnIn", address));
+        assertThat(read.settled("uc", true).withNameNote("n").withAgent("a", "m").goesOnInAsked())
+                .isEqualTo(address);
+        assertThat(CanStartRequest.from(Map.of("goesOnIn", address)).goesOnInAsked())
+                .isEqualTo(address);
+        assertThat(StartRequest.from(Map.of()).goesOnInAsked()).as("none sent").isNull();
     }
 }

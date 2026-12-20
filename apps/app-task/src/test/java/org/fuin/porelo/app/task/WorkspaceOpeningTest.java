@@ -56,6 +56,8 @@ class WorkspaceOpeningTest {
 
     private String behind = "";
 
+    private @Nullable String goesOnIn;
+
     private @Nullable RuntimeException branchRefused;
 
     private @Nullable TaskBase startsFrom;
@@ -84,6 +86,7 @@ class WorkspaceOpeningTest {
                 .minutes(60)
                 .parameters(Map.of())
                 .base(requested)
+                .goesOnIn(goesOnIn)
                 .build();
     }
 
@@ -266,6 +269,31 @@ class WorkspaceOpeningTest {
         assertThat(refused.reason()).isEqualTo(StartRefusal.SETTINGS_REFUSED);
         assertThat(refused.detail())
                 .containsExactly("mirror marker", TaskImageNaming.MIRROR_IMAGE_AGE_DETAIL);
+    }
+
+    @Test
+    void aStartThatGoesOnInAPullRequestNeverGoesOnWithoutItsGate() {
+        // Harm: a shell in an empty workspace, taken for the pull request's.
+        goesOnIn = "https://forge.example/a/b/pull/7";
+
+        assertThat(refusal(open(true, null, new RecordedNotices())).reason())
+                .isEqualTo(StartRefusal.GATE_NOT_OPEN);
+    }
+
+    @Test
+    void aPullRequestsBranchThatMovedOrCannotBeFetchedRefusesTheStart() {
+        opens = true;
+        goesOnIn = "https://forge.example/a/b/pull/7";
+        branchRefused =
+                new org.fuin.porelo.gate.GateException.PullRequestMoved("porelo/old", "a", "b");
+        final StartResult.Refused moved = refusal(open(true, null, new RecordedNotices()));
+        assertThat(moved.reason()).isEqualTo(StartRefusal.PULL_REQUEST_MOVED);
+        assertThat(moved.reason().exitCode()).isEqualTo(65);
+        assertThat(moved.nothingCreated()).isTrue();
+
+        branchRefused = new org.fuin.porelo.gate.GateException("the forge is away");
+        assertThat(refusal(open(true, null, new RecordedNotices())).reason())
+                .isEqualTo(StartRefusal.GATE_NOT_OPEN);
     }
 
     @Test

@@ -275,6 +275,7 @@ final class TaskStart {
                         .keyedBy(callerKey)
                         .certifiedAhead(request.certifiedAheadGiven())
                         .at(runPlace)
+                        .readingPullRequests(RunPlaces.pullRequests(context))
                         .startingRuns(reviews::begin)
                         .whenRunBegins(begun)
                         .nameHeld(nameNote(unnamed));
@@ -351,6 +352,7 @@ final class TaskStart {
             final TaskLaunch launch)
             throws IOException {
         if (asked.landedRefusal() != null
+                || asked.goesOnInRefusal() != null
                 || asked.allRepositoriesRefusal() != null
                 || asked.readOnlyRefusal() != null
                 || asked.resultRefusal() != null

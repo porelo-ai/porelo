@@ -43,6 +43,7 @@ import org.jspecify.annotations.Nullable;
  * @param branch The task's branch, or {@code null}.
  * @param from What the task's branch starts from, or {@code null}.
  * @param fromLanded The landed work the task starts on, or {@code null}.
+ * @param goesOnIn The address of the open pull request the task goes on in, or {@code null}.
  * @param noGate Whether the task works without a gate, or {@code null}.
  * @param allRepositories Whether the task reads every repository, or {@code null}.
  * @param readOnly Whether the task only reads, or {@code null}.
@@ -94,6 +95,7 @@ public record StartRequest(
         @Nullable String branch,
         @Nullable String from,
         @Nullable LandedBase fromLanded,
+        @Nullable String goesOnIn,
         @Nullable Boolean noGate,
         @Nullable Boolean allRepositories,
         @Nullable Boolean readOnly,
@@ -162,6 +164,7 @@ public record StartRequest(
                 RequestFields.optionalText(fields, "branch"),
                 RequestFields.optionalText(fields, "from"),
                 StartFields.fromLanded(fields, unread, "fromLanded"),
+                StartFields.goesOnIn(fields, unread, "goesOnIn"),
                 RequestFields.optionalFlag(fields, "noGate"),
                 RequestFields.optionalFlag(fields, "allRepositories"),
                 RequestFields.optionalFlag(fields, "readOnly"),
@@ -329,6 +332,7 @@ public record StartRequest(
                 branch,
                 from,
                 fromLanded,
+                goesOnIn,
                 noGate,
                 allRepositories,
                 readOnly,
@@ -410,6 +414,11 @@ public record StartRequest(
     @Override
     public @Nullable LandedBase fromLandedAsked() {
         return judged(unread, "fromLanded", fromLanded);
+    }
+
+    @Override
+    public @Nullable String goesOnInAsked() {
+        return judged(unread, "goesOnIn", goesOnIn);
     }
 
     @Override

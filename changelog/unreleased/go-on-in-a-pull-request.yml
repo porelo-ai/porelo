@@ -1,0 +1,2 @@
+title: "Tasks1 `Start` and `CanStart` take `goesOnIn`, the open pull request a new task is to go on in, check it before anything is made, and have the task start from its head and push to its branch without replacing anybody else's commit, and `porelo-host task start --goes-on-in` records a task on the branch of its person's ended task"
+type: added

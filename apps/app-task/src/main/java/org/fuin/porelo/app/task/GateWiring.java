@@ -241,9 +241,14 @@ final class GateWiring {
      * @param signers The file of the certifiers' {@code cert-authority} lines.
      * @param hostRepository The repository on the host's own forge, {@code <project>/<repo>}, the
      *     host pushes the task's branch to, or {@code null} off a host.
+     * @param goesOnIn The branch of the pull request the task goes on in, or {@code null} for one
+     *     of its own.
      */
     record Certified(
-            String principal, java.nio.file.Path signers, @Nullable String hostRepository) {
+            String principal,
+            java.nio.file.Path signers,
+            @Nullable String hostRepository,
+            @Nullable String goesOnIn) {
 
         /**
          * A certified task off a host.
@@ -252,7 +257,7 @@ final class GateWiring {
          * @param signers The signers file.
          */
         Certified(String principal, java.nio.file.Path signers) {
-            this(principal, signers, null);
+            this(principal, signers, null, null);
         }
     }
 
@@ -431,9 +436,14 @@ final class GateWiring {
             command.add("--pass-on-within");
             command.add(String.valueOf(project.limits().passOn().toSeconds()));
             if (certified != null && certified.hostRepository() != null) {
-                // On a host, the task's branch is always porelo/<task> on the host's forge.
+                // On a host, the task's branch is porelo/<task> on the host's forge, unless it goes
+                // on in a pull request's.
                 command.add("--host-push");
                 command.add(certified.hostRepository());
+                if (certified.goesOnIn() != null) {
+                    command.add("--branch");
+                    command.add(certified.goesOnIn());
+                }
             } else if (forgeBranch != null && !forgeBranch.equals("porelo/" + taskName)) {
                 // On the recorded command line too, so a resumed task passes on where it did.
                 command.add("--branch");

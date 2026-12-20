@@ -416,6 +416,9 @@ final class ForgeStub {
         written.put("mergeBase", facts.mergeBase());
         written.put("state", "open");
         written.put("approved", false);
+        written.put("branch", branch);
+        final String path = java.net.URI.create(facts.repository()).getPath();
+        written.put("sourceOwner", path.substring(1, path.lastIndexOf('/')));
         review.put("facts", written);
         if (!(review.get("pages") instanceof List<?> listed) || listed.isEmpty()) {
             // A pull request nobody has said anything on yet: its conversation is one empty page.

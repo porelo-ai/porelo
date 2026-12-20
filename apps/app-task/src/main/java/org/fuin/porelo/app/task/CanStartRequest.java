@@ -35,6 +35,7 @@ import org.jspecify.annotations.Nullable;
  * @param branch The task's branch, or {@code null}.
  * @param from What the task's branch starts from, or {@code null}.
  * @param fromLanded The landed work the task starts on, or {@code null}.
+ * @param goesOnIn The address of the open pull request the task goes on in, or {@code null}.
  * @param upstream The upstream, or {@code null}.
  * @param rights The task's rights, or {@code null}.
  * @param readLanded The landed work the task reads, or {@code null}.
@@ -62,6 +63,7 @@ public record CanStartRequest(
         @Nullable String branch,
         @Nullable String from,
         @Nullable LandedBase fromLanded,
+        @Nullable String goesOnIn,
         @Nullable String upstream,
         @Nullable List<Right> rights,
         @Nullable List<String> readLanded,
@@ -125,6 +127,7 @@ public record CanStartRequest(
                 branch,
                 from,
                 StartFields.fromLanded(fields, unread, "fromLanded"),
+                StartFields.goesOnIn(fields, unread, "goesOnIn"),
                 upstream,
                 rights,
                 StartFields.landed(fields, unread, "readLanded"),
@@ -183,6 +186,11 @@ public record CanStartRequest(
     @Override
     public @Nullable LandedBase fromLandedAsked() {
         return judged(unread, "fromLanded", fromLanded);
+    }
+
+    @Override
+    public @Nullable String goesOnInAsked() {
+        return judged(unread, "goesOnIn", goesOnIn);
     }
 
     @Override

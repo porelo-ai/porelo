@@ -684,6 +684,21 @@ it only by that path, through `sudo -n`, never with a shell, and never passes a 
   code as 65.
 
   Porelo shows the helper's standard error, never its standard output.
+
+  A refused start answers nothing on standard output and leaves no record of its own.
+- **Going on in an earlier branch:** `porelo-host task start <task> --goes-on-in porelo/<old>`, the option at most
+  once, records the task on the branch of the person's ended task `<old>`, as the record's field `goes_on_in`. The task
+  then pushes that branch alone, not `porelo/<task>`, until it ends. Porelo gives the option for a task that
+  [goes on in a pull request](how-it-works-details.md#going-on-in-a-pull-request).
+
+  The start is refused with 65, naming the branch, unless every record of the name `<old>` in the project, live or
+  ended, is the same person's and at least one has ended and none is live; and while another live task of the project,
+  anyone's, goes on in that branch. `<old>` itself is started again only once that task has ended. The same
+  certificate again keeps the record only with the same branch. A value that is no `porelo/<task>`, or the task's own
+  branch, is refused with 64.
+
+  A task started without a certificate never ends in the record, so its branch is never free to go on in, and one that
+  goes on in a branch holds it for good.
 - **End:** removing the task runs `porelo-host task end <project> <task>`, which answers
   `{"task":"<task>","ended":true}`; any other answer is reported as not ended.
 - **Record and token:** the host records a task as `/var/lib/porelo-host/tasks/<login>/<project>/<task>.json`, the

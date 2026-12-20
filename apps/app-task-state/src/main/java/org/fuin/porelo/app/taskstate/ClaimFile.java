@@ -51,6 +51,7 @@ final class ClaimFile {
      * @param id The container's id, or "" before one was made.
      * @param pid The holding process, or 0 when none holds it.
      * @param started The holding process's start, or "" when none holds it.
+     * @param branch The branch its work goes to, or {@code null} while none is claimed.
      */
     record Claim(
             String project,
@@ -60,7 +61,42 @@ final class ClaimFile {
             Stage stage,
             String id,
             long pid,
-            String started) {
+            String started,
+            @Nullable Branch branch) {
+
+        /**
+         * A claim of a name alone.
+         *
+         * @param project The owning project, or "" for an unknown historical owner.
+         * @param task The owning task, or "" for an unknown historical owner.
+         * @param container The actual name.
+         * @param attempt The start attempt that holds the name.
+         * @param stage How far that start has come.
+         * @param id The container's id, or "" before one was made.
+         * @param pid The holding process, or 0 when none holds it.
+         * @param started The holding process's start, or "" when none holds it.
+         */
+        Claim(
+                String project,
+                String task,
+                String container,
+                String attempt,
+                Stage stage,
+                String id,
+                long pid,
+                String started) {
+            this(project, task, container, attempt, stage, id, pid, started, null);
+        }
+
+        /**
+         * Returns this claim with the branch its work goes to.
+         *
+         * @param claimed The branch.
+         * @return A copy.
+         */
+        Claim on(Branch claimed) {
+            return new Claim(project, task, container, attempt, stage, id, pid, started, claimed);
+        }
 
         /**
          * Says whether this claim belongs to a project's task.
@@ -81,7 +117,7 @@ final class ClaimFile {
          * @return A copy.
          */
         Claim held(long holder, String start) {
-            return new Claim(project, task, container, attempt, stage, id, holder, start);
+            return new Claim(project, task, container, attempt, stage, id, holder, start, branch);
         }
 
         /**
@@ -102,6 +138,14 @@ final class ClaimFile {
                     .orElse(false);
         }
     }
+
+    /**
+     * A branch at a forge.
+     *
+     * @param repository The repository's name in its project.
+     * @param name The branch's name, without {@code refs/heads/}.
+     */
+    record Branch(String repository, String name) {}
 
     private final PoreloPaths paths;
 
@@ -239,7 +283,10 @@ final class ClaimFile {
                         Stage.valueOf(text(map, "stage")),
                         text(map, "id"),
                         Long.parseLong(text(map, "pid")),
-                        text(map, "started"));
+                        text(map, "started"),
+                        map.containsKey("branch")
+                                ? new Branch(text(map, "repository"), text(map, "branch"))
+                                : null);
         final boolean unknown =
                 result.stage() == Stage.RETIRED
                         && result.project().isEmpty()
@@ -305,6 +352,11 @@ final class ClaimFile {
             map.put("id", value.id());
             map.put("pid", Long.toString(value.pid()));
             map.put("started", value.started());
+            final Branch branch = value.branch();
+            if (branch != null) {
+                map.put("repository", branch.repository());
+                map.put("branch", branch.name());
+            }
             Files.writeString(temp, Json.write(map) + "\n");
             try (var channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
                 channel.force(true);

@@ -82,6 +82,8 @@ public final class PullRequestReviewSteps {
     /** Where those repositories lie in the account's home. */
     private static final String REPOSITORIES = "pr-review-forge";
 
+    private final TaskPartsSteps starts;
+
     private @Nullable String pullRequest;
 
     private @Nullable String headRepository;
@@ -98,9 +100,14 @@ public final class PullRequestReviewSteps {
      * @param projects The kit's steps that make a scenario's projects.
      * @param waitingPush The scenario's steps at a waiting push, which share the conversation
      *     steps.
+     * @param starts The kit's steps that start a task through the daemon.
      */
     public PullRequestReviewSteps(
-            World world, TerminalSteps projects, AnothersPushSteps waitingPush) {
+            World world,
+            TerminalSteps projects,
+            AnothersPushSteps waitingPush,
+            TaskPartsSteps starts) {
+        this.starts = starts;
         this.world = world;
         this.projects = projects;
         this.waitingPush = waitingPush;
@@ -399,6 +406,24 @@ public final class PullRequestReviewSteps {
         headRepository = null;
         ownUpstream = upstream;
         ownBranch = branch;
+    }
+
+    /**
+     * Starts a task through the daemon's {@code Start} that goes on in a pull request, and leaves
+     * it running.
+     *
+     * @param task The task's name.
+     * @param project The project, which is also its repository.
+     * @param agent The agent the step names.
+     * @param written The pull request.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When(
+            "a task called {string} is started in {string} through the daemon for the {word} agent"
+                    + " to go on in {string} and left running")
+    public void aStartInAPullRequest(String task, String project, String agent, String written)
+            throws IOException {
+        starts.daemonStart(task, project, agent, null, null, url(written));
     }
 
     /**

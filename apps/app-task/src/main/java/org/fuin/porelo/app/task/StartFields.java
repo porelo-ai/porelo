@@ -119,6 +119,24 @@ final class StartFields {
     }
 
     /**
+     * The pull request a task goes on in; an address that is none is kept for the start to refuse
+     * where it judges it.
+     */
+    static @Nullable String goesOnIn(
+            final Map<String, Object> fields, final Map<String, Object> unread, final String name) {
+        final String address = RequestFields.optionalText(fields, name);
+        if (address == null) {
+            return null;
+        }
+        try {
+            org.fuin.porelo.gate.review.PullRequestRef.of(java.net.URI.create(address));
+            return address;
+        } catch (final IllegalArgumentException ex) {
+            return unread(unread, name, address);
+        }
+    }
+
+    /**
      * The tasks whose landed work a task reads: those named, and the one whose work it starts on,
      * so it can fetch what that one lands later.
      */

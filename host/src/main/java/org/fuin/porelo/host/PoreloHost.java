@@ -624,6 +624,14 @@ public final class PoreloHost implements Callable<Integer> {
 
         @CommandLine.Spec private CommandLine.Model.CommandSpec spec;
 
+        @CommandLine.Option(
+                names = "--goes-on-in",
+                paramLabel = "porelo/<old>",
+                description =
+                        "Work on the branch of this person's ended task <old> of the project"
+                                + " instead of the task's own.")
+        private @org.jspecify.annotations.Nullable String goesOnIn;
+
         TaskChange(PoreloHost host) {
             this.host = host;
         }
@@ -631,13 +639,16 @@ public final class PoreloHost implements Callable<Integer> {
         @Override
         public Integer call() throws IOException {
             HostTasks.checkName(task);
+            if (goesOnIn != null) {
+                HostTasks.checkGoesOnIn(task, goesOnIn);
+            }
             final var conf = host.files.path("/etc/porelo-host/forge.conf");
             host.files.check(conf, 69, true, false, -1);
             try (var lock = HostConfigurationLock.acquire(conf, false)) {
                 new HostRecords(host.files).read();
                 final HostPerson person = host.sudoPerson("task");
                 final PrintWriter out = spec.commandLine().getOut();
-                out.print(host.tasks.start(person, task, host.input));
+                out.print(host.tasks.start(person, task, goesOnIn, host.input));
                 out.flush();
             }
             return 0;

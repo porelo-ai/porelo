@@ -7,6 +7,9 @@ import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.SourceReleases;
+import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
@@ -66,6 +69,18 @@ public final class GateApproving {
          */
         List<SourceReleases.Push> sources(
                 String project, GitGate gate, String name, String branch, String commit, Caller by);
+
+        /**
+         * Refuses work of a task that goes on in a pull request no longer open from that branch.
+         *
+         * @param project The project.
+         * @param gate The gate.
+         * @param name The push.
+         * @param branch Where it goes.
+         * @throws org.fuin.porelo.gate.GateException When it is not open, or its forge does not
+         *     say.
+         */
+        void pullRequestOpen(String project, GitGate gate, String name, String branch);
 
         /**
          * Tells whether the work goes to its sources alone, its checkout being one Porelo made.
@@ -228,6 +243,19 @@ public final class GateApproving {
                     }
 
                     @Override
+                    public void pullRequestOpen(
+                            final String project,
+                            final GitGate gate,
+                            final String name,
+                            final String branch) {
+                        final GitGate.GoingOn goingOn = gate.goingOn(name);
+                        // A person may send the work to a branch of its own instead.
+                        if (goingOn != null && goingOn.branch().equals(branch)) {
+                            requireOpen(context, RunPlaceCheck.of(context), project, gate, branch);
+                        }
+                    }
+
+                    @Override
                     public boolean sourcesAlone(final String project, final GitGate gate) {
                         return SourceApproval.made(context, project, gate);
                     }
@@ -270,6 +298,35 @@ public final class GateApproving {
                         new GateEnds(context).approved(project, gate, name, commit, branch);
                     }
                 });
+    }
+
+    /** Asks the forge of the gate's repository whether a pull request is open from a branch. */
+    static void requireOpen(
+            final PoreloContext context,
+            final RunPlaceCheck forge,
+            final String project,
+            final GitGate gate,
+            final String branch) {
+        final Project known = GateSupport.byName(context, project);
+        final String repository =
+                known.allRepositories().stream()
+                        .filter(
+                                each ->
+                                        GateSupport.mirror(context, known, each)
+                                                .equals(gate.mirror()))
+                        .map(Repository::name)
+                        .findFirst()
+                        .orElse(null);
+        try {
+            forge.openFrom(RunPlaceCheck.upstream(known, repository), branch, known.reviews());
+        } catch (final RunPlaceCheck.Refused ex) {
+            throw new GateException(
+                    "this work goes on in a pull request from "
+                            + branch
+                            + ", and "
+                            + ex.getMessage()
+                            + "; nothing was forwarded, and the work still waits");
+        }
     }
 
     /**
@@ -319,6 +376,7 @@ public final class GateApproving {
             // Its own branch went when the task pushed; nothing waits here to be forwarded.
             return new Approved(null, null, complete(request, left), !alone, outside);
         }
+        parts.pullRequestOpen(request.project(), request.gate(), request.name(), request.branch());
         if (alone && request.signed()) {
             throw new org.fuin.porelo.gate.GateException(
                     "a checkout Porelo made goes nowhere itself, so there is no merge to sign:"

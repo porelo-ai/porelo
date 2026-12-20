@@ -95,13 +95,13 @@ class AcceptedElsewhereTest {
     @Test
     void theSignatureJudgeMarksOnlyThePushItAccepted() throws Exception {
         assertThat(
-                        GateServeCommand.accepting(gate, (old, commit) -> "unsigned")
+                        GateServeCommand.accepting(gate, "b", (old, commit) -> "unsigned")
                                 .judge(SignedArrivals.ZERO, first))
                 .isEqualTo("unsigned");
         assertThat(gate.accepted(first)).isFalse();
 
         assertThat(
-                        GateServeCommand.accepting(gate, (old, commit) -> null)
+                        GateServeCommand.accepting(gate, "b", (old, commit) -> null)
                                 .judge(SignedArrivals.ZERO, second))
                 .isNull();
         assertThat(gate.accepted(second)).isTrue();
@@ -115,6 +115,7 @@ class AcceptedElsewhereTest {
         final GitHttpServer.Arrivals judge =
                 GateServeCommand.accepting(
                         gate,
+                        "b",
                         (old, commit) -> {
                             asked.add(old);
                             return "unsigned";
@@ -125,6 +126,30 @@ class AcceptedElsewhereTest {
         judge.judge(first, second);
 
         assertThat(asked).containsExactly(SignedArrivals.ZERO, first);
+    }
+
+    @Test
+    void onlyTheStartingHeadOfAPullRequestIsLeftOutUnacceptedAndStaysUnaccepted() throws Exception {
+        // Harm: a later task on this one's work passes commits nobody accepted.
+        git("update-ref", "refs/heads/old", first);
+        final GitGate goingOn = new GitGate(runner, mirror, GateMode.ONLINE, mirror.toString());
+        goingOn.goOnIn("b", "old", first);
+        goingOn.recordLanded("a", "main", second);
+
+        assertThat(GateServeCommand.acceptedElsewhere(goingOn, B, List.of("a")))
+                .as("the starting head by its id, and not the work it reads")
+                .containsExactly(first);
+        GateServeCommand.accepting(goingOn, "b", (old, commit) -> null).judge("", second);
+        assertThat(goingOn.accepted(first)).isFalse();
+        assertThat(goingOn.accepted(second)).isFalse();
+
+        goingOn.recordLanded("b", "old", second);
+        goingOn.keepBase("c", second);
+        assertThat(
+                        GateServeCommand.acceptedElsewhere(
+                                goingOn, GitGate.INCOMING + "c", List.of("b")))
+                .as("a later task on its landed work")
+                .isEmpty();
     }
 
     @Test

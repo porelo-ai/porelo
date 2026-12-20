@@ -133,6 +133,7 @@ final class TaskRequestMapper {
                 // Absent leaves it to the project file, as at the command line.
                 .subagents(asked.subagentsAsked())
                 .fromLanded(asked.fromLandedAsked())
+                .goesOnIn(asked.goesOnInAsked())
                 .base(org.fuin.porelo.app.model.TaskBase.named(orNull(asked.from())))
                 // The task whose MCP socket the call came over, never a field of the call.
                 .parent(parent)

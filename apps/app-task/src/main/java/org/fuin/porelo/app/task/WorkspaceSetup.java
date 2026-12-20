@@ -120,6 +120,18 @@ final class WorkspaceSetup {
         this.landedWork = named;
     }
 
+    /** Whether the start goes on in a pull request, whose branch the upstream holds already. */
+    private boolean goesOn;
+
+    /**
+     * Says whether the start goes on in a pull request.
+     *
+     * @param inPullRequest Whether it does.
+     */
+    void goingOn(final boolean inPullRequest) {
+        this.goesOn = inPullRequest;
+    }
+
     /** The landed work the last {@link #openWorkspace} checked, which the start keeps. */
     private org.fuin.porelo.gate.GitGate.@Nullable Landed checkedLanded;
 
@@ -174,7 +186,9 @@ final class WorkspaceSetup {
      */
     private org.fuin.porelo.gate.GitGate.@Nullable Waiting rescuedOverBase(
             final org.fuin.porelo.gate.GitGate gate, final String name) {
-        return landedWork != null || gate.baseRef(name) != null ? gate.rescuedWork(name) : null;
+        return landedWork != null || goesOn || gate.baseRef(name) != null
+                ? gate.rescuedWork(name)
+                : null;
     }
 
     /**
@@ -286,7 +300,7 @@ final class WorkspaceSetup {
             final boolean stands = landedWorkStands(gate);
             final boolean online =
                     project.securityClass() == org.fuin.porelo.core.project.SecurityClass.ONLINE;
-            if (online && forgeBranch != null) {
+            if (online && forgeBranch != null && !goesOn) {
                 // Passed on with force from here on: onto a branch that exists, it would
                 // replace what a person or another task put there. A resume does not come here;
                 // the branch is its own.

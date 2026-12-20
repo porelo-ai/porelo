@@ -460,4 +460,41 @@ class RequestCheckTest {
                 .as("the branch of the caller's checkout is no choice of the caller's")
                 .isNull();
     }
+
+    @Test
+    void aStartThatGoesOnInAPullRequestTakesNothingThatSettlesItsBranchOrBaseOtherwise() {
+        // Harm: the named branch or base would win or lose unseen, and the work go elsewhere.
+        final Map<String, LaunchRequest.Builder> beside = new java.util.LinkedHashMap<>();
+        beside.put("--from", request().base(org.fuin.porelo.app.model.TaskBase.named("main")));
+        beside.put(
+                "landed work to start on", request().fromLanded(new LandedBase("a", null, null)));
+        beside.put("--branch", request().branch("porelo/x"));
+        beside.put("--upstream", request().upstream("https://forge.example/a/b.git"));
+        beside.put("--no-gate", request().noGate(true));
+        beside.put("--all-repositories", request().allRepositories(true));
+        beside.put("--read-only", request().readOnly(true));
+        beside.put("--source", request().checkout(new NewCheckout("/f", "c")));
+        beside.forEach(
+                (option, asked) -> {
+                    final StartResult.Refused refused =
+                            refusedBy(
+                                    checkWith(
+                                            asked.goesOnIn("https://forge.example/a/b/pull/7")
+                                                    .build(),
+                                            FeatureLocks.at(
+                                                    Path.of("/nonexistent-porelo-features")),
+                                            false));
+                    assertThat(refused.reason()).as(option).isEqualTo(StartRefusal.WRONG_USE);
+                    assertThat(refused.detail())
+                            .containsExactly(LaunchRequest.goesOnInBeside(option));
+                });
+        assertThat(
+                        request()
+                                .base(new org.fuin.porelo.app.model.TaskBase("main", "CHECKOUT"))
+                                .goesOnIn("https://forge.example/a/b/pull/7")
+                                .build()
+                                .goesOnInRefusal())
+                .as("the branch of the caller's checkout is no choice of the caller's")
+                .isNull();
+    }
 }

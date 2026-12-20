@@ -29,7 +29,7 @@ class HostPersonTest {
                 .as("the record alone identifies a host whose helper is missing")
                 .doesNotExist();
         assertThat(host.present()).isTrue();
-        assertThatThrownBy(() -> host.start("fix", "certificate"))
+        assertThatThrownBy(() -> host.start("fix", "certificate", null))
                 .as("a host must refuse when its helper is missing")
                 .isInstanceOf(HostPerson.Refused.class)
                 .hasMessageContaining("install the porelo-host package");
@@ -128,7 +128,7 @@ class HostPersonTest {
         final HostPerson host =
                 new HostPerson(context(), dir.resolve("helper"), dir.resolve("absent-host"));
 
-        assertThat(host.start("fix", "ssh-ed25519-cert-v01@openssh.com AAAA"))
+        assertThat(host.start("fix", "ssh-ed25519-cert-v01@openssh.com AAAA", null))
                 .isEqualTo("forge-token-value");
         final var call = runner.invocations().getLast();
         assertThat(call.arguments())
@@ -141,6 +141,20 @@ class HostPersonTest {
                         "fix");
         assertThat(call.input()).isEqualTo("ssh-ed25519-cert-v01@openssh.com AAAA\n");
         assertThat(call.describe()).doesNotContain("AAAA");
+    }
+
+    @Test
+    void aStartThatGoesOnInAPullRequestNamesItsBranch() {
+        // Harm: the host judges the task's push as one to a branch it has no business on.
+        final HostPerson host =
+                new HostPerson(context(), dir.resolve("helper"), dir.resolve("absent-host"));
+
+        host.start("fix", "cert", "porelo/old");
+        assertThat(runner.invocations().getLast().arguments())
+                .endsWith("task", "start", "--goes-on-in", "porelo/old", "fix");
+        host.startUncertified("fix", "porelo/old");
+        assertThat(runner.invocations().getLast().arguments())
+                .endsWith("task", "start", "--goes-on-in", "porelo/old", "fix");
     }
 
     @Test
@@ -169,9 +183,9 @@ class HostPersonTest {
         final HostPerson host =
                 new HostPerson(context(), dir.resolve("helper"), dir.resolve("absent-host"));
 
-        assertThat(host.start("fix", "cert")).isEqualTo("forge-token-value");
+        assertThat(host.start("fix", "cert", null)).isEqualTo("forge-token-value");
         runner.answering("task start fix", "");
-        assertThat(host.start("fix", "cert")).as("a host without a forge").isEmpty();
+        assertThat(host.start("fix", "cert", null)).as("a host without a forge").isEmpty();
     }
 
     @Test
@@ -180,7 +194,7 @@ class HostPersonTest {
                 "task start fix", 65, "the certificate is not signed by alice's current key\n");
         final HostPerson host =
                 new HostPerson(context(), dir.resolve("helper"), dir.resolve("absent-host"));
-        assertThatThrownBy(() -> host.start("fix", "cert"))
+        assertThatThrownBy(() -> host.start("fix", "cert", null))
                 .isInstanceOf(HostPerson.Refused.class)
                 .hasMessageContaining("not signed by alice's current key")
                 .satisfies(ex -> assertThat(((HostPerson.Refused) ex).code()).isEqualTo(65));
@@ -207,7 +221,7 @@ class HostPersonTest {
         HostKinds.record(context.paths().hostDirectory(), "host");
         final HostPerson host = HostKinds.reading(context, dir.resolve("helper"));
 
-        host.start("fix", "cert");
+        host.start("fix", "cert", null);
         host.end("acme", "fix");
         host.show("SHA256:" + "A".repeat(43));
 
@@ -232,7 +246,7 @@ class HostPersonTest {
     void aMissingHostToolRefusesWithoutRunningAnOldScript() {
         final HostPerson host =
                 new HostPerson(context(), dir.resolve("absent"), dir.resolve("absent-host"));
-        assertThatThrownBy(() -> host.start("fix", "cert"))
+        assertThatThrownBy(() -> host.start("fix", "cert", null))
                 .isInstanceOfSatisfying(
                         HostPerson.Refused.class,
                         ex -> {
@@ -272,7 +286,7 @@ class HostPersonTest {
         runner.failing("task start fix", code, "safe refusal");
         final HostPerson host =
                 new HostPerson(context(), dir.resolve("helper"), dir.resolve("absent-host"));
-        assertThatThrownBy(() -> host.start("fix", "certificate"))
+        assertThatThrownBy(() -> host.start("fix", "certificate", null))
                 .isInstanceOfSatisfying(
                         HostPerson.Refused.class,
                         refusal -> assertThat(refusal.code()).isEqualTo(code));
@@ -320,7 +334,7 @@ class HostPersonTest {
         runner.answering("task start fix", "forge-token-value\n");
         final HostPerson host = new HostPerson(context(), helper, dir.resolve("absent-host"));
 
-        assertThat(host.startUncertified("fix")).isEqualTo("forge-token-value");
+        assertThat(host.startUncertified("fix", null)).isEqualTo("forge-token-value");
         final var call = runner.invocations().getLast();
         assertThat(call.arguments())
                 .containsExactly(
@@ -333,7 +347,7 @@ class HostPersonTest {
         assertThat(call.input()).isEmpty();
 
         runner.failing("task start other", 65, "this host is not in test mode\n");
-        assertThatThrownBy(() -> host.startUncertified("other"))
+        assertThatThrownBy(() -> host.startUncertified("other", null))
                 .isInstanceOf(HostPerson.Refused.class)
                 .satisfies(ex -> assertThat(((HostPerson.Refused) ex).code()).isEqualTo(65));
     }

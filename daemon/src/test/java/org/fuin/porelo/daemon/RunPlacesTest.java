@@ -350,6 +350,18 @@ class RunPlacesTest {
     }
 
     @Test
+    void theOwnPullRequestOfATaskThatGoesOnInOneIsLookedUpByThatOnesBranch() {
+        // Harm: such a start is refused, since no pull request is open from porelo/<task>.
+        final RunPlace taken = ownAt(Map.of("place", OWN, "goesOnIn", PULL_REQUEST));
+
+        assertThat(taken)
+                .isEqualTo(RunPlace.atPullRequest(TaskParts.ownWork(), "fix", PULL_REQUEST));
+        assertThat(adapter.asked)
+                .singleElement()
+                .satisfies(asked -> assertThat(asked).endsWith(" porelo/old"));
+    }
+
+    @Test
     void aTaskAtItsOwnPullRequestIsTakenAtTheOneOpenFromItsBranchAndReachesTheStart() {
         final RunPlace taken = ownAt(Map.of("place", OWN));
 
@@ -466,6 +478,7 @@ class RunPlacesTest {
                                                 ? "read-token"
                                                 : entry.credential(),
                                         "lent")),
+                RunPlaces.pullRequests(context),
                 (project, task, place, ref, instance) -> started.add(place));
     }
 
@@ -1022,6 +1035,9 @@ class RunPlacesTest {
                                                                 ? "read-token"
                                                                 : entry.credential(),
                                                         "lent")),
+                                (project, repository, address) ->
+                                        new org.fuin.porelo.app.model.GoesOnIn(
+                                                "porelo/old", "a".repeat(40)),
                                 (project, task, place, ref, instance) -> started.add(place))
                         .place();
         assertThat(taken).as("taken: %s", parameters).isNotNull();

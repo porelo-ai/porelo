@@ -204,7 +204,7 @@ public class TaskWorkspace {
         environment.put("PORELO_REMOTE_URL", url(project));
         if (base != null) {
             environment.put("PORELO_BASE_BRANCH", base.branch());
-            if (TaskBase.LANDED.equals(base.source())) {
+            if (base.kept()) {
                 environment.put("PORELO_BASE_REF", base.ref(taskName));
             }
         }

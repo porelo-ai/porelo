@@ -1,12 +1,16 @@
 package org.fuin.porelo.app.gate;
 
+import java.nio.file.Files;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskIdentity;
+import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.taskstate.TaskHistory;
 import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.gate.GateException;
+import org.fuin.porelo.gate.GitGate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -89,7 +93,7 @@ public final class ApprovalBranch {
      * @param repository The repository the task worked on.
      * @param task The task's name, which is the pending push's.
      * @param named The branch a person named, or {@code null} or empty for none.
-     * @return The branch named, else the task's own.
+     * @return The branch named, else that of the pull request the task goes on in, else its own.
      * @throws Refused When the project has a scheme and the named branch does not match it.
      * @throws ProjectException When nobody named a branch and the task's is not known: in a project
      *     with a scheme, not recorded; without one, not recorded and the push's name is no task's.
@@ -107,6 +111,10 @@ public final class ApprovalBranch {
                 throw new Refused(named, scheme.pattern());
             }
             return named;
+        }
+        final String goesOnIn = goesOnIn(context, project, repository, task);
+        if (goesOnIn != null) {
+            return goesOnIn;
         }
         final TaskIdentity identity = TaskHistory.forPush(context, project.name(), task);
         final String recorded = identity == null ? null : recorded(context, identity.container());
@@ -131,6 +139,24 @@ public final class ApprovalBranch {
                             + " accepts; name the branch to approve onto");
         }
         return recorded;
+    }
+
+    /** The pull request's branch the gate keeps for the work, which outlives its task's records. */
+    private static @Nullable String goesOnIn(
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final String task) {
+        final GitGate gate = GateSupport.gate(context, project, repository, null, null);
+        if (!Files.isDirectory(gate.mirror().resolve("objects"))) {
+            return null;
+        }
+        try {
+            final GitGate.GoingOn goingOn = gate.goingOn(task);
+            return goingOn == null ? null : goingOn.branch();
+        } catch (final GateException ex) {
+            throw new ProjectException(String.valueOf(ex.getMessage()));
+        }
     }
 
     private static @Nullable String recorded(final PoreloContext context, final String container) {

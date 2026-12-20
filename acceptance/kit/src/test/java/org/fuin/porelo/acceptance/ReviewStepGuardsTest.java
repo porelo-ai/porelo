@@ -29,6 +29,20 @@ class ReviewStepGuardsTest {
     /** The same value as one single-quoted shell word. */
     private static final String QUOTED = "'it'\\''s refused'";
 
+    @Test
+    void aPullRequestOnTheStubForgeSaysItsBranchAndWhoseItIs() {
+        final String facts =
+                ForgeStub.answersWithPullRequest(
+                        "",
+                        URL,
+                        new ForgeStub.Facts("https://review.stub.invalid/shop/app", "a", "b", "b"),
+                        "porelo/first");
+
+        assertThat(facts)
+                .contains("\"branch\":\"porelo/first\"")
+                .contains("\"sourceOwner\":\"shop\"");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"x;echo marker", "a b", "it's"})
     void aNameFromAStepThatIsMoreThanANameIsRefusedBeforeAnyCommandIsBuilt(final String name) {
@@ -41,13 +55,15 @@ class ReviewStepGuardsTest {
                 "TaskParts start, project", () -> TaskPartsSteps.startCommand("author", name, ""));
         builders.put(
                 "TaskParts daemon start, task",
-                () -> TaskPartsSteps.startRequest(name, "parted", "some-agent", null, null));
+                () -> TaskPartsSteps.startRequest(name, "parted", "some-agent", null, null, null));
         builders.put(
                 "TaskParts daemon start, project",
-                () -> TaskPartsSteps.startRequest("author", name, "some-agent", null, null));
+                () -> TaskPartsSteps.startRequest("author", name, "some-agent", null, null, null));
         builders.put(
                 "TaskParts daemon start, landed",
-                () -> TaskPartsSteps.startRequest("author", "parted", "some-agent", null, name));
+                () ->
+                        TaskPartsSteps.startRequest(
+                                "author", "parted", "some-agent", null, name, null));
         builders.put(
                 "TaskParts push", () -> TaskPartsSteps.pushCommand("porelo-parted_author", name));
         builders.put("TaskParts transport command", () -> TaskPartsSteps.transportCommand(name));

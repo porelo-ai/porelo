@@ -183,8 +183,31 @@ public final class AdapterForgeReview implements ForgeReview {
                         FeatureLocks.system()));
     }
 
+    /**
+     * A pull request's facts with the branch it comes from.
+     *
+     * @param facts The facts.
+     * @param branch The branch's name, or {@code null} when the forge does not say.
+     * @param sourceOwner The owner of the repository the branch lies in, or {@code null} when the
+     *     forge does not say.
+     */
+    record Sourced(PullRequestFacts facts, @Nullable String branch, @Nullable String sourceOwner) {}
+
     @Override
     public PullRequestFacts facts(final PullRequestRef ref, final ForgeCredential credential)
+            throws PlaceUnreadable {
+        return sourced(ref, credential).facts();
+    }
+
+    /**
+     * Reads a pull request's facts with the branch it comes from.
+     *
+     * @param ref The pull request.
+     * @param credential The forge's read credential, lent for this call.
+     * @return Them.
+     * @throws PlaceUnreadable As {@link #facts}.
+     */
+    Sourced sourced(final PullRequestRef ref, final ForgeCredential credential)
             throws PlaceUnreadable {
         final ReviewFacts facts;
         try (HostForgeLending.Held held = lending.held(ref);
@@ -196,22 +219,25 @@ public final class AdapterForgeReview implements ForgeReview {
             throw failed(ref);
         }
         try {
-            return new PullRequestFacts(
-                    ref,
-                    facts.repository(),
-                    facts.head(),
-                    facts.base(),
-                    facts.mergeBase(),
-                    switch (facts.state()) {
-                        case OPEN -> PullRequestState.OPEN;
-                        case MERGED -> PullRequestState.MERGED;
-                        case CLOSED -> PullRequestState.CLOSED;
-                    },
-                    facts.approved(),
-                    facts.mergeCommit(),
-                    facts.mergedHead(),
-                    facts.decidedAt(),
-                    viewer(facts.account(), ref));
+            return new Sourced(
+                    new PullRequestFacts(
+                            ref,
+                            facts.repository(),
+                            facts.head(),
+                            facts.base(),
+                            facts.mergeBase(),
+                            switch (facts.state()) {
+                                case OPEN -> PullRequestState.OPEN;
+                                case MERGED -> PullRequestState.MERGED;
+                                case CLOSED -> PullRequestState.CLOSED;
+                            },
+                            facts.approved(),
+                            facts.mergeCommit(),
+                            facts.mergedHead(),
+                            facts.decidedAt(),
+                            viewer(facts.account(), ref)),
+                    facts.opening().branch(),
+                    facts.opening().sourceOwner());
         } catch (IllegalArgumentException ex) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.UNREACHABLE,

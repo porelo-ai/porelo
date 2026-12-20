@@ -119,6 +119,7 @@ final class BringBackChecks {
         // start that brings it back would change nothing, and say nothing.
         if (request.branch() != null
                 || request.fromLanded() != null
+                || request.goesOnIn() != null
                 || (request.base() != null && "FROM".equals(request.base().source()))) {
             return TaskBringBack.refused(
                     reporter,
