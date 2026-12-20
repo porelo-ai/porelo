@@ -3,7 +3,9 @@ package org.fuin.porelo.daemon;
 import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Map;
+import org.fuin.porelo.app.MachineFolders;
 import org.fuin.porelo.app.Tightening;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
@@ -149,7 +151,56 @@ final class MachineMethods {
                 });
 
         registerTighten(server, context);
+        registerFolders(server, context);
         McpMethods.register(server);
+    }
+
+    /** One reading of a folder, which may be refused. */
+    @FunctionalInterface
+    private interface FolderReading {
+        Map<String, Object> read() throws MachineFolders.Refused, IOException;
+    }
+
+    /**
+     * Registers {@code Folder} and {@code Checkout}.
+     *
+     * @param server Where.
+     * @param context The machine.
+     */
+    private static void registerFolders(final VarlinkServer server, final PoreloContext context) {
+        TypedMethods.register(
+                server,
+                MachineRequests.FOLDER,
+                Allowed.OWNER,
+                (caller, request, replies) ->
+                        replies.last(
+                                read(
+                                        () ->
+                                                MachineFolders.list(
+                                                        context.paths().xdg().home(), request))));
+        TypedMethods.register(
+                server,
+                MachineRequests.CHECKOUT,
+                Allowed.OWNER,
+                (caller, request, replies) ->
+                        replies.last(
+                                read(
+                                        () ->
+                                                MachineFolders.checkout(
+                                                        context.runner(),
+                                                        Path.of(request.path())))));
+    }
+
+    private static Map<String, Object> read(final FolderReading reading) {
+        try {
+            return reading.read();
+        } catch (final MachineFolders.Refused ex) {
+            throw new VarlinkException(INTERFACE + ".FolderRefused", ex.asMap());
+        } catch (final IOException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed",
+                    Map.of("message", FileFailure.said("the folder cannot be read", ex)));
+        }
     }
 
     /**

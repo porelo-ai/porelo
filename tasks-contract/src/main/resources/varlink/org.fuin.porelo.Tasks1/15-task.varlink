@@ -868,8 +868,8 @@ type NewCheckout (
 type MadeCheckout (path: string, project: string, repository: string)
 
 # Why a new checkout cannot be made at a place: the folder is not there or is no directory, cannot be written,
-# already holds the name, the name is not one a checkout takes, or this machine takes no folder of the caller's.
-type CheckoutReason (FOLDER_MISSING, NOT_WRITABLE, NAME_TAKEN, NAME_REFUSED, NO_FOLDER_HERE)
+# already holds the name, or the name is not one a checkout takes.
+type CheckoutReason (FOLDER_MISSING, NOT_WRITABLE, NAME_TAKEN, NAME_REFUSED)
 
 # Where one source's builds are read, as project.yml's builds keys spell them; kept on this machine alone.
 # credential is the vault entry's name, never its value.

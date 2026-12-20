@@ -2654,7 +2654,7 @@ public final class TaskLaunch {
             return CARRY_ON;
         }
         final Underway at = underway;
-        final NewCheckouts checkouts = new NewCheckouts(context, this::onHost);
+        final NewCheckouts checkouts = new NewCheckouts(context);
         final StepOutcome<ProjectRead> outcome =
                 new CheckoutMaking(
                                 new CheckoutMaking.Ports() {

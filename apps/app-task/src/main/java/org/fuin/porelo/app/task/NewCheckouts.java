@@ -8,10 +8,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.MadeCheckouts;
@@ -38,15 +36,8 @@ final class NewCheckouts {
 
     private final PoreloContext context;
 
-    private final BooleanSupplier host;
-
     NewCheckouts(final PoreloContext context) {
-        this(context, () -> new HostPerson(context).present());
-    }
-
-    NewCheckouts(final PoreloContext context, final BooleanSupplier host) {
         this.context = context;
-        this.host = host;
     }
 
     /** Why a checkout cannot be made at a place; the contract's {@code CheckoutReason}. */
@@ -58,9 +49,7 @@ final class NewCheckouts {
         /** Something has the name already. */
         NAME_TAKEN,
         /** The name is none a checkout takes. */
-        NAME_REFUSED,
-        /** This machine takes no folder of the caller's. */
-        NO_FOLDER_HERE
+        NAME_REFUSED
     }
 
     /** A checkout cannot be made at a place; nothing was made. */
@@ -163,13 +152,6 @@ final class NewCheckouts {
             }
             usable(above);
             return own;
-        }
-        if (host.getAsBoolean()) {
-            throw new Refused(
-                    Reason.NO_FOLDER_HERE,
-                    "a host makes its checkouts in "
-                            + MadeCheckouts.folder(context)
-                            + ": name none of your own");
         }
         final Path folder;
         try {

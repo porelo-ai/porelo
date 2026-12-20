@@ -1,6 +1,8 @@
 package org.fuin.porelo.daemon;
 
 import java.util.List;
+import org.fuin.porelo.app.CheckoutRequest;
+import org.fuin.porelo.app.FolderRequest;
 import org.fuin.porelo.app.TightenRequest;
 import org.fuin.porelo.daemon.TypedMethods.RequestType;
 
@@ -16,6 +18,10 @@ final class MachineRequests {
     static final RequestType<NoRequest> ACCOUNT_SETTINGS = NoRequest.type("AccountSettings");
     static final RequestType<NoRequest> MCP_METHODS = NoRequest.type("McpMethods");
     static final RequestType<NoRequest> INSTALLATION = NoRequest.type("Installation");
+    static final RequestType<FolderRequest> FOLDER =
+            new RequestType<>("Folder", FolderRequest.class, FolderRequest::from);
+    static final RequestType<CheckoutRequest> CHECKOUT =
+            new RequestType<>("Checkout", CheckoutRequest.class, CheckoutRequest::from);
 
     /** Every method of the part, in the contract's order. */
     static final List<RequestType<?>> ALL =
@@ -27,7 +33,9 @@ final class MachineRequests {
                     LIMITS,
                     ACCOUNT_SETTINGS,
                     MCP_METHODS,
-                    INSTALLATION);
+                    INSTALLATION,
+                    FOLDER,
+                    CHECKOUT);
 
     private MachineRequests() {}
 }

@@ -57,7 +57,7 @@ class NewCheckoutsTest {
                         new ProcessCommandRunner(),
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         arguments -> 0);
-        checkouts = new NewCheckouts(context, () -> false);
+        checkouts = new NewCheckouts(context);
         one = repository("one");
         two = repository("two");
     }
@@ -101,15 +101,6 @@ class NewCheckoutsTest {
     @Test
     void aRepositoryOfTheProjectHoldsItsName() {
         refused(new NewCheckout(folder.toString(), "app"), NewCheckouts.Reason.NAME_TAKEN);
-    }
-
-    @Test
-    void aHostTakesNoFolderOfTheCallers() {
-        checkouts = new NewCheckouts(context, () -> true);
-
-        refused(new NewCheckout(folder.toString(), "both"), NewCheckouts.Reason.NO_FOLDER_HERE);
-        assertThat(checkouts.place(shop(), new NewCheckout(null, "both")))
-                .isEqualTo(MadeCheckouts.folder(context).resolve("both"));
     }
 
     @Test

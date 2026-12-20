@@ -217,6 +217,17 @@ public final class SubtreeHistory {
     }
 
     /**
+     * Returns the top directory of the checkout git finds here, which can be one further up.
+     *
+     * @return It, or {@code null} when git finds none it reads for this account.
+     */
+    public @Nullable Path top() {
+        final CommandResult found = runner.run(git("rev-parse", "--show-toplevel"));
+        final String path = found.standardOutput().replaceFirst("\n$", "");
+        return found.successful() && !path.isEmpty() ? Path.of(path) : null;
+    }
+
+    /**
      * Returns the repository's own address.
      *
      * @return The address of its remote {@code origin}, without a credential, or "" when it has

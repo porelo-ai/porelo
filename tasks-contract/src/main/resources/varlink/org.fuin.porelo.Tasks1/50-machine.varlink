@@ -189,3 +189,51 @@ type FeatureHolder (
 
 # The installation's kind cannot be read; nothing is answered.
 error InstallationUnread(reason: string)
+
+# The folders in one folder of this machine, one level, with the account's own rights. Reads names alone, never what
+# a file holds, and starts no program. Links to folders are among them.
+#
+# Without path it is the account's home. Sorted by name, case ignored, at most 1000 entries in one answer; next is
+# the from of the entries after them, absent when there are none. Each call reads the folder anew. It takes as long
+# as the file system does: a client sets its own limit. A path that is not absolute answers InvalidParameter.
+# x-mcp: false the folders of the person's account are the person's to look through
+method Folder(
+  path: ?string,
+  # Whether folders whose name begins with a dot are listed too. Absent: they are not.
+  hidden: ?bool,
+  from: ?int
+) -> (
+  # The folder as it was named, without . and .. in it; a link in it stays.
+  path: string,
+  # The folder above it, absent for the root.
+  parent: ?string,
+  # The account's home.
+  home: string,
+  # Whether the folder is itself a checkout.
+  checkout: bool,
+  entries: []FolderEntry,
+  next: ?int
+)
+
+# One folder in a folder.
+type FolderEntry (
+  name: string,
+  path: string,
+  # Whether it holds a .git, a worktree's file too. False when the account cannot open it.
+  checkout: bool,
+  # Whether it is a link to a folder.
+  link: bool,
+  # Whether the account can open it and list what is in it.
+  readable: bool
+)
+
+# A checkout on this machine: the branch it is on, "" when it is on none, and the address of its remote origin without
+# a credential, "" when it has none. Asks no remote address. A path that is not absolute answers InvalidParameter.
+# x-mcp: false a checkout on the person's disk is the person's to read
+method Checkout(path: string) -> (path: string, branch: string, origin: string)
+
+# Why a folder is not read: it is not there, is no folder, the account cannot open it, or, for Checkout, git takes it
+# for no repository of this account.
+type FolderReason (NOT_THERE, NO_FOLDER, NO_ACCESS, NO_CHECKOUT)
+
+error FolderRefused(path: string, reason: FolderReason)
