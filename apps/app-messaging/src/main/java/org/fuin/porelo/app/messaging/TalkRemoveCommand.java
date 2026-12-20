@@ -8,6 +8,7 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.project.Project;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
@@ -18,10 +19,21 @@ import picocli.CommandLine.Spec;
         description = "Removes a person from a project's conversation.")
 public class TalkRemoveCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
-    @Parameters(index = "0", paramLabel = "<project>", description = "Project name.")
+    @Option(
+            names = {"-p", "--project"},
+            required = true,
+            paramLabel = "<name>",
+            description = "The project, as 'porelo project list' prints it.")
     private String projectName;
 
-    @Parameters(index = "1", paramLabel = "<person>", description = "Whom to remove.")
+    @Option(
+            names = "--conversation",
+            required = true,
+            paramLabel = "<name>",
+            description = "The conversation, as the starts of its tasks named it.")
+    private String conversation;
+
+    @Parameters(index = "0", paramLabel = "<person>", description = "Whom to remove.")
     private String person;
 
     @Spec private CommandSpec spec;
@@ -37,16 +49,15 @@ public class TalkRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
     public Integer call() {
         final Project project = GateSupport.byName(context, projectName);
         final PrintWriter err = spec.commandLine().getErr();
-        if (TalkJoinCommand.noConversation(project, err)) {
-            return 64;
-        }
         final Conversations.Removal removed;
         try {
-            removed = Conversations.remove(context, project, person);
+            removed =
+                    Conversations.remove(
+                            context, project, Conversations.named(project, conversation), person);
         } catch (Conversations.Refused ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
-            return ex.missing() != null ? 64 : ex.code() == 17 ? 1 : 69;
+            return ex.missing() != null || ex.code() == 64 ? 64 : ex.code() == 17 ? 1 : 69;
         }
         final PrintWriter out = spec.commandLine().getOut();
         if (removed.kept()) {
@@ -55,6 +66,8 @@ public class TalkRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
                             + person
                             + " from "
                             + projectName
+                            + "'s conversation "
+                            + conversation
                             + "; their account "
                             + removed.user()
                             + " stays: "

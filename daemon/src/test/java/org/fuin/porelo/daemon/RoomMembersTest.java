@@ -27,7 +27,7 @@ class RoomMembersTest {
 
     /** A call of RoomMembers for project p. */
     private static final org.fuin.porelo.app.messaging.RoomMembersRequest P =
-            new org.fuin.porelo.app.messaging.RoomMembersRequest("p");
+            new org.fuin.porelo.app.messaging.RoomMembersRequest("p", "plan-1");
 
     @Test
     void theDaemonAdapterReturnsTheJudgedRoomAndMembers() throws Exception {
@@ -151,7 +151,7 @@ class RoomMembersTest {
                 assertThat(
                                 client.call(
                                         PoreloDaemon.INTERFACE + ".RoomMembers",
-                                        Map.of("project", "p")))
+                                        Map.of("project", "p", "conversation", "plan-1")))
                         .as("the registered method returns the same snapshot as its adapter")
                         .isEqualTo(MessagingMethods.roomMembers(context, pages, P));
             } finally {
@@ -182,7 +182,8 @@ class RoomMembersTest {
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
                 final Map<String, Object> first =
                         client.call(
-                                PoreloDaemon.INTERFACE + ".RoomMembers", Map.of("project", "p"));
+                                PoreloDaemon.INTERFACE + ".RoomMembers",
+                                Map.of("project", "p", "conversation", "plan-1"));
                 final List<Object> ids = new java.util.ArrayList<>();
                 ((List<?>) first.get("members"))
                         .forEach(each -> ids.add(((Map<?, ?>) each).get("id")));

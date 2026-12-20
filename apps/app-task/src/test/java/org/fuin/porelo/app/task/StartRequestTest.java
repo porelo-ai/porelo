@@ -46,6 +46,7 @@ class StartRequestTest {
         wrong.put("agent", 5L);
         wrong.put("model", 5L);
         wrong.put("effort", 5L);
+        wrong.put("conversation", 5L);
         wrong.put("tokenHours", 1.0);
         wrong.put("minutes", "30");
         wrong.put("subagents", 1.5);
@@ -173,5 +174,27 @@ class StartRequestTest {
                                 + " provider, credentialType, prompt, model, effort, subagents,"
                                 + " credentials, waitForSignIn, maxTurns, result, tokenHours,"
                                 + " mode  shell ");
+    }
+
+    // Harm: a name no conversation has reaches a transport, or a task starts outside the
+    // conversation its caller named.
+    @Test
+    void aConversationIsKeptAsSentWhilePoreloSettlesTheStart() {
+        final StartRequest read = StartRequest.from(Map.of("conversation", "plan-7"));
+
+        assertThat(read.wrongUse()).as("a conversation's name").isNull();
+        assertThat(read.settled("uc", true).withNameNote("n").withAgent("a", "m").conversation())
+                .as("kept while Porelo settles the start")
+                .isEqualTo("plan-7");
+        assertThat(StartRequest.from(Map.of()).conversation()).as("none sent").isNull();
+    }
+
+    @Test
+    void aNameThatIsNoConversationsIsWrongUse() {
+        for (final String name : List.of("", "--task", "Plan", "a/b", "a".repeat(49))) {
+            assertThat(StartRequest.from(Map.of("conversation", name)).wrongUse())
+                    .as("'%s'", name)
+                    .startsWith("conversation: a conversation's name starts with");
+        }
     }
 }

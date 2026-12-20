@@ -4,8 +4,11 @@ import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.MachineFolders;
+import org.fuin.porelo.app.PersonsClientPort;
 import org.fuin.porelo.app.Tightening;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
@@ -69,21 +72,7 @@ final class MachineMethods {
                                     result.ready()));
                 });
 
-        TypedMethods.register(
-                server,
-                MachineRequests.NODE,
-                Allowed.OWNER,
-                (caller, request, replies) -> {
-                    // Minted on first ask and kept. A client cannot work this out: a hostname has
-                    // many spellings and a forwarded socket looks nothing like your own tunnel to
-                    // the same place, so the same node can sit twice in a list of machines and
-                    // deliver every clearance question twice.
-                    replies.last(
-                            Map.of(
-                                    "id",
-                                    org.fuin.porelo.app.NodeIdentity.of(
-                                            context.paths().nodeIdFile(), context.limits())));
-                });
+        registerNode(server, context, () -> PersonsClientPort.of(context.paths()));
 
         TypedMethods.register(
                 server,
@@ -153,6 +142,37 @@ final class MachineMethods {
         registerTighten(server, context);
         registerFolders(server, context);
         McpMethods.register(server);
+    }
+
+    /**
+     * Registers {@code Node}.
+     *
+     * @param server Where.
+     * @param context The machine.
+     * @param port The person's client port, read anew for each call, so a record written or removed
+     *     while the daemon runs is seen.
+     */
+    static void registerNode(
+            final VarlinkServer server,
+            final PoreloContext context,
+            final Supplier<PersonsClientPort> port) {
+        TypedMethods.register(
+                server,
+                MachineRequests.NODE,
+                Allowed.OWNER,
+                (caller, request, replies) -> {
+                    // Minted on first ask and kept. A client cannot work this out: a hostname has
+                    // many spellings and a forwarded socket looks nothing like your own tunnel to
+                    // the same place, so the same node can sit twice in a list of machines and
+                    // deliver every clearance question twice.
+                    final Map<String, Object> node = new LinkedHashMap<>();
+                    node.put(
+                            "id",
+                            org.fuin.porelo.app.NodeIdentity.of(
+                                    context.paths().nodeIdFile(), context.limits()));
+                    node.putAll(port.get().json());
+                    replies.last(node);
+                });
     }
 
     /** One reading of a folder, which may be refused. */

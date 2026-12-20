@@ -100,6 +100,7 @@ class TaskInventoryTaskTest {
                 .result(new TaskResult.Taken("out.txt", TaskResult.State.HANDED, 4L))
                 .readOnly(true)
                 .effort("high")
+                .conversation("plan-1")
                 .build();
     }
 
@@ -205,6 +206,7 @@ class TaskInventoryTaskTest {
                                 null,
                                 null,
                                 false,
+                                null,
                                 null));
     }
 
@@ -402,6 +404,7 @@ class TaskInventoryTaskTest {
         final TaskInventory.Task.Builder reversed = TaskInventory.Task.builder();
         reversed.effort("high");
         reversed.readOnly(true);
+        reversed.conversation("plan-1");
         reversed.result(new TaskResult.Taken("out.txt", TaskResult.State.HANDED, 4L));
         reversed.ended(
                 new TaskInventory.Ended(

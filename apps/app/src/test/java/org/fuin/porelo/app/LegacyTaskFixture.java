@@ -30,6 +30,37 @@ public final class LegacyTaskFixture {
                 .writeTo(durable.resolve("sidecar.json"));
     }
 
+    /** Records that a task's start named a conversation, as a start keeps it. */
+    public static void inConversation(PoreloContext context, String container, String conversation)
+            throws IOException {
+        final Path durable = context.paths().tasks().taskRecord(container);
+        java.nio.file.Files.createDirectories(durable);
+        new org.fuin.porelo.wire.TaskProfile(
+                        1,
+                        null,
+                        org.fuin.porelo.wire.TaskMode.SHELL,
+                        null,
+                        null,
+                        "2026-01-01T00:00:00Z",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        "",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        conversation)
+                .writeTo(durable);
+    }
+
     /** Public for the tests that use it, which live in another package. */
     public static String listed(String rows, String id) {
         return rows.lines()

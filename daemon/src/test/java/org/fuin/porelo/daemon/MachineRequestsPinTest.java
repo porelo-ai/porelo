@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.PersonsClientPort;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -222,5 +224,97 @@ class MachineRequestsPinTest {
                                                     .asString()
                                                     .contains(file.toString());
                                         }));
+    }
+
+    private Path matrixRecord(final String person) throws Exception {
+        final Path file = context().paths().hostDirectory().resolve("local.json");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "{\"person\":\"" + person + "\",\"matrix_port\":8448}\n");
+        return file;
+    }
+
+    /** Node over the socket, its record's directories and file given as root's. */
+    private void servingNodeWithRootsRecord(final String login, final Calls calls)
+            throws Exception {
+        final PoreloContext context = context();
+        final Path file = context.paths().hostDirectory().resolve("local.json");
+        try (VarlinkServer server =
+                new VarlinkServer(dir.resolve("node.sock"), PoreloDaemon.INTERFACE)) {
+            MachineMethods.registerNode(
+                    server,
+                    context,
+                    () ->
+                            PersonsClientPort.read(
+                                    file,
+                                    path ->
+                                            Map.of(
+                                                    "uid",
+                                                    0,
+                                                    "mode",
+                                                    Files.readAttributes(
+                                                                            path,
+                                                                            BasicFileAttributes
+                                                                                    .class)
+                                                                    .isDirectory()
+                                                            ? 0040755
+                                                            : 0100644),
+                                    login));
+            Thread.ofVirtual().start(server);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                calls.with(client);
+            }
+        }
+    }
+
+    // The harm guarded: the window opens the person's Matrix client at a port nobody set, or at
+    // one that is gone.
+    @Test
+    void nodeAnswersTheMatrixPortOfTheAccountsPersonAsItStandsAtEachCall() throws Exception {
+        servingNodeWithRootsRecord(
+                "alex",
+                client -> {
+                    final Map<String, Object> without = call(client, "Node", Map.of());
+                    assertThat(without).as("no record yet").containsOnlyKeys("id");
+
+                    final Path file = matrixRecord("alex");
+                    final Map<String, Object> with = call(client, "Node", Map.of());
+                    assertThat(with)
+                            .as("a record written while the daemon runs")
+                            .containsOnlyKeys("id", "matrixPort")
+                            .containsEntry("id", without.get("id"));
+                    assertThat(((Number) with.get("matrixPort")).intValue()).isEqualTo(8448);
+
+                    Files.delete(file);
+                    assertThat(call(client, "Node", Map.of()))
+                            .as("a record removed while the daemon runs")
+                            .isEqualTo(without);
+                });
+    }
+
+    @Test
+    void nodeAnswersOnlyItsIdWhereTheMatrixPortIsAnotherPersons() throws Exception {
+        matrixRecord("sam");
+        servingNodeWithRootsRecord(
+                "alex",
+                client ->
+                        assertThat(call(client, "Node", Map.of()))
+                                .as("another person's port is not told")
+                                .containsOnlyKeys("id"));
+    }
+
+    @Test
+    void nodeAnswersItsIdAndWhyAMatrixPortThatIsNotRootsIsRefused() throws Exception {
+        // The test's directory is the account's own, so the file is not root's alone.
+        final Path file = matrixRecord(System.getProperty("user.name"));
+        serving(
+                client -> {
+                    final Map<String, Object> reply = call(client, "Node", Map.of());
+                    assertThat(reply).containsOnlyKeys("id", "matrixPortRefused");
+                    assertThat(reply.get("id")).asString().isNotBlank();
+                    assertThat(reply.get("matrixPortRefused"))
+                            .asString()
+                            .startsWith(
+                                    file + " is not a plain file root alone can change: Refusing ");
+                });
     }
 }

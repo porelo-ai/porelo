@@ -83,12 +83,16 @@ public final class MessageRelease {
         if (project == null) {
             return schemes;
         }
+        final Chat chat = TaskChats.of(context, project, container);
+        if (chat == null) {
+            return schemes;
+        }
         final TransportConversations conversations =
                 new TransportConversations(
                         context, TransportDirectory.of(context.paths().messaging()));
         for (final String scheme : peersOf(context, container).conversations()) {
             try {
-                if (conversations.acting(scheme, project, container) != null) {
+                if (conversations.acting(scheme, chat, container) != null) {
                     schemes.add(scheme);
                 }
             } catch (final IOException ex) {

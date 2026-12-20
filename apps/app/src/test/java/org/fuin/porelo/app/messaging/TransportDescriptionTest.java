@@ -203,7 +203,9 @@ class TransportDescriptionTest {
                         () ->
                                 TransportDescription.read(
                                         ADAPTER,
-                                        described("[\"send\"]", "\"lifecycle\":[\"setup\"],")))
+                                        described(
+                                                "[\"send\"]",
+                                                "\"conversations\":true,\"lifecycle\":[\"setup\"],")))
                 .isInstanceOf(AdapterRefused.class)
                 .hasMessageContaining("setup");
     }

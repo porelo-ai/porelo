@@ -364,7 +364,8 @@ final class TransportRun {
         }
         try {
             if (Json.parse(result.standardOutput()) instanceof Map<?, ?> said) {
-                if ("members".equals(verb[0]) && echoesCredential(said, secrets)) {
+                if ("members".equals(verb[0])
+                        && echoesCredential(said, unspoken(described, secrets))) {
                     throw badMembers("answer containing a supplied credential");
                 }
                 return own(said, borrowed);
@@ -381,6 +382,25 @@ final class TransportRun {
                         + " with something that is not a"
                         + " JSON object",
                 76);
+    }
+
+    /** What a setting kept among the secrets says when it only switches something. */
+    private static final Set<String> SWITCHES = Set.of("on", "off");
+
+    /**
+     * What no answer may repeat: every value handed over but a switch's, which is a common word of
+     * a name a person chose, and the login, which this call names openly in {@code --login} and a
+     * list of members names as the person's own account.
+     */
+    private static Map<String, String> unspoken(
+            final TransportDescription described, final Map<String, String> secrets)
+            throws Refused {
+        final Map<String, String> unspoken = new LinkedHashMap<>(secrets);
+        unspoken.values().removeIf(SWITCHES::contains);
+        if (described.takes(LOGIN)) {
+            unspoken.values().removeIf(login()::equals);
+        }
+        return unspoken;
     }
 
     /** What a transport that takes this account's login lists in its {@code takes}. */

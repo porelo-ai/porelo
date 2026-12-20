@@ -373,6 +373,7 @@ class AgentWakeTest {
     void announceUsesTheDisplayTheRoomHoldsInsteadOfTheDerivedName() throws IOException {
         // A room's assigned name must wake its owner without waking it under an obsolete alias.
         final PoreloContext context = context();
+        org.fuin.porelo.app.LegacyTaskFixture.inConversation(context, "porelo-p-review", "plan-1");
         final Path adapter =
                 org.fuin.porelo.testing.Adapters.file(
                         TransportDirectory.of(context.paths().messaging()).locations().getFirst(),
@@ -381,11 +382,11 @@ class AgentWakeTest {
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         final Path displays =
-                context.paths().xdg().state().resolve("transport/room/displays/p.json");
+                context.paths().xdg().state().resolve("transport/room/displays/p/plan-1.json");
         Files.createDirectories(displays.getParent());
         Files.writeString(displays, "{\"porelo-p-review\":\"Agent Scout (review)\"}");
         final Path unrelated =
-                context.paths().xdg().state().resolve("transport/other/displays/q.json");
+                context.paths().xdg().state().resolve("transport/other/displays/q/plan-1.json");
         Files.createDirectories(unrelated.getParent());
         Files.writeString(unrelated, "{\"porelo-q-review\":\"Agent Review\"}");
         final Mailbox mailbox = new Mailbox(dir.resolve("mail/porelo-p-review"));
@@ -409,9 +410,10 @@ class AgentWakeTest {
     void aRecordedDisplayInOneRoomDoesNotHideAnotherRoomsFallback() throws IOException {
         // A task in two rooms must not sleep through a name that one of those rooms delivers.
         final PoreloContext context = context();
+        org.fuin.porelo.app.LegacyTaskFixture.inConversation(context, "porelo-p-review", "plan-1");
         final Path rooms = context.paths().xdg().state().resolve("transport");
-        final Path first = rooms.resolve("first/displays/p.json");
-        final Path second = rooms.resolve("second/displays/p.json");
+        final Path first = rooms.resolve("first/displays/p/plan-1.json");
+        final Path second = rooms.resolve("second/displays/p/plan-1.json");
         Files.createDirectories(first.getParent());
         Files.createDirectories(second.getParent());
         Files.writeString(first, "{\"porelo-p-review\":\"Agent Scout\"}");

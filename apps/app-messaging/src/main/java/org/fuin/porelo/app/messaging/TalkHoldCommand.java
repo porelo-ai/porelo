@@ -97,7 +97,8 @@ public class TalkHoldCommand implements Callable<Integer>, PoreloFactory.Context
             return 2;
         }
         final Project read = GateSupport.byName(context, name);
-        final Moderation moderation = Moderation.of(context, read);
+        final Moderation moderation =
+                Moderation.of(context, read, TaskChats.of(context, read.name(), container));
         // Bare, it holds; with --release it releases. A --mode is answered with where a mode is set
         // now.
         final Boolean held = release ? Boolean.FALSE : mode == null ? Boolean.TRUE : null;

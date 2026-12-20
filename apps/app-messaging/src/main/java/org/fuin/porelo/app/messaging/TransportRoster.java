@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +22,7 @@ import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
-/** The per-project transport records and the people and tasks they name. */
+/** The transport records of each conversation and the people and tasks they name. */
 final class TransportRoster {
     private final TransportLifecycle.Parts parts;
     private final TransportDirectory transports;
@@ -183,19 +184,21 @@ final class TransportRoster {
      * Returns the names the room shows for a project's enrolled tasks, as their enroll chose them.
      *
      * @param scheme The transport.
-     * @param project The project.
+     * @param chat The conversation.
      * @return Task container to its name; empty when none was given one.
      */
-    Map<String, String> displays(String scheme, String project) {
-        return names(displaysFile(scheme, project));
+    Map<String, String> displays(String scheme, Chat chat) {
+        return names(displaysFile(scheme, chat));
     }
 
     /**
      * Returns the recorded room displays a wake can use without asking a transport or the vault.
      */
-    List<String> displayNames(final String project, final String container) throws IOException {
+    List<String> displayNames(
+            final String project, final @Nullable Chat chat, final String container)
+            throws IOException {
         final Path directory = parts.paths().get().xdg().state().resolve("transport");
-        if (!Files.isDirectory(directory)) {
+        if (chat == null || !Files.isDirectory(directory)) {
             return TaskRecipients.displays(
                     parts.recipients().task(container, project), container, Map.of());
         }
@@ -205,12 +208,12 @@ final class TransportRoster {
                             .map(path -> path.getFileName().toString())
                             .filter(
                                     scheme ->
-                                            Files.isRegularFile(state(scheme, project))
+                                            Files.isRegularFile(state(scheme, chat))
                                                     || Files.isRegularFile(
-                                                            displaysFile(scheme, project))
+                                                            displaysFile(scheme, chat))
                                                     || Files.isRegularFile(
-                                                            addressesFile(scheme, project)))
-                            .map(scheme -> displays(scheme, project))
+                                                            addressesFile(scheme, chat)))
+                            .map(scheme -> displays(scheme, chat))
                             .toList();
             return rooms.isEmpty()
                     ? TaskRecipients.displays(
@@ -236,8 +239,8 @@ final class TransportRoster {
      * @param project The project.
      * @return Task container to its address; empty when the transport named none.
      */
-    Map<String, String> addresses(String scheme, String project) {
-        return names(addressesFile(scheme, project));
+    Map<String, String> addresses(String scheme, Chat chat) {
+        return names(addressesFile(scheme, chat));
     }
 
     /**
@@ -247,8 +250,8 @@ final class TransportRoster {
      * @param project The project.
      * @return Person to their account.
      */
-    Map<String, String> people(String scheme, String project) {
-        return names(peopleFile(scheme, project));
+    Map<String, String> people(String scheme, Chat chat) {
+        return names(peopleFile(scheme, chat));
     }
 
     /**
@@ -301,10 +304,10 @@ final class TransportRoster {
      * @param persons The project's admitted members, as {@link #persons} read them.
      * @return Person to their account.
      */
-    Map<String, String> heard(String scheme, String project, java.util.Set<String> persons) {
-        final Map<String, String> people = admittedJoins(scheme, project);
+    Map<String, String> heard(String scheme, Chat chat, java.util.Set<String> persons) {
+        final Map<String, String> people = admittedJoins(scheme, chat);
         // Unreadable, it names nobody: only admitted joins are heard.
-        names(takenFile(scheme, project))
+        names(takenFile(scheme, chat))
                 .forEach(
                         (person, user) -> {
                             if (persons.contains(person)
@@ -317,14 +320,14 @@ final class TransportRoster {
     }
 
     /** A join counts only while admitted; its record stays for a later unlock. */
-    private Map<String, String> admittedJoins(String scheme, String project) {
-        final Map<String, String> people = new LinkedHashMap<>(people(scheme, project));
+    private Map<String, String> admittedJoins(String scheme, Chat chat) {
+        final Map<String, String> people = new LinkedHashMap<>(people(scheme, chat));
         if (people.isEmpty()) {
             return people;
         }
         try {
-            if (parts.listed().test(project)) {
-                people.keySet().retainAll(parts.admitted().apply(project));
+            if (parts.listed().test(chat.project())) {
+                people.keySet().retainAll(parts.admitted().apply(chat.project()));
             }
             return people;
         } catch (ProjectMembers.Withheld | RuntimeException ex) {
@@ -341,11 +344,11 @@ final class TransportRoster {
      * @param project The project.
      * @return Person to their account.
      */
-    Map<String, String> heard(String scheme, String project) {
-        if (!Files.exists(takenFile(scheme, project))) {
-            return admittedJoins(scheme, project);
+    Map<String, String> heard(String scheme, Chat chat) {
+        if (!Files.exists(takenFile(scheme, chat))) {
+            return admittedJoins(scheme, chat);
         }
-        return heard(scheme, project, persons(scheme, project));
+        return heard(scheme, chat, persons(scheme, chat.project()));
     }
 
     /**
@@ -357,8 +360,8 @@ final class TransportRoster {
      * @param person Their host account.
      * @param user The account the conversation knows them by.
      */
-    void remember(String scheme, String project, String person, String user) {
-        final Path taken = takenFile(scheme, project);
+    void remember(String scheme, Chat chat, String person, String user) {
+        final Path taken = takenFile(scheme, chat);
         try {
             Directories.create(taken.getParent());
             FileLocks.holding(
@@ -380,72 +383,30 @@ final class TransportRoster {
         return file.resolveSibling("." + file.getFileName() + ".lock");
     }
 
-    Path takenFile(String scheme, String project) {
-        return parts.paths()
-                .get()
-                .xdg()
-                .state()
-                .resolve("transport")
-                .resolve(scheme)
-                .resolve("taken")
-                .resolve(project + ".json");
+    Path takenFile(String scheme, Chat chat) {
+        return chat.file(directory(scheme).resolve("taken"));
     }
 
-    Path peopleFile(String scheme, String project) {
-        return parts.paths()
-                .get()
-                .xdg()
-                .state()
-                .resolve("transport")
-                .resolve(scheme)
-                .resolve("members")
-                .resolve(project + ".json");
+    Path peopleFile(String scheme, Chat chat) {
+        return chat.file(directory(scheme).resolve("members"));
     }
 
-    Path displaysFile(String scheme, String project) {
-        return parts.paths()
-                .get()
-                .xdg()
-                .state()
-                .resolve("transport")
-                .resolve(scheme)
-                .resolve("displays")
-                .resolve(project + ".json");
+    Path displaysFile(String scheme, Chat chat) {
+        return chat.file(directory(scheme).resolve("displays"));
     }
 
     /** Each task whose enroll said it leaves its room when it stops. */
-    Path leavesFile(String scheme, String project) {
-        return parts.paths()
-                .get()
-                .xdg()
-                .state()
-                .resolve("transport")
-                .resolve(scheme)
-                .resolve("leaves")
-                .resolve(project + ".json");
+    Path leavesFile(String scheme, Chat chat) {
+        return chat.file(directory(scheme).resolve("leaves"));
     }
 
     /** Each task's container and the name it was enrolled under, where the two differ. */
-    Path enrolledFile(String scheme, String project) {
-        return parts.paths()
-                .get()
-                .xdg()
-                .state()
-                .resolve("transport")
-                .resolve(scheme)
-                .resolve("enrolled")
-                .resolve(project + ".json");
+    Path enrolledFile(String scheme, Chat chat) {
+        return chat.file(directory(scheme).resolve("enrolled"));
     }
 
-    Path addressesFile(String scheme, String project) {
-        return parts.paths()
-                .get()
-                .xdg()
-                .state()
-                .resolve("transport")
-                .resolve(scheme)
-                .resolve("addresses")
-                .resolve(project + ".json");
+    Path addressesFile(String scheme, Chat chat) {
+        return chat.file(directory(scheme).resolve("addresses"));
     }
 
     static Map<String, String> names(Path file) {
@@ -474,11 +435,11 @@ final class TransportRoster {
      * @return The tasks' containers, sorted.
      */
     java.util.Set<String> enrolled(
-            String scheme, String project, java.util.function.Predicate<String> owns) {
+            String scheme, Chat chat, java.util.function.Predicate<String> owns) {
         final java.util.Set<String> tasks =
-                new java.util.TreeSet<>(names(addressesFile(scheme, project)).keySet());
-        tasks.addAll(names(displaysFile(scheme, project)).keySet());
-        tasks.addAll(names(enrolledFile(scheme, project)).keySet());
+                new java.util.TreeSet<>(names(addressesFile(scheme, chat)).keySet());
+        tasks.addAll(names(displaysFile(scheme, chat)).keySet());
+        tasks.addAll(names(enrolledFile(scheme, chat)).keySet());
         final Optional<VaultFile.Opener> opener = parts.opener().get();
         if (opener.isPresent() && parts.vault().get().exists()) {
             final String prefix = entry(scheme, "task/");
@@ -497,33 +458,33 @@ final class TransportRoster {
     }
 
     /** Frees the name a retired task held in the room, under the addresses file's lock. */
-    void release(String scheme, String project, String task) {
-        final Path shown = displaysFile(scheme, project);
+    void release(String scheme, Chat chat, String task) {
+        final Path shown = displaysFile(scheme, chat);
         if (!Files.isRegularFile(shown)
-                && !Files.isRegularFile(addressesFile(scheme, project))
-                && !Files.isRegularFile(enrolledFile(scheme, project))) {
+                && !Files.isRegularFile(addressesFile(scheme, chat))
+                && !Files.isRegularFile(enrolledFile(scheme, chat))) {
             return;
         }
         try {
             FileLocks.holding(
-                    lockOf(addressesFile(scheme, project)),
+                    lockOf(addressesFile(scheme, chat)),
                     () -> {
                         final Map<String, String> held = new LinkedHashMap<>(names(shown));
                         if (held.remove(task) != null) {
                             whole(shown, Json.write(held));
                         }
                         // Its address too: a task enrolled before names were recorded holds by it.
-                        final Path file = addressesFile(scheme, project);
+                        final Path file = addressesFile(scheme, chat);
                         final Map<String, String> addresses = new LinkedHashMap<>(names(file));
                         if (addresses.remove(task) != null) {
                             whole(file, Json.write(addresses));
                         }
-                        final Path enrolled = enrolledFile(scheme, project);
+                        final Path enrolled = enrolledFile(scheme, chat);
                         final Map<String, String> named = new LinkedHashMap<>(names(enrolled));
                         if (named.remove(task) != null) {
                             whole(enrolled, Json.write(named));
                         }
-                        final Path leaving = leavesFile(scheme, project);
+                        final Path leaving = leavesFile(scheme, chat);
                         final Map<String, String> leavers = new LinkedHashMap<>(names(leaving));
                         if (leavers.remove(task) != null) {
                             whole(leaving, Json.write(leavers));
@@ -535,7 +496,7 @@ final class TransportRoster {
         }
     }
 
-    void remember(String scheme, String project, Conversation conversation) throws Refused {
+    void remember(String scheme, Chat chat, Conversation conversation) throws Refused {
         final Map<String, Object> written = new LinkedHashMap<>();
         written.put("conversation", conversation.conversation());
         written.put("reaches", conversation.reaches());
@@ -544,13 +505,11 @@ final class TransportRoster {
         written.put("address", conversation.address());
         written.put("room", conversation.room());
         try {
-            final Path file = state(scheme, project);
+            final Path file = state(scheme, chat);
             Directories.create(file.getParent());
             whole(file, Json.write(written));
         } catch (IOException ex) {
-            throw new Refused(
-                    "the conversation of " + project + " cannot be recorded: " + ex.getMessage(),
-                    0);
+            throw new Refused("the " + chat + " cannot be recorded: " + ex.getMessage(), 0);
         }
     }
 
@@ -573,24 +532,86 @@ final class TransportRoster {
         }
     }
 
-    Path state(String scheme, String project) {
-        return parts.paths()
-                .get()
-                .xdg()
-                .state()
-                .resolve("transport")
-                .resolve(scheme)
-                .resolve(project + ".json");
+    Path state(String scheme, Chat chat) {
+        return chat.file(chats(directory(scheme)));
+    }
+
+    /** Where what each setup said is kept, by project and conversation. */
+    static Path chats(Path directory) {
+        return directory.resolve("chats");
+    }
+
+    /** Every kind of record kept in one file for each conversation. */
+    private static final List<String> KINDS =
+            List.of("chats", "addresses", "displays", "enrolled", "leaves", "members", "taken");
+
+    /** Returns the conversations of a project this machine keeps something of, by name. */
+    List<Chat> chats(String scheme, String project) {
+        final java.util.Set<String> names = new java.util.TreeSet<>();
+        for (final String kind : KINDS) {
+            final Path kept = directory(scheme).resolve(kind).resolve(project);
+            if (!Files.isDirectory(kept)) {
+                continue;
+            }
+            try (var files = Files.list(kept)) {
+                files.map(path -> path.getFileName().toString())
+                        .filter(name -> !name.startsWith(".") && name.endsWith(".json"))
+                        .map(name -> name.substring(0, name.length() - 5))
+                        // A file Porelo did not write names no conversation.
+                        .filter(
+                                name ->
+                                        org.fuin.porelo.app.kernel.ConversationName.PATTERN
+                                                .matcher(name)
+                                                .matches())
+                        .forEach(names::add);
+            } catch (IOException ex) {
+                throw new java.io.UncheckedIOException(
+                        "Cannot read the conversations of " + project, ex);
+            }
+        }
+        return names.stream().map(name -> new Chat(project, name)).toList();
+    }
+
+    /** Returns the conversation a task is enrolled in, as its enroll recorded it. */
+    @Nullable Chat enrolledIn(String scheme, String project, String task) {
+        for (final Chat chat : chats(scheme, project)) {
+            if (names(enrolledFile(scheme, chat)).containsKey(task)) {
+                return chat;
+            }
+        }
+        return null;
+    }
+
+    /** Removes every record of a project's conversations. */
+    void forget(String scheme, String project) throws IOException {
+        final List<String> kinds = new ArrayList<>(KINDS);
+        kinds.add("inbound");
+        for (final String kind : kinds) {
+            final Path kept = directory(scheme).resolve(kind).resolve(project);
+            if (!Files.exists(kept, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            // Not following links: a link in it is removed, never what it points to.
+            try (var walk = Files.walk(kept)) {
+                for (final Path path : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            }
+        }
+    }
+
+    private Path directory(String scheme) {
+        return parts.paths().get().xdg().state().resolve("transport").resolve(scheme);
     }
 
     /** The same, for an account scope that was already worked out. */
     Map<String, String> given(
             String scheme,
-            String project,
+            Chat chat,
             String accountScope,
             java.util.function.BiFunction<String, String, Map<String, String>> secrets) {
         final Map<String, String> given = new LinkedHashMap<>(secrets.apply(scheme, accountScope));
-        given.putAll(secrets.apply(scheme, "project/" + project));
+        given.putAll(secrets.apply(scheme, chat.scope()));
         return given;
     }
 

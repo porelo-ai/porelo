@@ -91,6 +91,7 @@ Choose start options for the job:
 | Choose run permissions and review work | `--right NAME`, `--read-landed TASK`, `--place URL\|own\|push:NAME[@COMMIT]` |
 | Try waiting work without an agent | `--no-agent`, `--place push:NAME@COMMIT`, `--detach --json` |
 | Start a task once for a caller's key | `--caller-key KEY` |
+| Put the task into a conversation of its project | `--conversation NAME` |
 | Choose the credential kind | `--credential-type` |
 | Restart tasks interrupted by reboot | `--restarted` |
 | Preview a start or control its questions | `--dry-run`, `--no-input`, `--yes` |
@@ -490,9 +491,9 @@ Here TASK is the container name shown by `porelo task list`.
 | `porelo talk log TASK [--json]` | Shows what happened to messages. |
 | `porelo talk verify TASK` | Checks the saved message record. |
 | `porelo talk machine` | Shows this machine’s transport login. |
-| `porelo talk join PROJECT PERSON [--reset] [--into-vault ID] [--display NAME]` | Creates a person’s conversation account. |
-| `porelo talk members PROJECT` | Lists people in the conversation. |
-| `porelo talk remove PROJECT PERSON` | Removes a person from the conversation. |
+| `porelo talk join --project PROJECT --conversation NAME PERSON [--reset] [--into-vault ID] [--display SHOWN]` | Creates a person’s conversation account. |
+| `porelo talk members --project PROJECT --conversation NAME` | Lists people in the conversation. |
+| `porelo talk remove --project PROJECT --conversation NAME PERSON` | Removes a person from the conversation. |
 | `porelo talk admit PROJECT MACHINE --into FILE` | Writes a private admission file for another machine. |
 | `porelo talk dismiss PROJECT MACHINE` | Removes another machine from the conversation server. |
 

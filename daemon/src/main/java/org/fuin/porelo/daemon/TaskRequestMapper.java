@@ -152,6 +152,8 @@ final class TaskRequestMapper {
                 .endWithAgent(on(asked.endWithAgent()))
                 .sources(asked.chosenSources())
                 .checkout(asked.newCheckout())
+                // Its name is judged before, with the start's other wrong use.
+                .conversation(asked.conversation())
                 .build();
     }
 

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.RequestFields;
+import org.fuin.porelo.app.kernel.ConversationName;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
@@ -61,6 +62,7 @@ import org.jspecify.annotations.Nullable;
  * @param minutes The run's limit, or {@code null}.
  * @param callerKey The caller's key, or {@code null}.
  * @param certifiedAhead The purpose of a stock key, or {@code null}.
+ * @param conversation The conversation of its project the task is put into, or {@code null}.
  * @param certify Whether the person certifies the task's key, or {@code null}.
  * @param steps Whether the start's steps are streamed, or {@code null}.
  * @param rights The task's rights, or {@code null}.
@@ -110,6 +112,7 @@ public record StartRequest(
         @Nullable Long minutes,
         @Nullable String callerKey,
         @Nullable String certifiedAhead,
+        @Nullable String conversation,
         @Nullable Boolean certify,
         @Nullable Boolean steps,
         @Nullable List<Right> rights,
@@ -184,6 +187,7 @@ public record StartRequest(
                         org.fuin.porelo.app.model.RunLimit::wholeMinutes),
                 callerKey(fields),
                 RequestFields.optionalText(fields, "certifiedAhead"),
+                RequestFields.optionalText(fields, "conversation"),
                 RequestFields.optionalFlag(fields, "certify"),
                 RequestFields.optionalFlag(fields, "steps"),
                 StartFields.rights(fields, "rights"),
@@ -341,6 +345,7 @@ public record StartRequest(
                 minutes,
                 callerKey,
                 certifiedAhead,
+                conversation,
                 certify,
                 steps,
                 rights,
@@ -425,7 +430,8 @@ public record StartRequest(
     /**
      * Returns why the start is wrong use, in the words the command line says it with, before
      * anything is asked or made: its short spelling, a start without an agent that names what only
-     * an agent takes, its subagents, its minutes, and a stock key it cannot draw, in that order.
+     * an agent takes, its subagents, its minutes, a stock key it cannot draw, and a conversation's
+     * name that is none, in that order.
      *
      * @return The refusal, or {@code null} when it is none.
      * @throws BadRequest Naming {@code callerKey} for one no listing could give back as given.
@@ -439,6 +445,7 @@ public record StartRequest(
         if (wrongUse == null) wrongUse = subagentsRefusal();
         if (wrongUse == null) wrongUse = minutesRefusal();
         if (wrongUse == null) wrongUse = certifiedAheadRefusal();
+        if (wrongUse == null) wrongUse = conversationRefusal();
         return wrongUse;
     }
 
@@ -539,6 +546,23 @@ public record StartRequest(
         final String refusal =
                 TaskLaunch.certifiedAheadRefusal(purpose, callerKeyGiven(), !named().isEmpty());
         return refusal == null ? null : "certifiedAhead: " + refusal;
+    }
+
+    /**
+     * Says why the start's conversation cannot be one, as the command line refuses it.
+     *
+     * @return The refusal, or {@code null} when none was given or its name is a conversation's.
+     */
+    public @Nullable String conversationRefusal() {
+        if (conversation == null) {
+            return null;
+        }
+        try {
+            ConversationName.check(conversation);
+            return null;
+        } catch (final IllegalArgumentException ex) {
+            return "conversation: " + ex.getMessage();
+        }
     }
 
     /**

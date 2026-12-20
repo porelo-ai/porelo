@@ -90,7 +90,14 @@ class VaultLockedConversationsTest {
                                 """),
                         "fixture");
 
-        final Map<String, Object> row = Conversations.row(context, project);
+        final java.nio.file.Path chats =
+                Files.createDirectories(
+                        context.paths().xdg().state().resolve("transport/room/chats/p"));
+        Files.writeString(
+                chats.resolve("plan-1.json"),
+                "{\"conversation\":\"!r\",\"reaches\":[\"127.0.0.1\"]}");
+
+        final Map<String, Object> row = Conversations.rows(context, project).getFirst();
 
         assertThat(row)
                 .as("the action and the sentence must agree about what blocks messages")

@@ -14,6 +14,7 @@ import org.fuin.porelo.app.mailbox.TransportContracts;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.Conversations;
 import org.fuin.porelo.app.messaging.MessageIntake;
+import org.fuin.porelo.app.messaging.TaskChats;
 import org.fuin.porelo.app.messaging.TaskConversations;
 import org.fuin.porelo.app.messaging.TransportDescription;
 import org.fuin.porelo.app.messaging.TransportInput;
@@ -303,8 +304,7 @@ public final class MachineReadiness {
                 continue;
             }
             final String file = summary.file();
-            // A task of 'default' talks to nobody, whatever its file says.
-            if (file == null || DefaultProject.is(summary.name())) {
+            if (file == null) {
                 continue;
             }
             final org.fuin.porelo.core.project.Project project;
@@ -314,11 +314,11 @@ public final class MachineReadiness {
                 unread.add(summary.name());
                 continue;
             }
-            final java.util.Map<String, Object> row = Conversations.row(context, project);
-            if (row == null) {
+            final java.util.List<String> schemes = TaskChats.schemes(context, project);
+            if (schemes.isEmpty()) {
                 continue;
             }
-            final String scheme = String.valueOf(row.get("transport"));
+            final String scheme = schemes.getFirst();
             final java.nio.file.Path adapter = directory.find(scheme);
             if (adapter == null) {
                 problems.add(project.name() + " names " + scheme + ", which is not installed here");
@@ -336,9 +336,13 @@ public final class MachineReadiness {
                 continue;
             }
             final java.util.List<String> reaches =
-                    row.get("reaches") instanceof java.util.List<?> listed
-                            ? listed.stream().map(String::valueOf).toList()
-                            : java.util.List.of();
+                    Conversations.rows(context, project).stream()
+                            .map(row -> row.get("reaches"))
+                            .filter(java.util.List.class::isInstance)
+                            .flatMap(listed -> ((java.util.List<?>) listed).stream())
+                            .map(String::valueOf)
+                            .distinct()
+                            .toList();
             // Loopback alone is a server of this account's own; one elsewhere is not asked.
             final java.util.List<String> silent =
                     !reaches.isEmpty() && reaches.stream().allMatch(TaskConversations::loopback)

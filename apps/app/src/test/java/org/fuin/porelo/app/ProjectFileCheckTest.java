@@ -107,7 +107,7 @@ class ProjectFileCheckTest {
                         "room/adapter " + TransportTestRunner.HANDED + " describe",
                         "{"
                                 + TransportFixture.SERVICES
-                                + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\"]}")
+                                + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"settings\"]}")
                 .answering(
                         "room/adapter " + TransportTestRunner.HANDED + " settings",
                         "{\"refused\":[\"'tls_verify' is on or off, not 'maybe'\"],"
@@ -139,7 +139,9 @@ class ProjectFileCheckTest {
         adapter(context(runner), "room");
         runner.answering(
                 "room/adapter " + TransportTestRunner.HANDED + " describe",
-                "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"]}");
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\"]}");
 
         final ProjectFileCheck.Result result =
                 ProjectFileCheck.check(

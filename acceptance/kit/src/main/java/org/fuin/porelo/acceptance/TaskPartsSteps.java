@@ -570,6 +570,109 @@ public final class TaskPartsSteps {
     }
 
     /**
+     * Installs a message transport into the account that keeps the conversations of a project
+     * apart, each a directory of files beside it. Removed after the scenario.
+     *
+     * @param scheme The transport's scheme.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("a message transport {string} that keeps conversations is installed")
+    public void aConversingTransport(String scheme) throws IOException {
+        final Ssh.Output output = world.run(transportCommand(scheme), conversingScript(scheme));
+        world.output(output);
+        assertThat(output.status())
+                .as("the transport %s could not be installed:%n%s", scheme, output.all())
+                .isZero();
+        transport = scheme;
+    }
+
+    /**
+     * Returns the script of a transport that keeps conversations: what its relay or a task is let
+     * do follows from the secret it hands in alone, which names one conversation's directory, as a
+     * homeserver's token names one account.
+     *
+     * @param scheme The transport's scheme.
+     * @return The script.
+     */
+    static String conversingScript(String scheme) {
+        name(scheme);
+        return """
+        #!/usr/bin/python3
+        import json, os, pathlib, sys, uuid
+        args = sys.argv[1:]
+        if args[:1] == ["--limits"]:
+            args = args[2:]
+        verb = args[0]
+        rooms = pathlib.Path(__file__).resolve().parent / "rooms"
+        def option(name):
+            return args[args.index(name) + 1] if name in args else None
+        def handed():
+            said = sys.stdin.read()
+            return json.loads(said) if said.strip() else {}
+        if verb == "describe":
+            print(json.dumps({"adapter": "SCHEME", "services": [{"name": "transport",
+                "contract": "Transport", "version": 1,
+                "functions": ["send", "poll", "setup", "enroll", "retire", "clear"],
+                "credentialKinds": ["token"]}], "scheme": "SCHEME", "poll": True,
+                "confirms": "handover", "max_bytes": 1048576, "hosts": [], "attests": [],
+                "credentials": [{"name": "PORELO_SCHEME_KEY", "as": "env"}],
+                "secrets": "input", "conversations": True,
+                "lifecycle": ["setup", "enroll", "retire", "clear"], "takes": []}))
+            sys.exit(0)
+        project, chat = option("--project"), option("--conversation")
+        if verb in ("setup", "enroll", "retire"):
+            handed()
+            if not project or not chat:
+                print("this transport needs --conversation", file=sys.stderr)
+                sys.exit(64)
+            room = rooms / (project + "+" + chat)
+            room.mkdir(parents=True, exist_ok=True)
+            if verb == "setup":
+                print(json.dumps({"secrets": {"PORELO_SCHEME_KEY": room.name + "/relay"},
+                    "account": {"PORELO_SCHEME_KEY": "account"}, "conversation": room.name,
+                    "reaches": ["127.0.0.1"], "admitted": True}))
+            elif verb == "enroll":
+                task = option("--task")
+                print(json.dumps({"secrets": {"PORELO_SCHEME_KEY": room.name + "/" + task},
+                    "address": "@" + task}))
+            else:
+                print("{}")
+            sys.exit(0)
+        if verb == "clear":
+            handed()
+            print('{"removed": []}')
+            sys.exit(0)
+        key = handed().get("secrets", {}).get("PORELO_SCHEME_KEY", "")
+        if "/" not in key:
+            sys.exit(77)
+        room, who = key.split("/", 1)
+        if verb == "send":
+            # The message's file, then its signature's.
+            said, signed = (pathlib.Path(name).read_text() for name in args[1:3])
+            line = uuid.uuid4().hex + ".json"
+            (rooms / room / line).write_text(
+                json.dumps({"from": "@" + who, "message": said, "signature": signed}))
+            print(json.dumps({"reference": line}))
+        elif verb == "poll":
+            into = pathlib.Path(option("--into"))
+            for line in sorted((rooms / room).glob("*.json")):
+                kept = json.loads(line.read_text())
+                (into / (line.name + ".sig")).write_text(kept["signature"])
+                (into / (line.name + ".sender")).write_text(kept["from"])
+                (into / line.name).write_text(kept["message"])
+                line.unlink()
+            print("{}")
+        else:
+            sys.exit(64)
+        """
+                .stripIndent()
+                .replace(
+                        "PORELO_SCHEME_KEY",
+                        "PORELO_" + scheme.toUpperCase(java.util.Locale.ROOT) + "_KEY")
+                .replace("SCHEME", scheme);
+    }
+
+    /**
      * Builds the command that installs a transport from its script on standard input, refusing one
      * already there, which is not the scenario's.
      *

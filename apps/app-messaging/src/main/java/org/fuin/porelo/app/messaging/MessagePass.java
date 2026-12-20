@@ -273,7 +273,7 @@ public final class MessagePass {
             }
             final TransportSend send = new TransportSend(runner, transports, acting, marks, limits);
             // A project with no peer and no conversation asks no transport anything, whatever a
-            // queue left here holds: the project 'default' has none, and talks to nobody.
+            // queue left here holds.
             final List<String> queued =
                     mail.peers().isEmpty() && mail.conversations().isEmpty()
                             ? List.of()

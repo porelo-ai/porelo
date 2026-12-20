@@ -324,6 +324,7 @@ public record TransportDescription(
                                 TransportConversations.DIRECT,
                                 TransportSend.MENTION,
                                 TransportConversations.WAITS,
+                                TransportConversations.CONVERSATIONS,
                                 TransportLifecycle.DISPLAY)) {
                     if (Boolean.TRUE.equals(said.get(flag))) {
                         takes.add(flag);

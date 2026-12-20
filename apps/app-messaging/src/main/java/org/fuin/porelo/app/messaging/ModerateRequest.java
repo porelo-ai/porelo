@@ -7,8 +7,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a call of {@code Moderate} asks.
  *
- * @param task Carried only because the contract lists it, and never read: a decision is the
- *     project's.
+ * @param task The task whose conversation the decision is for, or {@code null} for the tasks that
+ *     take part in none.
  * @param project The project whose peer is decided about.
  * @param name The peer.
  * @param held Whether to hold everything for it, or {@code null} to leave that as it is.

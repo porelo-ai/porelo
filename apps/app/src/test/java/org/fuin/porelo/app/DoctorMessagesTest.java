@@ -26,7 +26,7 @@ class DoctorMessagesTest {
     private static final String DESCRIBED =
             "{"
                     + TransportFixture.SERVICES
-                    + "\"scheme\":\"room\",\"poll\":true,\"lifecycle\":[\"setup\",\"enroll\"]}";
+                    + "\"scheme\":\"room\",\"poll\":true,\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"]}";
 
     @TempDir Path dir;
 
@@ -105,7 +105,7 @@ class DoctorMessagesTest {
                         .state()
                         .resolve("transport")
                         .resolve(SCHEME)
-                        .resolve("p.json");
+                        .resolve("chats/p/plan-1.json");
         Files.createDirectories(recorded.getParent());
         Files.writeString(
                 recorded, "{\"conversation\":\"!room-p\",\"reaches\":[\"127.0.0.1:8008\"]}");
@@ -200,7 +200,7 @@ class DoctorMessagesTest {
                         .state()
                         .resolve("transport")
                         .resolve(SCHEME)
-                        .resolve("p.json");
+                        .resolve("chats/p/plan-1.json");
         Files.createDirectories(recorded.getParent());
         Files.writeString(
                 recorded, "{\"conversation\":\"!room-p\",\"reaches\":[\"example.org:443\"]}");

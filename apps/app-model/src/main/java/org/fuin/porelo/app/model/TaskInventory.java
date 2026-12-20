@@ -125,6 +125,8 @@ public final class TaskInventory {
      *     repository of its project.
      * @param effort The reasoning effort its agent was started with, or {@code null} when its start
      *     named none.
+     * @param conversation The conversation of its project it takes part in, or {@code null} for a
+     *     task that takes part in none.
      */
     public record Task(
             String name,
@@ -170,7 +172,8 @@ public final class TaskInventory {
             @Nullable Ended ended,
             TaskResult.@Nullable Taken result,
             boolean readOnly,
-            @Nullable String effort) {
+            @Nullable String effort,
+            @Nullable String conversation) {
 
         /**
          * Returns the task's name within its project.
@@ -257,6 +260,9 @@ public final class TaskInventory {
             // Absent where the start named none, as the contract has it.
             if (effort != null) {
                 map.put("effort", effort);
+            }
+            if (conversation != null) {
+                map.put("conversation", conversation);
             }
             map.put("since", since);
             map.put("activity", activity.name());
@@ -432,6 +438,7 @@ public final class TaskInventory {
             builder.result = result;
             builder.readOnly = readOnly;
             builder.effort = effort;
+            builder.conversation = conversation;
             builder.supplied.addAll(Builder.REQUIRED);
             return builder;
         }
@@ -514,6 +521,7 @@ public final class TaskInventory {
             private TaskResult.@Nullable Taken result;
             private boolean readOnly;
             private @Nullable String effort;
+            private @Nullable String conversation;
 
             private Builder() {}
 
@@ -1066,6 +1074,19 @@ public final class TaskInventory {
             }
 
             /**
+             * Sets {@code conversation}. Defaults to {@code null}.
+             *
+             * @param value The conversation of its project it takes part in, or {@code null} for a
+             *     task that takes part in none.
+             * @return This builder.
+             */
+            public Builder conversation(final @Nullable String value) {
+                this.conversation = value;
+                supplied.add("conversation");
+                return this;
+            }
+
+            /**
              * Builds the TaskInventory.Task.
              *
              * @return The TaskInventory.Task.
@@ -1122,7 +1143,8 @@ public final class TaskInventory {
                         ended,
                         result,
                         readOnly,
-                        effort);
+                        effort,
+                        conversation);
             }
         }
     }
@@ -2198,6 +2220,7 @@ public final class TaskInventory {
                 // What it reads is there from before its container until its removal.
                 .readOnly(new TaskRepositories(parts.paths().get(), summary.name()).exists())
                 .effort(profile == null ? null : profile.effort())
+                .conversation(profile == null ? null : profile.conversation())
                 .build();
     }
 

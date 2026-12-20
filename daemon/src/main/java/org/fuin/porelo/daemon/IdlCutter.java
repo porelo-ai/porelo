@@ -59,7 +59,8 @@ final class IdlCutter {
                                 + " (?:waitForSignIn|allRepositories|readOnly|stopOnExit|endWithAgent):"
                                 + " \\?bool,\\R",
                         "")
-                .replaceAll("(?m)(?:^  #.*\\R)*^  given: \\?\\[string\\]string,\\R", "");
+                .replaceAll("(?m)(?:^  #.*\\R)*^  given: \\?\\[string\\]string,\\R", "")
+                .replaceAll("(?m)(?:^  #.*\\R)*^  conversation: \\?string,\\R", "");
     }
 
     /**

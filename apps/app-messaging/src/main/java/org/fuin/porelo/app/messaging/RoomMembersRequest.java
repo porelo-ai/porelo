@@ -6,9 +6,10 @@ import org.fuin.porelo.app.base.RequestFields;
 /**
  * What a call of {@code RoomMembers} asks.
  *
- * @param project The project whose room is read.
+ * @param project The project whose conversation is read.
+ * @param conversation The conversation, as the starts of its tasks named it.
  */
-public record RoomMembersRequest(String project) {
+public record RoomMembersRequest(String project, String conversation) {
 
     /**
      * Reads a call, refusing a field that is missing or of another type.
@@ -17,6 +18,7 @@ public record RoomMembersRequest(String project) {
      * @return The request.
      */
     public static RoomMembersRequest from(final Map<String, Object> fields) {
-        return new RoomMembersRequest(RequestFields.text(fields, "project"));
+        return new RoomMembersRequest(
+                RequestFields.text(fields, "project"), RequestFields.text(fields, "conversation"));
     }
 }

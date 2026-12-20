@@ -253,6 +253,27 @@ final class BringBackChecks {
                                 + " use another effort");
             }
         }
+        // Put into it when it was made, or into none: another named now would change nothing, and
+        // say
+        // nothing. A task whose record cannot be read is refused too, as it would be dropped.
+        if (request.conversation() != null) {
+            final TaskProfile profile = ports.keptProfile(container);
+            final String keptIn = profile == null ? null : profile.conversation();
+            if (!request.conversation().equals(keptIn)) {
+                return TaskBringBack.refused(
+                        reporter,
+                        container,
+                        project.name(),
+                        StartRefusal.TASK_KEPT_AS_MADE,
+                        null,
+                        container
+                                + (keptIn == null
+                                        ? " was started in no conversation"
+                                        : " was started in the conversation '" + keptIn + "'")
+                                + ", which stays as it was; start it again without --conversation,"
+                                + " or give a new task name to use another conversation");
+            }
+        }
         // A task's repository was fixed when it was created and cannot change, so a caller that
         // names a different one believes something false about work it is about to resume - and
         // would then look for that work where it is not. Ignoring it silently is the one answer

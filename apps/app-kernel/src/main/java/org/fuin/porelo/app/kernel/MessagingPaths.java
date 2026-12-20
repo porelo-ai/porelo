@@ -76,4 +76,20 @@ public record MessagingPaths(PoreloPaths paths) {
     public Path moderation(String project) {
         return paths.xdg().state().resolve("moderation").resolve(project + ".json");
     }
+
+    /**
+     * Returns the file holding what a person decided about the peers in one conversation of a
+     * project, apart from every other conversation's.
+     *
+     * @param project The project's name.
+     * @param conversation The conversation's name within it.
+     * @return The file.
+     */
+    public Path moderation(String project, String conversation) {
+        return paths.xdg()
+                .state()
+                .resolve("moderation")
+                .resolve(project)
+                .resolve(conversation + ".json");
+    }
 }

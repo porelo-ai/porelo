@@ -121,20 +121,30 @@ final class StateScan {
         try (var schemes = Files.list(root)) {
             for (Path scheme : schemes.toList()) {
                 if (!Files.isDirectory(scheme, LinkOption.NOFOLLOW_LINKS)) return true;
-                for (String kind : List.of("addresses", "displays")) {
+                for (String kind : List.of("addresses", "displays", "enrolled")) {
                     final Path directory = scheme.resolve(kind);
                     if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) continue;
                     if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return true;
-                    try (var files = Files.list(directory)) {
-                        for (Path file : files.toList()) {
-                            if (!file.getFileName().toString().endsWith(".json")) continue;
-                            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return true;
-                            final Object parsed = Json.parse(Files.readString(file));
-                            if (!(parsed instanceof Map<?, ?> map) || map.containsKey(container))
-                                return true;
+                    try (var projects = Files.list(directory)) {
+                        for (Path project : projects.toList()) {
+                            if (conversationNames(project, container)) return true;
                         }
                     }
                 }
+            }
+        }
+        return false;
+    }
+
+    /** Whether a project's records, one for each of its conversations, name the name. */
+    private static boolean conversationNames(Path project, String container) throws IOException {
+        if (!Files.isDirectory(project, LinkOption.NOFOLLOW_LINKS)) return true;
+        try (var files = Files.list(project)) {
+            for (Path file : files.toList()) {
+                if (!file.getFileName().toString().endsWith(".json")) continue;
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return true;
+                final Object parsed = Json.parse(Files.readString(file));
+                if (!(parsed instanceof Map<?, ?> map) || map.containsKey(container)) return true;
             }
         }
         return false;

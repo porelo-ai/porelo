@@ -971,7 +971,7 @@ porelo credentials check git@forge.example:acme/x.git    # what would be used, a
   show` names them in `lent`: for each transport the project gives settings, each credential it borrows by its name
   and the instance it is lent at, `{"<transport>": {"<name>": "<transport>@<instance>"}}`.
 - **An invitation's token is a credential too:** `porelo talk join --into-vault ID` stores the person's access token
-  as the credential `ID` at the project's conversation homeserver, service `chat`, functions `read` and `send`, the
+  as the credential `ID` at the conversation's homeserver, service `chat`, functions `read` and `send`, the
   person as holder and the invited account as its account, confirmed by the homeserver's answer to the join.
   `porelo credentials list` shows it with that account. The account is confirmed only when the join's answer
   names one (`login.user`); with none, the person's own login stands, unconfirmed. An id that already names a record of

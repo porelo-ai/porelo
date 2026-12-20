@@ -380,6 +380,14 @@ nothing. With no key of the purpose left the start is refused, exits 69 and wait
 answers `NoCertifiedKey`). A start refused before its container is made gives its key back; once the container is
 begun the key is spent. A task's own endpoint cannot give it. Without the option nothing changes.
 
+#### A conversation of the project
+
+`--conversation NAME`, like `Start`'s `conversation`: the conversation of its project the task is put into. A name is a
+lower-case letter followed by at most 47 lower-case letters, digits or hyphens; any other is refused, exit 64, before
+anything is made. It is kept with the task through a stop, a restart and a bring-back. A start that brings a task back
+without the option keeps the task's own, and one that names another is refused, exit 64. A task's own endpoint cannot
+give it.
+
 #### Trying waiting work without an agent
 
 `porelo task start PROJECT --place push:NAME@COMMIT --no-agent` starts a task at another task's waiting push to build
@@ -706,7 +714,7 @@ A task's MCP start cannot request the wait.
 | `CHECKS` | Checking the machine, the egress and the upstream |
 | `CREDENTIALS` | Opening the vault and the task's credentials |
 | `WORKSPACE` | Bringing the gate's mirror up to its upstream, when a gate is enabled |
-| `CONVERSATION` | Joining the project's conversation on each transport scheme |
+| `CONVERSATION` | Joining the conversation the start names |
 | `IMAGE` | Preparing and building the task's image |
 | `CONTAINER` | Creating and starting the container |
 | `HELPERS` | Starting the task's gate, credential proxy and helpers |
@@ -734,7 +742,7 @@ running task first; to push the work it holds to the gate, discard it, or keep t
 so its work can be pushed; and to discard unseen what nobody recorded - no by default, and never with `--yes`,
 which otherwise stops or starts the task as removing it needs. `--no-input` asks nothing.
 
-A start refused before it joined its project's conversations - for a secret in its tree or for a credential - leaves
+A start refused before it joined its conversation - for a secret in its tree or for a credential - leaves
 no unfinished start. One that stopped later, before its container was made, leaves an unfinished start, which `project clear` and `project remove` refuse for, naming `porelo task remove <container>`; `task remove` takes it by that name or by the task's own name, and
 a task name whose unfinished starts are in several projects is refused, exit 64, listing them. With `--force`, `project
 clear` and `project remove` finish a start whose container was made and is gone, as `task list` finds it, the way `task
@@ -2089,17 +2097,17 @@ A task's mailbox. Each command names the task by its container name.
 
 | Command | What it does |
 |---|---|
-| `porelo talk peers --project=NAME` | Lists the peers a project's tasks may address. For `default`, which talks to nobody, it is refused (78), naming a project repository as the way, as the daemon's `SetUpMessages`, `JoinMessages`, `RemoveMessageMember`, `AdmitMachine` and `DismissMachine` refuse it before any transport runs (`ConversationRefused`, code 78). |
+| `porelo talk peers --project=NAME` | Lists the peers the project file names, whom every task of the project may address. `default` names none. |
 | `porelo talk held TASK [--json]` | Lists messages waiting for a person: held, refused by the filter, refused by Porelo's own review check, or unsendable, each with the `mark` it was held with (`unsigned`, `unverified`), never the message's own word. `--json` answers one array, an entry per message with `message` (the file, which `talk read` takes), `standing` (`held`, `refused-by-filter`, ...), `id`, `role`, `peer`, `kind`, `at`, `reason`, `direction` (`out`, `in` or "") and `mark`, all strings, "" where not known, never the text; nothing held is `[]`, exit 0; a task without a mailbox exits 1 with nothing on standard output. |
 | `porelo talk read TASK ID` | Shows one such message in full, with control and format characters written out. Its `mark` line, and the `from` line after the role the message claims, carry this host's verdict, so an unsigned message never reads as simply from a person. |
 | `porelo talk release TASK ID [--refuse] [--reason]` | Releases it for the next pass, or delivers it despite the filter’s refusal. `--refuse` refuses it for good and tells the sender. |
-| `porelo talk hold TASK PEER [--release] [-p PROJECT]` | Holds a peer's messages for every task of the project, or releases them. How closely a peer is watched is set in [`project.yml`](project-file.md) (`mail.rules`), not here. |
+| `porelo talk hold TASK PEER [--release] [-p PROJECT]` | Holds a peer's messages for every task of `TASK`'s conversation, or releases them. How closely a peer is watched is set in [`project.yml`](project-file.md) (`mail.rules`), not here. |
 | `porelo talk say TASK PEER [--kind=KIND] [--context=ID]` | Writes your own message to a peer, from standard input. |
 | `porelo talk tell TASK` | Writes your own words into the task's inbox, from standard input. |
 | `porelo talk verify TASK` | Names the first entry of the message record that does not check out: a message changed after it arrived, or one signed by a key whose task certificate this machine and its host no longer keep. |
 | `porelo talk machine` | Prints the name this account goes by on a transport, its login, as a transport that takes it is given it with `--login`, which a project admin lists to let it into a conversation. |
-| `porelo talk members PROJECT` | Lists each person who joined the conversation and their account, or says nobody has joined. |
-| `porelo talk remove PROJECT PERSON` | Removes a person through the transport, then drops them from the members list. Says why if their account stays; a failed removal leaves them listed. |
+| `porelo talk members --project PROJECT --conversation NAME` | Lists each person who joined the conversation and their account, or says nobody has joined. Exit 69 where no installed transport keeps conversations. |
+| `porelo talk remove --project PROJECT --conversation NAME PERSON` | Removes a person through the transport, then drops them from the members list. Says why if their account stays; a failed removal leaves them listed. |
 | `porelo talk admit PROJECT MACHINE --into FILE` | Lets another machine into the project's conversation on this machine's server, and writes what it needs - its secret among it - to a new file readable by you only. Refused for an offline project. |
 | `porelo talk dismiss PROJECT MACHINE` | Takes another machine out of this machine's conversation server: out of every project's conversation there, not only PROJECT's, and its registration token revoked, so a machine that still holds another project here is cut off from it too. Refused for an offline project. |
 
@@ -2123,9 +2131,9 @@ Malformed audience metadata refuses without printing its content. An empty recor
 
 ### talk join
 
-`porelo talk join PROJECT PERSON [--reset] [--into-vault ID] [--display NAME]`
+`porelo talk join --project PROJECT --conversation NAME PERSON [--reset] [--into-vault ID] [--display SHOWN]`
 
-Makes a person an account in the project's conversation and shows the login once. `--reset` sets a new password. `--into-vault` keeps the person's access token in the vault as the credential `ID`, at the conversation's homeserver with the functions `read` and `send` and the invited account as its confirmed account, and shows no password, for an agent whose output is its transcript; it refuses before making the account when `ID` is no credential id, when the homeserver is none a credential can name or when there is no open vault, and its line names the room's id. `--display` is the name the conversation shows for the person, which others address them by; the transport checks it, and one starting with `-` is refused. `PERSON` is a login, `[a-z][a-z0-9-]{0,31}`, or refused before any transport runs, as it is by `talk remove`.
+Makes a person an account in one conversation of the project and shows the login once. `--reset` sets a new password. `--into-vault` keeps the person's access token in the vault as the credential `ID`, at the conversation's homeserver with the functions `read` and `send` and the invited account as its confirmed account, and shows no password, for an agent whose output is its transcript; it refuses before making the account when `ID` is no credential id, when the homeserver is none a credential can name or when there is no open vault, and its line names the room's id. `--display` is the name the conversation shows for the person, which others address them by; the transport checks it, and one starting with `-` is refused. `PERSON` is a login, `[a-z][a-z0-9-]{0,31}`, or refused before any transport runs, as it is by `talk remove`.
 
 A message is never edited. Read it before you release it. A message released despite the filter is
 recorded as such, and the receiving peer may refuse it again.
@@ -2228,12 +2236,6 @@ otherwise absent, never 0 in its place, and a refused or failed answer keeps the
 
 Off a host, or where `carriedHere` is not true, none of them is
 present.
-
-#### Conversation waits
-
-A project's conversation carries `messages.waitsOn` (`"vault"` while the vault is shut, or `""` otherwise)
-beside `messages.waits`, and `messages.vault`, the path of the vault file this daemon checked when
-`messages.waitsOn` is `"vault"`, or `""` otherwise; it identifies this account's vault on this machine.
 
 ### Removing a local project
 

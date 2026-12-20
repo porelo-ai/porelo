@@ -844,14 +844,14 @@ class DoctorCommandTest {
                                                         + " describe",
                                                 "{"
                                                         + TransportFixture.SERVICES
-                                                        + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
+                                                        + "\"scheme\":\"local\",\"conversations\":true,\"lifecycle\":[\"setup\"]}")
                                         .answering(
                                                 "room/adapter "
                                                         + TransportTestRunner.HANDED
                                                         + " describe",
                                                 "{"
                                                         + TransportFixture.SERVICES
-                                                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
+                                                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\"],"
                                                         + "\"secrets\":\"input\"}")
                                         .answering(
                                                 "plain/adapter "
@@ -918,14 +918,14 @@ class DoctorCommandTest {
                                                         + " describe",
                                                 "{"
                                                         + TransportFixture.SERVICES
-                                                        + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
+                                                        + "\"scheme\":\"local\",\"conversations\":true,\"lifecycle\":[\"setup\"]}")
                                         .answering(
                                                 "room/adapter "
                                                         + TransportTestRunner.HANDED
                                                         + " describe",
                                                 "{"
                                                         + TransportFixture.SERVICES
-                                                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
+                                                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\"],"
                                                         + "\"secrets\":\"input\"}"),
                                 new PoreloPaths(xdg, dir.resolve("bin")),
                                 arguments -> 0)
@@ -979,7 +979,22 @@ class DoctorCommandTest {
 
         assertThat(runner.invocations())
                 .filteredOn(command -> command.arguments().contains("describe"))
-                .as("the transport is asked once, from the chosen environment")
+                .as("asked for itself, and for 'default', which names no transport of its own")
+                .hasSize(2)
+                .allSatisfy(
+                        command -> {
+                            assertThat(command.inheritsEnvironment())
+                                    .as("nothing of the caller's is inherited")
+                                    .isFalse();
+                            assertThat(command.environment())
+                                    .as("only what passes, with a locale")
+                                    .containsKey("LANG")
+                                    .doesNotContainKey("CLAUDECODE");
+                        });
+        assertThat(runner.invocations())
+                .filteredOn(command -> command.arguments().contains("describe"))
+                .filteredOn(command -> command.arguments().getFirst().equals(adapter.toString()))
+                .as("the transport itself is asked once, from the chosen environment")
                 .singleElement()
                 .satisfies(
                         command -> {

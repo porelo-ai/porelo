@@ -54,16 +54,6 @@ final class MessagingRefusals {
     }
 
     /**
-     * The answer to a removal of a person who has not joined.
-     *
-     * @param person The person.
-     * @return {@code NoSuchMember} naming them.
-     */
-    static VarlinkException noSuchMember(final String person) {
-        return new VarlinkException(INTERFACE + ".NoSuchMember", Map.of("person", person));
-    }
-
-    /**
      * The answer to a person's message nothing would carry.
      *
      * @param peer Whom it was for.

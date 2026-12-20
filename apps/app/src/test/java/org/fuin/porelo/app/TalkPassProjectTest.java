@@ -17,14 +17,13 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.FilterDirectory;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
-import org.fuin.porelo.app.messaging.Conversations;
+import org.fuin.porelo.app.messaging.Chat;
 import org.fuin.porelo.app.messaging.MessageIntake;
 import org.fuin.porelo.app.messaging.MessageSigners;
 import org.fuin.porelo.app.messaging.TaskCertificateRecords;
 import org.fuin.porelo.app.messaging.TransportConversations;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
-import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -273,10 +272,17 @@ class TalkPassProjectTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,\"display\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\",\"part\"]}");
+                        + "\"scheme\":\"room\",\"poll\":true,\"display\":true,\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\",\"part\"]}");
         runner.answering(
                 " setup ", "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"}}");
-        Conversations.setUp(context, GateSupport.byName(context, "web-app"));
+        new org.fuin.porelo.app.messaging.TransportLifecycle(
+                        context,
+                        org.fuin.porelo.app.mailbox.TransportDirectory.of(
+                                context.paths().messaging()))
+                .setup(
+                        "room",
+                        new org.fuin.porelo.app.messaging.Chat("web-app", "plan-1"),
+                        Map.of());
         recorded(context, "porelo-web-app-fix", "web-app");
         new Mailbox(context.paths().messaging().mailbox("porelo-web-app-fix")).create();
 
@@ -284,7 +290,11 @@ class TalkPassProjectTest {
 
         assertThat(code).as(err.toString()).isZero();
         final String into =
-                context.paths().xdg().state().resolve("transport/room/inbound/web-app").toString();
+                context.paths()
+                        .xdg()
+                        .state()
+                        .resolve("transport/room/inbound/web-app/plan-1")
+                        .toString();
         assertThat(runner.invocations())
                 .as("the conversation of the project given is asked what arrived: " + err)
                 .anySatisfy(
@@ -294,9 +304,10 @@ class TalkPassProjectTest {
 
     @Test
     void aQueueLeftInATaskOfDefaultAsksNoTransportAnything() throws Exception {
-        // 'default' talks to nobody, whatever was left in its task's mailbox.
+        // Its start named no conversation, so it talks to nobody, whatever was left in its
+        // mailbox.
         final PoreloContext context = context();
-        recorded(context, "porelo-default-fix", "default");
+        LegacyTaskFixture.record(context, "porelo-default-fix", "default", "a1b2c3d4e5f6");
         final Path adapter =
                 org.fuin.porelo.testing.Adapters.file(dir.resolve("data/porelo/adapters"), "room");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
@@ -365,6 +376,7 @@ class TalkPassProjectTest {
     private void recorded(final PoreloContext context, final String container, final String project)
             throws IOException {
         LegacyTaskFixture.record(context, container, project, "a1b2c3d4e5f6");
+        LegacyTaskFixture.inConversation(context, container, "plan-1");
     }
 
     @Test
@@ -424,12 +436,21 @@ class TalkPassProjectTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,\"display\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\",\"part\"]}");
+                        + "\"scheme\":\"room\",\"poll\":true,\"display\":true,\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\",\"part\"]}");
         runner.answering(
                 " setup ", "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"}}");
-        Conversations.setUp(context, GateSupport.byName(context, project));
+        new org.fuin.porelo.app.messaging.TransportLifecycle(
+                        context,
+                        org.fuin.porelo.app.mailbox.TransportDirectory.of(
+                                context.paths().messaging()))
+                .setup("room", new org.fuin.porelo.app.messaging.Chat(project, "plan-1"), Map.of());
         return Files.createDirectories(
-                context.paths().xdg().state().resolve("transport/room/inbound").resolve(project));
+                context.paths()
+                        .xdg()
+                        .state()
+                        .resolve("transport/room/inbound")
+                        .resolve(project)
+                        .resolve("plan-1"));
     }
 
     private static void posted(final Path inbound, final String id, final String to)
@@ -558,8 +579,10 @@ class TalkPassProjectTest {
                 new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         recorded(context, "porelo-p-review", "p");
         recorded(context, "porelo-p-build", "p");
-        lifecycle.enroll("room", "p", "porelo-p-review", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-build", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-review", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-build", "scout", Map.of(), false);
         recorded(context, "porelo-p-review", "p");
         recorded(context, "porelo-p-build", "p");
         final Mailbox review = new Mailbox(context.paths().messaging().mailbox("porelo-p-review"));

@@ -823,7 +823,7 @@ class TaskReservationsTest {
     void transportOnlyOwnershipReservesTheName() throws Exception {
         final PoreloContext context = context();
         final Path addresses =
-                context.paths().xdg().state().resolve("transport/room/addresses/web.json");
+                context.paths().xdg().state().resolve("transport/room/addresses/web/plan-1.json");
         Files.createDirectories(addresses.getParent());
         Files.writeString(addresses, "{\"porelo-web-x\":\"remote-person\"}");
         assertThatThrownBy(

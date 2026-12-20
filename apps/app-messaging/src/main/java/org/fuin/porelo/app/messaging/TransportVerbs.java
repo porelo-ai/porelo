@@ -145,7 +145,7 @@ final class TransportVerbs implements CommandRunner {
                 || context.projectReader().read(file).securityClass() == SecurityClass.OFFLINE;
     }
 
-    /** Reads the saved conversation and the project's current security class. */
+    /** Reads the saved conversations and the project's current security class. */
     TransportVerbs project(
             final PoreloContext context,
             final String scheme,
@@ -160,25 +160,23 @@ final class TransportVerbs implements CommandRunner {
             final String scheme,
             final String project,
             final boolean loopbackOnly) {
-        final TransportLifecycle.Conversation conversation =
+        return reaching(
                 new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
-                        .conversation(scheme, project);
-        return reaching(conversation == null ? List.of() : conversation.reaches(), loopbackOnly);
+                        .reaches(scheme, project),
+                loopbackOnly);
     }
 
     /** An account clear can need the endpoints of more than one saved project. */
     TransportVerbs account(final PoreloContext context, final String scheme) {
-        final Path directory = context.paths().xdg().state().resolve("transport").resolve(scheme);
+        final Path directory =
+                TransportRoster.chats(
+                        context.paths().xdg().state().resolve("transport").resolve(scheme));
         if (!Files.isDirectory(directory)) return reaching(List.of(), false);
         final List<String> saved = new ArrayList<>();
         try (var files = Files.list(directory)) {
-            for (final Path file :
-                    files.filter(Files::isRegularFile)
-                            .filter(path -> path.getFileName().toString().endsWith(".json"))
-                            .toList()) {
+            for (final Path file : files.filter(Files::isDirectory).toList()) {
                 final String name = file.getFileName().toString();
-                final TransportVerbs project =
-                        project(context, scheme, name.substring(0, name.length() - 5), false);
+                final TransportVerbs project = project(context, scheme, name, false);
                 saved.addAll(
                         project.offline
                                 ? project.reaches.stream()

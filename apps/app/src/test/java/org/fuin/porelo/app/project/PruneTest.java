@@ -611,9 +611,10 @@ class PruneTest {
                 .isFalse();
         assertThat(Prune.orphanedEntry("transport/chat/task/porelo-p-gone", containers, projects))
                 .isTrue();
-        assertThat(Prune.orphanedEntry("transport/chat/project/gone", containers, projects))
+        assertThat(Prune.orphanedEntry("transport/chat/project/gone/plan-1", containers, projects))
                 .isTrue();
-        assertThat(Prune.orphanedEntry("transport/chat/project/p", containers, projects)).isFalse();
+        assertThat(Prune.orphanedEntry("transport/chat/project/p/plan-1", containers, projects))
+                .isFalse();
         assertThat(Prune.orphanedEntry("transport/chat/account", containers, projects))
                 .as("the account's, owned by no task or project")
                 .isFalse();

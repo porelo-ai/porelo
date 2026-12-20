@@ -40,7 +40,13 @@ method Node() -> (
   #
   # A node is an OS user with a daemon, not a machine, so two accounts on one host answer
   # differently here - which is the case a hostname gets wrong.
-  id: string
+  id: string,
+  # The port, 1024 to 65535, the person's Matrix client signs in at (http://localhost:<port>), read at each
+  # call from what the local installation set for this account's person. Absent when it set none, or set it
+  # for another person.
+  matrixPort: ?int,
+  # Why a port that was set is not answered, naming its file. Absent otherwise; never beside matrixPort.
+  matrixPortRefused: ?string
 )
 
 # The daemon's own process, as the kernel shows it to that process.

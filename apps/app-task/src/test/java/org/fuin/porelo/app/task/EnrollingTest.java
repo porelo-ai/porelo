@@ -59,8 +59,17 @@ class EnrollingTest {
                     public Enrolling.@Nullable Unreachable enroll(
                             final Project given,
                             final String container,
+                            final @Nullable String conversation,
                             final @Nullable String agent) {
-                        seen.add("enroll " + given.name() + " " + container + " " + agent);
+                        seen.add(
+                                "enroll "
+                                        + given.name()
+                                        + " "
+                                        + container
+                                        + " "
+                                        + conversation
+                                        + " "
+                                        + agent);
                         return unreachable;
                     }
 
@@ -134,7 +143,9 @@ class EnrollingTest {
     }
 
     private LaunchRequest request() {
-        return AgentSideFixture.request(TaskMode.AGENT, Map.of(), false);
+        return AgentSideFixture.request(TaskMode.AGENT, Map.of(), false).toBuilder()
+                .conversation("plan-1")
+                .build();
     }
 
     @Test
@@ -152,7 +163,7 @@ class EnrollingTest {
                 .as("began to enroll before the conversations were asked, then enrolled")
                 .containsExactly(
                         "enrolling",
-                        "enroll uc " + StepWorld.CONTAINER + " agent-a",
+                        "enroll uc " + StepWorld.CONTAINER + " plan-1 agent-a",
                         "enrolledIn true",
                         "place t");
         assertThat(world.flags.enrolledIn).isNotNull();
@@ -170,6 +181,15 @@ class EnrollingTest {
         }
         assertThat(seen).contains("enrolledIn false");
         assertThat(world.flags.enrolledInConversations).isFalse();
+    }
+
+    @Test
+    void aStartThatNamesNoConversationLeavesNoAccountToRetire() throws IOException {
+        world = new StepWorld(dir);
+        try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
+            run(installed, request().toBuilder().conversation(null).build());
+        }
+        assertThat(seen).contains("enrolledIn false");
     }
 
     @Test

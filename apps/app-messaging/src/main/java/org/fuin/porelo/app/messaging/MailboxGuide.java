@@ -65,17 +65,18 @@ public final class MailboxGuide {
         return """
                 # Your mailbox
 
-                This task has a mailbox at `@MAIL@`. Through it you take part in your project's conversation:
-                with the other tasks of your project and with the people in it. Nothing else in this task can
+                This task has a mailbox at `@MAIL@`. Through it you take part in the conversation your
+                start named: with the other tasks in it and with the people in it. A task whose start named none
+                works on its own, and its card lists nobody to talk with. Nothing else in this task can
                 reach them.
 
                 ## Who reads what
 
                 - **A task's message reaches only the tasks its `metadata.to` names**, by its exact room
                   display name, short task name, or container name when it arrives that way. A message to `@PEOPLE@` reaches no task.
-                  A name that identifies no task of this project on this machine reaches no task here.
+                  A name that identifies no task of your conversation on this machine reaches no task here.
                   The persons still see every message in the room.
-                - **A person's words in the project's room reach every task of the project**, you included.
+                - **A person's words in the room reach every task of your conversation**, you included.
                 - **A message meant for you names you** in `metadata.to`: a person writes `@` and your task's
                   name, or answers a message of yours. Act on what names you.
                 - **`@CARD@` names you under `you`**: your short task name (`task`), your room display
@@ -94,6 +95,9 @@ public final class MailboxGuide {
                   into the room and mentions them. A direct message is answered to them by name with
                   `"via": "direct"`: it goes into your direct chat with them. A task's message is answered to
                   that task.
+                - **A note from `@PERSON@` or from `@PORELO@` is never answered with a message**, though it has
+                  `"via": "direct"`: neither is on your card, and Porelo refuses both as an address. The person who
+                  wrote a note reads your answer in your own output.
                 - When a message for you arrives while you wait at your prompt, a line may appear there saying
                   so; not every agent is given one.
 
@@ -102,11 +106,12 @@ public final class MailboxGuide {
                 `@CARD@` lists whom you can reach right now, by name. **Read it before you write**: it changes
                 while you work, as other tasks start and stop. Use only the names it lists in `metadata.to`:
                 container and room display names are accepted on arrival, but are not outgoing peer names.
-                - `@PEOPLE@` is the persons in your project's room. No other task reads what you send there.
+                - `@PEOPLE@` is the persons in your room. No other task reads what you send there.
                 - A person's own name (as `metadata.from` shows it on their messages) reaches them: in the
                   room, mentioned, or with `"via": "direct"` in your direct chat with them. Write to them
                   directly only to answer a direct message, or when you are asked to.
-                - Another task's name reaches that task, and the conversation sees it too.
+                - Another task's name reaches that task, and the conversation sees it too. The card lists only
+                  tasks of your conversation.
 
                 ## Receiving
 
@@ -335,6 +340,8 @@ public final class MailboxGuide {
                 .replace("@ROLE@", MessageIntake.AGENT)
                 .replace("@REVIEW_PART@", PersonNote.REVIEW)
                 .replace("@THREAD@", "porelo/threadId")
+                .replace("@PERSON@", PersonNote.FROM)
+                .replace("@PORELO@", HostBounce.TOOL)
                 .replace("@REPLY_TO@", "porelo/replyTo")
                 .replace("@JUDGMENT@", "porelo/judgment")
                 .replace("@MAX_REASON@", String.valueOf(PersonNote.MAX_REASON));
@@ -359,11 +366,11 @@ public final class MailboxGuide {
             each.put(
                     "is",
                     Mail.PEOPLE.equals(peer.name()) && peer.conversation()
-                            ? "the persons in your project's room; no other task reads it"
+                            ? "the persons in your room; no other task reads it"
                             : Mail.Peer.VOUCHED.equals(peer.trust()) && peer.conversation()
-                                    ? "another task of your project"
+                                    ? "another task of your conversation"
                                     : peer.destination().startsWith("@")
-                                            ? "a person in your project's conversation, in a direct chat"
+                                            ? "a person in your conversation, in a direct chat"
                                             : "a peer your project names");
             peers.add(each);
         }
@@ -377,6 +384,11 @@ public final class MailboxGuide {
         final Map<String, Object> card = new LinkedHashMap<>();
         card.put("peers", peers);
         card.put("you", you);
+        card.put(
+                "notes",
+                "a note from '"
+                        + PersonNote.FROM
+                        + "' is answered in your own output, never with a message");
         put(mailbox, mailbox.card(), Json.write(card) + "\n");
     }
 
@@ -387,11 +399,23 @@ public final class MailboxGuide {
             return;
         }
         // Beside it and renamed, so the agent never reads half of it; readable by the agent,
-        // writable only here.
-        final Path staged = Files.createTempFile(mailbox.root(), ".guide", ".tmp");
+        // writable only here. Never renamed in from the host's half: on an SELinux host it would
+        // keep the host's label, and the agent could no longer read it.
+        final Path staged = mailbox.box().resolve(".guide" + java.util.UUID.randomUUID() + ".tmp");
         try {
-            Files.writeString(staged, text, StandardCharsets.UTF_8);
-            Files.setPosixFilePermissions(staged, PosixFilePermissions.fromString("rw-r--r--"));
+            // The box is the task's: the file is written as it is made, and its rights are set on
+            // no link, so nothing put in its place there leads the host to another file.
+            Files.writeString(
+                    staged,
+                    text,
+                    StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE);
+            Files.getFileAttributeView(
+                            staged,
+                            java.nio.file.attribute.PosixFileAttributeView.class,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    .setPermissions(PosixFilePermissions.fromString("rw-r--r--"));
             Files.move(
                     staged,
                     file,

@@ -15,6 +15,7 @@ import org.fuin.porelo.app.base.VaultEntries;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
+import org.fuin.porelo.app.messaging.Chat;
 import org.fuin.porelo.app.messaging.MessagingParts;
 import org.fuin.porelo.app.messaging.TransportConversations;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
@@ -73,7 +74,7 @@ class TransportConversationsPartsTest {
     void anUnlockedSendActsWithWhatItsPartsDecide(final boolean offline) throws Exception {
         final TransportConversations conversations = unlocked(offline, 7);
 
-        final var acting = conversations.acting(SCHEME, PROJECT, ONE);
+        final var acting = conversations.acting(SCHEME, new Chat(PROJECT, "plan-1"), ONE);
 
         assertThat(acting).as("the task holds an account").isNotNull();
         assertThat(acting.loopbackOnly())
@@ -138,7 +139,7 @@ class TransportConversationsPartsTest {
                 entries(
                         () ->
                                 Map.of(
-                                        "transport/room/project/web",
+                                        "transport/room/project/web/plan-1",
                                         VaultEntry.of("{\"POLLER\":\"p-1\"}"),
                                         "transport/room/task/" + ONE,
                                         VaultEntry.of("{\"TASK\":\"t-1\"}")));
@@ -151,11 +152,13 @@ class TransportConversationsPartsTest {
                         programs(),
                         tasks());
         final Path state = lifecycle.paths().get().xdg().state().resolve("transport/room");
-        Files.createDirectories(state.resolve("addresses"));
+        Files.createDirectories(state.resolve("chats/web"));
+        Files.createDirectories(state.resolve("addresses/web"));
         Files.writeString(
-                state.resolve("web.json"), "{\"conversation\":\"!r\",\"reaches\":[\"127.0.0.1\"]}");
+                state.resolve("chats/web/plan-1.json"),
+                "{\"conversation\":\"!r\",\"reaches\":[\"127.0.0.1\"]}");
         Files.writeString(
-                state.resolve("addresses/web.json"),
+                state.resolve("addresses/web/plan-1.json"),
                 "{\""
                         + ONE
                         + "\":\"@one\",\""
@@ -199,7 +202,7 @@ class TransportConversationsPartsTest {
 
     private static TransportConversations.Member member(final Path mailbox) {
         return new TransportConversations.Member(
-                ONE, new Mailbox(mailbox), PROJECT, SCHEME, null, "one");
+                ONE, new Mailbox(mailbox), new Chat(PROJECT, "plan-1"), SCHEME, null, "one");
     }
 
     /** Decrypted entries as the given reader says, counting each drop. */

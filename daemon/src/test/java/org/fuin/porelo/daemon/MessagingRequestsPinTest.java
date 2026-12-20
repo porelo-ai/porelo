@@ -43,7 +43,7 @@ class MessagingRequestsPinTest {
     /** The project with a conversation. */
     private static final String PROJECT = "p";
 
-    /** A project without one. */
+    /** A project whose file names no transport. */
     private static final String QUIET = "q";
 
     /** A task of {@link #PROJECT} with a mailbox. */
@@ -293,6 +293,11 @@ class MessagingRequestsPinTest {
     void sayWritesAGoodCallAndRefusesAMalformedFieldAMissingTaskAndAPeerNothingCarries()
             throws Exception {
         recorded(TASK);
+        // Its start named a conversation, so any name may be a task of it elsewhere.
+        Files.writeString(
+                Files.createDirectories(context.paths().tasks().containerState(TASK))
+                        .resolve(org.fuin.porelo.wire.TaskProfile.FILE),
+                "{\"version\":1,\"mode\":\"shell\",\"conversation\":\"plan-1\"}");
         // Another task of the project, which a good call to TASK must leave alone.
         final Mailbox bystander = mailbox("porelo-p-u");
         serving(
@@ -695,19 +700,34 @@ class MessagingRequestsPinTest {
     void messageMembersListsTheJoinedAndRefusesAProjectWithoutAConversation() throws Exception {
         serving(
                 client -> {
-                    assertThat(call(client, "MessageMembers", Map.of("project", PROJECT)))
+                    assertThat(
+                                    call(
+                                            client,
+                                            "MessageMembers",
+                                            Map.of("project", PROJECT, "conversation", "plan-1")))
                             .isEqualTo(
                                     Map.of(
                                             "members",
                                             List.of(Map.of("person", "alice", "user", "@alice"))));
-                    refused(
+                    assertThat(
+                                    call(
+                                            client,
+                                            "MessageMembers",
+                                            Map.of("project", QUIET, "conversation", "plan-1")))
+                            .as("the one installed transport serves a project that names none")
+                            .isEqualTo(Map.of("members", List.of()));
+                    invalid(
                             client,
                             "MessageMembers",
-                            Map.of("project", QUIET),
-                            "NoConversation",
-                            Map.of("project", QUIET));
-                    invalid(client, "MessageMembers", Map.of("project", 7), "project");
+                            Map.of("project", 7, "conversation", "plan-1"),
+                            "project");
                     invalid(client, "MessageMembers", Map.of(), "project");
+                    invalid(client, "MessageMembers", Map.of("project", PROJECT), "conversation");
+                    invalid(
+                            client,
+                            "JoinMessages",
+                            Map.of("project", PROJECT, "person", "bob"),
+                            "conversation");
                 });
     }
 
@@ -718,9 +738,21 @@ class MessagingRequestsPinTest {
                 client -> {
                     for (final Map<String, Object> again :
                             List.<Map<String, Object>>of(
-                                    Map.of("project", PROJECT, "person", "alice"),
                                     Map.of(
-                                            "project", PROJECT, "person", "alice", "reset",
+                                            "project",
+                                            PROJECT,
+                                            "conversation",
+                                            "plan-1",
+                                            "person",
+                                            "alice"),
+                                    Map.of(
+                                            "project",
+                                            PROJECT,
+                                            "conversation",
+                                            "plan-1",
+                                            "person",
+                                            "alice",
+                                            "reset",
                                             false))) {
                         refused(
                                 client,
@@ -733,64 +765,46 @@ class MessagingRequestsPinTest {
                             call(
                                     client,
                                     "JoinMessages",
-                                    Map.of("project", PROJECT, "person", "alice", "reset", true));
+                                    Map.of(
+                                            "project",
+                                            PROJECT,
+                                            "conversation",
+                                            "plan-1",
+                                            "person",
+                                            "alice",
+                                            "reset",
+                                            true));
                     assertThat(reset).containsOnlyKeys("transport", "login", "shown", "invited");
                     invalid(
                             client,
                             "JoinMessages",
-                            Map.of("project", PROJECT, "person", "alice", "reset", "true"),
+                            Map.of(
+                                    "project",
+                                    PROJECT,
+                                    "conversation",
+                                    "plan-1",
+                                    "person",
+                                    "alice",
+                                    "reset",
+                                    "true"),
                             "reset");
                     invalid(
                             client,
                             "JoinMessages",
-                            Map.of("project", PROJECT, "person", 7),
+                            Map.of("project", PROJECT, "conversation", "plan-1", "person", 7),
                             "person");
                     invalid(
                             client,
                             "JoinMessages",
-                            Map.of("project", 7, "person", "bob"),
+                            Map.of("project", 7, "conversation", "plan-1", "person", "bob"),
                             "project");
                 });
     }
 
     @Test
-    void removeMessageMemberRefusesAnUnknownPersonAsNoSuchMember() throws Exception {
+    void admitAndDismissRefuseAMalformedFieldByName() throws Exception {
         serving(
                 client -> {
-                    refused(
-                            client,
-                            "RemoveMessageMember",
-                            Map.of("project", PROJECT, "person", "missing"),
-                            "NoSuchMember",
-                            Map.of("person", "missing"));
-                    invalid(
-                            client,
-                            "RemoveMessageMember",
-                            Map.of("project", PROJECT, "person", 7),
-                            "person");
-                    invalid(
-                            client,
-                            "RemoveMessageMember",
-                            Map.of("project", 7, "person", "missing"),
-                            "project");
-                });
-    }
-
-    @Test
-    void setUpAdmitAndDismissRefuseAMalformedFieldByName() throws Exception {
-        serving(
-                client -> {
-                    final Map<String, Object> refusal =
-                            refusedWith(
-                                    client,
-                                    "SetUpMessages",
-                                    Map.of("project", "default"),
-                                    "ConversationRefused",
-                                    "message",
-                                    "code");
-                    assertThat(((Number) refusal.get("code")).intValue()).isEqualTo(78);
-                    invalid(client, "SetUpMessages", Map.of("project", 7), "project");
-                    invalid(client, "SetUpMessages", Map.of(), "project");
                     for (final String method : List.of("AdmitMachine", "DismissMachine")) {
                         refusedWith(
                                 client,
@@ -814,29 +828,51 @@ class MessagingRequestsPinTest {
     }
 
     @Test
+    void aProjectNoInstalledTransportServesIsRefusedByName() throws Exception {
+        Files.delete(
+                org.fuin.porelo.testing.Adapters.file(dir.resolve("data/porelo/adapters"), "room"));
+        serving(
+                client -> {
+                    refused(
+                            client,
+                            "MessageMembers",
+                            Map.of("project", QUIET, "conversation", "plan-1"),
+                            "NoConversation",
+                            Map.of("project", QUIET));
+                    refused(
+                            client,
+                            "RoomMembers",
+                            Map.of("project", QUIET, "conversation", "plan-1"),
+                            "NoRoom",
+                            Map.of("project", QUIET));
+                });
+    }
+
+    @Test
     void roomMembersRefusesByNameWhatNoTransportOrRoomAnswers() throws Exception {
         serving(
                 client -> {
                     refused(
                             client,
                             "RoomMembers",
-                            Map.of("project", PROJECT),
+                            Map.of("project", PROJECT, "conversation", "plan-1"),
                             "NoTransport",
                             Map.of("project", PROJECT, "transport", "room"));
                     refused(
                             client,
                             "RoomMembers",
-                            Map.of("project", QUIET),
-                            "NoRoom",
-                            Map.of("project", QUIET));
+                            Map.of("project", QUIET, "conversation", "plan-1"),
+                            "NoTransport",
+                            Map.of("project", QUIET, "transport", "room"));
                     refused(
                             client,
                             "RoomMembers",
-                            Map.of("project", ""),
+                            Map.of("project", "", "conversation", "plan-1"),
                             "NoSuchProject",
                             Map.of("project", ""));
                     invalid(client, "RoomMembers", Map.of("project", 7), "project");
                     invalid(client, "RoomMembers", Map.of(), "project");
+                    invalid(client, "RoomMembers", Map.of("project", PROJECT), "conversation");
                 });
     }
 
@@ -1018,7 +1054,7 @@ class MessagingRequestsPinTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"poll\":true,\"takes\":[\"login\"],"
-                        + "\"lifecycle\":[\"setup\",\"join\",\"part\"]}");
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"join\",\"part\"]}");
         runner.answering(
                 " setup ", "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"}}");
         runner.answering(" join ", "{\"login\":{\"user\":\"@alice\"}}");
@@ -1041,7 +1077,8 @@ class MessagingRequestsPinTest {
                         + "mail:\n  peers:\n    reviewer:\n      address: \"local:peer\"\n"
                         + "      trust: vouched\n      per_day: 7\n      mode: prompt\n");
         Files.writeString(registry.resolve(WRITING), writing + "\n");
-        Conversations.join(made, ProjectReader.plain().read(talking), "alice", false);
+        final org.fuin.porelo.core.project.Project read = ProjectReader.plain().read(talking);
+        Conversations.join(made, read, Conversations.named(read, "plan-1"), "alice", false);
         new Mailbox(made.paths().messaging().mailbox(TASK)).create();
         new Mailbox(made.paths().messaging().mailbox("porelo-q-t")).create();
         return made;

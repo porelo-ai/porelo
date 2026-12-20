@@ -910,7 +910,7 @@ public final class PoreloDaemon {
         } catch (RuntimeException ex) {
             throw new VarlinkException(INTERFACE + ".NoSuchProject", Map.of("project", name));
         }
-        if (project.mail().conversations().isEmpty()) {
+        if (org.fuin.porelo.app.messaging.TaskChats.schemes(context, project).isEmpty()) {
             throw new VarlinkException(INTERFACE + ".NoConversation", Map.of("project", name));
         }
         return project;

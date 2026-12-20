@@ -44,7 +44,7 @@ class TransportLifecyclePartsTest {
                         PartsFakes.lifecycle(dir, Optional::empty, cache),
                         new TransportDirectory(java.util.List.of()));
 
-        assertThat(lifecycle.secrets("relay", "project/web"))
+        assertThat(lifecycle.secrets("relay", "project/web/plan-1"))
                 .as("a lock prevents reuse of decrypted secrets")
                 .isEmpty();
         assertThat(dropped.get()).as("the shared retained entries go at the lock").isEqualTo(1);

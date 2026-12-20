@@ -374,8 +374,8 @@ everyone.
 
 ## Messages between tasks
 
-The tasks of one project can write to each other by task name, through the project's conversation:
-the transport its file names under `mail.transports`. This coordinates work across repositories. A project with no transport is standalone, and its tasks do not message each other.
+Tasks whose starts name the same conversation can write to each other by task name, across the project's repositories.
+A task whose start names none works on its own.
 Where the conversation lives is in [messages between tasks](messages.md#where-the-conversation-lives);
 a transport is a package of its own, and [writing a transport](transports.md) says what it answers.
 

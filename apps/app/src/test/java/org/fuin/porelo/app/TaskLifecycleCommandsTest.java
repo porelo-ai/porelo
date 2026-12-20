@@ -1930,7 +1930,7 @@ class TaskLifecycleCommandsTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"display\":true,"
-                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
         runner.answering(
                 " setup ", "{\"conversation\":\"!room\",\"reaches\":[\"127.0.0.1:18008\"]}");
         runner.answering(" enroll ", "{\"secrets\":{\"TASK\":\"t-1\"}}");
@@ -1945,6 +1945,7 @@ class TaskLifecycleCommandsTest {
     }
 
     private void recordAgent(Path state, String agent) throws IOException {
+        // Its start named a conversation, which the resume takes it back into.
         new org.fuin.porelo.wire.TaskProfile(
                         org.fuin.porelo.wire.TaskProfile.VERSION,
                         agent,
@@ -1952,7 +1953,22 @@ class TaskLifecycleCommandsTest {
                         null,
                         null,
                         "2026-11-09T00:00:00Z",
-                        "deny")
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        "",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        "plan-1")
                 .writeTo(state);
     }
 
@@ -2013,7 +2029,8 @@ class TaskLifecycleCommandsTest {
         runner.answering("container inspect", RUNNING);
         tasks("porelo-uc-shell-1\tExited (0)\t\t\tuc\tguarded\tuc\t\n");
         recordAgent(stateOf("porelo-uc-shell-1"), "preview");
-        final Path held = context.paths().xdg().state().resolve("transport/room/displays/uc.json");
+        final Path held =
+                context.paths().xdg().state().resolve("transport/room/displays/uc/plan-1.json");
         Files.createDirectories(held.getParent());
         Files.writeString(held, "{\"porelo-uc-shell-1\":\"Agent Shell-1\"}");
 
@@ -2033,7 +2050,8 @@ class TaskLifecycleCommandsTest {
         runner.answering("container inspect", RUNNING);
         tasks("porelo-uc-shell-1\tExited (0)\t\t\tuc\tguarded\tuc\t\n");
         recordAgent(stateOf("porelo-uc-shell-1"), "preview");
-        final Path held = context.paths().xdg().state().resolve("transport/room/displays/uc.json");
+        final Path held =
+                context.paths().xdg().state().resolve("transport/room/displays/uc/plan-1.json");
         Files.createDirectories(held.getParent());
         Files.writeString(held, "{\"porelo-uc-shell-1\":\"Agent Preview\"}");
 

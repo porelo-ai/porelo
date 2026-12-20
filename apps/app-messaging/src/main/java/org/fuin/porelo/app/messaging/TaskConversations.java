@@ -7,7 +7,6 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
-import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectMembers;
@@ -30,9 +29,8 @@ import org.jspecify.annotations.Nullable;
  * whose messages could not reach anybody is refused as a credential nobody can reach is, not
  * discovered when its first message stalls.
  *
- * <p><strong>An offline project's messages never leave the machine</strong> (decided 2026-09-29):
- * what {@code setup} says the conversation reaches must be this machine's loopback, or the start is
- * refused. The rule is Porelo's; what a transport reaches is the transport's to say.
+ * <p><strong>An offline project's messages never leave the machine</strong>: its tasks take part in
+ * no conversation, and their start says so and goes on.
  */
 public final class TaskConversations {
 
@@ -46,6 +44,15 @@ public final class TaskConversations {
     /** Said at the start of a task that reads another task's work, which takes part in none. */
     static final String NO_CONVERSATION_FOR_A_READER =
             "a task that reads another task's work takes part in no conversation of its project";
+
+    /** Said at the start of a task in an offline project, whatever conversation it names. */
+    static final String OFFLINE =
+            "no chat: an offline project's messages never leave this machine, so its tasks take part"
+                    + " in none";
+
+    /** Said at the start of a task whose start names no conversation. */
+    static final String STANDALONE =
+            "No conversation: the start named none, so the task works on its own";
 
     /** What a start exits with when a task cannot take part. */
     private static final int NOT_ENROLLED = 69;
@@ -106,6 +113,7 @@ public final class TaskConversations {
         return enroll(
                 project,
                 container,
+                TaskChats.of(context, project.name(), container),
                 agent,
                 steps,
                 ReadingTasks.readsAnothersWork(context, container));
@@ -118,6 +126,7 @@ public final class TaskConversations {
      *
      * @param project The task's project.
      * @param container The task.
+     * @param chat The conversation its start names, or {@code null} for a standalone task.
      * @param agent The task's agent, or {@code null}.
      * @param steps Where the start's steps are said.
      * @param readsAnothersWork Whether the task's parts read another task's work.
@@ -128,6 +137,7 @@ public final class TaskConversations {
     public String enroll(
             Project project,
             String container,
+            @Nullable Chat chat,
             @Nullable String agent,
             StartSteps steps,
             boolean readsAnothersWork) {
@@ -136,29 +146,36 @@ public final class TaskConversations {
             steps.noConversation(NO_CONVERSATION_FOR_A_READER);
             return null;
         }
+        if (chat == null) {
+            steps.noConversation(STANDALONE);
+            return null;
+        }
+        if (project.securityClass() == SecurityClass.OFFLINE) {
+            // A plan names a chat for every task of it: refusing here would start none of them.
+            steps.noConversation(OFFLINE);
+            return null;
+        }
         final java.util.function.Consumer<String> before =
                 lifecycle.saying(line -> steps.waiting(StartStep.Step.CONVERSATION, line));
         try {
-            return enrolling(project, container, agent, steps);
+            return enrolling(project, chat, container, agent, steps);
         } finally {
             lifecycle.saying(before);
         }
     }
 
     private @Nullable String enrolling(
-            Project project, String container, @Nullable String agent, StartSteps steps) {
-        // 'default' has no room as its normal case: a task there talks to nobody, whatever a file
-        // of that name says and whatever this machine has. Said once, so nobody waits for a room.
-        if (DefaultProject.is(project.name())) {
-            steps.noConversation(DefaultProject.NO_ROOM);
-            return null;
+            Project project,
+            Chat chat,
+            String container,
+            @Nullable String agent,
+            StartSteps steps) {
+        final String refused = refusal(project);
+        if (refused != null) {
+            steps.failed(StartStep.Step.CONVERSATION, refused);
+            return refused;
         }
-        for (final String scheme : project.mail().conversations()) {
-            final String without = noConversation(project, scheme);
-            if (without != null) {
-                steps.noConversation(without);
-                continue;
-            }
+        for (final String scheme : schemes(project)) {
             steps.conversation(scheme);
             final java.nio.file.Path adapter =
                     TransportDirectory.of(context.paths().messaging()).find(scheme);
@@ -175,32 +192,14 @@ public final class TaskConversations {
                 // Held from before the setup until the task is enrolled: a removal of what the
                 // conversation needs would otherwise end between them.
                 try (TransportLifecycle.FeatureHeld _ = lifecycle.featureHeld(scheme, settings)) {
-                    final boolean offline = project.securityClass() == SecurityClass.OFFLINE;
                     final TransportLifecycle.Conversation conversation =
-                            lifecycle.setup(scheme, project.name(), settings, offline);
+                            lifecycle.setup(scheme, chat, settings, false);
                     if (!conversation.admitted()) {
                         final String refusal = notAdmitted(scheme, conversation);
                         steps.failed(StartStep.Step.CONVERSATION, refusal);
                         return refusal;
                     }
-                    if (project.securityClass() == SecurityClass.OFFLINE) {
-                        final List<String> away =
-                                conversation.reaches().stream()
-                                        .filter(host -> !loopback(host))
-                                        .toList();
-                        if (!away.isEmpty()) {
-                            final String refusal =
-                                    "an offline project's messages never leave this machine, and its "
-                                            + scheme
-                                            + " conversation reaches "
-                                            + String.join(", ", away)
-                                            + "; give it a conversation on this machine's loopback";
-                            steps.failed(StartStep.Step.CONVERSATION, refusal);
-                            return refusal;
-                        }
-                    }
-                    lifecycle.enrollHeld(
-                            scheme, project.name(), container, agent, settings, offline);
+                    lifecycle.enrollHeld(scheme, chat, container, agent, settings, false);
                     steps.done(StartStep.Step.CONVERSATION);
                 }
             } catch (org.fuin.porelo.core.process.CommandException ex) {
@@ -216,6 +215,90 @@ public final class TaskConversations {
             }
         }
         return null;
+    }
+
+    /**
+     * Says why no task of a project can take part in a conversation on this machine, asked before
+     * anything of a start is made.
+     *
+     * @param project The project.
+     * @return In a person's words, or {@code null} when a transport keeps conversations for it.
+     */
+    public @Nullable String refusal(final Project project) {
+        if (project.securityClass() == SecurityClass.OFFLINE) {
+            return null;
+        }
+        final TransportDirectory transports = TransportDirectory.of(context.paths().messaging());
+        final java.util.Set<String> named = project.mail().conversations();
+        if (named.isEmpty()) {
+            final List<String> installed = installed();
+            if (installed.isEmpty()) {
+                return "no installed transport keeps conversations, so the task cannot take part in"
+                        + " one: install one on this machine, or start the task"
+                        + " without --conversation";
+            }
+            if (installed.size() > 1) {
+                return "more than one installed transport keeps conversations ("
+                        + String.join(", ", installed)
+                        + "): name the one "
+                        + project.name()
+                        + " uses under mail.transports";
+            }
+            return null;
+        }
+        for (final String scheme : named) {
+            final java.nio.file.Path adapter = transports.find(scheme);
+            if (adapter == null) {
+                return "no '" + scheme + "' transport is installed on this machine";
+            }
+            if (!TransportDescription.of(context.runner(), adapter, context.limits())
+                    .takes(TransportConversations.CONVERSATIONS)) {
+                return "the installed "
+                        + scheme
+                        + " transport does not keep conversations apart: install a newer one, or"
+                        + " start the task without --conversation";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Says why this machine has no transport for a project's conversations, without running the one
+     * the project names.
+     *
+     * @param project The project.
+     * @return In a person's words, or {@code null} when its transport is installed.
+     */
+    @Nullable String untransported(final Project project) {
+        final TransportDirectory transports = TransportDirectory.of(context.paths().messaging());
+        final List<String> schemes = schemes(project);
+        return schemes.isEmpty()
+                        || schemes.stream().anyMatch(scheme -> transports.find(scheme) == null)
+                ? refusal(project)
+                : null;
+    }
+
+    private List<String> installed() {
+        return TaskChats.installed(
+                context.runner(),
+                TransportDirectory.of(context.paths().messaging()),
+                context.limits());
+    }
+
+    /**
+     * Returns the conversations of a project this machine keeps something of.
+     *
+     * @param project The project.
+     * @return Them, empty when no task of it was started into one.
+     */
+    public List<Chat> chats(final Project project) {
+        final List<String> schemes = schemes(project);
+        return schemes.isEmpty() ? List.of() : lifecycle.chats(schemes.getFirst(), project.name());
+    }
+
+    /** The transports a project's conversations are on. */
+    private List<String> schemes(final Project project) {
+        return TaskChats.schemes(context, project);
     }
 
     /**
@@ -239,9 +322,14 @@ public final class TaskConversations {
      */
     public boolean retire(Project project, String container, PrintWriter err) {
         boolean all = true;
-        for (final String scheme : conversations(project)) {
+        for (final String scheme : schemes(project)) {
             try {
-                lifecycle.retire(scheme, project.name(), container, settings(project, scheme));
+                final Chat chat = enrolledIn(scheme, project.name(), container);
+                if (chat == null) {
+                    lifecycle.forgetDirect(scheme, container);
+                    continue;
+                }
+                lifecycle.retire(scheme, chat, container, settings(project, scheme));
             } catch (TransportLifecycle.Refused ex) {
                 all = false;
                 // Its secrets stay in the vault, so the account can still be retired: nothing is
@@ -323,9 +411,12 @@ public final class TaskConversations {
         if (found == null) {
             return;
         }
-        for (final String scheme : conversations(found)) {
+        for (final String scheme : schemes(found)) {
             try {
-                lifecycle.leave(scheme, found.name(), container, settings(found, scheme));
+                final Chat chat = enrolledIn(scheme, found.name(), container);
+                if (chat != null) {
+                    lifecycle.leave(scheme, chat, container, settings(found, scheme));
+                }
             } catch (TransportLifecycle.Refused ex) {
                 err.println(
                         "porelo: "
@@ -349,6 +440,13 @@ public final class TaskConversations {
         }
     }
 
+    /** Returns the conversation a task is in: as its enroll recorded it, else as its start did. */
+    private @Nullable Chat enrolledIn(
+            final String scheme, final String project, final String container) {
+        final Chat enrolled = lifecycle.enrolledIn(scheme, project, container);
+        return enrolled != null ? enrolled : TaskChats.of(context, project, container);
+    }
+
     /**
      * Has every task enrolled in a project's conversation that is not here any more leave it, as a
      * stopped task does: its container ended without a stop.
@@ -365,7 +463,7 @@ public final class TaskConversations {
             java.util.function.BiConsumer<String, String> failed) {
         final List<String> left = new java.util.ArrayList<>();
         for (final ProjectSummary summary : new ProjectInventory(context).projects()) {
-            if (summary.file() == null || DefaultProject.is(summary.name())) {
+            if (summary.file() == null) {
                 continue;
             }
             // Each project on its own: one that cannot be read keeps no other from leaving.
@@ -374,7 +472,7 @@ public final class TaskConversations {
                 if (project == null) {
                     continue;
                 }
-                for (final String scheme : project.mail().conversations()) {
+                for (final String scheme : schemes(project)) {
                     final Map<String, Object> settings;
                     try {
                         settings = settings(project, scheme);
@@ -389,21 +487,23 @@ public final class TaskConversations {
                                         + ex.getMessage());
                         continue;
                     }
-                    lifecycle
-                            .leaveEnded(
-                                    scheme,
-                                    project.name(),
-                                    settings,
-                                    here,
-                                    (task, why) ->
-                                            failed.accept(
-                                                    task + " " + scheme,
-                                                    task
-                                                            + " ended and is still in the "
-                                                            + scheme
-                                                            + " conversation: "
-                                                            + why))
-                            .forEach(task -> left.add(task + " " + scheme));
+                    for (final Chat chat : lifecycle.chats(scheme, project.name())) {
+                        lifecycle
+                                .leaveEnded(
+                                        scheme,
+                                        chat,
+                                        settings,
+                                        here,
+                                        (task, why) ->
+                                                failed.accept(
+                                                        task + " " + scheme,
+                                                        task
+                                                                + " ended and is still in the "
+                                                                + scheme
+                                                                + " conversation: "
+                                                                + why))
+                                .forEach(task -> left.add(task + " " + scheme));
+                    }
                 }
             } catch (RuntimeException ex) {
                 failed.accept(
@@ -440,12 +540,14 @@ public final class TaskConversations {
         final Project found = projectOf(context, container, project);
         // A room that holds the task under the agent's form it gave before is asked again, so the
         // task takes its own name there.
+        final Chat chat = found == null ? null : TaskChats.of(context, found.name(), container);
         if (found == null
-                || found.mail().conversations().stream()
+                || chat == null
+                || schemes(found).stream()
                         .allMatch(
                                 scheme -> {
                                     final String shown =
-                                            lifecycle.displays(scheme, found.name()).get(container);
+                                            lifecycle.displays(scheme, chat).get(container);
                                     return shown != null
                                             && !TransportLifecycle.earlierForm(
                                                     TaskRecipients.task(
@@ -507,6 +609,7 @@ public final class TaskConversations {
      *
      * @param context Where the state is.
      * @param project The project.
+     * @param chat The conversation.
      * @param person Whom the account is for.
      * @param reset Whether to give an existing one a new password.
      * @return What the transport printed: {@code login} for an interface and {@code shown} for a
@@ -514,9 +617,9 @@ public final class TaskConversations {
      * @throws TransportLifecycle.Refused If the project has no conversation, or the transport
      *     refused.
      */
-    Map<?, ?> join(PoreloContext context, Project project, String person, boolean reset)
+    Map<?, ?> join(PoreloContext context, Project project, Chat chat, String person, boolean reset)
             throws TransportLifecycle.Refused {
-        return join(context, project, person, reset, false);
+        return join(context, project, chat, person, reset, false);
     }
 
     /**
@@ -525,6 +628,7 @@ public final class TaskConversations {
      *
      * @param context Where the state is.
      * @param project The project.
+     * @param chat The conversation.
      * @param person Whom the account is for.
      * @param reset Whether to give an existing account new credentials.
      * @param token Whether the transport answers the access token in {@code secrets}, and no
@@ -533,9 +637,14 @@ public final class TaskConversations {
      * @throws TransportLifecycle.Refused If the person has joined already or the transport refused.
      */
     Map<?, ?> join(
-            PoreloContext context, Project project, String person, boolean reset, boolean token)
+            PoreloContext context,
+            Project project,
+            Chat chat,
+            String person,
+            boolean reset,
+            boolean token)
             throws TransportLifecycle.Refused {
-        return join(context, project, person, reset, token, null);
+        return join(context, project, chat, person, reset, token, null);
     }
 
     /**
@@ -543,6 +652,7 @@ public final class TaskConversations {
      *
      * @param context Where the state is.
      * @param project The project.
+     * @param chat The conversation.
      * @param person Whom the account is for.
      * @param reset Whether to give an existing account new credentials.
      * @param token Whether the transport answers the access token in {@code secrets}, and no
@@ -554,12 +664,13 @@ public final class TaskConversations {
     Map<?, ?> join(
             PoreloContext context,
             Project project,
+            Chat chat,
             String person,
             boolean reset,
             boolean token,
             @Nullable String display)
             throws TransportLifecycle.Refused {
-        talking(project);
+        ofProject(project, chat);
         // Before setup, too: nobody else checks the person's name.
         TransportLifecycle.notAnAgent(person, display);
         TransportLifecycle.login(person);
@@ -568,24 +679,25 @@ public final class TaskConversations {
         } catch (final ProjectMembers.Withheld ex) {
             throw new TransportLifecycle.Refused(String.valueOf(ex.getMessage()), 69);
         }
+        kept(project);
         final String scheme = scheme(project);
-        if (!reset && members(context, project).containsKey(person)) {
+        if (!reset && members(context, project, chat).containsKey(person)) {
             throw new TransportLifecycle.Refused(
                     "'"
                             + person
                             + "' has joined "
-                            + project.name()
+                            + chat
                             + " already, as "
-                            + members(context, project).get(person)
+                            + members(context, project, chat).get(person)
                             + "; --reset gives them a new password",
                     17);
         }
         final boolean offline = project.securityClass() == SecurityClass.OFFLINE;
-        lifecycle.setup(scheme, project.name(), settings(project, scheme), offline);
+        lifecycle.setup(scheme, chat, settings(project, scheme), offline);
         final Map<?, ?> said =
                 lifecycle.join(
                         scheme,
-                        project.name(),
+                        chat,
                         person,
                         reset,
                         settings(project, scheme),
@@ -597,7 +709,7 @@ public final class TaskConversations {
                         ? String.valueOf(login.get("user"))
                         : person;
         try {
-            member(context, project, scheme, person, user);
+            member(context, project, chat, scheme, person, user);
         } catch (java.io.IOException ex) {
             // The account exists and the person has their login; only the list of who joined misses
             // them.
@@ -610,25 +722,33 @@ public final class TaskConversations {
      *
      * @param context Where the state is.
      * @param project The project.
+     * @param chat The conversation.
      * @param person Whom to remove.
      * @return What the transport removed or kept.
      * @throws Conversations.Refused If the person is absent or removal could not be completed.
      */
-    Conversations.Removal part(PoreloContext context, Project project, String person)
+    Conversations.Removal part(PoreloContext context, Project project, Chat chat, String person)
             throws Conversations.Refused {
+        final boolean joined;
         try {
-            talking(project);
+            ofProject(project, chat);
+            joined = members(context, project, chat).containsKey(person);
+            if (joined || schemes(project).isEmpty()) {
+                kept(project);
+            }
         } catch (TransportLifecycle.Refused ex) {
             throw new Conversations.Refused(String.valueOf(ex.getMessage()), ex.code(), null);
         }
-        if (!members(context, project).containsKey(person)) {
+        if (!joined) {
             throw new Conversations.Refused(
                     "'"
                             + person
                             + "' has not joined "
-                            + project.name()
-                            + "; 'porelo talk members "
-                            + project.name()
+                            + chat
+                            + "; 'porelo talk members --project "
+                            + chat.project()
+                            + " --conversation "
+                            + chat.name()
                             + "' lists who has",
                     0,
                     null,
@@ -640,7 +760,7 @@ public final class TaskConversations {
             said =
                     lifecycle.part(
                             scheme,
-                            project.name(),
+                            chat,
                             person,
                             settings(project, scheme),
                             project.securityClass() == SecurityClass.OFFLINE);
@@ -660,13 +780,10 @@ public final class TaskConversations {
                     "the " + scheme + " transport answered part with no removal outcome", 76, null);
         }
         try {
-            member(context, project, scheme, person, null);
+            member(context, project, chat, scheme, person, null);
         } catch (java.io.IOException ex) {
             throw new Conversations.Refused(
-                    "the members of "
-                            + project.name()
-                            + " could not be recorded: "
-                            + ex.getMessage(),
+                    "the members of " + chat + " could not be recorded: " + ex.getMessage(),
                     0,
                     null);
         }
@@ -676,18 +793,19 @@ public final class TaskConversations {
     private void member(
             PoreloContext context,
             Project project,
+            Chat chat,
             String scheme,
             String person,
             @Nullable String user)
             throws java.io.IOException {
-        final java.nio.file.Path file = membersFile(context, project, scheme);
+        final java.nio.file.Path file = membersFile(context, chat, scheme);
         FileLocks.holding(
                 file.resolveSibling("." + file.getFileName() + ".lock"),
                 () -> {
                     // Join and part share the lock so neither can restore a member from an old
                     // list.
                     final Map<String, String> members =
-                            new java.util.LinkedHashMap<>(members(context, project));
+                            new java.util.LinkedHashMap<>(members(context, project, chat));
                     if (user == null) {
                         members.remove(person);
                     } else {
@@ -719,13 +837,12 @@ public final class TaskConversations {
      *
      * @param context Where the state is.
      * @param project The project.
+     * @param chat The conversation.
      * @return Person to their account.
      */
-    Map<String, String> heard(PoreloContext context, Project project) {
-        if (project.mail().conversations().isEmpty()) {
-            return Map.of();
-        }
-        return lifecycle.heard(scheme(project), project.name());
+    Map<String, String> heard(PoreloContext context, Project project, Chat chat) {
+        final List<String> schemes = schemes(project);
+        return schemes.isEmpty() ? Map.of() : lifecycle.heard(schemes.getFirst(), chat);
     }
 
     /**
@@ -733,13 +850,15 @@ public final class TaskConversations {
      *
      * @param context Where the state is.
      * @param project The project.
+     * @param chat The conversation.
      * @return Person to the account the transport made, empty when nobody joined or it has none.
      */
-    Map<String, String> members(PoreloContext context, Project project) {
-        if (project.mail().conversations().isEmpty()) {
+    Map<String, String> members(PoreloContext context, Project project, Chat chat) {
+        final List<String> schemes = schemes(project);
+        if (schemes.isEmpty()) {
             return Map.of();
         }
-        final java.nio.file.Path file = membersFile(context, project, scheme(project));
+        final java.nio.file.Path file = membersFile(context, chat, schemes.getFirst());
         if (!java.nio.file.Files.isRegularFile(file)) {
             return Map.of();
         }
@@ -762,44 +881,23 @@ public final class TaskConversations {
      * Returns the project's conversation as {@code setup} described it last.
      *
      * @param project The project.
+     * @param chat The conversation.
      * @return The transport, the conversation and what it reaches, or {@code null} when it has none
      *     or it was never set up.
      */
-    @Nullable Described describe(Project project) {
-        if (project.mail().conversations().isEmpty()) {
+    @Nullable Described describe(Project project, Chat chat) {
+        final List<String> schemes = schemes(project);
+        if (schemes.isEmpty()) {
             return null;
         }
-        final String scheme = scheme(project);
-        final TransportLifecycle.Conversation conversation =
-                lifecycle.conversation(scheme, project.name());
+        final String scheme = schemes.getFirst();
+        final TransportLifecycle.Conversation conversation = lifecycle.conversation(scheme, chat);
         return new Described(
                 scheme,
                 conversation == null
                         ? new TransportLifecycle.Conversation("", List.of(), "", false, "", "")
                         : conversation,
                 conversation != null);
-    }
-
-    /**
-     * Sets a project's conversation up on this machine, or confirms it, without a task: so a
-     * machine being bound to a project learns the name it goes by there, and whether it is let in
-     * yet.
-     *
-     * @param project The project.
-     * @return What it is now.
-     * @throws TransportLifecycle.Refused If the project has no conversation, or the transport
-     *     refused.
-     */
-    Described setUp(Project project) throws TransportLifecycle.Refused {
-        talking(project);
-        final String scheme = scheme(project);
-        final TransportLifecycle.Conversation conversation =
-                lifecycle.setup(
-                        scheme,
-                        project.name(),
-                        settings(project, scheme),
-                        project.securityClass() == SecurityClass.OFFLINE);
-        return new Described(scheme, conversation, true);
     }
 
     /**
@@ -837,67 +935,41 @@ public final class TaskConversations {
         }
     }
 
-    /**
-     * Refuses a conversation for {@code default} before any transport runs, as a setting is
-     * refused: whatever a file of that name says, it talks to nobody.
-     *
-     * @param project The project a conversation is asked for.
-     * @throws TransportLifecycle.Refused For {@code default}, naming a project repository as the
-     *     way.
-     */
-    private static void talking(Project project) throws TransportLifecycle.Refused {
-        if (DefaultProject.is(project.name())) {
-            throw new TransportLifecycle.Refused(DefaultProject.NO_CONVERSATION, 78);
+    /** Refuses a conversation of another project. */
+    private static void ofProject(Project project, Chat chat) throws TransportLifecycle.Refused {
+        if (!project.name().equals(chat.project())) {
+            throw new TransportLifecycle.Refused(chat + " is none of " + project.name(), 64);
         }
     }
 
-    private static String scheme(Project project) throws IllegalStateException {
-        if (project.mail().conversations().isEmpty()) {
+    /**
+     * Refuses a project this machine has no transport for. It runs the transport's describe, so it
+     * is asked only once the person is checked.
+     */
+    private void kept(Project project) throws TransportLifecycle.Refused {
+        final String refused = refusal(project);
+        if (refused != null) {
+            throw new TransportLifecycle.Refused(refused, NOT_ENROLLED);
+        }
+    }
+
+    private String scheme(Project project) throws IllegalStateException {
+        final List<String> schemes = schemes(project);
+        if (schemes.isEmpty()) {
             throw new IllegalStateException(
-                    "'"
-                            + project.name()
-                            + "' has no conversation: no peer is reached"
-                            + " through a transport's '<scheme>:' address");
+                    "no installed transport keeps conversations for '" + project.name() + "'");
         }
-        return project.mail().conversations().iterator().next();
+        return schemes.getFirst();
     }
 
-    private static java.nio.file.Path membersFile(
-            PoreloContext context, Project project, String scheme) {
-        return context.paths()
-                .xdg()
-                .state()
-                .resolve("transport")
-                .resolve(scheme)
-                .resolve("members")
-                .resolve(project.name() + ".json");
-    }
-
-    /**
-     * Says why a project has no conversation by a transport: it gives it no settings, and no host
-     * does. Its tasks start all the same, and the words name the step that ends it.
-     *
-     * @param project The project.
-     * @param scheme The transport.
-     * @return The words for the start, or {@code null} when the project has that conversation, or
-     *     its settings are withheld for another reason, which is said where they are asked.
-     */
-    private @Nullable String noConversation(Project project, String scheme) {
-        try {
-            ProjectMembers.settings(context, project, scheme);
-            return null;
-        } catch (ProjectMembers.NoConversation ex) {
-            return "No conversation: "
-                    + project.name()
-                    + " gives no settings to "
-                    + scheme
-                    + ", so this task's agents cannot talk to each other; it ends when a project"
-                    + " admin names mail.transports."
-                    + scheme
-                    + " settings in project.yml and signs it";
-        } catch (ProjectMembers.Withheld ex) {
-            return null;
-        }
+    private static java.nio.file.Path membersFile(PoreloContext context, Chat chat, String scheme) {
+        return chat.file(
+                context.paths()
+                        .xdg()
+                        .state()
+                        .resolve("transport")
+                        .resolve(scheme)
+                        .resolve("members"));
     }
 
     /**
@@ -926,17 +998,10 @@ public final class TaskConversations {
         }
     }
 
-    /** The project's conversations a task takes part in: one with no settings is none. */
-    private List<String> conversations(Project project) {
-        return project.mail().conversations().stream()
-                .filter(scheme -> noConversation(project, scheme) == null)
-                .toList();
-    }
-
     private Map<String, Object> settings(Project project, String scheme)
             throws TransportLifecycle.Refused {
         try {
-            return ProjectMembers.settings(context, project, scheme);
+            return TaskChats.settings(context, project, scheme);
         } catch (ProjectMembers.Withheld ex) {
             throw new TransportLifecycle.Refused(String.valueOf(ex.getMessage()), 78);
         }

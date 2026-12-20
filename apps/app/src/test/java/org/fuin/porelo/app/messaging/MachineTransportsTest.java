@@ -69,7 +69,7 @@ class MachineTransportsTest {
                 VaultNames.TRANSPORT_PREFIX + "room/account", VaultEntry.of("{\"ADMIN\":\"a-1\"}"));
         if (!project.isEmpty()) {
             entries.put(
-                    VaultNames.TRANSPORT_PREFIX + "room/project/p",
+                    VaultNames.TRANSPORT_PREFIX + "room/project/p/plan-1",
                     VaultEntry.of(org.fuin.porelo.wire.Json.write(project)));
         }
         return entries;
@@ -171,7 +171,7 @@ class MachineTransportsTest {
                 " describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\",\"admit\",\"dismiss\","
+                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"settings\",\"admit\",\"dismiss\","
                         + "\"clear\"],\"takes\":[\"login\"]}");
         runner.answering(" settings", "{\"refused\":[],\"warnings\":[]}");
     }
@@ -216,7 +216,9 @@ class MachineTransportsTest {
         withoutBob(context);
         runner.answering(" join", "{\"shown\":\"" + TOKEN + "\"}");
         final int before = runner.invocations().size();
-        final List<String> args = new java.util.ArrayList<>(List.of("talk", "join", "p", "bob"));
+        final List<String> args =
+                new java.util.ArrayList<>(
+                        List.of("talk", "join", "-p", "p", "--conversation", "plan-1", "bob"));
         if (reset) {
             args.add("--reset");
         }
@@ -251,7 +253,8 @@ class MachineTransportsTest {
         final List<StartStep> steps = new java.util.ArrayList<>();
         final TaskConversations conversations = new TaskConversations(context);
 
-        conversations.enroll(project, "t1", null, new StartSteps(steps::add));
+        conversations.enroll(
+                project, "t1", new Chat("p", "plan-1"), null, new StartSteps(steps::add), false);
         conversations.retire(project, "t1", new PrintWriter(new StringWriter()));
 
         assertThat(runner.lines()).as("it did run").anyMatch(line -> line.contains(" retire"));
@@ -285,7 +288,11 @@ class MachineTransportsTest {
                 new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         lifecycle.saying(said::add);
 
-        lifecycle.setup("room", "p", Map.of("homeserver", "https://project.example"), false);
+        lifecycle.setup(
+                "room",
+                new Chat("p", "plan-1"),
+                Map.of("homeserver", "https://project.example"),
+                false);
 
         assertThat(said)
                 .containsExactly(
@@ -305,7 +312,10 @@ class MachineTransportsTest {
         withoutBob(context);
         final int before = runner.invocations().size();
 
-        assertThatThrownBy(() -> Conversations.join(context, project, "bob", false))
+        assertThatThrownBy(
+                        () ->
+                                Conversations.join(
+                                        context, project, new Chat("p", "plan-1"), "bob", false))
                 .as("a denied login has no existing account to offer through the API")
                 .isInstanceOfSatisfying(
                         Conversations.Refused.class,
@@ -338,15 +348,15 @@ class MachineTransportsTest {
                 " describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"confirms\":\"read\",\"persons\":true,"
+                        + "\"scheme\":\"room\",\"confirms\":\"read\",\"persons\":true,\"conversations\":true,"
                         + "\"lifecycle\":[\"members\"]}");
         runner.answering(" receipt ", "{\"state\":\"pending\"}");
         withoutBob(context);
         joined(context, Map.of("bob", "@bob:hs", "charlie", "@charlie:hs"));
         final Path taken =
                 Files.createDirectories(
-                        context.paths().xdg().state().resolve("transport/room/taken"));
-        Files.writeString(taken.resolve("p.json"), "{\"alice\":\"@alice:hs\"}");
+                        context.paths().xdg().state().resolve("transport/room/taken/p"));
+        Files.writeString(taken.resolve("plan-1.json"), "{\"alice\":\"@alice:hs\"}");
         context.vault()
                 .update(
                         context.opener().orElseThrow(),
@@ -381,8 +391,8 @@ class MachineTransportsTest {
             throws IOException {
         final Path members =
                 Files.createDirectories(
-                        context.paths().xdg().state().resolve("transport/room/members"));
-        Files.writeString(members.resolve("p.json"), org.fuin.porelo.wire.Json.write(people));
+                        context.paths().xdg().state().resolve("transport/room/members/p"));
+        Files.writeString(members.resolve("plan-1.json"), org.fuin.porelo.wire.Json.write(people));
     }
 
     // Harm guarded: a project lock or revoked key must stop room invitations and incoming words.
@@ -411,7 +421,7 @@ class MachineTransportsTest {
                 " describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\",\"members\"],"
+                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"settings\",\"members\"],"
                         + "\"takes\":[\"login\"]}");
         runner.answering(" settings", "{\"refused\":[],\"warnings\":[]}");
         runner.answering(
@@ -431,7 +441,7 @@ class MachineTransportsTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,"
-                        + "\"lifecycle\":[\"setup\",\"settings\",\"members\"],"
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"settings\",\"members\"],"
                         + "\"takes\":[\"login\"]}");
         runner.answering(" members", members);
     }
@@ -463,7 +473,9 @@ class MachineTransportsTest {
                 .as("kept apart from who joined, so a task can answer him")
                 .isEqualTo(Map.of("bob", "@bob:hs"));
         assertThat(kept(context, "members")).as("nobody joined").isEmpty();
-        assertThat(Conversations.members(context, GateSupport.byName(context, "p")))
+        assertThat(
+                        Conversations.members(
+                                context, GateSupport.byName(context, "p"), new Chat("p", "plan-1")))
                 .as("a task answers him by name")
                 .isEqualTo(Map.of("bob", "@bob:hs"));
     }
@@ -477,7 +489,9 @@ class MachineTransportsTest {
         conversations(context).pass(group(review));
         withoutBob(context);
 
-        assertThat(Conversations.members(context, GateSupport.byName(context, "p")))
+        assertThat(
+                        Conversations.members(
+                                context, GateSupport.byName(context, "p"), new Chat("p", "plan-1")))
                 .as("no task answers him any more, before any pass")
                 .isEmpty();
         said(context, "t2--room-person-two.json", "@bob:hs", null);
@@ -529,7 +543,7 @@ class MachineTransportsTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,"
-                        + "\"lifecycle\":[\"setup\",\"settings\"],"
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"settings\"],"
                         + "\"takes\":[\"login\"]}");
         said(context, "t1--room-person-one.json", "@bob:hs", "bob");
 
@@ -546,8 +560,8 @@ class MachineTransportsTest {
         final Mailbox review = conversation(context);
         Files.writeString(
                 Files.createDirectories(
-                                context.paths().xdg().state().resolve("transport/room/members"))
-                        .resolve("p.json"),
+                                context.paths().xdg().state().resolve("transport/room/members/p"))
+                        .resolve("plan-1.json"),
                 "{\"bob\":\"@bob:hs\"}");
         withoutBob(context);
         said(context, "t1--room-person-one.json", "@bob:hs", null);
@@ -557,7 +571,9 @@ class MachineTransportsTest {
         assertThat(fromIn(review))
                 .as("a manual join cannot bypass an explicit project denial")
                 .isEmpty();
-        assertThat(Conversations.members(context, GateSupport.byName(context, "p")))
+        assertThat(
+                        Conversations.members(
+                                context, GateSupport.byName(context, "p"), new Chat("p", "plan-1")))
                 .as("denied persons cannot receive answers either")
                 .isEmpty();
         assertThat(kept(context, "members"))
@@ -573,18 +589,18 @@ class MachineTransportsTest {
         final Project project = followed(context);
         Files.writeString(
                 Files.createDirectories(
-                                context.paths().xdg().state().resolve("transport/room/members"))
-                        .resolve("p.json"),
+                                context.paths().xdg().state().resolve("transport/room/members/p"))
+                        .resolve("plan-1.json"),
                 "{\"bob\":\"@bob:hs\"}");
         withoutBob(context);
-        assertThat(Conversations.members(context, project))
+        assertThat(Conversations.members(context, project, new Chat("p", "plan-1")))
                 .as("the members locks bob out")
                 .isEmpty();
 
         Files.writeString(
                 context.paths().projects().organizationProjects().resolve("p.json"), damaged);
 
-        assertThat(Conversations.members(context, project))
+        assertThat(Conversations.members(context, project, new Chat("p", "plan-1")))
                 .as(
                         "a damaged follow is not permission to answer a previously denied joined account")
                 .isEmpty();
@@ -600,8 +616,8 @@ class MachineTransportsTest {
         // As talk join keeps a person.
         Files.writeString(
                 Files.createDirectories(
-                                context.paths().xdg().state().resolve("transport/room/members"))
-                        .resolve("p.json"),
+                                context.paths().xdg().state().resolve("transport/room/members/p"))
+                        .resolve("plan-1.json"),
                 "{\"bob\":\"@bob:hs\"}");
         withoutBob(context);
         said(context, "t2--room-person-two.json", "@bob:hs", null);
@@ -621,14 +637,17 @@ class MachineTransportsTest {
         final Mailbox review = conversation(context);
         final Path taken =
                 Files.createDirectories(
-                        context.paths().xdg().state().resolve("transport/room/taken"));
-        Files.writeString(taken.resolve("p.json"), "{\"bob\":");
+                        context.paths().xdg().state().resolve("transport/room/taken/p"));
+        Files.writeString(taken.resolve("plan-1.json"), "{\"bob\":");
         said(context, "t1--room-person-one.json", "@bob:hs", null);
 
         conversations(context).pass(group(review));
 
         assertThat(fromIn(review)).isEmpty();
-        assertThat(Conversations.members(context, GateSupport.byName(context, "p"))).isEmpty();
+        assertThat(
+                        Conversations.members(
+                                context, GateSupport.byName(context, "p"), new Chat("p", "plan-1")))
+                .isEmpty();
     }
 
     @Test
@@ -638,12 +657,13 @@ class MachineTransportsTest {
         final Mailbox review = conversation(context);
         said(context, "t1--room-person-one.json", "@bob:hs", "bob");
         conversations(context).pass(group(review));
+        assertThat(kept(context, "taken")).as("somebody was taken").isNotEmpty();
         runner.answering(" clear", "{\"removed\":[]}");
 
         new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
                 .clear("room", "p", Map.of());
 
-        assertThat(context.paths().xdg().state().resolve("transport/room/taken/p.json"))
+        assertThat(context.paths().xdg().state().resolve("transport/room/taken/p/plan-1.json"))
                 .doesNotExist();
     }
 
@@ -657,13 +677,13 @@ class MachineTransportsTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"poll\":true,"
-                        + "\"lifecycle\":[\"setup\",\"settings\",\"members\",\"enroll\"],"
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"settings\",\"members\",\"enroll\"],"
                         + "\"takes\":[\"login\",\"persons\",\"direct\"]}");
         runner.answering(
                 " enroll", "{\"secrets\":{\"T\":\"t-1\"},\"address\":\"@porelo-p-review:hs\"}");
         final TransportLifecycle lifecycle =
                 new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
-        lifecycle.enroll("room", "p", "porelo-p-review", Map.of());
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-review", Map.of());
         saidDirectly(context, "t1--room-person-one.json", "@bob:hs", "bob");
 
         conversations(context).pass(group(review));
@@ -687,7 +707,7 @@ class MachineTransportsTest {
                         + "\"secrets\":{\"POLLER\":\"p-1\"}}");
         followed(context);
         new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
-                .setup("room", "p", Map.of());
+                .setup("room", new Chat("p", "plan-1"), Map.of());
         final Mailbox review = new Mailbox(dir.resolve("review"));
         review.create();
         said(context, "t1--room-person-one.json", "@bob:hs", "bob");
@@ -800,7 +820,7 @@ class MachineTransportsTest {
                         + "\"scheme\":\""
                         + scheme
                         + "\",\"poll\":true,\"persons\":true,"
-                        + "\"lifecycle\":[\"setup\",\"settings\"],\"takes\":[\"login\"]}");
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"settings\"],\"takes\":[\"login\"]}");
         runner.answering(" settings", "{\"refused\":[],\"warnings\":[]}");
         runner.answering(
                 " setup",
@@ -840,7 +860,7 @@ class MachineTransportsTest {
                         + scheme
                         + ":\", trust: \"external\"}\n");
         new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
-                .setup(scheme, "p", Map.of());
+                .setup(scheme, new Chat("p", "plan-1"), Map.of());
         final Mailbox review = new Mailbox(dir.resolve("review"));
         review.create();
         return review;
@@ -864,7 +884,7 @@ class MachineTransportsTest {
                         context.paths()
                                 .xdg()
                                 .state()
-                                .resolve("transport/" + scheme + "/inbound/p"));
+                                .resolve("transport/" + scheme + "/inbound/p/plan-1"));
         Files.writeString(
                 inbound.resolve(name),
                 "{\"sender\":\""
@@ -912,7 +932,7 @@ class MachineTransportsTest {
                         + "\",\"admitted\":true,\"secrets\":{\"POLLER\":\"p-1\"}}");
         followed(context);
         new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()))
-                .setup("room", "p", Map.of());
+                .setup("room", new Chat("p", "plan-1"), Map.of());
         // Made, as a started task's is: nothing a transport hands over makes a mailbox.
         final Mailbox review = new Mailbox(dir.resolve("review"));
         review.create();
@@ -942,7 +962,7 @@ class MachineTransportsTest {
             throws IOException {
         final Path inbound =
                 Files.createDirectories(
-                        context.paths().xdg().state().resolve("transport/room/inbound/p"));
+                        context.paths().xdg().state().resolve("transport/room/inbound/p/plan-1"));
         Files.writeString(
                 inbound.resolve(name),
                 "{\"sender\":\""
@@ -981,7 +1001,10 @@ class MachineTransportsTest {
     private static Map<?, ?> kept(final PoreloContext context, final String folder)
             throws IOException {
         final Path file =
-                context.paths().xdg().state().resolve("transport/room/" + folder + "/p.json");
+                context.paths()
+                        .xdg()
+                        .state()
+                        .resolve("transport/room/" + folder + "/p/plan-1.json");
         return Files.isRegularFile(file)
                 ? (Map<?, ?>) org.fuin.porelo.wire.Json.parse(Files.readString(file))
                 : Map.of();
@@ -1033,33 +1056,6 @@ class MachineTransportsTest {
                 .isInstanceOf(Conversations.Refused.class)
                 .hasMessageContaining("offline");
         assertThat(runner.lines()).noneMatch(line -> line.contains(" admit"));
-    }
-
-    @Test
-    void anOfflineSetupReachingAwayIsRefusedOnEveryPathNotOnlyAtEnroll() throws Exception {
-
-        // Set up through the daemon or a join, it was checked nowhere: an offline project's
-        // conversation could reach another server and the room was remembered.
-        final PoreloContext context = unlockedVault();
-        transport();
-        runner.answering(
-                " setup",
-                "{\"conversation\":\"!room\",\"reaches\":[\"machine.example\"],"
-                        + "\"secrets\":{\"POLLER\":\"poll-12345678\"}}");
-        final Project project = project(context, "offline");
-
-        assertThatThrownBy(() -> new TaskConversations(context).setUp(project))
-                .isInstanceOf(TransportLifecycle.Refused.class)
-                .hasMessageContaining("machine.example");
-        assertThat(dir.resolve("state/porelo/transport/room/p.json"))
-                .as("no room remembered from a refused setup")
-                .doesNotExist();
-        assertThat(
-                        new TransportLifecycle(
-                                        context, TransportDirectory.of(context.paths().messaging()))
-                                .secrets("room", "project/p"))
-                .as("no secret kept that would start polling the server elsewhere")
-                .isEmpty();
     }
 
     @Test
@@ -1130,7 +1126,7 @@ class MachineTransportsTest {
                         () ->
                                 lifecycle.setup(
                                         "room",
-                                        "p",
+                                        new Chat("p", "plan-1"),
                                         Map.of("homeserver", "https://project.example"),
                                         false))
                 .isInstanceOf(TransportLifecycle.Refused.class)
@@ -1162,7 +1158,7 @@ class MachineTransportsTest {
                         () ->
                                 lifecycle.setup(
                                         "room",
-                                        "p",
+                                        new Chat("p", "plan-1"),
                                         Map.of("homeserver", "https://project.example"),
                                         false))
                 .isInstanceOfSatisfying(
@@ -1228,7 +1224,7 @@ class MachineTransportsTest {
         return new TransportConversations.Member(
                 container,
                 mailbox,
-                project,
+                new Chat(project, "plan-1"),
                 scheme,
                 display,
                 org.fuin.porelo.runtime.ContainerName.taskIn(project, container));

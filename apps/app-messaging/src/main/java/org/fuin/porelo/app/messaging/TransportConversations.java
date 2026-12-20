@@ -74,7 +74,7 @@ public final class TransportConversations {
      *
      * @param container The task.
      * @param mailbox Its mailbox.
-     * @param project Its project.
+     * @param chat The conversation its start named.
      * @param scheme The transport whose conversation it is in.
      * @param display The display to match, {@code null} to derive it, or empty when none may match.
      * @param task The verified logical task, or {@code null} before verification.
@@ -82,21 +82,26 @@ public final class TransportConversations {
     public record Member(
             String container,
             Mailbox mailbox,
-            String project,
+            Chat chat,
             String scheme,
             @Nullable String display,
             @Nullable String task) {
         Member(
                 String container,
                 Mailbox mailbox,
-                String project,
+                Chat chat,
                 String scheme,
                 @Nullable String display) {
-            this(container, mailbox, project, scheme, display, null);
+            this(container, mailbox, chat, scheme, display, null);
         }
 
-        Member(String container, Mailbox mailbox, String project, String scheme) {
-            this(container, mailbox, project, scheme, null, null);
+        Member(String container, Mailbox mailbox, Chat chat, String scheme) {
+            this(container, mailbox, chat, scheme, null, null);
+        }
+
+        /** Returns its project. */
+        String project() {
+            return chat.project();
         }
     }
 
@@ -180,14 +185,14 @@ public final class TransportConversations {
      * conversation as the destination.
      *
      * @param scheme The transport.
-     * @param project The task's project.
+     * @param chat The conversation the task takes part in.
      * @param container The task.
      * @return What it is given, or {@code null} when the task holds nothing for this transport.
      */
-    public TransportSend.@Nullable Acting acting(String scheme, String project, String container)
+    public TransportSend.@Nullable Acting acting(String scheme, Chat chat, String container)
             throws java.io.IOException {
-        final TransportLifecycle.Conversation conversation =
-                lifecycle.conversation(scheme, project);
+        final String project = chat.project();
+        final TransportLifecycle.Conversation conversation = lifecycle.conversation(scheme, chat);
         if (conversation == null) return null;
         if (transport.recipients().identity(container, project) == null) {
             throw new IOException(
@@ -209,7 +214,7 @@ public final class TransportConversations {
         // to a task mentions.
         final Map<String, String> accounts = new LinkedHashMap<>();
         lifecycle
-                .addresses(scheme, project)
+                .addresses(scheme, chat)
                 .forEach(
                         (task, account) -> {
                             final TaskIdentity identity =
@@ -252,14 +257,15 @@ public final class TransportConversations {
                 member ->
                         byConversation
                                 .computeIfAbsent(
-                                        member.scheme() + "\n" + member.project(),
+                                        key(member.scheme(), member.chat()),
                                         key -> new ArrayList<>())
                                 .add(member));
         for (final List<Member> group : byConversation.values()) {
             final String scheme = group.getFirst().scheme();
-            final String project = group.getFirst().project();
+            final Chat chat = group.getFirst().chat();
+            final String project = chat.project();
             final Path adapter = transports.find(scheme);
-            final Map<String, String> secrets = lifecycle.secrets(scheme, "project/" + project);
+            final Map<String, String> secrets = lifecycle.secrets(scheme, chat.scope());
             if (adapter == null || secrets.isEmpty()) {
                 // Not installed, or never set up: the task's start says so; nothing to poll with
                 // here.
@@ -275,7 +281,8 @@ public final class TransportConversations {
                                 .resolve("transport")
                                 .resolve(scheme)
                                 .resolve("inbound")
-                                .resolve(project);
+                                .resolve(project)
+                                .resolve(chat.name());
                 Directories.create(inbound);
                 final TransportDescription described = TransportDescription.of(verbs, adapter);
                 if (described == TransportDescription.UNKNOWN) {
@@ -292,22 +299,22 @@ public final class TransportConversations {
                 }
                 // Where a waiting poll runs for this conversation, it fetches; here only what it
                 // left is handed out.
-                if (!WAITING.contains(key(scheme, project))) {
+                if (!WAITING.contains(key(scheme, chat))) {
                     poll(adapter, described, secrets, inbound, scheme, project, 0, failures);
                 }
-                final Map<String, String> accounts = lifecycle.addresses(scheme, project);
+                final Map<String, String> accounts = lifecycle.addresses(scheme, chat);
                 final java.util.Set<String> persons = lifecycle.persons(scheme, project);
                 final TransportLifecycle.Conversation conversation =
-                        lifecycle.conversation(scheme, project);
+                        lifecycle.conversation(scheme, chat);
                 dropped +=
                         handOut(
                                 inbound,
                                 withDisplays(group),
                                 accounts,
-                                lifecycle.heard(scheme, project, persons),
+                                lifecycle.heard(scheme, chat, persons),
                                 persons,
                                 ours(conversation),
-                                (person, user) -> lifecycle.remember(scheme, project, person, user),
+                                (person, user) -> lifecycle.remember(scheme, chat, person, user),
                                 handed,
                                 failures,
                                 new HelperAnswer(
@@ -424,6 +431,11 @@ public final class TransportConversations {
         return scheme + "\n" + name;
     }
 
+    /** Never equal to a task's key: no container's name holds a slash. */
+    static String key(final String scheme, final Chat chat) {
+        return key(scheme, chat.scope());
+    }
+
     /**
      * Asks a conversation's transport once what arrived, as its relay.
      *
@@ -500,9 +512,10 @@ public final class TransportConversations {
             return new Outcome(handed, 0, List.of(), failures);
         }
         final String scheme = group.getFirst().scheme();
-        final String project = group.getFirst().project();
+        final Chat chat = group.getFirst().chat();
+        final String project = chat.project();
         final Path adapter = transports.find(scheme);
-        final Map<String, String> secrets = lifecycle.secrets(scheme, "project/" + project);
+        final Map<String, String> secrets = lifecycle.secrets(scheme, chat.scope());
         int dropped = 0;
         if (adapter != null && !secrets.isEmpty()) {
             try {
@@ -516,7 +529,8 @@ public final class TransportConversations {
                                 .resolve("transport")
                                 .resolve(scheme)
                                 .resolve("inbound")
-                                .resolve(project);
+                                .resolve(project)
+                                .resolve(chat.name());
                 Directories.create(inbound);
                 poll(
                         adapter,
@@ -527,19 +541,19 @@ public final class TransportConversations {
                         project,
                         waitSeconds(),
                         failures);
-                final Map<String, String> accounts = lifecycle.addresses(scheme, project);
+                final Map<String, String> accounts = lifecycle.addresses(scheme, chat);
                 final java.util.Set<String> persons = lifecycle.persons(scheme, project);
                 final TransportLifecycle.Conversation conversation =
-                        lifecycle.conversation(scheme, project);
+                        lifecycle.conversation(scheme, chat);
                 dropped +=
                         handOut(
                                 inbound,
                                 withDisplays(group),
                                 accounts,
-                                lifecycle.heard(scheme, project, persons),
+                                lifecycle.heard(scheme, chat, persons),
                                 persons,
                                 ours(conversation),
-                                (person, user) -> lifecycle.remember(scheme, project, person, user),
+                                (person, user) -> lifecycle.remember(scheme, chat, person, user),
                                 handed,
                                 failures,
                                 new HelperAnswer(
@@ -595,6 +609,9 @@ public final class TransportConversations {
 
     /** What a transport announces when its poll can wait on the server for something to arrive. */
     static final String WAITS = "waits";
+
+    /** What a transport announces when it keeps several conversations of one project apart. */
+    static final String CONVERSATIONS = "conversations";
 
     /** What a transport announces when it reads a task's direct chats and sends into them. */
     static final String DIRECT = "direct";
@@ -653,24 +670,23 @@ public final class TransportConversations {
                 failures);
         // Who is heard, and which accounts are tasks', are read after the poll: a wait may outlast
         // a join, a remembered person, a reading that dropped one or a task enrolled.
-        final Map<String, String> accounts = lifecycle.addresses(member.scheme(), member.project());
+        final Map<String, String> accounts = lifecycle.addresses(member.scheme(), member.chat());
         final java.util.Set<String> persons = lifecycle.persons(member.scheme(), member.project());
         final TransportLifecycle.Conversation conversation =
-                lifecycle.conversation(member.scheme(), member.project());
+                lifecycle.conversation(member.scheme(), member.chat());
         return handOut(
                 into,
                 withDisplays(List.of(member)),
                 accounts,
-                lifecycle.heard(member.scheme(), member.project(), persons),
+                lifecycle.heard(member.scheme(), member.chat(), persons),
                 persons,
                 ours(conversation),
-                (person, user) ->
-                        lifecycle.remember(member.scheme(), member.project(), person, user),
+                (person, user) -> lifecycle.remember(member.scheme(), member.chat(), person, user),
                 handed,
                 failures,
                 new HelperAnswer(
                         adapter,
-                        lifecycle.secrets(member.scheme(), "project/" + member.project()),
+                        lifecycle.secrets(member.scheme(), member.chat().scope()),
                         conversation,
                         transport.project(verbs, member.scheme(), member.project(), false)));
     }
@@ -729,7 +745,7 @@ public final class TransportConversations {
             return members;
         }
         final Member first = members.getFirst();
-        final Map<String, String> displays = lifecycle.displays(first.scheme(), first.project());
+        final Map<String, String> displays = lifecycle.displays(first.scheme(), first.chat());
         final List<Member> verified = new ArrayList<>();
         for (Member member : members) {
             final TaskIdentity identity =
@@ -739,7 +755,7 @@ public final class TransportConversations {
                     new Member(
                             member.container(),
                             member.mailbox(),
-                            member.project(),
+                            member.chat(),
                             member.scheme(),
                             TaskRecipients.displays(identity.task(), member.container(), displays)
                                     .stream()
@@ -1011,8 +1027,8 @@ public final class TransportConversations {
             return;
         }
         final Set<String> answered = lines(member.mailbox().record().resolve(ANSWERED));
-        final Map<String, String> tasks = lifecycle.addresses(member.scheme(), member.project());
-        final Map<String, String> people = lifecycle.heard(member.scheme(), member.project());
+        final Map<String, String> tasks = lifecycle.addresses(member.scheme(), member.chat());
+        final Map<String, String> people = lifecycle.heard(member.scheme(), member.chat());
         final Map<String, String> secrets =
                 lifecycle.secrets(member.scheme(), "task/" + member.container());
         if (secrets.isEmpty() || tasks.isEmpty() && people.isEmpty()) {

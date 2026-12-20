@@ -1,0 +1,2 @@
+title: "`porelo talk join`, `talk members` and `talk remove` take `--project` and `--conversation`, as the daemon's `JoinMessages`, `MessageMembers` and `RoomMembers` do; `SetUpMessages`, `RemoveMessageMember` and a project's `messages` are gone"
+type: changed

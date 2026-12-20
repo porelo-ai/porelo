@@ -226,6 +226,9 @@ type Task (
   # The reasoning effort its agent was started with, as Start took it: one of the agent's efforts.
   # Absent when the start named none, and the agent runs on its own. A task brought back keeps it.
   effort: ?string,
+  # The conversation of its project it takes part in, as its start named it, kept through a restart and a
+  # bring-back. Absent for a standalone task, which no peer and no person reaches through a chat.
+  conversation: ?string,
   # How somebody is meant to be involved: SHELL, AGENT or UNATTENDED, spelled as Mode spells
   # them. A string rather than the Mode type because it has a fourth state the type does not: ""
   # for a task started before this field existed, where nothing recorded one and inventing an
@@ -1010,7 +1013,7 @@ type StartStep (
   step: string,
   # STARTED, WAITING, DONE or FAILED. An unknown one is shown by its text.
   state: string,
-  # One English sentence, such as "Joining the project's conversation on chat".
+  # One English sentence, such as "Joining the conversation on chat".
   text: string,
   # What it waits on, such as "the room's homeserver"; "" when it waits on nothing outside Porelo.
   waitingOn: string,
@@ -1258,6 +1261,10 @@ method Start(
   # gives its key back; after that the key is spent. A task's endpoint cannot give it
   # (ParameterNotAllowed). Default: none, and the start certifies as before.
   certifiedAhead: ?string,
+  # The conversation of its project the task is put into, [a-z][a-z0-9-]{0,47}: any other name is refused with
+  # exitCode 64 before anything is made. Kept with the task: one brought back keeps it, and naming another is
+  # refused with exitCode 64. Absent, the task is in none. Not offered through a task's MCP start.
+  conversation: ?string,
   # Asks the person's own computer for the task's certificate, on a stream only: one continuing reply
   # may carry certify, answered by Certify on another connection. An interface sends it for a machine
   # that is not its own, as a host starts no task uncertified and holds no person's agent.
@@ -1361,7 +1368,7 @@ method Start(
   # "earlier_work" (65): earlier work under the task's name waits at its gate.
   # "secrets_found" (65): what the task would be given holds a secret.
   # "gate_not_open" (69): the task needs its gate, and the gate did not open.
-  # "conversations_unreachable" (69): the task cannot take part in its project's conversations.
+  # "conversations_unreachable" (69): the task cannot take part in the conversation its start names.
   # "nothing_to_read" (69): no repository the task was to read could be read.
   # "host_refused" (65): the Porelo host refused the task.
   # "host_unreachable" (69): the Porelo host's helper could not be run.

@@ -8,6 +8,7 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Teardown;
 import org.fuin.porelo.app.cli.CliErrors;
 import org.fuin.porelo.app.cli.TerminalText;
+import org.fuin.porelo.app.kernel.ConversationName;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -282,6 +283,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             + " checkout started. With no key left the start is refused and waits for"
                             + " you to certify more. Without it nothing changes.")
     private @Nullable String certifiedAhead;
+
+    @Option(
+            names = "--conversation",
+            paramLabel = "<name>",
+            description = "The conversation of its project the task is put into. Default: none.")
+    private @Nullable String conversation;
 
     @Option(
             names = "--minutes",
@@ -1663,6 +1670,14 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             return refused(err, StartRefusal.WRONG_USE, "--certified-ahead: " + unstocked);
         }
 
+        if (conversation != null) {
+            try {
+                ConversationName.check(conversation);
+            } catch (final IllegalArgumentException ex) {
+                return refused(err, StartRefusal.WRONG_USE, "--conversation: " + ex.getMessage());
+            }
+        }
+
         final String unreadable = readLanded == null ? null : TaskLaunch.unreadable(readLanded);
         if (unreadable != null) {
             return refused(
@@ -2029,6 +2044,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         .endWithAgent(endWithAgent)
                         .sources(chosenSources)
                         .checkout(newCheckout)
+                        .conversation(conversation)
                         .build();
         final LaunchOptions.Builder options =
                 LaunchOptions.builder(request)
@@ -2904,6 +2920,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     "--right",
                     "--no-agent",
                     "--caller-key",
+                    "--conversation",
                     "--upstream",
                     "--no-gate",
                     "--all-repositories",

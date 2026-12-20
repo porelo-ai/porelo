@@ -4,9 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
-import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectMembers;
-import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.jspecify.annotations.Nullable;
@@ -79,10 +77,36 @@ public final class Conversations {
     private Conversations() {}
 
     /**
+     * Returns the conversation of a project a caller names, refusing one that names none: a project
+     * has no room of its own, only the conversations its tasks' starts named.
+     *
+     * @param project The project.
+     * @param name The conversation's name, or {@code null} when the caller names none.
+     * @return The conversation.
+     * @throws Refused When none is named, or the name is none a conversation can have.
+     */
+    public static Chat named(final Project project, final @Nullable String name) throws Refused {
+        if (name == null) {
+            throw new Refused(
+                    project.name()
+                            + " has no conversation of its own: each one is named by the starts of"
+                            + " its tasks",
+                    64,
+                    null);
+        }
+        try {
+            return new Chat(project.name(), name);
+        } catch (final IllegalArgumentException ex) {
+            throw new Refused(String.valueOf(ex.getMessage()), 64, null);
+        }
+    }
+
+    /**
      * Lets a person into a project's conversation, and returns what they are shown - once.
      *
      * @param context Where the vault and the state are.
      * @param project The project.
+     * @param chat The conversation.
      * @param person Whom the account is for.
      * @param reset Whether to give an existing one a new password.
      * @return What the transport printed: {@code login} and {@code shown}.
@@ -90,22 +114,23 @@ public final class Conversations {
      *     transport refused.
      */
     public static Map<?, ?> join(
-            PoreloContext context, Project project, String person, boolean reset) throws Refused {
+            PoreloContext context, Project project, Chat chat, String person, boolean reset)
+            throws Refused {
         final TaskConversations conversations = new TaskConversations(context);
         try {
             ProjectMembers.requireAdmitted(context, project.name(), person);
         } catch (final ProjectMembers.Withheld ex) {
             throw new Refused(String.valueOf(ex.getMessage()), 69, null);
         }
-        final String existing = conversations.members(context, project).get(person);
+        final String existing = conversations.members(context, project, chat).get(person);
         if (existing != null && !reset) {
             throw new Refused(
-                    "'" + person + "' has joined " + project.name() + " already, as " + existing,
+                    "'" + person + "' has joined " + chat + " already, as " + existing,
                     0,
                     existing);
         }
         try {
-            return conversations.join(context, project, person, reset);
+            return conversations.join(context, project, chat, person, reset);
         } catch (TransportLifecycle.Refused ex) {
             throw new Refused(String.valueOf(ex.getMessage()), ex.code(), null);
         }
@@ -116,13 +141,14 @@ public final class Conversations {
      *
      * @param context Where the vault and state are.
      * @param project The project.
+     * @param chat The conversation.
      * @param person Whom to remove.
      * @return The transport's removal outcome.
      * @throws Refused If the person is not listed, part is unavailable, or removal fails.
      */
-    public static Removal remove(PoreloContext context, Project project, String person)
+    public static Removal remove(PoreloContext context, Project project, Chat chat, String person)
             throws Refused {
-        return new TaskConversations(context).part(context, project, person);
+        return new TaskConversations(context).part(context, project, chat, person);
     }
 
     /**
@@ -131,111 +157,31 @@ public final class Conversations {
      *
      * @param context Where the state is.
      * @param project The project.
+     * @param chat The conversation.
      * @return Person to their account.
      */
-    public static Map<String, String> members(PoreloContext context, Project project) {
+    public static Map<String, String> members(PoreloContext context, Project project, Chat chat) {
         // A person taken by their host account counts while the members admit them.
-        return new TaskConversations(context).heard(context, project);
+        return new TaskConversations(context).heard(context, project, chat);
     }
 
     /**
-     * Returns a project's conversation as a {@code Project} row carries it.
+     * Returns each conversation of a project this machine keeps something of, as a row says it.
      *
      * @param context Where the state and the adapters are.
      * @param project The project.
-     * @return The row's {@code messages}, or {@code null} for a project with no conversation.
+     * @return The rows, empty when no task of it was started into one.
      */
-    public static @Nullable Map<String, Object> row(PoreloContext context, Project project) {
-        final TaskConversations.Described described =
-                new TaskConversations(context).describe(project);
-        return described == null ? null : row(context, project, described);
-    }
-
-    /**
-     * Returns a listed project's conversation, as its row carries it.
-     *
-     * <p>A project the host carries for this person and not taken here yet has no file to read its
-     * mail section from: its conversation is the host's room, not set up here until the person sets
-     * it up or its first task starts. A file that does not read says why, instead of leaving the
-     * row without a conversation and its room without a word (2026-11-14).
-     *
-     * @param context The machine.
-     * @param summary The project as listed.
-     * @param hostFiles Where a host's files of the projects it carries are.
-     * @return Its {@code messages}, or {@code null} when it has no conversation.
-     */
-    public static @Nullable Map<String, Object> ofProject(
-            final PoreloContext context,
-            final ProjectSummary summary,
-            final java.nio.file.Path hostFiles) {
-        final String file = summary.file();
-        if (file == null || file.isEmpty()) {
-            if (!summary.carried()) {
-                return null;
+    public static java.util.List<Map<String, Object>> rows(PoreloContext context, Project project) {
+        final TaskConversations conversations = new TaskConversations(context);
+        final java.util.List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (final Chat chat : conversations.chats(project)) {
+            final TaskConversations.Described described = conversations.describe(project, chat);
+            if (described != null) {
+                rows.add(row(context, project, described));
             }
-            final OrganizationProjects.Placed host;
-            try {
-                host = OrganizationProjects.host(hostFiles, summary.name());
-            } catch (java.io.IOException | RuntimeException ignored) {
-                return unreadable(context, "the host's file of the project does not read");
-            }
-            if (host == null || host.transport() == null) {
-                return null;
-            }
-            // The settings are the transport's own, passed through unread: no conversation is
-            // named until the transport itself says it, once it is set up here.
-            final String room = "";
-            final Map<String, Object> row = new LinkedHashMap<>();
-            row.put("transport", host.transport().adapter());
-            row.put("conversation", room);
-            row.put("reaches", java.util.List.of());
-            row.put("ready", false);
-            row.put(
-                    "detail",
-                    "carried by the host and not set up here yet: set it up, or start the"
-                            + " project's first task here");
-            row.put("loopbackOnly", false);
-            row.put("machine", "");
-            row.put("admitted", false);
-            row.put("address", "");
-            row.put("room", room);
-            waiting(context, row);
-            return row;
         }
-        final Project project;
-        try {
-            project = context.projectReader().read(java.nio.file.Path.of(file));
-        } catch (RuntimeException ignored) {
-            return unreadable(
-                    context,
-                    "the project's file does not read: 'porelo task start --project <name> --dry-run' says why");
-        }
-        try {
-            return row(context, project);
-        } catch (RuntimeException ignored) {
-            return unreadable(context, "the project's conversation cannot be read");
-        }
-    }
-
-    /**
-     * A conversation that cannot be said, with why, so the room's button says it. The error's own
-     * words stay out: a project file's refusal quotes the value it refused, which can be a password
-     * in an address.
-     */
-    private static Map<String, Object> unreadable(final PoreloContext context, final String why) {
-        final Map<String, Object> row = new LinkedHashMap<>();
-        row.put("transport", "");
-        row.put("conversation", "");
-        row.put("reaches", java.util.List.of());
-        row.put("ready", false);
-        row.put("detail", why);
-        row.put("loopbackOnly", false);
-        row.put("machine", "");
-        row.put("admitted", false);
-        row.put("address", "");
-        row.put("room", "");
-        waiting(context, row);
-        return row;
+        return rows;
     }
 
     private static void waiting(final PoreloContext context, final Map<String, Object> row) {
@@ -243,23 +189,6 @@ public final class Conversations {
         row.put("waits", waiting.waits());
         row.put("waitsOn", waiting.waitsOn());
         row.put("vault", waiting.vault());
-    }
-
-    /**
-     * Sets a project's conversation up on this machine, or confirms it, without starting a task -
-     * so a machine being bound learns the name it goes by there and whether it is let in yet.
-     *
-     * @param context Where the vault, the state and the adapters are.
-     * @param project The project.
-     * @return Its row, as {@link #row(PoreloContext, Project)} gives it.
-     * @throws Refused If the project has no conversation, or the transport refused.
-     */
-    public static Map<String, Object> setUp(PoreloContext context, Project project) throws Refused {
-        try {
-            return row(context, project, new TaskConversations(context).setUp(project));
-        } catch (TransportLifecycle.Refused ex) {
-            throw new Refused(String.valueOf(ex.getMessage()), ex.code(), null);
-        }
     }
 
     private static Map<String, Object> row(
@@ -281,7 +210,7 @@ public final class Conversations {
                                 + described.transport()
                                 + "' transport is installed on this machine"
                         : !described.setUp()
-                                ? "set up when the project's first task starts, or when somebody joins"
+                                ? "set up when its first task starts, or when somebody joins"
                                 : !admitted
                                         ? TaskConversations.notAdmitted(described.transport(), said)
                                         : "");

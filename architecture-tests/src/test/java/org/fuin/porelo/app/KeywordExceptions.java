@@ -694,6 +694,14 @@ final class KeywordExceptions {
                             "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
                             "matrix"),
                     sense(
+                            "apps/app/src/main/java/org/fuin/porelo/app/PersonsClientPort.java",
+                            "the agreed member and key that name the person's client port",
+                            "matrix"),
+                    sense(
+                            "apps/app/src/test/java/org/fuin/porelo/app/PersonsClientPortTest.java",
+                            "the agreed member and key that name the person's client port",
+                            "matrix"),
+                    sense(
                             "doc/commands-details.md",
                             "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
                             "matrix",

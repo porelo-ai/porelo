@@ -68,7 +68,11 @@ final class Enrolling implements LaunchStep<EnrollingAsked, Enrolled> {
          * @param agent The agent's name, or {@code null}.
          * @return Why it was not taken in, or {@code null} when it was.
          */
-        @Nullable Unreachable enroll(Project project, String container, @Nullable String agent);
+        @Nullable Unreachable enroll(
+                Project project,
+                String container,
+                @Nullable String conversation,
+                @Nullable String agent);
 
         /**
          * Keeps the project the task was taken into.
@@ -166,7 +170,10 @@ final class Enrolling implements LaunchStep<EnrollingAsked, Enrolled> {
         ports.enrolling();
         final Unreachable unreachable =
                 ports.enroll(
-                        project, container, selected == null ? null : selected.definition().name());
+                        project,
+                        container,
+                        request.conversation(),
+                        selected == null ? null : selected.definition().name());
         if (unreachable != null) {
             return new StepOutcome.Refused<>(
                     new StartResult.Refused(
@@ -178,7 +185,8 @@ final class Enrolling implements LaunchStep<EnrollingAsked, Enrolled> {
                             List.of(unreachable.detail()),
                             true));
         }
-        ports.enrolledIn(project, !ReviewerStart.reviewing(input.parts()));
+        ports.enrolledIn(
+                project, request.conversation() != null && !ReviewerStart.reviewing(input.parts()));
 
         // The state directory has to exist before anything writes into it. start() also creates
         // it, but the credential proxy needs it first: it writes its socket, its token and its

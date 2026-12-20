@@ -34,10 +34,21 @@ import picocli.CommandLine.Spec;
         description = "Lets a person into a project's conversation, and shows their login once.")
 public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
-    @Parameters(index = "0", paramLabel = "<project>", description = "Project name.")
+    @Option(
+            names = {"-p", "--project"},
+            required = true,
+            paramLabel = "<name>",
+            description = "The project, as 'porelo project list' prints it.")
     private String projectName;
 
-    @Parameters(index = "1", paramLabel = "<person>", description = "Whom the account is for.")
+    @Option(
+            names = "--conversation",
+            required = true,
+            paramLabel = "<name>",
+            description = "The conversation, as the starts of its tasks named it.")
+    private String conversation;
+
+    @Parameters(index = "0", paramLabel = "<person>", description = "Whom the account is for.")
     private String person;
 
     @Option(names = "--reset", description = "Give the person's existing account a new password.")
@@ -76,7 +87,12 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
         final Project project = GateSupport.byName(context, projectName);
-        if (noConversation(project, err)) {
+        final Chat chat;
+        try {
+            chat = Conversations.named(project, conversation);
+        } catch (final Conversations.Refused ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
             return 64;
         }
         // Handed on as its own argument, a name like "--reset" would reach the transport as a flag.
@@ -152,7 +168,14 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
         try {
             said =
                     new TaskConversations(context)
-                            .join(context, project, person, reset, intoVault != null, display);
+                            .join(
+                                    context,
+                                    project,
+                                    chat,
+                                    person,
+                                    reset,
+                                    intoVault != null,
+                                    display);
         } catch (TransportLifecycle.Refused ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
@@ -292,17 +315,5 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
                         && held.holder().equals(mine.holder())
                 ? null
                 : "'" + id + "' is a credential of another instance or scope; name a new id";
-    }
-
-    static boolean noConversation(Project project, PrintWriter err) {
-        if (!project.mail().conversations().isEmpty()) {
-            return false;
-        }
-        err.println(
-                "porelo: '"
-                        + project.name()
-                        + "' has no conversation: no peer is reached through a transport's '<scheme>:' address");
-        err.flush();
-        return true;
     }
 }

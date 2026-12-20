@@ -652,14 +652,13 @@ an organization named over https are used as filed.
 
 ### Missing homeserver
 
-A project of the organization without a homeserver starts with no conversation. Where a room peer is named, or
-`mail.transports.chat` is given, and neither the file nor this host says where its homeserver is, the task starts all
-the same: the start says once that it has no conversation, that its agents cannot talk to each other, and the step that
-ends it. No homeserver of the account's own is started in its place.
+A start never needs a homeserver unless it names a conversation. Where it names one and neither the project's file nor
+this host says where its homeserver is, the conversation is kept on this machine's own homeserver, so only people and
+tasks of this machine reach it.
 
-A project admin ends it by naming
-`mail.transports.chat.homeserver` and, if it wants one, a room in `project.yml` and signing that change; its room is
-then set up as for any project, with the vault holding a registration token for the homeserver, as a credential, where its tasks register
+A project admin shares the project's conversations between machines by naming
+`mail.transports.chat.homeserver` in `project.yml` and signing that change; they are
+then kept there, with the vault holding a registration token for the homeserver, as a credential, where its tasks register
 (see [a transport that keeps a conversation](transports.md#a-transport-that-keeps-a-conversation)). A project of this
 machine alone keeps the account's own homeserver.
 

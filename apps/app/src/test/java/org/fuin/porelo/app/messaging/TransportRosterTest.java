@@ -51,6 +51,35 @@ class TransportRosterTest {
     }
 
     @Test
+    void aStrayFileAmongAProjectsRecordsIsNoConversationAndStopsNothing() throws Exception {
+        // Harm: one copied file ends every removal and clearing of the project's tasks.
+        final TransportRoster roster = roster();
+        final Path kept = roster.enrolledFile("chat", new Chat("p", "plan-1"));
+        Files.createDirectories(kept.getParent());
+        Files.writeString(kept, "{}");
+        Files.writeString(kept.resolveSibling("Plan 1 (copy).json"), "{}");
+
+        assertThat(roster.chats("chat", "p"))
+                .as("the conversations this machine keeps something of")
+                .containsExactly(new Chat("p", "plan-1"));
+    }
+
+    @Test
+    void whatArrivedInAProjectsConversationsGoesWithThem() throws Exception {
+        // Harm: a message nobody took is handed to a later conversation of the same name.
+        final TransportRoster roster = roster();
+        final Path state = roster.state("chat", new Chat("p", "plan-1"));
+        final Path arrived =
+                state.getParent().getParent().resolveSibling("inbound/p/plan-1/m.json");
+        Files.createDirectories(arrived.getParent());
+        Files.writeString(arrived, "{}");
+
+        roster.forget("chat", "p");
+
+        assertThat(arrived).as("a message that arrived before the clearing").doesNotExist();
+    }
+
+    @Test
     void namesThatCollapseWhenShortenedStillNameDifferentTasks() {
         final String prefix = "a".repeat(54);
         final Map<String, String> held = new LinkedHashMap<>();
@@ -70,34 +99,35 @@ class TransportRosterTest {
     @Test
     void onlyAdmittedPersonsAreHeardAndTheirAccountCannotReplaceAJoin() throws Exception {
         final TransportRoster roster = roster();
-        final Path people = roster.peopleFile("chat", "p");
+        final Path people = roster.peopleFile("chat", new Chat("p", "plan-1"));
         Files.createDirectories(people.getParent());
         Files.writeString(people, Json.write(Map.of("joined", "@joined")));
-        roster.remember("chat", "p", "admitted", "@admitted");
-        roster.remember("chat", "p", "removed", "@removed");
-        roster.remember("chat", "p", "impostor", "@joined");
+        roster.remember("chat", new Chat("p", "plan-1"), "admitted", "@admitted");
+        roster.remember("chat", new Chat("p", "plan-1"), "removed", "@removed");
+        roster.remember("chat", new Chat("p", "plan-1"), "impostor", "@joined");
 
-        assertThat(roster.heard("chat", "p", Set.of("admitted", "impostor")))
+        assertThat(roster.heard("chat", new Chat("p", "plan-1"), Set.of("admitted", "impostor")))
                 .containsExactlyInAnyOrderEntriesOf(
                         Map.of("joined", "@joined", "admitted", "@admitted"));
-        assertThat(roster.heard("chat", "p", Set.of()))
+        assertThat(roster.heard("chat", new Chat("p", "plan-1"), Set.of()))
                 .containsExactlyEntriesOf(Map.of("joined", "@joined"));
         assertThat(roster.persons("chat", "p"))
                 .as("local account records alone never establish host admission")
                 .isEmpty();
-        assertThat(roster.heard("chat", "p")).containsExactlyEntriesOf(Map.of("joined", "@joined"));
+        assertThat(roster.heard("chat", new Chat("p", "plan-1")))
+                .containsExactlyEntriesOf(Map.of("joined", "@joined"));
     }
 
     @Test
     void releaseWaitsForTheAddressesLockAndKeepsAnEnrollmentMadeUnderIt() throws Exception {
         final TransportRoster roster = roster();
-        final Path addresses = roster.addressesFile("chat", "p");
+        final Path addresses = roster.addressesFile("chat", new Chat("p", "plan-1"));
         for (final Path file :
                 java.util.List.of(
                         addresses,
-                        roster.displaysFile("chat", "p"),
-                        roster.enrolledFile("chat", "p"),
-                        roster.leavesFile("chat", "p"))) {
+                        roster.displaysFile("chat", new Chat("p", "plan-1")),
+                        roster.enrolledFile("chat", new Chat("p", "plan-1")),
+                        roster.leavesFile("chat", new Chat("p", "plan-1")))) {
             Files.createDirectories(file.getParent());
             Files.writeString(file, Json.write(Map.of("retired", "old", "survivor", "kept")));
         }
@@ -111,7 +141,10 @@ class TransportRosterTest {
                                         threads.submit(
                                                 () -> {
                                                     asked.countDown();
-                                                    roster.release("chat", "p", "retired");
+                                                    roster.release(
+                                                            "chat",
+                                                            new Chat("p", "plan-1"),
+                                                            "retired");
                                                 });
                                 try {
                                     assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
@@ -132,13 +165,13 @@ class TransportRosterTest {
                             });
             released.get(5, TimeUnit.SECONDS);
         }
-        assertThat(roster.addresses("chat", "p"))
+        assertThat(roster.addresses("chat", new Chat("p", "plan-1")))
                 .containsExactlyInAnyOrderEntriesOf(Map.of("survivor", "kept", "new", "fresh"));
         for (final Path file :
                 java.util.List.of(
-                        roster.displaysFile("chat", "p"),
-                        roster.enrolledFile("chat", "p"),
-                        roster.leavesFile("chat", "p"))) {
+                        roster.displaysFile("chat", new Chat("p", "plan-1")),
+                        roster.enrolledFile("chat", new Chat("p", "plan-1")),
+                        roster.leavesFile("chat", new Chat("p", "plan-1")))) {
             assertThat(TransportRoster.names(file))
                     .containsExactlyEntriesOf(Map.of("survivor", "kept"));
         }
@@ -160,7 +193,7 @@ class TransportRosterTest {
             first.get(5, TimeUnit.SECONDS);
             second.get(5, TimeUnit.SECONDS);
         }
-        assertThat(TransportRoster.names(roster.takenFile("chat", "p")))
+        assertThat(TransportRoster.names(roster.takenFile("chat", new Chat("p", "plan-1"))))
                 .containsExactlyInAnyOrderEntriesOf(Map.of("first", "@first", "second", "@second"));
     }
 
@@ -170,7 +203,7 @@ class TransportRosterTest {
         try {
             if (!together.await(5, TimeUnit.SECONDS))
                 throw new AssertionError("the other remember never arrived");
-            roster.remember("chat", "p", person, "@" + person);
+            roster.remember("chat", new Chat("p", "plan-1"), person, "@" + person);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new AssertionError(ex);

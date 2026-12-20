@@ -106,7 +106,8 @@ class TransportConversationsTest {
                 Files.createLink(dir.resolve("previous-members.json"), memberFile(context));
         final byte[] before = Files.readAllBytes(previous);
 
-        final TalkReply reply = talk(context, "remove", "p", "alice");
+        final TalkReply reply =
+                talk(context, "remove", "-p", "p", "--conversation", "plan-1", "alice");
 
         assertThat(reply.code()).as("the removal succeeds").isZero();
         assertThat(reply.out())
@@ -118,7 +119,8 @@ class TransportConversationsTest {
                                 .subList(part.arguments().indexOf("part"), part.arguments().size()))
                 .as(
                         "part receives only the project and person, even when the transport takes login")
-                .containsExactly("part", "--project", "p", "--person", "alice");
+                .containsExactly(
+                        "part", "--project", "p", "--conversation", "plan-1", "--person", "alice");
         assertThat(part.environment())
                 .as("the account and project credentials reach part")
                 .containsEntry("ADMIN", "a-1")
@@ -132,10 +134,10 @@ class TransportConversationsTest {
         assertThat(Files.readAllBytes(previous))
                 .as("publishing a new list replaces the file rather than modifying its old inode")
                 .isEqualTo(before);
-        assertThat(Conversations.members(context, project("guarded")))
+        assertThat(Conversations.members(context, project("guarded"), new Chat("p", "plan-1")))
                 .as("only the removed person disappears")
                 .containsExactlyEntriesOf(Map.of("bob", "@bob"));
-        assertThat(talk(context, "members", "p").out())
+        assertThat(talk(context, "members", "-p", "p", "--conversation", "plan-1").out())
                 .as("the command reads the changed membership")
                 .contains("PERSON", "ACCOUNT", "bob", "@bob")
                 .doesNotContain("alice");
@@ -150,8 +152,10 @@ class TransportConversationsTest {
         runner.failing(" join ", code, "membership cannot be changed");
         final byte[] before = Files.readAllBytes(memberFile(context));
 
-        final TalkReply reply = talk(context, "remove", "p", "alice");
-        final TalkReply joined = talk(context, "join", "p", "alice", "--reset");
+        final TalkReply reply =
+                talk(context, "remove", "-p", "p", "--conversation", "plan-1", "alice");
+        final TalkReply joined =
+                talk(context, "join", "-p", "p", "--conversation", "plan-1", "alice", "--reset");
 
         assertThat(reply.code())
                 .as("part uses join's transport refusal mapping")
@@ -163,7 +167,7 @@ class TransportConversationsTest {
         assertThat(Files.readAllBytes(memberFile(context)))
                 .as("a refused part leaves the list byte for byte unchanged")
                 .isEqualTo(before);
-        assertThat(Conversations.members(context, project("guarded")))
+        assertThat(Conversations.members(context, project("guarded"), new Chat("p", "plan-1")))
                 .as("the refused person stays listed")
                 .containsEntry("alice", "@alice");
     }
@@ -179,7 +183,17 @@ class TransportConversationsTest {
                         + "\"shown\":\"user carol password pw-SECRET\","
                         + "\"secrets\":{\"PORELO_CHAT_ACCESS_TOKEN\":\"tok-SECRET\"}}");
 
-        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+        final TalkReply reply =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--into-vault",
+                        "talk-carol");
 
         assertThat(reply.code()).as(reply.err()).isZero();
         assertThat(reply.out())
@@ -262,7 +276,17 @@ class TransportConversationsTest {
         final PoreloContext context = removalContext("guarded", false);
         runner.answering(" join ", "{\"login\":{\"room\":\"!room-p\"}," + TOKEN_ANSWER + "}");
 
-        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+        final TalkReply reply =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--into-vault",
+                        "talk-carol");
 
         assertThat(reply.code()).as(reply.err()).isZero();
         assertThat(joined(context).login()).isEqualTo("carol");
@@ -278,7 +302,17 @@ class TransportConversationsTest {
                         + TOKEN_ANSWER
                         + "}");
 
-        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+        final TalkReply reply =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--into-vault",
+                        "talk-carol");
 
         assertThat(reply.code()).isEqualTo(69);
         assertThat(reply.err()).contains("named one that cannot be kept");
@@ -291,7 +325,17 @@ class TransportConversationsTest {
         final PoreloContext context = removalContext("guarded", false);
         recorded(context, "talk-carol", "https://other.example/", "carol");
 
-        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+        final TalkReply reply =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--into-vault",
+                        "talk-carol");
 
         assertThat(reply.code()).isEqualTo(64);
         assertThat(reply.err()).contains("another instance or scope");
@@ -305,7 +349,17 @@ class TransportConversationsTest {
         recorded(context, "talk-first", "https://example.org/", "carol");
 
         final TalkReply reply =
-                talk(context, "join", "p", "carol", "--reset", "--into-vault", "talk-carol");
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--reset",
+                        "--into-vault",
+                        "talk-carol");
 
         assertThat(reply.code()).isEqualTo(64);
         assertThat(reply.err()).contains("no account is made");
@@ -323,12 +377,32 @@ class TransportConversationsTest {
                 " join ", "{\"login\":{\"user\":\"carol\",\"room\":\"!r\"}," + TOKEN_ANSWER + "}");
 
         Files.writeString(file, text.replace("https://example.org", "unix:/run/porelo/room.sock"));
-        final TalkReply socket = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+        final TalkReply socket =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--into-vault",
+                        "talk-carol");
         assertThat(socket.code()).isEqualTo(64);
         assertThat(socket.err()).contains("a gate on a socket has no address");
 
         Files.writeString(file, text.replace("https://example.org", "https://gate.host.localhost"));
-        final TalkReply named = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+        final TalkReply named =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--into-vault",
+                        "talk-carol");
         assertThat(named.code()).as(named.err()).isZero();
         assertThat(joined(context).instance().address()).isEqualTo("https://gate.host.localhost/");
     }
@@ -337,7 +411,17 @@ class TransportConversationsTest {
     void aJoinIntoTheVaultNamesNoIdAnIdCannotBe() throws Exception {
         final PoreloContext context = removalContext("guarded", false);
 
-        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "Talk.Carol");
+        final TalkReply reply =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--into-vault",
+                        "Talk.Carol");
 
         assertThat(reply.code()).isEqualTo(64);
         assertThat(reply.err()).contains("not an id a credential can have");
@@ -351,7 +435,17 @@ class TransportConversationsTest {
         // The room names a member by its display name; without it no head names anyone.
         final PoreloContext context = removalContext("guarded", false);
 
-        final TalkReply reply = talk(context, "join", "p", "carol", "--display", "Carol Smith");
+        final TalkReply reply =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--display",
+                        "Carol Smith");
 
         assertThat(reply.code()).as(reply.err()).isZero();
         assertThat(runner.only("--person carol").arguments())
@@ -365,7 +459,16 @@ class TransportConversationsTest {
         // refuses only the options of porelo's own join.
         final PoreloContext context = removalContext("guarded", false);
 
-        final TalkReply reply = talk(context, "join", "p", "carol", "--display=--token");
+        final TalkReply reply =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--display=--token");
 
         assertThat(reply.code()).as(reply.err()).isEqualTo(64);
         assertThat(reply.err()).contains("'--token'");
@@ -380,7 +483,17 @@ class TransportConversationsTest {
         final PoreloContext context = removalContext("guarded", false);
         Files.delete(context.vault().path());
 
-        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+        final TalkReply reply =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--into-vault",
+                        "talk-carol");
 
         assertThat(reply.code()).isEqualTo(69);
         assertThat(reply.err())
@@ -397,7 +510,8 @@ class TransportConversationsTest {
         final PoreloContext context = removalContext("guarded", false);
         final int before = runner.invocations().size();
 
-        final TalkReply reply = talk(context, "remove", "p", "alice");
+        final TalkReply reply =
+                talk(context, "remove", "-p", "p", "--conversation", "plan-1", "alice");
 
         assertThat(reply.code()).as("unsupported removal is unavailable").isEqualTo(69);
         assertThat(reply.err())
@@ -414,7 +528,7 @@ class TransportConversationsTest {
                                 assertThat(command.arguments())
                                         .as("no lifecycle runs")
                                         .contains("describe"));
-        assertThat(Conversations.members(context, project("guarded")))
+        assertThat(Conversations.members(context, project("guarded"), new Chat("p", "plan-1")))
                 .as("unsupported removal preserves membership")
                 .containsEntry("alice", "@alice");
     }
@@ -425,13 +539,15 @@ class TransportConversationsTest {
         final PoreloContext context = removalContext("guarded", true);
         final int before = runner.invocations().size();
 
-        final TalkReply reply = talk(context, "remove", "p", "nobody");
+        final TalkReply reply =
+                talk(context, "remove", "-p", "p", "--conversation", "plan-1", "nobody");
 
         assertThat(reply.code()).as("an unknown member is a usage refusal").isEqualTo(64);
         assertThat(reply.err())
                 .as("the refusal points to the available member list")
                 .isEqualTo(
-                        "porelo: 'nobody' has not joined p; 'porelo talk members p' lists who has\n");
+                        "porelo: 'nobody' has not joined conversation 'plan-1' of p; 'porelo talk"
+                                + " members --project p --conversation plan-1' lists who has\n");
         assertThat(runner.invocations())
                 .as("no transport command runs for an unknown person")
                 .hasSize(before);
@@ -443,14 +559,16 @@ class TransportConversationsTest {
         final PoreloContext context = removalContext("guarded", true);
         runner.answering(" part ", "{\"kept\":\"@alice\",\"why\":\"belongs to another room\"}");
 
-        final TalkReply reply = talk(context, "remove", "p", "alice");
+        final TalkReply reply =
+                talk(context, "remove", "-p", "p", "--conversation", "plan-1", "alice");
 
         assertThat(reply.code()).as("kept is a successful part").isZero();
         assertThat(reply.out())
                 .as("the account's continued existence is explained")
                 .isEqualTo(
-                        "removed   alice from p; their account @alice stays: belongs to another room\n");
-        assertThat(Conversations.members(context, project("guarded")))
+                        "removed   alice from p's conversation plan-1; their account @alice stays:"
+                                + " belongs to another room\n");
+        assertThat(Conversations.members(context, project("guarded"), new Chat("p", "plan-1")))
                 .as("keeping the account does not keep the member")
                 .doesNotContainKey("alice");
     }
@@ -461,13 +579,14 @@ class TransportConversationsTest {
         final PoreloContext context = removalContext("guarded", true);
         runner.answering(" part ", "{}");
 
-        final TalkReply reply = talk(context, "remove", "p", "alice");
+        final TalkReply reply =
+                talk(context, "remove", "-p", "p", "--conversation", "plan-1", "alice");
 
         assertThat(reply.code()).as("an empty answer completes removal").isZero();
         assertThat(reply.out())
                 .as("nothing left is distinct from a newly removed account")
                 .isEqualTo("removed   alice (nothing was left in the room)\n");
-        assertThat(Conversations.members(context, project("guarded")))
+        assertThat(Conversations.members(context, project("guarded"), new Chat("p", "plan-1")))
                 .as("an empty answer also revokes membership")
                 .doesNotContainKey("alice");
     }
@@ -478,33 +597,58 @@ class TransportConversationsTest {
         final PoreloContext context = removalContext("offline", true);
         runner.answering(" part ", "{}");
 
-        assertThat(talk(context, "remove", "p", "alice").code())
+        assertThat(talk(context, "remove", "-p", "p", "--conversation", "plan-1", "alice").code())
                 .as("offline removal succeeds")
                 .isZero();
         assertThat(runner.only(" part ").arguments())
                 .as("offline part is loopback only and never gets a login")
-                .containsSubsequence("part", "--project", "p", "--person", "alice")
+                .containsSubsequence(
+                        "part", "--project", "p", "--conversation", "plan-1", "--person", "alice")
                 .contains("--loopback-only")
                 .doesNotContain("--login");
     }
 
     @Test
-    void membersAndRemovalRefuseAProjectWithoutAConversationAsJoinDoes() throws Exception {
+    void membersAndRemovalRefuseAProjectNoTransportKeepsConversationsForAsJoinDoes()
+            throws Exception {
         // A project with no conversation must not be mistaken for an empty room or acted on.
         final PoreloContext context = removalContext("guarded", true);
-        final Path file = dir.resolve("project.yml");
         Files.writeString(
-                file,
+                dir.resolve("project.yml"),
                 "project:\n  name: p\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n");
-        final TalkReply joined = talk(context, "join", "p", "alice");
-        for (final String[] arguments :
-                List.of(new String[] {"members", "p"}, new String[] {"remove", "p", "alice"})) {
-            final TalkReply reply = talk(context, arguments);
-            assertThat(reply.code()).as("no conversation is a usage refusal").isEqualTo(64);
-            assertThat(reply.err())
-                    .as("the same project state has join's explanation")
-                    .isEqualTo(joined.err());
-        }
+        Files.delete(TransportDirectory.of(context.paths().messaging()).find("room"));
+        final TalkReply joined = join(context, "plan-1");
+        assertThat(joined.code()).as("no transport is unavailable").isEqualTo(69);
+        assertThat(joined.err()).contains("no installed transport keeps conversations");
+        refusedAs(joined, remove(context, "plan-1"));
+        refusedAs(joined, members(context, "plan-1"));
+    }
+
+    @Test
+    void membersAndRemovalRefuseANameNoConversationCanHaveAsJoinDoes() throws Exception {
+        // Such a name must not be mistaken for an empty room or acted on.
+        final PoreloContext context = removalContext("guarded", true);
+        final TalkReply joined = join(context, "../q");
+        assertThat(joined.code()).as("no conversation's name is a usage refusal").isEqualTo(64);
+        refusedAs(joined, members(context, "../q"));
+        refusedAs(joined, remove(context, "../q"));
+    }
+
+    private TalkReply join(final PoreloContext context, final String conversation) {
+        return talk(context, "join", "-p", "p", "--conversation", conversation, "alice");
+    }
+
+    private TalkReply members(final PoreloContext context, final String conversation) {
+        return talk(context, "members", "-p", "p", "--conversation", conversation);
+    }
+
+    private TalkReply remove(final PoreloContext context, final String conversation) {
+        return talk(context, "remove", "-p", "p", "--conversation", conversation, "alice");
+    }
+
+    private static void refusedAs(final TalkReply joined, final TalkReply reply) {
+        assertThat(reply.err()).as("the same state has join's explanation").isEqualTo(joined.err());
+        assertThat(reply.code()).as("and join's exit").isEqualTo(joined.code());
     }
 
     @Test
@@ -514,12 +658,12 @@ class TransportConversationsTest {
         Files.writeString(memberFile(context), "{}");
         final int before = runner.invocations().size();
 
-        final TalkReply reply = talk(context, "members", "p");
+        final TalkReply reply = talk(context, "members", "-p", "p", "--conversation", "plan-1");
 
         assertThat(reply.code()).as("empty membership is successful").isZero();
         assertThat(reply.out())
                 .as("an empty conversation is identified")
-                .isEqualTo("nobody has joined p\n");
+                .isEqualTo("nobody has joined conversation 'plan-1' of p\n");
         assertThat(runner.invocations()).as("listing never runs the transport").hasSize(before);
     }
 
@@ -532,7 +676,7 @@ class TransportConversationsTest {
         final var group = List.of(member("porelo-p-review", review, "p", "room"));
         final Path inbound =
                 Files.createDirectories(
-                        context.paths().xdg().state().resolve("transport/room/inbound/p"));
+                        context.paths().xdg().state().resolve("transport/room/inbound/p/plan-1"));
         Files.writeString(
                 inbound.resolve("before--room-person-one.json"),
                 "{\"sender\":\"@alice\",\"body\":\"before\",\"to\":[]}");
@@ -547,7 +691,7 @@ class TransportConversationsTest {
         try (var files = Files.walk(review.root())) {
             delivered = files.filter(Files::isRegularFile).toList();
         }
-        assertThat(talk(context, "remove", "p", "alice").code())
+        assertThat(talk(context, "remove", "-p", "p", "--conversation", "plan-1", "alice").code())
                 .as("the person is removed")
                 .isZero();
         Files.writeString(
@@ -577,7 +721,7 @@ class TransportConversationsTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"takes\":[\"login\"],\"lifecycle\":[\"setup\",\"join\",\"settings\""
+                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"takes\":[\"login\"],\"conversations\":true,\"lifecycle\":[\"setup\",\"join\",\"settings\""
                         + (offersPart ? ",\"part\"" : "")
                         + "]}");
         runner.answering(
@@ -599,16 +743,19 @@ class TransportConversationsTest {
         final Path file = dir.resolve("project.yml");
         Files.writeString(file, yaml);
         new ProjectRegistry(context.paths().projects().projectRegistry()).remember("p", file);
-        new TaskConversations(context).join(context, project(securityClass), "alice", false);
+        new TaskConversations(context)
+                .join(context, project(securityClass), new Chat("p", "plan-1"), "alice", false);
         final Map<String, String> members =
-                new LinkedHashMap<>(Conversations.members(context, project(securityClass)));
+                new LinkedHashMap<>(
+                        Conversations.members(
+                                context, project(securityClass), new Chat("p", "plan-1")));
         members.put("bob", "@bob");
         Files.writeString(memberFile(context), org.fuin.porelo.wire.Json.write(members));
         return context;
     }
 
     private Path memberFile(PoreloContext context) {
-        return context.paths().xdg().state().resolve("transport/room/members/p.json");
+        return context.paths().xdg().state().resolve("transport/room/members/p/plan-1.json");
     }
 
     private record TalkReply(int code, String out, String err) {}
@@ -649,7 +796,7 @@ class TransportConversationsTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"poll\":true,\"display\":true,"
-                        + "\"lifecycle\":[\"setup\",\"enroll\"]}");
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"]}");
         runner.answering(
                 "setup",
                 "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!room-p\",\"reaches\":[\"127.0.0.1\"]}");
@@ -665,11 +812,11 @@ class TransportConversationsTest {
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
                         TransportDirectory.of(context.paths().messaging()));
-        lifecycle.setup("room", "p", Map.of());
+        lifecycle.setup("room", new Chat("p", "plan-1"), Map.of());
 
-        lifecycle.enroll("room", "p", "porelo-p-unit", Map.of());
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-unit", Map.of());
         LegacyTaskFixture.record(context, "porelo-porelo-pi", "porelo", "a".repeat(64));
-        lifecycle.enroll("room", "porelo", "porelo-porelo-pi", Map.of());
+        lifecycle.enroll("room", new Chat("porelo", "plan-1"), "porelo-porelo-pi", Map.of());
 
         final List<List<String>> enrolled =
                 runner.invocations().stream()
@@ -705,7 +852,7 @@ class TransportConversationsTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"poll\":true,\"display\":true,"
-                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
         runner.answering(
                 "setup",
                 "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":"
@@ -726,7 +873,7 @@ class TransportConversationsTest {
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
                         TransportDirectory.of(context.paths().messaging()));
-        lifecycle.setup("room", "p", Map.of());
+        lifecycle.setup("room", new Chat("p", "plan-1"), Map.of());
         return lifecycle;
     }
 
@@ -747,7 +894,8 @@ class TransportConversationsTest {
      * Writes the names the room already shows the project's tasks by, as earlier enrolls kept them.
      */
     private void holding(final Map<String, String> names) throws IOException {
-        final Path file = context().paths().xdg().state().resolve("transport/room/displays/p.json");
+        final Path file =
+                context().paths().xdg().state().resolve("transport/room/displays/p/plan-1.json");
         Files.createDirectories(file.getParent());
         Files.writeString(file, org.fuin.porelo.wire.Json.write(names));
     }
@@ -756,6 +904,7 @@ class TransportConversationsTest {
     private void recorded(final PoreloContext context, final String container, final String task)
             throws IOException {
         LegacyTaskFixture.record(context, container, "p", "b".repeat(64));
+        LegacyTaskFixture.inConversation(context, container, "plan-1");
         final Path sidecar = context.paths().tasks().taskRecord(container).resolve("sidecar.json");
         Files.writeString(
                 sidecar, Files.readString(sidecar).replace("{", "{\"task\":\"" + task + "\","));
@@ -777,8 +926,9 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle = room();
         recorded(context(), "porelo-p_unit", "unit");
 
-        lifecycle.enroll("room", "p", "porelo-p_unit", "scout", Map.of(), false);
-        lifecycle.retire("room", "p", "porelo-p_unit", Map.of());
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p_unit", "scout", Map.of(), false);
+        lifecycle.retire("room", new Chat("p", "plan-1"), "porelo-p_unit", Map.of());
 
         assertThat(tasksGiven("enroll"))
                 .as("enrolled under the transport contract's name")
@@ -799,8 +949,9 @@ class TransportConversationsTest {
         Files.writeString(
                 sidecar, Files.readString(sidecar).replace("{", "{\"projectShort\":\"p-a\","));
 
-        lifecycle.enroll("room", "p", "porelo-p-a_unit", "scout", Map.of(), false);
-        lifecycle.retire("room", "p", "porelo-p-a_unit", Map.of());
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-a_unit", "scout", Map.of(), false);
+        lifecycle.retire("room", new Chat("p", "plan-1"), "porelo-p-a_unit", Map.of());
 
         assertThat(tasksGiven("enroll"))
                 .as("enrolled under the contract's name of its own task")
@@ -816,10 +967,13 @@ class TransportConversationsTest {
         // Left in the room, a stopped task is counted among the project's running tasks.
         final TransportLifecycle lifecycle = roomLeaving();
         recorded(context(), "porelo-p_unit", "unit");
-        lifecycle.enroll("room", "p", "porelo-p_unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p_unit", "scout", Map.of(), false);
 
-        final boolean left = lifecycle.leave("room", "p", "porelo-p_unit", Map.of());
-        lifecycle.enroll("room", "p", "porelo-p_unit", "scout", Map.of(), false);
+        final boolean left =
+                lifecycle.leave("room", new Chat("p", "plan-1"), "porelo-p_unit", Map.of());
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p_unit", "scout", Map.of(), false);
 
         assertThat(left).as("it left").isTrue();
         assertThat(tasksGiven("retire"))
@@ -834,21 +988,23 @@ class TransportConversationsTest {
     void aTaskWhoseContainerEndedWithoutAStopLeavesItsRoomAtTheSweepOnce() throws Exception {
         // It exited, crashed, or the machine was off: no stop ran, and "@room" waited for it.
         final TransportLifecycle lifecycle = roomLeaving();
-        lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-other", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-other", "scout", Map.of(), false);
         final List<String> failed = new java.util.ArrayList<>();
 
         final List<String> left =
                 lifecycle.leaveEnded(
                         "room",
-                        "p",
+                        new Chat("p", "plan-1"),
                         Map.of(),
                         "porelo-p-other"::equals,
                         (task, why) -> failed.add(task));
         final List<String> again =
                 lifecycle.leaveEnded(
                         "room",
-                        "p",
+                        new Chat("p", "plan-1"),
                         Map.of(),
                         "porelo-p-other"::equals,
                         (task, why) -> failed.add(task));
@@ -856,7 +1012,7 @@ class TransportConversationsTest {
         assertThat(left).as("the ended one left").containsExactly("porelo-p-unit");
         assertThat(again).as("a second sweep finds it no more").isEmpty();
         assertThat(tasksGiven("retire")).as("retired once").containsExactly("porelo-p-unit");
-        assertThat(lifecycle.enrolled("room", "p"))
+        assertThat(lifecycle.enrolled("room", new Chat("p", "plan-1")))
                 .as("the running one stays")
                 .containsExactly("porelo-p-other");
         assertThat(failed).isEmpty();
@@ -866,20 +1022,28 @@ class TransportConversationsTest {
     void aSweepAsksNothingOfAnEndedTaskOnItsOwnHomeserver() throws Exception {
         // There retire ends the account for good: an ended task keeps it, as a stopped one does.
         final TransportLifecycle lifecycle = room("{\"TASK\":\"t-1\"}");
-        lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-unit", "scout", Map.of(), false);
 
         final List<String> left =
-                lifecycle.leaveEnded("room", "p", Map.of(), task -> false, (task, why) -> {});
+                lifecycle.leaveEnded(
+                        "room",
+                        new Chat("p", "plan-1"),
+                        Map.of(),
+                        task -> false,
+                        (task, why) -> {});
 
         assertThat(left).isEmpty();
         assertThat(tasksGiven("retire")).as("no retire").isEmpty();
-        assertThat(lifecycle.enrolled("room", "p")).containsExactly("porelo-p-unit");
+        assertThat(lifecycle.enrolled("room", new Chat("p", "plan-1")))
+                .containsExactly("porelo-p-unit");
     }
 
     @Test
     void aLockedVaultLeavesNothingAndTheSweepAfterItOpensDoes() throws Exception {
         // A locked vault reads no secret, so it holds no secret to retire the account with.
-        roomLeaving().enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        roomLeaving()
+                .enroll("room", new Chat("p", "plan-1"), "porelo-p-unit", "scout", Map.of(), false);
         context().forgetTyped();
         final PoreloContext locked = context();
         Assumptions.assumeTrue(locked.opener().isEmpty(), "the vault is locked");
@@ -888,7 +1052,12 @@ class TransportConversationsTest {
                 TransportLifecycle.of(
                                 TransportLifecycle.Parts.of(locked),
                                 TransportDirectory.of(locked.paths().messaging()))
-                        .leaveEnded("room", "p", Map.of(), task -> false, (task, why) -> {});
+                        .leaveEnded(
+                                "room",
+                                new Chat("p", "plan-1"),
+                                Map.of(),
+                                task -> false,
+                                (task, why) -> {});
         final PoreloContext open = context().asking(prompt -> PASSPHRASE.clone());
         assertThat(open.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter())))
                 .as("opened again")
@@ -897,7 +1066,12 @@ class TransportConversationsTest {
                 TransportLifecycle.of(
                                 TransportLifecycle.Parts.of(open),
                                 TransportDirectory.of(open.paths().messaging()))
-                        .leaveEnded("room", "p", Map.of(), task -> false, (task, why) -> {});
+                        .leaveEnded(
+                                "room",
+                                new Chat("p", "plan-1"),
+                                Map.of(),
+                                task -> false,
+                                (task, why) -> {});
 
         assertThat(whileLocked).as("nothing while locked").isEmpty();
         assertThat(opened).as("left once it opened").containsExactly("porelo-p-unit");
@@ -909,7 +1083,8 @@ class TransportConversationsTest {
         // Looked at and left without the name's lock, a start that enrolled in between had its
         // fresh account forgotten by the retire.
         final TransportLifecycle lifecycle = roomLeaving();
-        lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-unit", "scout", Map.of(), false);
         final PoreloContext starting = context();
         final Thread start =
                 Thread.ofPlatform()
@@ -929,11 +1104,17 @@ class TransportConversationsTest {
         start.join(5_000);
 
         final List<String> left =
-                lifecycle.leaveEnded("room", "p", Map.of(), task -> false, (task, why) -> {});
+                lifecycle.leaveEnded(
+                        "room",
+                        new Chat("p", "plan-1"),
+                        Map.of(),
+                        task -> false,
+                        (task, why) -> {});
 
         assertThat(left).as("its start holds the name").isEmpty();
         assertThat(tasksGiven("retire")).as("no retire").isEmpty();
-        assertThat(lifecycle.enrolled("room", "p")).containsExactly("porelo-p-unit");
+        assertThat(lifecycle.enrolled("room", new Chat("p", "plan-1")))
+                .containsExactly("porelo-p-unit");
     }
 
     @Test
@@ -958,9 +1139,11 @@ class TransportConversationsTest {
                             + "mail:\n  transports:\n    room:\n      homeserver: https://example.org\n");
             new ProjectRegistry(context.paths().projects().projectRegistry()).remember(name, file);
         }
-        lifecycle.setup("room", "a", Map.of());
-        lifecycle.enroll("room", "a", "porelo-a-unit", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        lifecycle.setup("room", new Chat("a", "plan-1"), Map.of());
+        lifecycle.enroll(
+                "room", new Chat("a", "plan-1"), "porelo-a-unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-unit", "scout", Map.of(), false);
         final List<String> failed = new java.util.ArrayList<>();
 
         final List<String> left =
@@ -983,17 +1166,26 @@ class TransportConversationsTest {
     @Test
     void aTaskTheTransportCannotRetireNowIsSaidAndTriedAgainAtTheNextSweep() throws Exception {
         final TransportLifecycle lifecycle = roomLeaving();
-        lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-unit", "scout", Map.of(), false);
         runner.failing(" retire ", 1, "", "homeserver down");
         final List<String> failed = new java.util.ArrayList<>();
 
         final List<String> first =
                 lifecycle.leaveEnded(
-                        "room", "p", Map.of(), task -> false, (task, why) -> failed.add(task));
+                        "room",
+                        new Chat("p", "plan-1"),
+                        Map.of(),
+                        task -> false,
+                        (task, why) -> failed.add(task));
         runner.answering(" retire ", "{}");
         final List<String> second =
                 lifecycle.leaveEnded(
-                        "room", "p", Map.of(), task -> false, (task, why) -> failed.add(task));
+                        "room",
+                        new Chat("p", "plan-1"),
+                        Map.of(),
+                        task -> false,
+                        (task, why) -> failed.add(task));
 
         assertThat(first).isEmpty();
         assertThat(failed).containsExactly("porelo-p-unit");
@@ -1004,9 +1196,10 @@ class TransportConversationsTest {
     void aStoppedTaskWhoseEnrollSaidNothingOfLeavingStaysInItsRoom() throws Exception {
         // There retire may deactivate the account for good: a stop must never ask for it.
         final TransportLifecycle lifecycle = room("{\"TASK\":\"t-1\"}");
-        lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-unit", "scout", Map.of(), false);
 
-        assertThat(lifecycle.leave("room", "p", "porelo-p-unit", Map.of()))
+        assertThat(lifecycle.leave("room", new Chat("p", "plan-1"), "porelo-p-unit", Map.of()))
                 .as("nothing left")
                 .isFalse();
         assertThat(tasksGiven("retire")).as("no retire").isEmpty();
@@ -1017,14 +1210,16 @@ class TransportConversationsTest {
         // Another task's, or another setup's, record must not make a retire that would end an
         // account for good.
         final TransportLifecycle lifecycle = roomLeaving();
-        lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-unit", "scout", Map.of(), false);
         runner.answering("enroll", "{\"secrets\":{\"TASK\":\"t-2\"}}");
-        lifecycle.enroll("room", "p", "porelo-p-other", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-other", "scout", Map.of(), false);
 
-        assertThat(lifecycle.leave("room", "p", "porelo-p-other", Map.of()))
+        assertThat(lifecycle.leave("room", new Chat("p", "plan-1"), "porelo-p-other", Map.of()))
                 .as("its own enroll did not say it")
                 .isFalse();
-        assertThat(lifecycle.leave("room", "p", "porelo-p-unit", Map.of()))
+        assertThat(lifecycle.leave("room", new Chat("p", "plan-1"), "porelo-p-unit", Map.of()))
                 .as("its own did")
                 .isTrue();
     }
@@ -1034,7 +1229,8 @@ class TransportConversationsTest {
         // Its account exists under the name it has: another would be a second account.
         final TransportLifecycle lifecycle = room();
 
-        lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-unit", "scout", Map.of(), false);
 
         assertThat(tasksGiven("enroll"))
                 .as("a task made before is enrolled as it was")
@@ -1047,13 +1243,14 @@ class TransportConversationsTest {
         // whole member list is refused.
         final TransportLifecycle lifecycle = room();
         recorded(context(), "porelo-p_unit", "unit");
-        lifecycle.enroll("room", "p", "porelo-p_unit", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p_unit", "scout", Map.of(), false);
         runner.answering(
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"poll\":true,\"display\":true,\"secrets\":\"input\","
-                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"members\"]}");
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"members\"]}");
         runner.answering(
                 " members ",
                 "{\"room\":\"!room-p\",\"members\":[{\"id\":\"@porelo-p-unit.me:x\","
@@ -1071,7 +1268,7 @@ class TransportConversationsTest {
                                         name -> Path.of("/usr/bin", name)),
                         TransportDirectory.of(context().paths().messaging()));
 
-        assertThat(asked.members("room", "p", Map.of(), false).members())
+        assertThat(asked.members("room", new Chat("p", "plan-1"), Map.of(), false).members())
                 .as("the member is the task's container")
                 .extracting(RoomMembers.Member::task)
                 .containsExactly("porelo-p_unit");
@@ -1096,7 +1293,7 @@ class TransportConversationsTest {
                                 "{"
                                         + TransportFixture.named(command)
                                         + "\"scheme\":\"room\",\"poll\":true,"
-                                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}",
+                                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}",
                                 "");
                     }
                     if (!arguments.contains("setup")) {
@@ -1142,7 +1339,7 @@ class TransportConversationsTest {
                                 TransportLifecycle.of(
                                                 TransportLifecycle.Parts.of(context),
                                                 TransportDirectory.of(context.paths().messaging()))
-                                        .setup("room", "p", Map.of());
+                                        .setup("room", new Chat("p", "plan-1"), Map.of());
                                 return null;
                             });
             assertThat(inside.await(10, java.util.concurrent.TimeUnit.SECONDS))
@@ -1153,7 +1350,7 @@ class TransportConversationsTest {
                             TransportLifecycle.Parts.of(context),
                             TransportDirectory.of(context.paths().messaging()));
 
-            second.setup("room", "p", Map.of());
+            second.setup("room", new Chat("p", "plan-1"), Map.of());
             first.get(10, java.util.concurrent.TimeUnit.SECONDS);
 
             assertThat(registered.get()).as("one account is made").isEqualTo(1);
@@ -1190,7 +1387,7 @@ class TransportConversationsTest {
                         "{"
                                 + TransportFixture.named(command)
                                 + "\"scheme\":\"room\",\"poll\":true,"
-                                + "\"lifecycle\":[\"setup\",\"enroll\",\"settings\",\"clear\"]}",
+                                + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"settings\",\"clear\"]}",
                         "");
             }
             if (arguments.contains("settings")) {
@@ -1260,14 +1457,14 @@ class TransportConversationsTest {
         final Map<String, Object> central = Map.of("homeserver", "https://central.example/");
         final Map<String, Object> own = Map.of("homeserver", "https://own.example/");
 
-        lifecycle.setup("room", "a", central);
-        lifecycle.setup("room", "b", own);
+        lifecycle.setup("room", new Chat("a", "plan-1"), central);
+        lifecycle.setup("room", new Chat("b", "plan-1"), own);
         LegacyTaskFixture.record(context, "porelo-a-unit", "a", "a".repeat(64));
         LegacyTaskFixture.record(context, "porelo-b-unit", "b", "b".repeat(64));
-        lifecycle.enroll("room", "a", "porelo-a-unit", central);
-        lifecycle.enroll("room", "b", "porelo-b-unit", own);
+        lifecycle.enroll("room", new Chat("a", "plan-1"), "porelo-a-unit", central);
+        lifecycle.enroll("room", new Chat("b", "plan-1"), "porelo-b-unit", own);
 
-        assertThat(lifecycle.secrets("room", "project/b"))
+        assertThat(lifecycle.secrets("room", "project/b/plan-1"))
                 .as("the project on its own server was set up")
                 .containsEntry("POLLER", "p-https://own.example/");
         assertThat(lifecycle.secrets("room", "task/porelo-b-unit"))
@@ -1331,8 +1528,10 @@ class TransportConversationsTest {
         final List<String> cleared = new java.util.ArrayList<>();
         final List<String> asked = new java.util.ArrayList<>();
         final TransportLifecycle lifecycle = serversLifecycle(serversTransport(cleared, asked));
-        lifecycle.setup("room", "a", Map.of("homeserver", "https://central.example/"));
-        lifecycle.setup("room", "b", Map.of("homeserver", "https://own.example/"));
+        lifecycle.setup(
+                "room", new Chat("a", "plan-1"), Map.of("homeserver", "https://central.example/"));
+        lifecycle.setup(
+                "room", new Chat("b", "plan-1"), Map.of("homeserver", "https://own.example/"));
         asked.clear();
 
         assertThat(accounts()).hasSize(2);
@@ -1364,8 +1563,10 @@ class TransportConversationsTest {
                     return inner.run(command);
                 };
         final TransportLifecycle lifecycle = serversLifecycle(failing);
-        lifecycle.setup("room", "a", Map.of("homeserver", "https://central.example/"));
-        lifecycle.setup("room", "b", Map.of("homeserver", "https://own.example/"));
+        lifecycle.setup(
+                "room", new Chat("a", "plan-1"), Map.of("homeserver", "https://central.example/"));
+        lifecycle.setup(
+                "room", new Chat("b", "plan-1"), Map.of("homeserver", "https://own.example/"));
 
         assertThatThrownBy(() -> lifecycle.clear("room", null, Map.of()))
                 .isInstanceOf(TransportLifecycle.Refused.class);
@@ -1381,10 +1582,12 @@ class TransportConversationsTest {
                 serversLifecycle(
                         serversTransport(new java.util.ArrayList<>(), new java.util.ArrayList<>()));
 
-        lifecycle.setup("room", "a", Map.of("homeserver", "https://h.example/"));
-        lifecycle.setup("room", "b", Map.of("homeserver", "https://h.example:8448/"));
-        lifecycle.setup("room", "c", Map.of("homeserver", "https://[::1]/"));
-        lifecycle.setup("room", "d", Map.of("homeserver", "https://1/"));
+        lifecycle.setup(
+                "room", new Chat("a", "plan-1"), Map.of("homeserver", "https://h.example/"));
+        lifecycle.setup(
+                "room", new Chat("b", "plan-1"), Map.of("homeserver", "https://h.example:8448/"));
+        lifecycle.setup("room", new Chat("c", "plan-1"), Map.of("homeserver", "https://[::1]/"));
+        lifecycle.setup("room", new Chat("d", "plan-1"), Map.of("homeserver", "https://1/"));
 
         assertThat(accounts())
                 .containsExactlyInAnyOrder(
@@ -1402,9 +1605,15 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle =
                 serversLifecycle(serversTransport(cleared, new java.util.ArrayList<>()));
 
-        lifecycle.setup("room", "a", Map.of("homeserver", "inst:unix:/run/x/gate.sock"));
-        lifecycle.setup("room", "b", Map.of("homeserver", "inst:own"));
-        lifecycle.setup("room", "c", Map.of("homeserver", "inst:https://h.example:443/"));
+        lifecycle.setup(
+                "room",
+                new Chat("a", "plan-1"),
+                Map.of("homeserver", "inst:unix:/run/x/gate.sock"));
+        lifecycle.setup("room", new Chat("b", "plan-1"), Map.of("homeserver", "inst:own"));
+        lifecycle.setup(
+                "room",
+                new Chat("c", "plan-1"),
+                Map.of("homeserver", "inst:https://h.example:443/"));
 
         assertThat(accounts())
                 .containsExactlyInAnyOrder(
@@ -1428,7 +1637,12 @@ class TransportConversationsTest {
                             serversTransport(
                                     new java.util.ArrayList<>(), new java.util.ArrayList<>()));
 
-            assertThatThrownBy(() -> lifecycle.setup("room", "a", Map.of("homeserver", server)))
+            assertThatThrownBy(
+                            () ->
+                                    lifecycle.setup(
+                                            "room",
+                                            new Chat("a", "plan-1"),
+                                            Map.of("homeserver", server)))
                     .isInstanceOf(TransportLifecycle.Refused.class)
                     .hasMessageContaining("room transport's instance");
         }
@@ -1440,7 +1654,7 @@ class TransportConversationsTest {
     void aTransportThatOffersNoSettingsIsNeverAskedThemAndKeepsOneAccount() throws Exception {
         final TransportLifecycle lifecycle = room();
 
-        lifecycle.enroll("room", "p", "porelo-p-unit", Map.of());
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-unit", Map.of());
 
         assertThat(runner.lines()).noneMatch(line -> line.contains(" settings"));
         assertThat(lifecycle.secrets("room", "account")).containsEntry("ADMIN", "a-1");
@@ -1453,7 +1667,12 @@ class TransportConversationsTest {
                 serversLifecycle(
                         serversTransport(new java.util.ArrayList<>(), new java.util.ArrayList<>()));
 
-        assertThatThrownBy(() -> lifecycle.setup("room", "a", Map.of("homeserver", "refused")))
+        assertThatThrownBy(
+                        () ->
+                                lifecycle.setup(
+                                        "room",
+                                        new Chat("a", "plan-1"),
+                                        Map.of("homeserver", "refused")))
                 .isInstanceOf(TransportLifecycle.Refused.class)
                 .hasMessageContaining("room transport")
                 .hasMessageContaining("no such server");
@@ -1466,7 +1685,8 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle =
                 serversLifecycle(serversTransport(new java.util.ArrayList<>(), asked));
 
-        lifecycle.setup("room", "a", Map.of("homeserver", "https://central.example/"));
+        lifecycle.setup(
+                "room", new Chat("a", "plan-1"), Map.of("homeserver", "https://central.example/"));
 
         assertThat(asked).as("one settings run for one setup").hasSize(1);
     }
@@ -1477,7 +1697,8 @@ class TransportConversationsTest {
         // person cannot tell two tasks of one agent apart.
         final TransportLifecycle lifecycle = room();
 
-        lifecycle.enroll("room", "p", "porelo-p-fix-login", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-fix-login", "scout", Map.of(), false);
 
         assertThat(shown())
                 .as("the room shows the task by its own name")
@@ -1489,10 +1710,12 @@ class TransportConversationsTest {
         // Two tasks of one agent shown alike would each take the other's words as their own.
         final TransportLifecycle lifecycle = room();
 
-        lifecycle.enroll("room", "p", "porelo-p-scout", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-fix", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-scout", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-fix", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-scout", "scout", Map.of(), false);
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-fix", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-scout", "scout", Map.of(), false);
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-fix", "scout", Map.of(), false);
 
         assertThat(shown())
                 .as("each keeps its own name on every enroll")
@@ -1506,9 +1729,9 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle = room();
         holding(Map.of("porelo-p-a", "Agent B", "porelo-p-c", "Agent D"));
 
-        lifecycle.enroll("room", "p", "porelo-p-b", "scout", Map.of(), false);
-        lifecycle.retire("room", "p", "porelo-p-c", Map.of());
-        lifecycle.enroll("room", "p", "porelo-p-d", "scout", Map.of(), false);
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-b", "scout", Map.of(), false);
+        lifecycle.retire("room", new Chat("p", "plan-1"), "porelo-p-c", Map.of());
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-d", "scout", Map.of(), false);
 
         assertThat(shown())
                 .as("held by an enrolled task it is not given; retired, it is free again")
@@ -1524,7 +1747,7 @@ class TransportConversationsTest {
         Files.createDirectories(direct);
         Files.writeString(direct.resolve("said.json"), "{}");
 
-        lifecycle.retire("room", "p", "porelo-p-all", Map.of());
+        lifecycle.retire("room", new Chat("p", "plan-1"), "porelo-p-all", Map.of());
 
         assertThat(direct).as("its direct chats go with it").doesNotExist();
         assertThat(direct.getParent()).as("the other tasks' stay").isDirectory();
@@ -1537,13 +1760,13 @@ class TransportConversationsTest {
         // its agent, given that name too would share it.
         final TransportLifecycle lifecycle = room();
         final Path file =
-                context().paths().xdg().state().resolve("transport/room/addresses/p.json");
+                context().paths().xdg().state().resolve("transport/room/addresses/p/plan-1.json");
         Files.createDirectories(file.getParent());
         Files.writeString(file, "{\"porelo-p-scout\":\"@porelo-p-scout\"}");
 
-        lifecycle.enroll("room", "p", "custom-box", "scout", Map.of(), false);
-        lifecycle.retire("room", "p", "porelo-p-scout", Map.of());
-        lifecycle.enroll("room", "p", "other-box", "scout", Map.of(), false);
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "custom-box", "scout", Map.of(), false);
+        lifecycle.retire("room", new Chat("p", "plan-1"), "porelo-p-scout", Map.of());
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "other-box", "scout", Map.of(), false);
 
         assertThat(shown())
                 .as("held by the earlier task while it is enrolled, free once it is retired")
@@ -1556,11 +1779,12 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle = room();
         holding(Map.of("porelo-p-x", "Agent Pi"));
         final Path file =
-                context().paths().xdg().state().resolve("transport/room/addresses/p.json");
+                context().paths().xdg().state().resolve("transport/room/addresses/p/plan-1.json");
         Files.createDirectories(file.getParent());
         Files.writeString(file, "{\"porelo-p-pi\":\"@porelo-p-pi\"}");
 
-        lifecycle.enroll("room", "p", "porelo-p-pi", "kestrel", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-pi", "kestrel", Map.of(), false);
 
         assertThat(shown()).containsExactly("Agent Pi (Kestrel)");
     }
@@ -1571,9 +1795,11 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle = room();
         holding(Map.of("porelo-p-fix", "Agent Scout", "porelo-p-scout", "Agent Scout (scout)"));
 
-        lifecycle.enroll("room", "p", "porelo-p-scout", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-fix", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-scout", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-scout", "scout", Map.of(), false);
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-fix", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-scout", "scout", Map.of(), false);
 
         assertThat(shown())
                 .containsExactly("Agent Scout (Scout)", "Agent Fix", "Agent Scout (Scout)");
@@ -1586,8 +1812,9 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle = room();
         holding(Map.of("porelo-p-main", "Agent Scout", "porelo-p-fix", "Agent Scout (fix)"));
 
-        lifecycle.enroll("room", "p", "porelo-p-main", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-fix", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-main", "scout", Map.of(), false);
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-fix", "scout", Map.of(), false);
 
         assertThat(shown()).containsExactly("Agent Main", "Agent Fix");
     }
@@ -1599,8 +1826,8 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle = room();
         holding(Map.of("porelo-p-x", "Agent Pi", "porelo-p-y", "Agent Scout (Reviewer)"));
 
-        lifecycle.enroll("room", "p", "porelo-p-x", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-y", "scout", Map.of(), false);
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-x", "scout", Map.of(), false);
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-y", "scout", Map.of(), false);
 
         assertThat(shown()).containsExactly("Agent Pi", "Agent Scout (Reviewer)");
     }
@@ -1613,10 +1840,29 @@ class TransportConversationsTest {
         final TransportLifecycle lifecycle = room();
         final String base = "feature-authentication-oauth-token-refresh-handling-v";
 
-        lifecycle.enroll("room", "p", "porelo-p-main", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-" + base + "1", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-" + base + "2", "scout", Map.of(), false);
-        lifecycle.enroll("room", "p", "porelo-p-" + base + "3", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room", new Chat("p", "plan-1"), "porelo-p-main", "scout", Map.of(), false);
+        lifecycle.enroll(
+                "room",
+                new Chat("p", "plan-1"),
+                "porelo-p-" + base + "1",
+                "scout",
+                Map.of(),
+                false);
+        lifecycle.enroll(
+                "room",
+                new Chat("p", "plan-1"),
+                "porelo-p-" + base + "2",
+                "scout",
+                Map.of(),
+                false);
+        lifecycle.enroll(
+                "room",
+                new Chat("p", "plan-1"),
+                "porelo-p-" + base + "3",
+                "scout",
+                Map.of(),
+                false);
 
         assertThat(shown())
                 .as("every task is handed a name, none twice, each within 64")
@@ -1646,7 +1892,7 @@ class TransportConversationsTest {
                                 "{"
                                         + TransportFixture.named(command)
                                         + "\"scheme\":\"room\",\"display\":true,"
-                                        + "\"lifecycle\":[\"setup\",\"enroll\"]}",
+                                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"]}",
                                 "");
                     }
                     if (!arguments.contains("enroll")) {
@@ -1686,7 +1932,7 @@ class TransportConversationsTest {
                                                                 try {
                                                                     lifecycle.enroll(
                                                                             "room",
-                                                                            "p",
+                                                                            new Chat("p", "plan-1"),
                                                                             "custom-t" + n,
                                                                             "scout",
                                                                             Map.of(),
@@ -1736,19 +1982,43 @@ class TransportConversationsTest {
                         TransportDirectory.of(context.paths().messaging()));
         final boolean login = name.matches("[a-z][a-z0-9-]*");
 
-        final TalkReply byDisplay = talk(context, "join", "p", "carol", "--display", name);
+        final TalkReply byDisplay =
+                talk(
+                        context,
+                        "join",
+                        "-p",
+                        "p",
+                        "--conversation",
+                        "plan-1",
+                        "carol",
+                        "--display",
+                        name);
         assertThat(byDisplay.code()).as("refused as a display: %s", byDisplay.err()).isNotZero();
         assertThatThrownBy(
                         () ->
                                 lifecycle.join(
-                                        "room", "p", "carol", false, Map.of(), false, false, name))
+                                        "room",
+                                        new Chat("p", "plan-1"),
+                                        "carol",
+                                        false,
+                                        Map.of(),
+                                        false,
+                                        false,
+                                        name))
                 .as("the transport's join refuses it as a display, whoever calls it")
                 .isInstanceOf(TransportLifecycle.Refused.class);
         if (login) {
             assertThatThrownBy(
                             () ->
                                     lifecycle.join(
-                                            "room", "p", name, false, Map.of(), false, false, null))
+                                            "room",
+                                            new Chat("p", "plan-1"),
+                                            name,
+                                            false,
+                                            Map.of(),
+                                            false,
+                                            false,
+                                            null))
                     .as("the transport's join refuses it as a person's name")
                     .isInstanceOf(TransportLifecycle.Refused.class);
         }
@@ -1764,7 +2034,7 @@ class TransportConversationsTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,\"lifecycle\":[\"setup\",\"enroll\"]}");
+                        + "\"scheme\":\"room\",\"poll\":true,\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"]}");
         runner.answering(
                 "setup",
                 "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!room-p\",\"reaches\":[\"127.0.0.1\"]}");
@@ -1777,9 +2047,9 @@ class TransportConversationsTest {
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
                         TransportDirectory.of(context.paths().messaging()));
-        lifecycle.setup("room", "p", Map.of());
+        lifecycle.setup("room", new Chat("p", "plan-1"), Map.of());
 
-        lifecycle.enroll("room", "p", "porelo-p-unit", Map.of());
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-unit", Map.of());
 
         assertThat(runner.invocations())
                 .filteredOn(command -> command.arguments().contains("enroll"))
@@ -1798,7 +2068,7 @@ class TransportConversationsTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"shown\":true,\"mention\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\"]"
+                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"shown\":true,\"mention\":true,\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\"]"
                         + input(onInput)
                         + "}");
         runner.answering(
@@ -1849,8 +2119,8 @@ class TransportConversationsTest {
                 TransportLifecycle.of(
                         TransportLifecycle.Parts.of(context),
                         TransportDirectory.of(context.paths().messaging()));
-        lifecycle.setup("room", "p", Map.of());
-        lifecycle.enroll("room", "p", "porelo-p-review", Map.of());
+        lifecycle.setup("room", new Chat("p", "plan-1"), Map.of());
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-review", Map.of());
         final Path projectFile = dir.resolve("project.yml");
         Files.writeString(
                 projectFile,
@@ -1863,8 +2133,9 @@ class TransportConversationsTest {
                 """);
         new ProjectRegistry(context.paths().projects().projectRegistry())
                 .remember("p", projectFile);
-        new TaskConversations(context).join(context, project("guarded"), "alice", false);
-        assertThat(lifecycle.people("room", "p"))
+        new TaskConversations(context)
+                .join(context, project("guarded"), new Chat("p", "plan-1"), "alice", false);
+        assertThat(lifecycle.people("room", new Chat("p", "plan-1")))
                 .as("the fixture admits the sender")
                 .containsEntry("alice", "@alice");
         final var key = HostKey.loadOrCreate(context.paths().messaging().messageKey(), "fixture");
@@ -1872,7 +2143,7 @@ class TransportConversationsTest {
         final Mailbox build = mailbox("porelo-p-build");
         final Path inbound =
                 Files.createDirectories(
-                        context.paths().xdg().state().resolve("transport/room/inbound/p"));
+                        context.paths().xdg().state().resolve("transport/room/inbound/p/plan-1"));
         final String name = "arrival--room-person-helper.json";
         Files.writeString(
                 inbound.resolve(name),
@@ -1978,7 +2249,8 @@ class TransportConversationsTest {
                     }
                 };
         final PoreloContext context = twoProjects(refusing);
-        final Path savedP = context.paths().xdg().state().resolve("transport/room/p.json");
+        final Path savedP =
+                context.paths().xdg().state().resolve("transport/room/chats/p/plan-1.json");
         Files.writeString(savedP, Files.readString(savedP).replace("127.0.0.1", "gone.example"));
         final Path inboundP = arrival(context, "p");
         final Path inboundQ = arrival(context, "q");
@@ -2062,7 +2334,7 @@ class TransportConversationsTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,\"lifecycle\":[\"setup\"]}");
+                        + "\"scheme\":\"room\",\"poll\":true,\"conversations\":true,\"lifecycle\":[\"setup\"]}");
         supplied.answering(
                 "setup",
                 "{\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!r\","
@@ -2080,7 +2352,7 @@ class TransportConversationsTest {
                         TransportLifecycle.Parts.of(context),
                         TransportDirectory.of(context.paths().messaging()));
         for (final String name : List.of("p", "q")) {
-            lifecycle.setup("room", name, Map.of());
+            lifecycle.setup("room", new Chat(name, "plan-1"), Map.of());
             final Path file = dir.resolve(name + ".yml");
             Files.writeString(
                     file,
@@ -2090,8 +2362,9 @@ class TransportConversationsTest {
             new ProjectRegistry(context.paths().projects().projectRegistry()).remember(name, file);
         }
         LegacyTaskFixture.record(context, "porelo-q-review", "q", "b".repeat(64));
+        LegacyTaskFixture.inConversation(context, "porelo-q-review", "plan-1");
         for (final String name : List.of("p", "q")) {
-            assertThat(lifecycle.secrets("room", "project/" + name))
+            assertThat(lifecycle.secrets("room", "project/" + name + "/plan-1"))
                     .as("the fixture keeps the secrets of project %s", name)
                     .isNotEmpty();
         }
@@ -2103,7 +2376,10 @@ class TransportConversationsTest {
             throws IOException {
         final Path inbound =
                 Files.createDirectories(
-                        context.paths().xdg().state().resolve("transport/room/inbound/" + project));
+                        context.paths()
+                                .xdg()
+                                .state()
+                                .resolve("transport/room/inbound/" + project + "/plan-1"));
         Files.writeString(inbound.resolve(project + "-arrival.json"), "{\"body\":\"hi\"}");
         return inbound;
     }
@@ -2161,6 +2437,7 @@ class TransportConversationsTest {
                         "porelo-p-x",
                         "porelo-p-y")) {
             LegacyTaskFixture.record(context, container, "p", "a".repeat(64));
+            LegacyTaskFixture.inConversation(context, container, "plan-1");
         }
         return context;
     }
@@ -2585,7 +2862,7 @@ class TransportConversationsTest {
                             + TransportFixture.SERVICES
                             + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
                             + "\"direct\":true,"
-                            + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]"
+                            + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]"
                             + input(onInput)
                             + "}");
             runner.answering(
@@ -2649,7 +2926,7 @@ class TransportConversationsTest {
                             new TransportConversations(
                                             TransportConversations.Parts.of(context),
                                             TransportDirectory.of(context.paths().messaging()))
-                                    .acting("room", "p", "porelo-p-review"))
+                                    .acting("room", new Chat("p", "plan-1"), "porelo-p-review"))
                     .extracting(
                             TransportSend.Acting::environment,
                             TransportSend.Acting::to,
@@ -2681,7 +2958,7 @@ class TransportConversationsTest {
                     "{"
                             + TransportFixture.SERVICES
                             + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
-                            + "\"lifecycle\":[\"setup\",\"enroll\"]}");
+                            + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"]}");
             runner.answering(
                     "setup",
                     "{\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!r\","
@@ -2742,7 +3019,7 @@ class TransportConversationsTest {
                     "describe",
                     "{"
                             + TransportFixture.SERVICES
-                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                            + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"],"
                             + "\"takes\":[\"login\"]}");
             runner.answering(
                     "setup",
@@ -2781,7 +3058,7 @@ class TransportConversationsTest {
                     "describe",
                     "{"
                             + TransportFixture.SERVICES
-                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                            + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"],"
                             + "\"takes\":[\"login\"]}");
             runner.answering(
                     "setup",
@@ -2820,7 +3097,7 @@ class TransportConversationsTest {
                     "describe",
                     "{"
                             + TransportFixture.SERVICES
-                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                            + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"],"
                             + "\"takes\":[\"login\"]}");
             runner.answering(
                     "setup",
@@ -2840,7 +3117,7 @@ class TransportConversationsTest {
                                                     TransportLifecycle.Parts.of(context),
                                                     TransportDirectory.of(
                                                             context.paths().messaging()))
-                                            .setup("room", "p", Map.of()))
+                                            .setup("room", new Chat("p", "plan-1"), Map.of()))
                     .as("a configuration fault, which the daemon's set-up answers with")
                     .isInstanceOfSatisfying(
                             TransportLifecycle.Refused.class,
@@ -2867,13 +3144,14 @@ class TransportConversationsTest {
                     "describe",
                     "{"
                             + TransportFixture.SERVICES
-                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                            + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"],"
                             + "\"takes\":[\"login\"]}");
             runner.answering(
                     "setup",
                     "{\"account\":{\"MACHINE\":\"m-1\"},\"login\":\"host-b\","
                             + "\"admitted\":false,\"address\":\"@porelo.host-b:example.org\",\"room\":\"#p:example.org\"}");
 
+            LegacyTaskFixture.inConversation(context, "porelo-p-review", "plan-1");
             final String refused =
                     new TaskConversations(context).enroll(project("guarded"), "porelo-p-review");
 
@@ -2891,7 +3169,7 @@ class TransportConversationsTest {
                                     .secrets("room", "account"))
                     .as("the account it registered is kept, not lost with a refusal")
                     .containsEntry("MACHINE", "m-1");
-            assertThat(Conversations.row(context, project("guarded")))
+            assertThat(Conversations.rows(context, project("guarded")).getFirst())
                     .containsEntry("machine", "host-b")
                     .containsEntry("admitted", false)
                     .containsEntry("address", "@porelo.host-b:example.org")
@@ -2931,7 +3209,7 @@ class TransportConversationsTest {
                     "{"
                             + TransportFixture.SERVICES
                             + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
-                            + "\"lifecycle\":[\"setup\",\"enroll\"]}");
+                            + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"]}");
             runner.answering(
                     "setup",
                     "{\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!r\","
@@ -2993,7 +3271,7 @@ class TransportConversationsTest {
                     "{"
                             + TransportFixture.SERVICES
                             + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
-                            + "\"lifecycle\":[\"setup\",\"enroll\"]"
+                            + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"]"
                             + input(onInput)
                             + "}");
             runner.answering(
@@ -3054,7 +3332,7 @@ class TransportConversationsTest {
                                 0,
                                 "{"
                                         + TransportFixture.named(command)
-                                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"]}",
+                                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"]}",
                                 "");
                     }
                     if (!arguments.contains("enroll")) {
@@ -3098,7 +3376,9 @@ class TransportConversationsTest {
                                                             () -> {
                                                                 try {
                                                                     lifecycle.enroll(
-                                                                            "room", "p", container,
+                                                                            "room",
+                                                                            new Chat("p", "plan-1"),
+                                                                            container,
                                                                             Map.of());
                                                                 } catch (final Exception ex) {
                                                                     failed.add(ex);
@@ -3110,7 +3390,7 @@ class TransportConversationsTest {
             }
 
             assertThat(failed).as("every enroll ran").isEmpty();
-            assertThat(lifecycle.addresses("room", "p"))
+            assertThat(lifecycle.addresses("room", new Chat("p", "plan-1")))
                     .as("each task's address, as its enroll said it")
                     .containsOnlyKeys(containers);
         } finally {
@@ -3172,15 +3452,34 @@ class TransportConversationsTest {
                     "{\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!r\","
                             + "\"reaches\":[\"chat.example.org\"]}");
 
-            assertThat(new TaskConversations(context).enroll(project("offline"), "porelo-p-review"))
-                    .contains("an offline project's messages never leave this machine")
-                    .contains("chat.example.org");
+            // An offline project's start is in no conversation, so a join is what sets one up.
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () ->
+                                    new TaskConversations(context)
+                                            .join(
+                                                    context,
+                                                    project("offline"),
+                                                    new Chat("p", "plan-1"),
+                                                    "alice",
+                                                    false))
+                    .isInstanceOf(TransportLifecycle.Refused.class)
+                    .hasMessageContaining("an offline project's messages never leave this machine")
+                    .hasMessageContaining("chat.example.org");
             assertThat(runner.lines())
-                    .as("never enrolled")
-                    .noneMatch(line -> line.contains(" enroll "));
+                    .as("never joined")
+                    .noneMatch(line -> line.contains(" join "));
             assertThat(runner.only(" setup ").arguments())
                     .as("told before it reaches anything")
                     .endsWith("--loopback-only");
+            final TransportLifecycle lifecycle =
+                    new TransportLifecycle(
+                            context, TransportDirectory.of(context.paths().messaging()));
+            assertThat(lifecycle.conversation("room", new Chat("p", "plan-1")))
+                    .as("no room remembered from a refused setup")
+                    .isNull();
+            assertThat(lifecycle.secrets("room", "project/p/plan-1"))
+                    .as("no secret kept that would start polling the server elsewhere")
+                    .isEmpty();
         } finally {
             keyring.forget();
         }
@@ -3221,7 +3520,8 @@ class TransportConversationsTest {
         final Path state =
                 Files.createDirectories(context.paths().xdg().state().resolve("transport/room"));
         Files.writeString(
-                state.resolve("p.json"), "{\"conversation\":\"!r\",\"reaches\":[\"127.0.0.1\"]}");
+                Files.createDirectories(state.resolve("chats/p")).resolve("plan-1.json"),
+                "{\"conversation\":\"!r\",\"reaches\":[\"127.0.0.1\"]}");
 
         final TransportConversations conversations =
                 new TransportConversations(
@@ -3229,11 +3529,14 @@ class TransportConversationsTest {
                         TransportDirectory.of(context.paths().messaging()));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> conversations.acting("room", "p", "porelo-p-review"))
+                        () ->
+                                conversations.acting(
+                                        "room", new Chat("p", "plan-1"), "porelo-p-review"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("no account");
         // A project with no conversation in it asks for nothing beyond the message, as before.
-        assertThat(conversations.acting("room", "other", "porelo-other-review")).isNull();
+        assertThat(conversations.acting("room", new Chat("other", "plan-1"), "porelo-other-review"))
+                .isNull();
     }
 
     @Test
@@ -3256,7 +3559,7 @@ class TransportConversationsTest {
                     "describe",
                     "{"
                             + TransportFixture.SERVICES
-                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"clear\"]}");
+                            + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"clear\"]}");
             runner.answering(
                     "setup",
                     "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"},"
@@ -3274,9 +3577,9 @@ class TransportConversationsTest {
 
             assertThat(runner.lines()).anyMatch(line -> line.contains(" clear --project p"));
             assertThat(removed).contains("the room");
-            assertThat(lifecycle.secrets("room", "project/p")).isEmpty();
+            assertThat(lifecycle.secrets("room", "project/p/plan-1")).isEmpty();
             assertThat(lifecycle.secrets("room", "task/porelo-p-review")).isEmpty();
-            assertThat(lifecycle.conversation("room", "p"))
+            assertThat(lifecycle.conversation("room", new Chat("p", "plan-1")))
                     .as("set up anew at the next start")
                     .isNull();
             assertThat(lifecycle.secrets("room", "account"))
@@ -3309,7 +3612,7 @@ class TransportConversationsTest {
                     "{"
                             + TransportFixture.SERVICES
                             + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"waits\":true,"
-                            + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
+                            + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
             runner.answering(
                     "setup",
                     "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"},"
@@ -3330,7 +3633,8 @@ class TransportConversationsTest {
             assertThat(runner.only(" poll ").arguments())
                     .contains("--persons")
                     .containsSubsequence("--wait", "30");
-            TransportConversations.WAITING.add(TransportConversations.key("room", "p"));
+            TransportConversations.WAITING.add(
+                    TransportConversations.key("room", new Chat("p", "plan-1")));
             try {
                 conversations.pass(group);
                 assertThat(
@@ -3340,7 +3644,8 @@ class TransportConversationsTest {
                         .as("no second poll beside the waiting one")
                         .isEqualTo(1);
             } finally {
-                TransportConversations.WAITING.remove(TransportConversations.key("room", "p"));
+                TransportConversations.WAITING.remove(
+                        TransportConversations.key("room", new Chat("p", "plan-1")));
             }
         } finally {
             keyring.forget();
@@ -3363,7 +3668,7 @@ class TransportConversationsTest {
                     "{"
                             + TransportFixture.SERVICES
                             + "\"scheme\":\"room\",\"poll\":true,"
-                            + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
+                            + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
             runner.answering(
                     "setup",
                     "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"},"
@@ -3444,7 +3749,7 @@ class TransportConversationsTest {
         return new TransportConversations.Member(
                 container,
                 mailbox,
-                project,
+                new Chat(project, "plan-1"),
                 scheme,
                 display,
                 org.fuin.porelo.runtime.ContainerName.taskIn(project, container));

@@ -300,7 +300,7 @@ class EveryoneReadsTheRoomTest {
         return new TransportConversations.Member(
                 container,
                 mailbox,
-                project,
+                new Chat(project, "plan-1"),
                 scheme,
                 display,
                 org.fuin.porelo.runtime.ContainerName.taskIn(project, container));

@@ -142,15 +142,15 @@ would change the answer.
 | No model decides what a message may contain | rules accept or refuse, a person holds; a classifier may only ever hold | [entry](#no-model-decides-what-a-message-may-contain) |
 | A project's message rules are set once, in its project file | by class (project, room, others), defaults allow, allow, deny; the host keeps only holding a peer | [entry](#a-projects-message-rules-are-set-once-in-its-project-file) |
 | A task's message reaches the task it names | exact container, short task or Agent display name in this project here; people and unknown names reach no task; persons still see every message in the room | [entry](#a-tasks-message-reaches-the-task-it-names) |
-| A person's words in the room reach every agent, unfiltered | what a joined person writes in the room reaches every task of the project, and in a direct chat that one task, without the content filter; an answer goes where it was asked | [entry](#a-persons-words-in-the-room-reach-every-agent-unfiltered) |
+| A person's words in the room reach every agent, unfiltered | what a joined person writes in the room reaches every task of the conversation, and in a direct chat that one task, without the content filter; an answer goes where it was asked | [entry](#a-persons-words-in-the-room-reach-every-agent-unfiltered) |
 | The mailbox guide is the same for every task of one Porelo version | built from enforced constants only; whom a task reaches is in `agent-card.json` | [entry](#the-mailbox-guide-is-the-same-for-every-task-of-one-porelo-version) |
 | Each host keeps its own record; a shared ordered record is given up | hash-chained per host; no shared ordered record across machines | [entry](#each-host-keeps-its-own-record-a-shared-ordered-record-is-given-up) |
 | Refused originals live as long as the task | owner-only, no timer; the exposure is accepted while tasks are short-lived | [entry](#refused-originals-live-as-long-as-the-task) |
-| A project's conversation is one room, and the room is the boundary | tasks that must not read each other belong in two projects | [entry](#a-projects-conversation-is-one-room-and-the-room-is-the-boundary) |
+| A start names its task's conversation, and the conversation is the boundary | tasks that name the same one talk, one that names none works on its own, a project has none | [entry](#a-start-names-its-tasks-conversation-and-the-conversation-is-the-boundary) |
 | Membership is not authorization; the host acts and the signature decides | the host acts for every task; peer delivery needs a key of that project's peer, while a joined person's account delivers as `ROLE_USER` | [entry](#membership-is-not-authorization-the-host-acts-and-the-signature-decides) |
 | One account per task, deactivated with it | made at start, deactivated at removal; the signature, not the account, carries authorship | [entry](#one-account-per-task-deactivated-with-it) |
 | Porelo knows transports; the transport knows Matrix | a generic lifecycle; no Matrix code or settings parsing in `porelo` | [entry](#porelo-knows-transports-the-transport-knows-matrix) |
-| The homeserver is one endpoint Porelo names, and offline means loopback | the declared URL or the account's own; offline asks the transport for loopback only and refuses a `reaches` beyond it | [entry](#the-homeserver-is-one-endpoint-porelo-names-and-offline-means-loopback) |
+| The homeserver is one endpoint Porelo names, and offline means loopback | the declared URL or the account's own; an offline project's tasks take part in no conversation, and its other messages go over loopback only | [entry](#the-homeserver-is-one-endpoint-porelo-names-and-offline-means-loopback) |
 | A transport's setup uses the account's network | accepted: the transport picks its first homeserver port inside setup; every other verb is fenced to saved reaches, loopback and the DNS it needs | [entry](#a-transports-setup-uses-the-accounts-network) |
 | A person joins by an account made for them | the login is printed once, no registration stays open, and the recorded account's words reach the project's tasks as `ROLE_USER` | [entry](#a-person-joins-by-an-account-made-for-them) |
 | A machine on a shared server is admitted by a person | a person lets it in, from their client or with `talk admit` on the serving machine; a machine not yet let in starts no task | [entry](#a-machine-on-a-shared-server-is-admitted-by-a-person) |
@@ -160,7 +160,7 @@ would change the answer.
 | A loopback homeserver's registration token is lent under its host and port | `<entry>.http:<host>:<port>` for plain http on `127.0.0.0/8`, `localhost` or `[::1]`; any other http lends nothing; accepted: a port proves nothing about who listens | [entry](#a-loopback-homeservers-registration-token-is-lent-under-its-host-and-port) |
 | The keys of a project's store lie on the host for its life | accepted, a deliberate exception to no token on a server: root-only until `down`, limited to the store's bucket | [entry](#the-keys-of-a-projects-store-lie-on-the-host-for-its-life) |
 | The signed project file names a shared server | homeserver, room, CA and token file come from the project file every machine follows; a machine sets none of them | [entry](#the-signed-project-file-names-a-shared-server) |
-| A start is never refused for a missing homeserver | a project of the organization that names none, by its file or its host's, starts with no conversation; no homeserver of the account's own takes its place | [entry](#a-start-is-never-refused-for-a-missing-homeserver) |
+| A start is never refused for a missing homeserver | a task started without a conversation asks for no homeserver; one started in a conversation uses the project's, else this machine's own | [entry](#a-start-is-never-refused-for-a-missing-homeserver) |
 | Only a transport a peer names is polled | a transport no peer names is never polled; a failure is said once | [entry](#only-a-transport-a-peer-names-is-polled) |
 | **The build and packages** | | |
 | Porelo is split into modules by area, not into repositories | `app-<area>` modules with enforced dependencies; one build, one package, one contract on the wire | [entry](#porelo-is-split-into-modules-by-area-not-into-repositories) |
@@ -1048,16 +1048,16 @@ are refused and say where a mode is set. Kinds of message in the rules and a bra
 
 ## A task's message reaches the task it names
 
-A task's message arriving through the project's conversation is handed only to the tasks its `metadata.to` names
-on this machine, in this project. Matching is exact on the container name, the short task name or the
+A task's message arriving through a conversation is handed only to the tasks its `metadata.to` names
+on this machine, in this conversation. Matching is exact on the container name, the short task name or the
 `Agent <Name>` display name. A message to `people`, to a person by name or to a name that identifies no task here
 reaches no task here, without an answer to the sender. The persons still see every message in the room.
 A task is never handed its own post back. A person's own words in the room keep their separate rule below.
 
 ## A person's words in the room reach every agent, unfiltered
 
-Communication with a project's agents is through messaging. A person's words in the project's conversation reach
-every task of the project on the machine; their `metadata.to` says whom they are meant for. A room
+Communication with a project's agents is through messaging. A person's words in a conversation reach
+every task of that conversation on the machine; their `metadata.to` says whom they are meant for. A room
 message that names only a helper account - the room's administrator or its relay, marked `"helpers": true` by the
 transport - reaches no task and wakes none; the relay answers the person once in the room instead. A
 person's messages are not filtered - only what the agents send is - because the filter guards what leaves a task, and
@@ -1089,19 +1089,20 @@ long-lived task accumulates every refused secret behind file permissions and not
 workspace has. **Why it stays:** one lifetime for everything a task owns is simpler to reason about. **What would
 change the answer:** tasks living for months, or more refused messages than anybody can read.
 
-## A project's conversation is one room, and the room is the boundary
+## A start names its task's conversation, and the conversation is the boundary
 
-A transport that keeps a conversation gives each project one: for Matrix one room, where every task of the project
-posts and the people of the project are too. The room is the confidentiality boundary; two tasks that must not read
-each other's messages belong in two projects. A project without such a transport is standalone, and its tasks do not
-message each other; there is no built-in transport.
+A task takes part in the conversation its start names, kept with the task for its life: for Matrix one room, with the
+tasks of one piece of work and the people who follow it. The conversation is the confidentiality boundary: a task of
+another conversation of the same project is no peer, receives nothing and cannot be written to. A project has no
+conversation of its own, since one room for unrelated work hands every task words that are not meant for it. A task
+whose start names none works on its own. There is no built-in transport.
 
 ## Membership is not authorization; the host acts and the signature decides
 
 No task touches the homeserver: its account's token stays in the host's vault and only the host-side transport posts
 and polls for it, and nothing in the room triggers a host action (starting or stopping a task, changing configuration,
-or approving work happen only at the host's command line or Varlink socket). The host joins a task's account to its own
-project's room and no other. For messages between tasks and peers, what a task receives is decided by the SSH signature
+or approving work happen only at the host's command line or Varlink socket). The host joins a task's account to the
+room of its own conversation and no other. For messages between tasks and peers, what a task receives is decided by the SSH signature
 on the message: by a task's own key, whose certificate, looked up by the key's fingerprint, one of the project's
 certifiers issued and which is valid when the message arrives, never by room membership, and anything else is held and the operator told; Matrix peers are `external`, so their inbound content
 goes through the filter. What a person writes from an account made for them by `porelo talk join` carries no SSH
@@ -1129,10 +1130,9 @@ The homeserver is the project's declared URL, or the account's own on loopback: 
 keeps in the account's state, with no root, so two users never share a server's administrator. What a project's
 messages reach is what the transport's `setup` reports in `reaches`: the transport's word, which Porelo shows.
 Sending and polling are fenced to the saved reaches (see
-[the transport's network fence](security.md#a-transports-network)). An `offline`
-project's conversation may reach nothing but loopback: Porelo passes `--loopback-only`, so the transport refuses
-before it contacts anything else, and checks `reaches` after every `setup`, before it keeps anything the transport
-handed back, refusing a conversation that names a host other than loopback.
+[the transport's network fence](security.md#a-transports-network)). A task of
+an `offline` project takes part in no conversation, and its start says so and goes on: a conversation's server may be
+read from other machines, which such a project's messages never reach.
 
 ## A transport's setup uses the account's network
 
@@ -1150,12 +1150,12 @@ catches its network mistakes during every other verb.
 
 ## A person joins by an account made for them
 
-`porelo talk join <project> <person>` (`JoinMessages`) has the provisioning account make a transport account for that
-person, let it into the project's room and direct chats, record the account on the host, and return the login once
+`porelo talk join --project <project> --conversation <name> <person>` (`JoinMessages`) has the provisioning account make a transport account for that
+person, let it into the conversation's room and direct chats, record the account on the host, and return the login once
 without storing the password; the person uses any Matrix client, and no registration stays open. What that account
-writes in the room or a direct chat is delivered to the project's tasks as `ROLE_USER` without an SSH signature or
+writes in the room or a direct chat is delivered to the conversation's tasks as `ROLE_USER` without an SSH signature or
 content filtering, while host actions (starting, stopping, configuring, or approving) remain at the host's command line
-and Varlink socket. A person who already has an account on the same homeserver is invited into a second project's
+and Varlink socket. A person who already has an account on the same homeserver is invited into a second
 room instead: `JoinMessages` then answers `invited: true` and a login without a password, and the person accepts the
 invitation in the client they use already.
 
@@ -1213,17 +1213,16 @@ limited to the store's bucket. **What would change it:** a copy that needs no ke
 
 ## The signed project file names a shared server
 
-A project's conversation on a shared server is named in its signed `project.yml`: the homeserver, the room and the CA's
+The shared server of a project's conversations is named in its signed `project.yml`: the homeserver, the room and the CA's
 text as `ca_certificate`, and every machine that starts the project reaches that name. A machine sets none of it for itself.
 
 ## A start is never refused for a missing homeserver
 
-A project of the organization whose file names a conversation, while neither its file nor this host says where its
-homeserver is, starts its task all the same, with no conversation: its agents cannot talk to each other, and that is
-all. The start says so once, with the step that ends it, and no homeserver of the account's own is started in its
-place. A project admin restores the room by naming the homeserver, and a room if it wants one, in `project.yml` and
-signing that change. A refusal would stop every start of such a project over a conversation its task may not need;
-the project `default` never has one.
+A start names the conversation its task takes part in, or none. Without one it asks for no homeserver, whatever the
+project's file says. With one, the conversation is kept on the homeserver the project or its host names, else on this
+machine's own. Only a start that names a conversation no installed transport can keep is refused, before anything is
+made, since its task would wait for messages that never come; an offline project's start goes on without the
+conversation and says so.
 
 ## Only a transport a peer names is polled
 

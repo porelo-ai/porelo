@@ -121,7 +121,8 @@ public class TalkPassCommand implements Callable<Integer>, PoreloFactory.Context
                         watch.withSiblings(resolved, container),
                         keys::own,
                         keys,
-                        Moderation.of(context, resolved));
+                        Moderation.of(
+                                context, resolved, TaskChats.of(context, project, container)));
 
         report.polled()
                 .failures()

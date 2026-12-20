@@ -162,7 +162,7 @@ class StartProgressReviewTest {
                 #!/bin/sh
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"adapter":"'"$(basename "$(dirname "$0")")"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","lifecycle":["setup","enroll"]}'; exit 0;;
+                  describe) echo '{"adapter":"'"$(basename "$(dirname "$0")")"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","conversations":true,"lifecycle":["setup","enroll"]}'; exit 0;;
                 esac
                 if [ "$1" = '%s' ]; then
                   printf 'https://example.test/?a=%%s&b=%%s&c=%%s&public=%%s\n' "$SHORT" "$LONG" "$OTHER" "$PUBLIC" >&2
@@ -172,6 +172,7 @@ class StartProgressReviewTest {
                 """
                         .formatted(verb, timeout ? "exec sleep 30" : "exit 75"));
         adapter.toFile().setExecutable(true);
+        LegacyTaskFixture.inConversation(context, "porelo-p-work", "plan-1");
         final List<StartStep> events = new ArrayList<>();
         final Throwable failure;
         failure =
@@ -469,11 +470,12 @@ class StartProgressReviewTest {
                                 "describe",
                                 "{"
                                         + TransportFixture.SERVICES
-                                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],\"waitsOn\":\"the room server\"}")
+                                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"],\"waitsOn\":\"the room server\"}")
                         .failing(" setup ", 75, "first line\nresume refused");
         final PoreloContext context =
                 context(machine).asking(shown -> "test passphrase".toCharArray());
         LegacyTaskFixture.record(context, "porelo-p-work", "p", "0123456789abcdef");
+        LegacyTaskFixture.inConversation(context, "porelo-p-work", "plan-1");
         installHooks(context);
         Files.createDirectories(context.paths().tasks().containerState("porelo-p-work"));
         // As its first start recorded it: own work, the parts a start naming none gets.

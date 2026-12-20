@@ -721,11 +721,11 @@ class DefaultProjectTest {
     }
 
     @Test
-    void itHasNoConversationAndNobodyToReach() {
+    void itsFileNamesNoTransportAndNobodyToReach() {
         final Project project = ProjectReader.plain().read(new DefaultProject(context()).file());
 
         assertThat(project.mail().conversations())
-                .as("no room, whatever this machine has")
+                .as("no transport of its own, whatever this machine has")
                 .isEmpty();
         assertThat(project.mail().peers()).isEmpty();
     }
@@ -898,7 +898,7 @@ class DefaultProjectTest {
     }
 
     @Test
-    void aTaskOfItIsEnrolledNowhereWhateverAFileNamedSoSays() throws Exception {
+    void aTaskWhoseStartNamedNoConversationIsEnrolledNowhereWhateverTheFileSays() throws Exception {
         final Path file = dir.resolve("project.yml");
         Files.writeString(
                 file,

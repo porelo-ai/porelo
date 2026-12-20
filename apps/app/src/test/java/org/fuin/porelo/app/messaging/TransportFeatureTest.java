@@ -102,7 +102,7 @@ class TransportFeatureTest {
                 " describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"secrets\":\"input\",\"lifecycle\":"
+                        + "\"secrets\":\"input\",\"conversations\":true,\"lifecycle\":"
                         + "[\"setup\",\"enroll\",\"retire\",\"part\",\"members\",\"settings\"]}");
         fake.answering(" setup ", "{\"conversation\":\"!room\",\"reaches\":[\"chat.example\"]}");
         fake.answering(" enroll ", "{}");
@@ -151,7 +151,14 @@ class TransportFeatureTest {
         installed("matrix");
         final var removal = (FeatureLocks.Taken) FeatureLocks.at(features).take("matrix");
         try (AutoCloseable taken = removal.lock()) {
-            assertThatThrownBy(() -> lifecycle().enroll("chat", "p", "porelo-p-t", SETTINGS))
+            assertThatThrownBy(
+                            () ->
+                                    lifecycle()
+                                            .enroll(
+                                                    "chat",
+                                                    new Chat("p", "plan-1"),
+                                                    "porelo-p-t",
+                                                    SETTINGS))
                     .isInstanceOf(TransportLifecycle.Refused.class)
                     .hasMessageContaining("matrix is being taken out")
                     .extracting(ex -> ((TransportLifecycle.Refused) ex).code())
@@ -164,7 +171,14 @@ class TransportFeatureTest {
     void anEnrollWhoseFeatureIsNotInstalledIsRefusedWith69() {
         settingsAnswer = "{\"feature\":\"matrix\"}";
 
-        assertThatThrownBy(() -> lifecycle().enroll("chat", "p", "porelo-p-t", SETTINGS))
+        assertThatThrownBy(
+                        () ->
+                                lifecycle()
+                                        .enroll(
+                                                "chat",
+                                                new Chat("p", "plan-1"),
+                                                "porelo-p-t",
+                                                SETTINGS))
                 .isInstanceOf(TransportLifecycle.Refused.class)
                 .hasMessageContaining("matrix is not installed")
                 .extracting(ex -> ((TransportLifecycle.Refused) ex).code())
@@ -177,7 +191,7 @@ class TransportFeatureTest {
         settingsAnswer = "{\"feature\":\"matrix\"}";
         installed("matrix");
 
-        lifecycle().enroll("chat", "p", "porelo-p-t", SETTINGS);
+        lifecycle().enroll("chat", new Chat("p", "plan-1"), "porelo-p-t", SETTINGS);
 
         assertThat(enrollRan()).isTrue();
         assertThat(features.resolve("matrix.d")).isEmptyDirectory();
@@ -188,7 +202,7 @@ class TransportFeatureTest {
 
     @Test
     void anEnrollWhoseSettingsNameNoFeatureAsksNone() throws Exception {
-        lifecycle().enroll("chat", "p", "porelo-p-t", SETTINGS);
+        lifecycle().enroll("chat", new Chat("p", "plan-1"), "porelo-p-t", SETTINGS);
 
         assertThat(enrollRan()).isTrue();
     }
@@ -231,6 +245,7 @@ class TransportFeatureTest {
                     conversations.enroll(
                             project(),
                             "porelo-p-t",
+                            new Chat("p", "plan-1"),
                             null,
                             new org.fuin.porelo.app.model.StartSteps(step -> {}),
                             false);
@@ -251,6 +266,7 @@ class TransportFeatureTest {
                 conversations.enroll(
                         project(),
                         "porelo-p-t",
+                        new Chat("p", "plan-1"),
                         null,
                         new org.fuin.porelo.app.model.StartSteps(step -> {}),
                         false);
@@ -272,6 +288,7 @@ class TransportFeatureTest {
                                 .enroll(
                                         project(),
                                         "porelo-p-t",
+                                        new Chat("p", "plan-1"),
                                         null,
                                         new org.fuin.porelo.app.model.StartSteps(step -> {}),
                                         false))

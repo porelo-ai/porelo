@@ -368,8 +368,7 @@ class InterfaceDescriptionTest {
         assertThat(description)
                 .as("the live membership signature and its failures")
                 .contains(
-                        "method RoomMembers(project: string) -> (room: string, members:"
-                                + " []RoomMember, paged: ?RoomMembersPaged)",
+                        ") -> (room: string, members: []RoomMember, paged: ?RoomMembersPaged)",
                         "type RoomMembersPaged (",
                         "method RoomMembersPage(",
                         "error RoomMembersReadingGone(project: string, reading: string)",
@@ -434,20 +433,6 @@ class InterfaceDescriptionTest {
         assertThat(description)
                 .as("nothing of the ideas is left")
                 .doesNotContainPattern("(?i)\\b\\w*idea(s|HeldBack)?\\b");
-    }
-
-    @Test
-    void memberRemovalDeclaresItsInputsOutcomesAndMissingMemberError() {
-        // Clients need every outcome and a named missing-member refusal to implement revocation.
-        final String description = PoreloDaemon.description();
-        assertThat(description)
-                .as("removal declares the complete wire signature")
-                .contains(
-                        "method RemoveMessageMember(project: string, person: string) -> (user:"
-                                + " string, kept: bool, why: string)");
-        assertThat(description)
-                .as("missing membership has its own declared error")
-                .contains("error NoSuchMember(person: string)");
     }
 
     @Test
@@ -705,9 +690,9 @@ class InterfaceDescriptionTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"Projects", "WatchProjects"})
-    void projectConversationsCarryExactlyTheFieldsTheContractDeclares(
-            String method, @TempDir Path dir) throws Exception {
-        // A missing wire field leaves clients unable to unblock messages as the contract promises.
+    void aProjectCarriesItsLastUseAndNoConversationOfItsOwn(String method, @TempDir Path dir)
+            throws Exception {
+        // A conversation read off a project would put a person into a chat no task takes part in.
         final PoreloContext context = context(dir);
         final Path projectFile = dir.resolve("project.yml");
         Files.writeString(
@@ -737,16 +722,6 @@ class InterfaceDescriptionTest {
                                                 "org.varlink.service.GetInterfaceDescription",
                                                 Map.of("interface", PoreloDaemon.INTERFACE))
                                         .get("description");
-                final Matcher type =
-                        Pattern.compile("(?ms)^type ProjectMessages \\(\\n(.*?)^\\)")
-                                .matcher(description);
-                assertThat(type.find()).as("the contract declares ProjectMessages").isTrue();
-                final Set<String> declared =
-                        names(Pattern.compile("(?m)^\\s*([a-z][A-Za-z0-9]*)\\s*:"), type.group(1));
-                assertThat(declared)
-                        .as("the contract exposes both the wait and its actionable cause")
-                        .contains("waits", "waitsOn", "vault");
-
                 final Map<String, Object> reply =
                         client.call(PoreloDaemon.INTERFACE + "." + method, Map.of());
                 final Matcher projectType =
@@ -765,26 +740,13 @@ class InterfaceDescriptionTest {
                                         assertThat(((Map<?, ?>) project).get("lastUsed"))
                                                 .as("no recorded task or message means no last use")
                                                 .isEqualTo(""));
-                final List<?> conversations =
-                        ((List<?>) reply.get("projects"))
-                                .stream()
-                                        .map(project -> ((Map<?, ?>) project).get("messages"))
-                                        .filter(java.util.Objects::nonNull)
-                                        .toList();
-
-                assertThat(conversations)
-                        .as(
-                                "the fixture supplies a conversation so the field check cannot pass"
-                                        + " vacuously")
-                        .hasSize(1)
+                assertThat((List<?>) reply.get("projects"))
+                        .as("a project has no conversation of its own for a client to offer")
+                        .isNotEmpty()
                         .allSatisfy(
-                                messages ->
-                                        assertThat(((Map<?, ?>) messages).keySet())
-                                                .as(
-                                                        method
-                                                                + " conversation fields versus"
-                                                                + " ProjectMessages")
-                                                .isEqualTo(declared));
+                                project ->
+                                        assertThat(((Map<?, ?>) project).containsKey("messages"))
+                                                .isFalse());
             }
         }
     }

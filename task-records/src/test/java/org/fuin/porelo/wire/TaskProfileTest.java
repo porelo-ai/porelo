@@ -171,4 +171,108 @@ class TaskProfileTest {
 
         assertThat(TaskProfile.readFrom(dir).effort()).as("the agent ran on its own").isNull();
     }
+
+    // Harm: a task brought back joins no conversation, or its peers never hear from it again.
+    @Test
+    void aTasksConversationIsReadBackAsItsStartNamedIt(@TempDir Path dir) throws IOException {
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        "agent-a",
+                        TaskMode.AGENT,
+                        null,
+                        null,
+                        "2026-01-01T00:00:00Z",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        TaskProfile.FROM_AGENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        "plan-7")
+                .writeTo(dir);
+
+        final TaskProfile read = TaskProfile.readFrom(dir);
+
+        assertThat(read).as("the record is there").isNotNull();
+        assertThat(read.conversation()).as("as its start named it").isEqualTo("plan-7");
+    }
+
+    @Test
+    void anEditedRecordKeepsTheTasksConversation() {
+        final TaskProfile made =
+                new TaskProfile(
+                        TaskProfile.VERSION,
+                        "agent-a",
+                        TaskMode.AGENT,
+                        null,
+                        null,
+                        "2026-01-01T00:00:00Z",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        TaskProfile.FROM_AGENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        "plan-7");
+
+        assertThat(
+                        java.util.Arrays.asList(
+                                made.withLabel("caption").conversation(),
+                                made.withClearance("allow").conversation()))
+                .as("after a label and after a change of clearance")
+                .containsExactly("plan-7", "plan-7");
+    }
+
+    @Test
+    void aTaskStartedInNoConversationOrBeforeTheyWereRecordedHasNone(@TempDir Path dir)
+            throws IOException {
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        "agent-a",
+                        TaskMode.AGENT,
+                        null,
+                        null,
+                        "2026-01-01T00:00:00Z",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        TaskProfile.FROM_AGENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        null)
+                .writeTo(dir);
+        assertThat(TaskProfile.readFrom(dir).conversation()).as("its start named none").isNull();
+
+        Files.writeString(
+                dir.resolve(TaskProfile.FILE),
+                "{\"version\":11,\"agent\":\"agent-a\",\"mode\":\"agent\"}");
+        assertThat(TaskProfile.readFrom(dir).conversation()).as("recorded before").isNull();
+    }
 }

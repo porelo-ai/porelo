@@ -2151,6 +2151,30 @@ public class TaskRunCommandTest {
         assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
     }
 
+    @Test
+    void aNameThatIsNoConversationsIsRefusedBeforeAnyQuestionAndWritesNothing(@TempDir Path dir)
+            throws IOException {
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+
+        final int code =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        true,
+                        "y",
+                        "--conversation",
+                        "Plan 7",
+                        "--attach",
+                        "shell",
+                        "--detach");
+
+        assertThat(code).isEqualTo(64);
+        assertThat(err.toString())
+                .startsWith("porelo: --conversation: a conversation's name starts with");
+        assertThat(firstStartAsked).as("nothing is asked").isEmpty();
+        assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
+    }
+
     // Harm: the option that gave a task its work, removed, is still taken and starts a task the
     // gate no longer knows how to judge.
     @Test
@@ -5650,6 +5674,7 @@ public class TaskRunCommandTest {
                 subagents      none
                 step      Opening the vault and the task's credentials
                 agent     preview\s
+                step      No conversation: the start named none, so the task works on its own
                 step      Preparing and building the task's image
                 reachable      agent.example.com          agent preview
                                raw.githubusercontent.com  refused on purpose by agent preview
@@ -5836,6 +5861,37 @@ public class TaskRunCommandTest {
         assertThat(inventory.rows(inventory.tasks()))
                 .singleElement()
                 .satisfies(row -> assertThat(row).containsEntry("callerKey", "offer-17"));
+    }
+
+    @Test
+    void aStartRecordsTheConversationItNamedWhereARebootDoesNotReach(@TempDir Path dir)
+            throws IOException {
+
+        // Harm: the task comes back after a reboot outside the conversation it was started in.
+        final PoreloContext context =
+                countingContext(dir).asking(shown -> "test-passphrase".toCharArray());
+        final String project = roomProject(context, dir);
+        runner.failing("podman start ", 125, "Error: unable to start container: crun failed");
+
+        execute(
+                context,
+                "task",
+                "start",
+                "-p",
+                project,
+                "--agent",
+                "preview",
+                "--no-gate",
+                "--conversation",
+                "plan-7");
+
+        assertThat(out.toString()).as("kept: %s", err).contains("kept      porelo-uc_shell");
+        assertThat(
+                        org.fuin.porelo.wire.TaskProfile.readFrom(
+                                context.paths().tasks().taskRecord("porelo-uc_shell")))
+                .as("saved beside the task")
+                .extracting(org.fuin.porelo.wire.TaskProfile::conversation)
+                .isEqualTo("plan-7");
     }
 
     @ParameterizedTest(name = "reads its project {0}, its run ends {1}")
@@ -6042,7 +6098,7 @@ public class TaskRunCommandTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
+                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
         runner.answering(
                 " setup ", "{\"conversation\":\"!room\",\"reaches\":[\"127.0.0.1:18008\"]}");
         runner.answering(" enroll ", "{\"secrets\":{\"TASK\":\"t-1\"}}");
@@ -6062,7 +6118,9 @@ public class TaskRunCommandTest {
                                                 + " trust: vouched }\n"),
                                 "--agent",
                                 "preview",
-                                "--no-gate"));
+                                "--no-gate",
+                                "--conversation",
+                                "plan-1"));
         if (removed) {
             arguments.add("--rm");
         }
@@ -9078,7 +9136,7 @@ public class TaskRunCommandTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"display\":true,"
-                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
         runner.answering(
                 " setup ", "{\"conversation\":\"!room\",\"reaches\":[\"127.0.0.1:18008\"]}");
         runner.answering(" enroll ", "{\"secrets\":{\"TASK\":\"t-1\"}}");
@@ -9088,6 +9146,35 @@ public class TaskRunCommandTest {
                 MINIMAL
                         + "mail:\n  transports:\n    room: {}\n"
                         + "  peers:\n    reviewer: { address: 'room:', trust: vouched }\n");
+    }
+
+    /** Records an unattended task whose start named the conversation plan-1. */
+    private static void recordInConversation(final Path directory, final String agent)
+            throws IOException {
+        new org.fuin.porelo.wire.TaskProfile(
+                        org.fuin.porelo.wire.TaskProfile.VERSION,
+                        agent,
+                        org.fuin.porelo.wire.TaskMode.UNATTENDED,
+                        "do the work",
+                        null,
+                        "2026-10-31T00:00:00Z",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        "",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        "plan-1")
+                .writeTo(Files.createDirectories(directory));
     }
 
     /** Asserts the task was enrolled once, under the given name in the room. */
@@ -9112,7 +9199,18 @@ public class TaskRunCommandTest {
                 countingContext(dir).asking(shown -> "test-passphrase".toCharArray());
         final String project = roomProject(context, dir);
 
-        execute(context, "task", "start", "fix", "-p", project, "--agent", "preview", "--no-gate");
+        execute(
+                context,
+                "task",
+                "start",
+                "fix",
+                "-p",
+                project,
+                "--agent",
+                "preview",
+                "--no-gate",
+                "--conversation",
+                "plan-1");
 
         enrolledAs("Agent Fix");
     }
@@ -9127,7 +9225,7 @@ public class TaskRunCommandTest {
         final String project = roomProject(context, dir);
         existing(
                 "porelo-uc-shell\tExited (0) 4 minutes ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\n");
-        recordSubagents(context, "preview", 0);
+        recordInConversation(context.paths().tasks().containerState("porelo-uc-shell"), "preview");
 
         execute(context, "task", "start", "shell", "-p", project, "--detach");
 
@@ -9144,7 +9242,7 @@ public class TaskRunCommandTest {
         final String project = roomProject(context, dir);
         existing(
                 "porelo-uc-shell\tExited (0) 4 minutes ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\n");
-        recordSubagents(context, "preview", 0);
+        recordInConversation(context.paths().tasks().containerState("porelo-uc-shell"), "preview");
         RunPlace.recordParts(
                 context.paths().tasks().containerState("porelo-uc-shell"),
                 org.fuin.porelo.gate.review.TaskParts.anothersWork(
@@ -9202,7 +9300,7 @@ public class TaskRunCommandTest {
         final String project = roomProject(context, dir);
         existing(
                 "porelo-uc-shell\tExited (0) 4 minutes ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\n");
-        recordSubagents(context.paths().tasks().taskRecord("porelo-uc-shell"), "preview", 0);
+        recordInConversation(context.paths().tasks().taskRecord("porelo-uc-shell"), "preview");
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().taskRecord("porelo-uc-shell"), "0123456789abcdef");
         runner.answering("{{.Id}}", "0123456789abcdef");
@@ -12189,7 +12287,7 @@ public class TaskRunCommandTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"secrets\":\"input\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                        + "\"scheme\":\"room\",\"secrets\":\"input\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"],"
                         + "\"credentials\":[{\"name\":\"PORELO_ROOM_TOKEN\",\"lent\":[\"setup\"]}]}");
 
         final int started =
@@ -12206,6 +12304,8 @@ public class TaskRunCommandTest {
                                         + " trust: vouched }\n"),
                         "--agent",
                         "preview",
+                        "--conversation",
+                        "plan-1",
                         "--no-gate");
 
         assertThat(started).as("the vault is shut, and says so: %s", err).isEqualTo(77);
@@ -16610,6 +16710,7 @@ public class TaskRunCommandTest {
                 task image     porelo/uc
                 subagents      none
                 step      Opening the vault and the task's credentials
+                step      No conversation: the start named none, so the task works on its own
                 step      Bringing the gate's mirror up to its upstream
                 failed    Bringing the gate's mirror up to its upstream: porelo: repository 'backend' is not read, and the task starts without it: the mirror's main holds no commit yet, and it has no main
                 """);
@@ -16653,6 +16754,7 @@ public class TaskRunCommandTest {
                 task image     porelo/uc
                 subagents      none
                 step      Opening the vault and the task's credentials
+                step      No conversation: the start named none, so the task works on its own
                 step      Bringing the gate's mirror up to its upstream
                 failed    Bringing the gate's mirror up to its upstream: porelo: repository 'uc' is not read, and the task starts without it: the mirror's main holds no commit yet, and it has no main
                 """);
@@ -16708,6 +16810,7 @@ public class TaskRunCommandTest {
                 task image     porelo/uc
                 subagents      none
                 step      Opening the vault and the task's credentials
+                step      No conversation: the start named none, so the task works on its own
                 step      Bringing the gate's mirror up to its upstream
                 read      uc at <commit> into /workspace/uc
                 secret         deploy/key:1  looks like a private key; the agent can read it

@@ -105,6 +105,9 @@
       "type": "org.fuin.porelo.app.messaging.TalkJoinCommand",
       "fields": [
         {
+          "name": "conversation"
+        },
+        {
           "name": "display"
         },
         {
@@ -167,6 +170,9 @@
     {
       "type": "org.fuin.porelo.app.messaging.TalkMembersCommand",
       "fields": [
+        {
+          "name": "conversation"
+        },
         {
           "name": "projectName"
         },
@@ -261,6 +267,9 @@
     {
       "type": "org.fuin.porelo.app.messaging.TalkRemoveCommand",
       "fields": [
+        {
+          "name": "conversation"
+        },
         {
           "name": "person"
         },

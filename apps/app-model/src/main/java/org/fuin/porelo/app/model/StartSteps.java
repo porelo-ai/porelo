@@ -287,7 +287,8 @@ public final class StartSteps implements TaskRunner.StartProgress {
                     case WORKSPACE -> "Bringing the gate's mirror up to its upstream";
                     case CONVERSATION ->
                             without.isEmpty()
-                                    ? "Joining the project's conversation on " + scheme
+                                    ? "Joining the project's conversation"
+                                            + (scheme.isEmpty() ? "" : " on " + scheme)
                                     : without;
                     case IMAGE -> "Preparing and building the task's image";
                     case CONTAINER -> "Creating and starting the container";

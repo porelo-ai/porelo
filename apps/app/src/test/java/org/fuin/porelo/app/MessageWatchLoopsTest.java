@@ -94,7 +94,7 @@ class MessageWatchLoopsTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"poll\":true,\"waits\":true,\"direct\":true,"
-                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
         runner.answering(
                 "setup",
                 "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"},"
@@ -116,6 +116,7 @@ class MessageWatchLoopsTest {
 
     private void task(final String container, final boolean account) throws IOException {
         LegacyTaskFixture.record(context, container, "p", "a1b2c3d4e5f6");
+        LegacyTaskFixture.inConversation(context, container, "plan-1");
         new Mailbox(context.paths().messaging().mailbox(container)).create();
         if (account) {
             assertThat(
@@ -158,7 +159,7 @@ class MessageWatchLoopsTest {
             // The started watch's own passes too: one still writing under the test's folder makes
             // its removal fail.
             if (thread.getName().startsWith("porelo-direct-porelo-p-")
-                    || thread.getName().equals("porelo-conversation-p")
+                    || thread.getName().equals("porelo-conversation-p-plan-1")
                     || thread.getName().equals("porelo-conversations")
                     || thread.getName().equals("porelo-messages")) {
                 thread.interrupt();
@@ -181,7 +182,7 @@ class MessageWatchLoopsTest {
         assertThat(loops("porelo-direct-porelo-p-up"))
                 .as("the loop a direct chat is read by")
                 .hasSize(1);
-        assertThat(loops("porelo-conversation-p"))
+        assertThat(loops("porelo-conversation-p-plan-1"))
                 .as("the loop the project's conversation is read by")
                 .hasSize(1);
 
@@ -235,7 +236,7 @@ class MessageWatchLoopsTest {
                 "{"
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"poll\":true,"
-                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"settings\"]}");
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"settings\"]}");
         runner.answering(" settings", "{}");
         final org.fuin.porelo.core.feature.FeatureNeeds needs =
                 new org.fuin.porelo.core.feature.FeatureNeeds(
@@ -290,7 +291,7 @@ class MessageWatchLoopsTest {
         assertThat(loops("porelo-direct-porelo-p-down"))
                 .as("its container exited two days ago; the timed pass still delivers to it")
                 .isEmpty();
-        assertThat(loops("porelo-conversation-p"))
+        assertThat(loops("porelo-conversation-p-plan-1"))
                 .as("no task of the project runs to be handed what it waits for")
                 .isEmpty();
     }
@@ -305,7 +306,7 @@ class MessageWatchLoopsTest {
         assertThat(loops("porelo-direct-porelo-p-bare"))
                 .as("nothing it could be asked with")
                 .isEmpty();
-        assertThat(loops("porelo-conversation-p"))
+        assertThat(loops("porelo-conversation-p-plan-1"))
                 .as("no task of the project can be asked with an account")
                 .isEmpty();
     }
@@ -402,7 +403,7 @@ class MessageWatchLoopsTest {
         assertThat(loops("porelo-direct-porelo-p-held"))
                 .as("no loop on its direct chats")
                 .isEmpty();
-        assertThat(loops("porelo-conversation-p")).as("none on its conversation").isEmpty();
+        assertThat(loops("porelo-conversation-p-plan-1")).as("none on its conversation").isEmpty();
     }
 
     @Test
@@ -417,7 +418,7 @@ class MessageWatchLoopsTest {
         watch.passOnce();
 
         assertThat(ended("porelo-direct-porelo-p-gone")).as("its direct chats' loop").isTrue();
-        assertThat(ended("porelo-conversation-p"))
+        assertThat(ended("porelo-conversation-p-plan-1"))
                 .as("its project's conversation, with nobody here to hand anything to")
                 .isTrue();
     }

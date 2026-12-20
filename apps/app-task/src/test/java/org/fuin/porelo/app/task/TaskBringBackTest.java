@@ -567,6 +567,98 @@ class TaskBringBackTest {
                 .hasMessageContaining("an answer's code is its reason's exit code");
     }
 
+    /** The record of a task whose start named a conversation, or none. */
+    private static TaskProfile madeIn(
+            final @org.jspecify.annotations.Nullable String conversation) {
+        return new TaskProfile(
+                TaskProfile.VERSION,
+                "agent-a",
+                TaskMode.AGENT,
+                null,
+                null,
+                "2026-01-01T00:00:00Z",
+                "deny",
+                null,
+                null,
+                null,
+                null,
+                0,
+                null,
+                TaskProfile.FROM_AGENT,
+                null,
+                null,
+                null,
+                null,
+                null,
+                false,
+                false,
+                conversation);
+    }
+
+    // Harm: a caller believes the task talks in the conversation it named, and it talks in another.
+    @Test
+    void aTaskBroughtBackIntoAnotherConversationThanItsOwnIsRefusedAsKeptAsMade(
+            @TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        ports.kept = madeIn("plan-7");
+        runner.answering("ps", STOPPED);
+
+        final BringBackOutcome outcome =
+                bring(context(dir), request(dir).conversation("plan-8").build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.TASK_KEPT_AS_MADE, null));
+        assertThat(notices.lines)
+                .singleElement()
+                .asString()
+                .contains("was started in the conversation 'plan-7'");
+    }
+
+    @Test
+    void aTaskMadeInNoConversationOrWithoutARecordIsRefusedWhenItsStartNamesOne(
+            @TempDir final Path dir) throws Exception {
+        runner.answering("ps", STOPPED);
+        final List<TaskProfile> records = new ArrayList<>();
+        records.add(madeIn(null));
+        records.add(null);
+        for (final TaskProfile record : records) {
+            final Ports ports = new Ports();
+            ports.kept = record;
+
+            assertThat(
+                            bring(
+                                    context(dir),
+                                    request(dir).conversation("plan-7").build(),
+                                    ports,
+                                    false))
+                    .as("record %s", record)
+                    .isEqualTo(
+                            new BringBackOutcome.Refused(
+                                    CONTAINER, "p", StartRefusal.TASK_KEPT_AS_MADE, null));
+        }
+        assertThat(notices.lines)
+                .hasSize(2)
+                .allSatisfy(line -> assertThat(line).contains("was started in no conversation"));
+    }
+
+    @Test
+    void aTaskBroughtBackNamingItsOwnConversationOrNoneGoesOn(@TempDir final Path dir)
+            throws Exception {
+        runner.answering("ps", UP);
+        for (final LaunchRequest request :
+                List.of(request(dir).conversation("plan-7").build(), request(dir).build())) {
+            final Ports ports = new Ports();
+            ports.kept = madeIn("plan-7");
+
+            assertThat(bring(context(dir), request, ports, true))
+                    .as("conversation %s", request.conversation())
+                    .isEqualTo(new BringBackOutcome.Running(CONTAINER, "p", 0, null));
+        }
+        assertThat(notices.lines).isEmpty();
+    }
+
     /** Takes the lines a bring-back says. */
     private static final class Notices implements StartNotices {
 
@@ -589,6 +681,9 @@ class TaskBringBackTest {
         @org.jspecify.annotations.Nullable LaunchRequest request;
 
         boolean certifiedAhead;
+
+        /** What the task's start recorded, or {@code null} for no record. */
+        @org.jspecify.annotations.Nullable TaskProfile kept;
 
         boolean hooksReady = true;
 
@@ -706,7 +801,7 @@ class TaskBringBackTest {
 
         @Override
         public @org.jspecify.annotations.Nullable TaskProfile keptProfile(final String container) {
-            return null;
+            return kept;
         }
 
         @Override

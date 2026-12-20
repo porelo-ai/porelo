@@ -75,14 +75,18 @@ class ProjectTasksArePeersTest {
                 person: { address: "room:", trust: external }
             """;
 
-    /** What podman answers when the project has these three tasks. */
+    private static String idOf(final String container) {
+        return Integer.toUnsignedString(container.hashCode(), 16).repeat(16).substring(0, 64);
+    }
+
+    /** What podman answers when the project has these tasks, all in one conversation. */
     private void tasks(final Path dir, final String... containers) throws java.io.IOException {
         final StringBuilder answer = new StringBuilder();
         for (final String container : containers) {
             final String project = container.startsWith("porelo-other-") ? "other" : "acme";
-            final String id =
-                    Integer.toUnsignedString(container.hashCode(), 16).repeat(16).substring(0, 64);
+            final String id = idOf(container);
             LegacyTaskFixture.record(context(dir), container, project, id);
+            LegacyTaskFixture.inConversation(context(dir), container, "plan-1");
             answer.append(container)
                     .append("\tUp 2 minutes\t\t\t")
                     .append(project)
@@ -94,7 +98,7 @@ class ProjectTasksArePeersTest {
     }
 
     @Test
-    void theOtherTasksOfTheProjectArePeersWithoutAnybodyWritingThemDown(@TempDir Path dir)
+    void theOtherTasksOfItsConversationArePeersWithoutAnybodyWritingThemDown(@TempDir Path dir)
             throws Exception {
 
         tasks(dir, "porelo-acme-planning", "porelo-acme-api", "porelo-acme-web");
@@ -107,6 +111,33 @@ class ProjectTasksArePeersTest {
                 .extracting(Mail.Peer::name)
                 .as("and the people in its conversation, whom nobody writes down either")
                 .containsExactlyInAnyOrder("person", Mail.PEOPLE, "api", "web");
+    }
+
+    @Test
+    void anOfflineProjectsTasksReachNobodyThroughTheConversationTheirStartsNamed(@TempDir Path dir)
+            throws Exception {
+        // Harm: a message said to stay on this machine is handed to a transport that reads from
+        // other machines.
+        tasks(dir, "porelo-acme-planning", "porelo-acme-api");
+        final Project offline =
+                ProjectReader.read(
+                        new StringReader(
+                                """
+                                project:
+                                  name: "acme"
+                                  security_class: "offline"
+                                image:
+                                  from: "ubuntu:24.04"
+                                """
+                                        + CONVERSATION),
+                        "test");
+
+        final Mail mail =
+                new MessageWatch(context(dir), Duration.ZERO)
+                        .withSiblings(offline, "porelo-acme-planning");
+
+        assertThat(mail.peers()).as("whom an offline project's task may address").isEmpty();
+        assertThat(mail.conversations()).as("what a pass would poll for it").isEmpty();
     }
 
     @Test
@@ -126,7 +157,7 @@ class ProjectTasksArePeersTest {
 
         // The bracket is the project. Two projects on one machine are two units of work, and a task
         // that could address the other project's tasks by name would make the bracket mean nothing.
-        tasks(dir, "porelo-acme-api", "porelo-other-api");
+        tasks(dir, "porelo-acme-planning", "porelo-acme-api", "porelo-other-api");
 
         final Mail mail =
                 new MessageWatch(context(dir), Duration.ZERO)
@@ -142,7 +173,7 @@ class ProjectTasksArePeersTest {
 
         // No transport that keeps a conversation, so no messaging: the local transport is retired,
         // and a project without a conversation works alone (decided on 2026-09-30).
-        tasks(dir, "porelo-acme-api", "porelo-acme-web");
+        tasks(dir, "porelo-acme-planning", "porelo-acme-api", "porelo-acme-web");
 
         assertThat(
                         new MessageWatch(context(dir), Duration.ZERO)
@@ -155,7 +186,7 @@ class ProjectTasksArePeersTest {
     void aSiblingIsReachedThroughTheProjectsConversationAndIsVouchedFor(@TempDir Path dir)
             throws Exception {
 
-        tasks(dir, "porelo-acme-api");
+        tasks(dir, "porelo-acme-planning", "porelo-acme-api");
 
         final Mail.Peer peer =
                 new MessageWatch(context(dir), Duration.ZERO)
@@ -172,7 +203,7 @@ class ProjectTasksArePeersTest {
     @Test
     void aWrittenPeerOfTheSameNameWins(@TempDir Path dir) throws Exception {
 
-        tasks(dir, "porelo-acme-api");
+        tasks(dir, "porelo-acme-planning", "porelo-acme-api");
 
         // This is how the exception stays possible and stays explicit: naming a task in
         // 'mail.peers' sends to what the file says rather than to the task next door.
@@ -192,5 +223,48 @@ class ProjectTasksArePeersTest {
 
         assertThat(peer.transport()).isEqualTo("spool");
         assertThat(peer.destination()).isEqualTo("someone-else");
+    }
+
+    @Test
+    void aTaskOfAnotherConversationOfTheProjectIsNobodysPeer(@TempDir Path dir) throws Exception {
+        // Two plans of one project run side by side; a task that addressed the other plan's would
+        // steer work its own plan never ordered.
+        tasks(dir, "porelo-acme-planning", "porelo-acme-api", "porelo-acme-web");
+        LegacyTaskFixture.inConversation(context(dir), "porelo-acme-web", "plan-2");
+
+        assertThat(
+                        new MessageWatch(context(dir), Duration.ZERO)
+                                .withSiblings(project(CONVERSATION), "porelo-acme-planning")
+                                .peers())
+                .extracting(Mail.Peer::name)
+                .contains("api")
+                .doesNotContain("web");
+    }
+
+    @Test
+    void aTaskWhoseStartNamedNoConversationReachesNobodyAndIsReachedByNobody(@TempDir Path dir)
+            throws Exception {
+        tasks(dir, "porelo-acme-planning", "porelo-acme-api");
+        LegacyTaskFixture.record(context(dir), "porelo-acme-alone", "acme", "a".repeat(64));
+        runner.answering(
+                "ps",
+                "porelo-acme-planning\tUp 2 minutes\t\t\tacme\tguarded\t\t\t"
+                        + idOf("porelo-acme-planning")
+                        + "\nporelo-acme-alone\tUp 2 minutes\t\t\tacme\tguarded\t\t\t"
+                        + "a".repeat(64)
+                        + "\n");
+
+        assertThat(
+                        new MessageWatch(context(dir), Duration.ZERO)
+                                .withSiblings(project(CONVERSATION), "porelo-acme-alone")
+                                .peers())
+                .as("a standalone task has no peer reached through the conversation's transport")
+                .isEmpty();
+        assertThat(
+                        new MessageWatch(context(dir), Duration.ZERO)
+                                .withSiblings(project(CONVERSATION), "porelo-acme-planning")
+                                .peers())
+                .extracting(Mail.Peer::name)
+                .doesNotContain("alone");
     }
 }

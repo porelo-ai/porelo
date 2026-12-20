@@ -5,7 +5,6 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
-import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
@@ -44,53 +43,22 @@ public class TalkPeersCommand implements Callable<Integer>, PoreloFactory.Contex
         this.context = context;
     }
 
-    /**
-     * Says whether the project's tasks reach each other, which no file lists: they are peers by
-     * being tasks of one project, through its conversation, and a project with none is standalone.
-     *
-     * @param mail The project's mail.
-     * @return One line for a person.
-     */
-    static String tasks(final Mail mail) {
-        if (mail.conversations().isEmpty()) {
-            return "its tasks do not message each other: the project has no conversation (mail.transports)";
-        }
-        return "its tasks reach each other by task name, through its "
-                + String.join(", ", mail.conversations())
-                + " conversation";
-    }
+    /** Says how the project's tasks reach each other, which no file lists. */
+    static final String TASKS =
+            "its tasks reach each other by task name where their starts name the same conversation";
 
     /**
-     * Returns whom a project's tasks may address by name, besides each other: the file's peers, the
-     * people of its conversation, and each person who joined it: mentioned in the room, and in
-     * their direct chat only for a message that says {@code "via": "direct"}, an answer to their
-     * direct message.
+     * Returns whom a project's tasks may address by name, besides each other: the file's peers and
+     * the people of the conversation a task is in.
      *
      * @param mail The project's mail.
-     * @param members Each person who joined its conversation, to their account.
      * @return The peers, the file's first.
      */
-    static java.util.List<Mail.Peer> listed(
-            final Mail mail, final java.util.Map<String, String> members) {
+    static java.util.List<Mail.Peer> listed(final Mail mail) {
         final java.util.List<Mail.Peer> peers = new java.util.ArrayList<>(mail.peers());
         final Mail.Peer people = mail.people();
         if (people != null) {
             peers.add(people);
-        }
-        if (!mail.conversations().isEmpty()) {
-            final String room = mail.conversations().iterator().next();
-            members.forEach(
-                    (person, account) -> {
-                        if (peers.stream().noneMatch(peer -> peer.name().equals(person))) {
-                            try {
-                                peers.add(
-                                        new Mail.Peer(
-                                                person, room + ":" + account, Mail.Peer.EXTERNAL));
-                            } catch (final org.fuin.porelo.core.project.ProjectException ex) {
-                                // A name no peer can carry is reached in the room only.
-                            }
-                        }
-                    });
         }
         return peers;
     }
@@ -98,19 +66,10 @@ public class TalkPeersCommand implements Callable<Integer>, PoreloFactory.Contex
     @Override
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
-        if (DefaultProject.is(projectName)) {
-            // Refused as a setting is: a standalone project's answer would point at a
-            // mail.transports 'default' cannot have.
-            final PrintWriter err = spec.commandLine().getErr();
-            err.println("porelo: " + DefaultProject.NO_CONVERSATION);
-            err.flush();
-            return 78;
-        }
         final Project project = GateSupport.byName(context, projectName);
-        final java.util.List<Mail.Peer> peers =
-                listed(project.mail(), Conversations.members(context, project));
+        final java.util.List<Mail.Peer> peers = listed(project.mail());
         if (peers.isEmpty()) {
-            out.println("no peers named in the project file; " + tasks(project.mail()));
+            out.println("no peers named in the project file; " + TASKS);
             out.flush();
             return 0;
         }
@@ -133,7 +92,7 @@ public class TalkPeersCommand implements Callable<Integer>, PoreloFactory.Contex
                             : "no '" + peer.transport() + "' transport on this machine");
         }
         out.println();
-        out.println(tasks(project.mail()));
+        out.println(TASKS);
         out.flush();
         return 0;
     }

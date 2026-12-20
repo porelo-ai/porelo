@@ -135,6 +135,12 @@ class TaskMailIdentityTest {
                                                 "{\"TOKEN\":\"other\"}"));
                                 return all;
                             });
+            // What its enroll recorded outlives the task's own records.
+            final Path enrolled =
+                    Files.createDirectories(
+                            context.paths().xdg().state().resolve("transport/room/enrolled/web"));
+            Files.writeString(
+                    enrolled.resolve("plan-1.json"), "{\"" + actual + "\":\"porelo-web-review\"}");
             new TaskConversations(context).retire(context, actual, "web");
             final var lifecycle =
                     new TransportLifecycle(
@@ -173,7 +179,12 @@ class TaskMailIdentityTest {
                     inbound,
                     List.of(
                             new TransportConversations.Member(
-                                    actual, mailbox, project, "room", "", identity.task())),
+                                    actual,
+                                    mailbox,
+                                    new Chat(project, "plan-1"),
+                                    "room",
+                                    "",
+                                    identity.task())),
                     Map.of(),
                     Map.of(),
                     new java.util.LinkedHashMap<>(),
@@ -204,7 +215,7 @@ class TaskMailIdentityTest {
                                 new TransportConversations.Member(
                                         actual,
                                         new Mailbox(dir.resolve("mail")),
-                                        "web",
+                                        new Chat("web", "plan-1"),
                                         "room",
                                         "",
                                         identity.task())),
@@ -249,8 +260,14 @@ class TaskMailIdentityTest {
             final var lifecycle =
                     new TransportLifecycle(
                             context, TransportDirectory.of(context.paths().messaging()));
-            lifecycle.enroll("room", "web", "porelo-web-review", "scout", Map.of(), false);
-            assertThat(lifecycle.displays("room", "web"))
+            lifecycle.enroll(
+                    "room",
+                    new Chat("web", "plan-1"),
+                    "porelo-web-review",
+                    "scout",
+                    Map.of(),
+                    false);
+            assertThat(lifecycle.displays("room", new Chat("web", "plan-1")))
                     .containsEntry("porelo-web-review", "Agent Review");
         }
     }
@@ -313,6 +330,8 @@ class TaskMailIdentityTest {
         // stranger.
         final var context = context();
         record(context, "porelo-web_review-123", "web", "review-123");
+        LegacyTaskFixture.inConversation(context, "porelo-web_review-123", "plan-1");
+        LegacyTaskFixture.inConversation(context, "porelo-web-lead", "plan-1");
         runner.answering(
                 "podman ps",
                 "porelo-web_review-123\tUp 1 minute\t\t\tweb\tguarded\tr\t\t"

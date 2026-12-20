@@ -347,8 +347,8 @@ public final class ProjectTaking {
             try {
                 ProjectMembers.settings(context, project, scheme);
             } catch (final ProjectMembers.NoConversation ex) {
-                // Never a refusal: the task starts with no conversation, and its agents only cannot
-                // talk to each other.
+                // Never a refusal: a conversation the start names is kept on this machine's own
+                // homeserver then.
                 continue;
             } catch (final ProjectMembers.Withheld ex) {
                 throw new Refused(78, "no-conversation", String.valueOf(ex.getMessage()));

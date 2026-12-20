@@ -176,6 +176,27 @@ class MailboxGuideTest {
     }
 
     @Test
+    void aNoteFromThePersonIsAnsweredInTheAgentsOwnOutputByGuideAndCardAlike(
+            @TempDir final Path dir) throws IOException {
+        // An agent answered 'person' with a message, as a direct message is answered: it was held,
+        // and the person read nothing.
+        final Mailbox mailbox = new Mailbox(dir.resolve("porelo-p-t"));
+        mailbox.create();
+        final Mail mail = Mail.none();
+
+        MailboxGuide.write(mailbox, mail, new MailboxGuide.Self("t", List.of(), "porelo-p-t"));
+
+        assertThat(mail.peer(PersonNote.FROM)).as("no address of a project").isNull();
+        assertThat(MailboxGuide.text())
+                .contains("A note from `person` or from `porelo` is never answered with a message")
+                .contains("reads your answer in your own output");
+        assertThat(mailbox.card())
+                .content()
+                .contains("a note from 'person' is answered in your own output")
+                .doesNotContain("\"name\":\"person\"");
+    }
+
+    @Test
     void isTheSameForEveryTaskSoAProvidersCacheOfThePromptHolds() {
 
         // 2026-10-04: the text ends the system prompt, and a prompt is cached by its beginning.
@@ -204,7 +225,7 @@ class MailboxGuideTest {
                 .contains("\"people\"")
                 .contains("\"ops\"")
                 .contains("\"api\"")
-                .contains("another task of your project")
+                .contains("another task of your conversation")
                 .doesNotContain("ops@example.org")
                 .doesNotContain("chat:");
         for (final Path file : List.of(mailbox.guide(), mailbox.card())) {
@@ -298,16 +319,37 @@ class MailboxGuideTest {
     }
 
     @Test
-    void aWriteWhoseMoveFailsLeavesNoStagedFileBehind(@TempDir final Path dir) throws IOException {
-        // A box deleted under the writer: every later pass added one more temp file, and the
-        // mailbox could no longer be deleted.
+    void aCardWrittenAgainNeverPassesThroughTheHostsHalf(@TempDir final Path dir)
+            throws IOException {
+        // Harm: on an SELinux host a card renamed in from there keeps the host's label, and the
+        // agent can no longer read whom it can reach once another task has joined.
         final Mailbox mailbox = new Mailbox(dir.resolve("porelo-p-t"));
         mailbox.create();
-        try (var tree = Files.walk(mailbox.box())) {
-            for (final Path path : tree.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                Files.delete(path);
-            }
+        MailboxGuide.write(
+                mailbox, Mail.none(), new MailboxGuide.Self("t", List.of(), "porelo-p-t"));
+        final var rights = Files.getPosixFilePermissions(mailbox.root());
+        Files.setPosixFilePermissions(mailbox.root(), PosixFilePermissions.fromString("r-x------"));
+        try {
+            MailboxGuide.write(
+                    mailbox,
+                    new Mail(
+                            List.of(new Mail.Peer("reader", "chat:", Mail.Peer.VOUCHED)), Map.of()),
+                    new MailboxGuide.Self("t", List.of(), "porelo-p-t"));
+        } finally {
+            Files.setPosixFilePermissions(mailbox.root(), rights);
         }
+
+        assertThat(mailbox.card()).content().contains("\"reader\"");
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(mailbox.card())))
+                .isEqualTo("rw-r--r--");
+    }
+
+    @Test
+    void aWriteWhoseMoveFailsLeavesNoStagedFileBehind(@TempDir final Path dir) throws IOException {
+        // Every later pass added one more temp file, and the mailbox could no longer be deleted.
+        final Mailbox mailbox = new Mailbox(dir.resolve("porelo-p-t"));
+        mailbox.create();
+        Files.createDirectories(mailbox.guide().resolve("in-the-way"));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
@@ -318,10 +360,12 @@ class MailboxGuideTest {
                 .as("the guide has nowhere to go")
                 .isInstanceOf(IOException.class);
 
-        try (var left = Files.list(mailbox.root())) {
-            assertThat(left.map(path -> path.getFileName().toString()))
-                    .as("nothing staged is left in the mailbox's root")
-                    .noneMatch(name -> name.startsWith(".guide"));
+        for (final Path half : List.of(mailbox.root(), mailbox.box())) {
+            try (var left = Files.list(half)) {
+                assertThat(left.map(path -> path.getFileName().toString()))
+                        .as("nothing staged is left in %s", half)
+                        .noneMatch(name -> name.startsWith(".guide"));
+            }
         }
     }
 }

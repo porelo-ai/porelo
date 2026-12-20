@@ -274,6 +274,23 @@ class StartRequestsPinTest {
                 });
     }
 
+    // Harm: a start that is refused only once its task, or its account at a transport, is made.
+    @Test
+    void aNameThatIsNoConversationsIsWrongUseBeforeAnythingIsMade() throws Exception {
+        serving(
+                client -> {
+                    final Map<String, Object> start = dryRun("conversation", "Plan 7");
+                    start.remove("dryRun");
+                    wrongUse(
+                            answer(client, "Start", start),
+                            "conversation: a conversation's name starts with a lower-case letter");
+                    assertThat(answer(client, "Start", dryRun("conversation", "plan-7")))
+                            .containsEntry("exitCode", 0L)
+                            .doesNotContainKey("reason");
+                });
+        assertThat(runner.lines()).as("no container made").noneMatch(l -> l.contains("create"));
+    }
+
     @Test
     void aStartWithoutAnAgentRefusesWhatOnlyAnAgentTakesNamingWhatWasSent() throws Exception {
         serving(
@@ -333,6 +350,7 @@ class StartRequestsPinTest {
                             "parameters");
                     refused.put(dryRun("callerKey", 5), "callerKey");
                     refused.put(dryRun("certifiedAhead", 5), "certifiedAhead");
+                    refused.put(dryRun("conversation", 5), "conversation");
                     refused.put(dryRun("rights", "x"), "rights");
                     refused.put(dryRun("rights", List.of("nope")), "rights");
                     refused.put(dryRun("readLanded", 5), "readLanded");

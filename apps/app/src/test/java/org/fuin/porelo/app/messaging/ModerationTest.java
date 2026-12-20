@@ -174,8 +174,10 @@ class ModerationTest {
     }
 
     @Test
-    void aHoldIsTheProjectsAndATaskStartedLaterFindsIt(@TempDir final Path dir) throws IOException {
-        // Decided on 2026-09-29: held for the project, not for one task's mailbox.
+    void aHoldIsOneConversationsAndATaskStartedLaterIntoItFindsIt(@TempDir final Path dir)
+            throws IOException {
+        // Held for one task's mailbox it would miss the next task; held for the project it would
+        // stop a conversation nobody spoke about.
         final PoreloPaths paths =
                 new PoreloPaths(
                         org.fuin.porelo.core.config.XdgPaths.of(
@@ -188,15 +190,22 @@ class ModerationTest {
                                         },
                                 dir),
                         dir.resolve("bin"));
+        final org.fuin.porelo.app.base.PoreloContext context =
+                new org.fuin.porelo.app.base.PoreloContext(
+                        new org.fuin.porelo.testing.FakeCommandRunner(), paths, arguments -> 0);
         final Project project = guarded(Mail.Rules.UNSAID, READER);
-        Moderation.of(paths, project).set("reader", Boolean.TRUE, null, project);
+        final Chat first = new Chat("p", "plan-1");
+        Moderation.of(context, project, first).set("reader", Boolean.TRUE, null, project);
 
-        assertThat(Moderation.of(paths, project).peer("reader").held())
-                .as("the same project, asked again")
+        assertThat(Moderation.of(context, project, first).peer("reader").held())
+                .as("the same conversation, asked again")
                 .isTrue();
-        assertThat(Moderation.of(paths, "q").peer("reader").held()).as("another project").isFalse();
-        // On the host, and in no task's mailbox, which lives under the runtime directory.
-        assertThat(paths.messaging().moderation("p")).startsWith(dir.resolve("state"));
+        assertThat(Moderation.of(context, project, new Chat("p", "plan-2")).peer("reader").held())
+                .as("another conversation of the project")
+                .isFalse();
+        assertThat(Moderation.of(paths, project).peer("reader").held())
+                .as("the project's tasks in no conversation")
+                .isFalse();
     }
 
     @Test

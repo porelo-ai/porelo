@@ -10,6 +10,8 @@ import org.fuin.porelo.app.agents.AgentStaging;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.MachineName;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
+import org.fuin.porelo.app.messaging.TaskChats;
+import org.fuin.porelo.app.messaging.TaskConversations;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
@@ -547,23 +549,35 @@ public final class Clearing {
     private List<ConversationSettings> conversationSettings(
             final Project project, final boolean dryRun) {
         final List<ConversationSettings> settings = new ArrayList<>();
-        for (final String scheme : project.mail().conversations()) {
+        for (final String scheme : TaskChats.schemes(context, project)) {
             try {
+                if (neverMade(project, scheme)) {
+                    continue;
+                }
                 settings.add(
                         new ConversationSettings(
                                 scheme,
-                                dryRun
-                                        ? Map.of()
-                                        : ProjectMembers.settings(context, project, scheme),
+                                dryRun ? Map.of() : TaskChats.settings(context, project, scheme),
                                 ""));
-            } catch (final ProjectMembers.NoConversation ex) {
-                // Its tasks started with no conversation: there is none to clear.
-                continue;
             } catch (final ProjectMembers.Withheld ex) {
                 settings.add(new ConversationSettings(scheme, Map.of(), reason(ex)));
             }
         }
         return settings;
+    }
+
+    /**
+     * Whether a project has no conversation to clear: it says nothing to the transport, and this
+     * machine keeps nothing of one its tasks' starts named.
+     */
+    private boolean neverMade(final Project project, final String scheme)
+            throws ProjectMembers.Withheld {
+        try {
+            ProjectMembers.settings(context, project, scheme);
+            return false;
+        } catch (final ProjectMembers.NoConversation ex) {
+            return new TaskConversations(context).chats(project).isEmpty();
+        }
     }
 
     private void conversations(

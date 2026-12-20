@@ -1532,8 +1532,11 @@ class McpTaskSocketsTest {
 
         assertThat(PoreloDaemon.description())
                 .contains("  allRepositories: ?bool,")
-                .contains("  waitForSignIn: ?bool,");
+                .contains("  waitForSignIn: ?bool,")
+                .contains("  conversation: ?string,");
         assertThat(cut)
+                .doesNotContain("  conversation: ?string,")
+                .doesNotContain("The conversation of its project the task is put into")
                 .doesNotContain("  allRepositories: ?bool,")
                 .doesNotContain("Gives the task every repository of the project")
                 .doesNotContain("  waitForSignIn: ?bool,")
@@ -1688,6 +1691,7 @@ class McpTaskSocketsTest {
                 "sources",
                 List.of(Map.of("address", "/srv/lib.git", "branch", "main", "directory", "lib")));
         asked.put("checkout", Map.of("folder", "/srv/work", "name", "both"));
+        asked.put("conversation", "plan-7");
 
         final org.fuin.porelo.app.task.LaunchRequest request =
                 StartCalls.request(asked, context, Callers.PERSON);
@@ -1734,9 +1738,10 @@ class McpTaskSocketsTest {
                         new org.fuin.porelo.app.task.ChosenSource("/srv/lib.git", "main", "lib"));
         assertThat(request.checkout())
                 .isEqualTo(new org.fuin.porelo.app.task.NewCheckout("/srv/work", "both"));
+        assertThat(request.conversation()).isEqualTo("plan-7");
         assertThat(org.fuin.porelo.app.task.LaunchRequest.class.getRecordComponents())
                 .as("every component is asserted above")
-                .hasSize(35);
+                .hasSize(36);
     }
 
     @Test
@@ -2548,6 +2553,7 @@ class McpTaskSocketsTest {
         refusedOnes.put("endWithAgent", true);
         refusedOnes.put("certify", true);
         refusedOnes.put("callerKey", "offer-17");
+        refusedOnes.put("conversation", "plan-7");
         refusedOnes.put("parent", "porelo-uc-other");
 
         refusedOnes.forEach(

@@ -48,7 +48,7 @@ class MessageWatchPartsTest {
                 Project.builder()
                         .name("web")
                         .description("")
-                        .securityClass(SecurityClass.OFFLINE)
+                        .securityClass(SecurityClass.GUARDED)
                         .baseImage("base")
                         .imageSnippet(null)
                         .mail(new Mail(List.of(), Map.of("relay", Map.of()), false))

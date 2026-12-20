@@ -203,17 +203,6 @@ final class WireRows {
         if (host != null) {
             row.put("host", host);
         }
-        // A carried project not taken here has the host's room; a file that does not read says so.
-        final Map<String, Object> messages =
-                org.fuin.porelo.app.messaging.Conversations.ofProject(
-                        context,
-                        summary,
-                        org.fuin.porelo.app.model.OrganizationProjects.HOST_FILES);
-        if (messages == null) {
-            return row;
-        }
-        final Map<String, Object> with = new LinkedHashMap<>(row);
-        with.put("messages", messages);
-        return with;
+        return row;
     }
 }

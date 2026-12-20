@@ -1,0 +1,2 @@
+title: "An agent can still read its guide and its card on a machine with SELinux after they were written again, as when another task joined its conversation"
+type: fixed

@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.VaultEntries;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.messaging.Chat;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.vault.VaultFile;
@@ -40,7 +41,7 @@ final class PartsFakes {
                 () -> tasks,
                 lifecycle.recipients(),
                 lifecycle.reservations(),
-                project -> {
+                (project, chat) -> {
                     throw new AssertionError("no moderation lookup");
                 },
                 (container, project) -> {
@@ -50,7 +51,7 @@ final class PartsFakes {
                     throw new AssertionError("no signer lookup");
                 },
                 identities,
-                project -> java.util.Map.of(),
+                (project, chat) -> java.util.Map.of(),
                 container -> false,
                 () -> "",
                 (mailbox, container, project) -> {
@@ -113,6 +114,7 @@ final class PartsFakes {
                 project -> false,
                 project -> {
                     throw new AssertionError("no project lookup");
-                });
+                },
+                (project, container) -> new Chat(project, "plan-1"));
     }
 }

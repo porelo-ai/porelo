@@ -20,6 +20,7 @@ import org.fuin.porelo.app.kernel.OwnRepository;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.messaging.Chat;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.MailboxGuide;
 import org.fuin.porelo.app.messaging.MessageWatch;
@@ -2085,7 +2086,7 @@ public final class TaskLaunch {
      * What a shut vault refuses this start as: needed by its messages or its shell, else locked.
      */
     private StartRefusal vaultRefusal(final Project project) {
-        return !project.mail().conversations().isEmpty()
+        return request.conversation() != null
                         || request.mode() == org.fuin.porelo.wire.TaskMode.SHELL
                 ? StartRefusal.VAULT_NEEDED
                 : StartRefusal.VAULT_LOCKED;
@@ -4175,6 +4176,7 @@ public final class TaskLaunch {
                                     public Enrolling.@Nullable Unreachable enroll(
                                             final Project project,
                                             final String named,
+                                            final @Nullable String conversation,
                                             final @Nullable String agent) {
                                         final TaskConversations conversations =
                                                 new TaskConversations(context);
@@ -4182,6 +4184,11 @@ public final class TaskLaunch {
                                                 conversations.enroll(
                                                         project,
                                                         named,
+                                                        conversation == null
+                                                                ? null
+                                                                : new Chat(
+                                                                        project.name(),
+                                                                        conversation),
                                                         agent,
                                                         steps,
                                                         ReviewerStart.reviewing(
@@ -5456,7 +5463,8 @@ public final class TaskLaunch {
                         options.callerKey(),
                         request.effort(),
                         request.stopOnExit(),
-                        request.endWithAgent()),
+                        request.endWithAgent(),
+                        request.conversation()),
                 notices);
     }
 

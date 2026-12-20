@@ -113,17 +113,25 @@ public final class Moderation {
     }
 
     /**
-     * Returns how one project's peers are watched and held, its people included.
+     * Returns how the peers in one conversation of a project are watched and held, its people
+     * included.
      *
      * @param context Where this user's Porelo keeps its files.
      * @param project The project, as its file says.
+     * @param chat The conversation, or {@code null} for a task that takes part in none.
      * @return Them.
      */
-    public static Moderation of(final PoreloContext context, final Project project) {
+    public static Moderation of(
+            final PoreloContext context,
+            final Project project,
+            final @org.jspecify.annotations.Nullable Chat chat) {
+        if (chat == null) {
+            return of(context.paths(), project);
+        }
         return new Moderation(
-                context.paths().messaging().moderation(project.name()),
+                context.paths().messaging().moderation(chat.project(), chat.name()),
                 project,
-                Conversations.members(context, project).keySet());
+                Conversations.members(context, project, chat).keySet());
     }
 
     /**

@@ -24,6 +24,7 @@ import org.fuin.porelo.app.base.ProjectRegistry;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
+import org.fuin.porelo.app.messaging.Chat;
 import org.fuin.porelo.app.messaging.TalkCommand;
 import org.fuin.porelo.app.messaging.TransportDescription;
 import org.fuin.porelo.app.messaging.TransportInput;
@@ -236,7 +237,7 @@ class TransportLentTest {
     private static String described(final String lent) {
         return "{"
                 + TransportFixture.SERVICES
-                + "\"secrets\":\"input\",\"lifecycle\":"
+                + "\"conversations\":true,\"secrets\":\"input\",\"lifecycle\":"
                 + "[\"setup\",\"enroll\",\"retire\",\"part\",\"admit\",\"dismiss\",\"members\",\"settings\"],"
                 + "\"credentials\":[{\"name\":\""
                 + NAME
@@ -287,8 +288,8 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of(ENTRY, TOKEN));
         transport(context, described(",\"lent\":[\"setup\",\"enroll\"]"));
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
-        lifecycle(context).enroll("chat", "p", "porelo-p-t", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
+        lifecycle(context).enroll("chat", new Chat("p", "plan-1"), "porelo-p-t", SETTINGS);
 
         assertThat(secretsOf(" setup "))
                 .as("setup reads it under the name it gave")
@@ -311,7 +312,7 @@ class TransportLentTest {
                                 TOKEN,
                                 false);
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
 
         assertThat(stored.recorded()).as(stored.detail()).isTrue();
         assertThat(stored.record().confirmed())
@@ -344,14 +345,14 @@ class TransportLentTest {
     void aVerbItDoesNotListIsNotGivenItAndDoesNotAskTheVault() throws Exception {
         final PoreloContext opened = open(fake, Map.of(ENTRY, TOKEN));
         transport(opened, described(",\"lent\":[\"setup\"]"));
-        lifecycle(opened).part("chat", "p", "alice", SETTINGS, false);
+        lifecycle(opened).part("chat", new Chat("p", "plan-1"), "alice", SETTINGS, false);
         assertThat(secretsOf(" part "))
                 .as("a verb not listed is lent nothing, the vault being open")
                 .doesNotContainKey(NAME);
 
         final PoreloContext shut = context(fake);
         assertThat(shut.opener()).as("the vault is shut for the second part").isEmpty();
-        lifecycle(shut).part("chat", "p", "bob", SETTINGS, false);
+        lifecycle(shut).part("chat", new Chat("p", "plan-1"), "bob", SETTINGS, false);
         assertThat(fake.lines())
                 .as("a shut vault is nothing to a verb not listed: it was never asked")
                 .anyMatch(line -> line.contains(" part ") && line.contains("bob"));
@@ -383,9 +384,9 @@ class TransportLentTest {
         }
         assertThat(TransportLifecycle.borrows("chat", listing, "setup")).containsExactly(NAME);
         assertThat(TransportLifecycle.borrows("chat", listing, "enroll")).containsExactly(NAME);
-        lifecycle(context).part("chat", "p", "alice", SETTINGS, false);
+        lifecycle(context).part("chat", new Chat("p", "plan-1"), "alice", SETTINGS, false);
         assertThat(secretsOf(" part ")).as("a listed part").doesNotContainKey(NAME);
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
         assertThat(secretsOf(" setup ")).containsEntry(NAME, TOKEN);
     }
 
@@ -424,7 +425,7 @@ class TransportLentTest {
         held.put(bound.vaultName(), CredentialSecrets.bind(bound, TOKEN));
         context.vault().write(held, PASSPHRASE);
 
-        lifecycle(context).setup("chat", "p", Map.of("homeserver", LOOPBACK));
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), Map.of("homeserver", LOOPBACK));
 
         assertThat(secretsOf(" setup ")).doesNotContainKey(NAME);
     }
@@ -453,7 +454,7 @@ class TransportLentTest {
                         false);
         new CredentialDeclarations(context).recordOnly(record);
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
 
         assertThat(secretsOf(" setup ")).containsEntry(NAME, TOKEN);
     }
@@ -467,7 +468,7 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of(entry, TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]"));
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
 
         assertThat(secretsOf(" setup ")).as("%s stays in the vault", entry).doesNotContainKey(NAME);
     }
@@ -488,7 +489,7 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of(ENTRY, TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]"));
 
-        lifecycle(context).setup("chat", "p", Map.of("homeserver", homeserver));
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), Map.of("homeserver", homeserver));
 
         assertThat(secretsOf(" setup ")).as(homeserver).doesNotContainKey(NAME);
     }
@@ -498,7 +499,11 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of(PLAIN, TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]"));
 
-        lifecycle(context).setup("chat", "p", Map.of("homeserver", "unix:///run/hs.sock"));
+        lifecycle(context)
+                .setup(
+                        "chat",
+                        new Chat("p", "plan-1"),
+                        Map.of("homeserver", "unix:///run/hs.sock"));
 
         assertThat(secretsOf(" setup "))
                 .as("no host, and no socket either")
@@ -519,7 +524,7 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of(stored, TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]"));
 
-        lifecycle(context).setup("chat", "p", Map.of("homeserver", homeserver));
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), Map.of("homeserver", homeserver));
 
         assertThat(secretsOf(" setup ")).as(homeserver).doesNotContainKey(NAME);
     }
@@ -531,7 +536,10 @@ class TransportLentTest {
         final PoreloContext serversOnly = open(fake, Map.of(ENTRY, TOKEN, PLAIN, TOKEN));
         transport(serversOnly, described(",\"lent\":[\"setup\"]"));
         lifecycle(serversOnly)
-                .setup("chat", "p", Map.of("homeserver", SOCKET, "room", "#project:chat.example"));
+                .setup(
+                        "chat",
+                        new Chat("p", "plan-1"),
+                        Map.of("homeserver", SOCKET, "room", "#project:chat.example"));
         assertThat(secretsOf(" setup "))
                 .as("a server's token, asked by a socket")
                 .doesNotContainKey(NAME);
@@ -542,7 +550,7 @@ class TransportLentTest {
         second.answering(" describe", described(",\"lent\":[\"setup\"]"));
         second.answering(" setup ", "{\"conversation\":\"!room\",\"reaches\":[\"chat.example\"]}");
         second.answering(" settings", "{}");
-        lifecycle(socketsOnly).setup("chat", "p", SETTINGS);
+        lifecycle(socketsOnly).setup("chat", new Chat("p", "plan-1"), SETTINGS);
         assertThat(second.only(" setup ").input())
                 .as("a socket's token, asked by a server")
                 .doesNotContain(TOKEN);
@@ -561,7 +569,7 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of(LOOPBACK_ENTRY, TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]"));
 
-        lifecycle(context).setup("chat", "p", Map.of("homeserver", homeserver));
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), Map.of("homeserver", homeserver));
 
         assertThat(secretsOf(" setup ")).as(homeserver).containsEntry(NAME, TOKEN);
     }
@@ -584,7 +592,7 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of(LOOPBACK_ENTRY, TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]"));
 
-        lifecycle(context).setup("chat", "p", Map.of("homeserver", homeserver));
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), Map.of("homeserver", homeserver));
 
         assertThat(secretsOf(" setup ")).as(homeserver).doesNotContainKey(NAME);
     }
@@ -595,7 +603,7 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of(PLAIN + ".127.0.0.1", TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]"));
 
-        lifecycle(context).setup("chat", "p", Map.of("homeserver", LOOPBACK));
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), Map.of("homeserver", LOOPBACK));
 
         assertThat(secretsOf(" setup ")).doesNotContainKey(NAME);
     }
@@ -612,7 +620,7 @@ class TransportLentTest {
                         TOKEN,
                         false);
 
-        lifecycle(context).setup("chat", "p", Map.of("homeserver", LOOPBACK));
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), Map.of("homeserver", LOOPBACK));
 
         assertThat(secretsOf(" setup ")).as("what setup read").containsEntry(NAME, TOKEN);
     }
@@ -621,10 +629,13 @@ class TransportLentTest {
     private static void verb(final TransportLifecycle lifecycle, final String verb)
             throws TransportLifecycle.Refused {
         switch (verb) {
-            case "setup" -> lifecycle.setup("chat", "p", SETTINGS);
-            case "enroll" -> lifecycle.enroll("chat", "p", "porelo-p-t", SETTINGS);
-            case "retire" -> lifecycle.retire("chat", "p", "porelo-p-t", SETTINGS);
-            case "part" -> lifecycle.part("chat", "p", "alice", SETTINGS, false);
+            case "setup" -> lifecycle.setup("chat", new Chat("p", "plan-1"), SETTINGS);
+            case "enroll" ->
+                    lifecycle.enroll("chat", new Chat("p", "plan-1"), "porelo-p-t", SETTINGS);
+            case "retire" ->
+                    lifecycle.retire("chat", new Chat("p", "plan-1"), "porelo-p-t", SETTINGS);
+            case "part" ->
+                    lifecycle.part("chat", new Chat("p", "plan-1"), "alice", SETTINGS, false);
             case "admit" -> lifecycle.admit("chat", "p", "m", SETTINGS);
             case "dismiss" -> lifecycle.dismiss("chat", "p", "m", SETTINGS);
             default -> throw new IllegalArgumentException(verb);
@@ -654,7 +665,8 @@ class TransportLentTest {
         sealed[sealed.length - 1] ^= 1;
         Files.write(context.vault().path(), sealed);
 
-        assertThatThrownBy(() -> lifecycle(context).setup("chat", "p", SETTINGS))
+        assertThatThrownBy(
+                        () -> lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS))
                 .isInstanceOfSatisfying(
                         TransportLifecycle.Refused.class,
                         refused -> assertThat(refused.code()).isEqualTo(77));
@@ -675,7 +687,7 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of(ENTRY, TOKEN));
         transport(context, described(lent));
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
 
         assertThat(Json.parse(fake.only(" setup ").input()))
                 .as("its input holds its settings, and no secrets")
@@ -689,7 +701,8 @@ class TransportLentTest {
         final PoreloContext context = shut(Map.of(ENTRY, TOKEN));
         transport(context, described(lent));
 
-        assertThatThrownBy(() -> lifecycle(context).setup("chat", "p", SETTINGS))
+        assertThatThrownBy(
+                        () -> lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS))
                 .as("what it hands back has nowhere to go: the same refusal as before lending")
                 .isInstanceOfSatisfying(
                         TransportLifecycle.Refused.class,
@@ -703,7 +716,7 @@ class TransportLentTest {
         transport(
                 context, described(",\"lent\":[\"setup\"]").replace("\"secrets\":\"input\",", ""));
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
 
         assertThat(fake.only(" setup ").environment())
                 .as("the person's token is not put where another process can read it")
@@ -739,7 +752,7 @@ class TransportLentTest {
                                 TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]").replace(NAME, name));
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
 
         assertThat(secretsOf(" setup ")).as("%s lends nothing", name).isEmpty();
     }
@@ -753,7 +766,7 @@ class TransportLentTest {
                 described(",\"lent\":[\"setup\"]")
                         .replace(NAME, VaultNames.TRANSPORT_PREFIX + "chat/account"));
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
 
         assertThat(secretsOf(" setup "))
                 .as("only the transport's own account secrets, handed as they always were")
@@ -784,7 +797,7 @@ class TransportLentTest {
                         + TOKEN
                         + "\",\"ADMIN\":\"a-1\"}}");
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
 
         final Map<String, VaultEntry> held = context.vault().read(PASSPHRASE);
         assertThat(held.get(RECORD).value())
@@ -794,7 +807,7 @@ class TransportLentTest {
                 .as("and nowhere else in the vault")
                 .filteredOn(entry -> !RECORD.equals(entry.getKey()))
                 .allSatisfy(entry -> assertThat(entry.getValue().value()).doesNotContain(TOKEN));
-        assertThat(held.get(VaultNames.TRANSPORT_PREFIX + "chat/project/p").value())
+        assertThat(held.get(VaultNames.TRANSPORT_PREFIX + "chat/project/p/plan-1").value())
                 .as("what the transport made of its own is kept as ever")
                 .contains("p-1");
         assertThat(held.get(VaultNames.TRANSPORT_PREFIX + "chat/account").value()).contains("a-1");
@@ -868,12 +881,19 @@ class TransportLentTest {
                         Map.of(ENTRY, TOKEN));
         final Path seen = standIn(context);
 
-        lifecycle(context).setup("chat", "p", SETTINGS);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
 
         assertThat(Files.readString(seen.resolve("input")))
                 .as("the check below looks for a value that did travel")
                 .contains(TOKEN);
-        assertThatThrownBy(() -> lifecycle(context).enroll("chat", "p", "porelo-p-t", SETTINGS))
+        assertThatThrownBy(
+                        () ->
+                                lifecycle(context)
+                                        .enroll(
+                                                "chat",
+                                                new Chat("p", "plan-1"),
+                                                "porelo-p-t",
+                                                SETTINGS))
                 .as("what a refusing transport says of it is what a person and a log are shown")
                 .isInstanceOfSatisfying(
                         TransportLifecycle.Refused.class,
@@ -942,7 +962,10 @@ class TransportLentTest {
         transport(context, described(",\"lent\":[\"setup\",\"admit\"]"));
         final String[] arguments =
                 switch (talk) {
-                    case "join" -> new String[] {"join", "p", "alice"};
+                    case "join" ->
+                            new String[] {
+                                "join", "--project", "p", "--conversation", "plan-1", "alice"
+                            };
                     default ->
                             new String[] {
                                 "admit",
@@ -1000,7 +1023,7 @@ class TransportLentTest {
         assertThat(ProjectShowCommand.lent(read, context))
                 .isEqualTo(Map.of("chat", Map.of(NAME, "chat@https://chat.example/")));
 
-        lifecycle(context).setup("chat", "p", settings);
+        lifecycle(context).setup("chat", new Chat("p", "plan-1"), settings);
 
         assertThat(secretsOf(" setup ")).containsEntry(NAME, TOKEN);
     }
@@ -1066,7 +1089,11 @@ class TransportLentTest {
                         TOKEN,
                         false);
 
-        lifecycle(context).setup("chat", "p", Map.of("homeserver", "http://LocalHost:8008/"));
+        lifecycle(context)
+                .setup(
+                        "chat",
+                        new Chat("p", "plan-1"),
+                        Map.of("homeserver", "http://LocalHost:8008/"));
 
         assertThat(secretsOf(" setup ")).containsEntry(NAME, TOKEN);
     }

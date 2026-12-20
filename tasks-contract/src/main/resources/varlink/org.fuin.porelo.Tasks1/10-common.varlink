@@ -9,41 +9,6 @@ type Authorization (
   grantedAt: string
 )
 
-# A project's conversation, on a transport that keeps one.
-type ProjectMessages (
-  # The transport it is on, the scheme a peer's address names.
-  transport: string,
-  # What the transport calls it, "" before it was set up on this machine.
-  conversation: string,
-  # What the project's messages reach through it, as the transport says.
-  reaches: []string,
-  # Whether this machine can carry the project's messages now: the transport installed and the
-  # conversation set up. With detail when not.
-  ready: bool,
-  detail: string,
-  # True for an offline project: its conversation must be on this machine's loopback.
-  loopbackOnly: bool,
-  # The person's login this account goes by on the transport, as the transport kept it; "" before the
-  # first setup. It is what this account's accounts there are named after. Named machine from before a
-  # login took a machine's name's place.
-  machine: string,
-  # Whether this machine is in the conversation. False on a shared server until a person there has let
-  # this machine's account in; while it is, no task of the project starts, and 'detail' says whom to let in.
-  admitted: bool,
-  # This machine's account there, as the server names it, and the conversation as a person names it: what
-  # a person needs to let it in. Plain, not secrets; "" when the transport does not say.
-  address: string,
-  room: string,
-  # Why nothing goes in or out of it now, for a person to act on, or "": "the vault is locked", for
-  # one, where the project's and its tasks' accounts cannot be read until it is unlocked.
-  waits: string,
-  # What it waits on, for an interface to act on: "vault" while the vault is locked, else "". More values may come; an unknown one is shown as 'waits' alone.
-  waitsOn: string,
-  # Path of the vault file this daemon checked while waitsOn is "vault", "" otherwise.
-  # This account's file on the daemon's machine, never a host name or a remote machine's vault.
-  vault: string
-)
-
 # A connection a task tried to make and was stopped for.
 #
 # This is the one event with a deadline. The task is blocked while it waits, and the watcher

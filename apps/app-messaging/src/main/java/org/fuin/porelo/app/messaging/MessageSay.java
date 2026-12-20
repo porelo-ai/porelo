@@ -56,8 +56,8 @@ public final class MessageSay {
         }
         return "this project has no peer '"
                 + peer
-                + "' and no conversation, so nothing would carry it: name the"
-                + " peer in the project file, or give the project a transport under mail.transports";
+                + "', and the task takes part in no conversation, so nothing would carry it: name the"
+                + " peer in the project file, or start a task with --conversation";
     }
 
     /**

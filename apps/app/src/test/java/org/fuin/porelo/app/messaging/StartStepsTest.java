@@ -84,7 +84,7 @@ class StartStepsTest {
                 #!/bin/sh
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"adapter":"'"$(basename "$(dirname "$0")")"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","lifecycle":["setup","enroll"],"waitsOn":"the room homeserver"}';;
+                  describe) echo '{"adapter":"'"$(basename "$(dirname "$0")")"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","conversations":true,"lifecycle":["setup","enroll"],"waitsOn":"the room homeserver"}';;
                   setup) touch '%s'; sleep 1; printf 'first line\n\033[31mhomeserver refused\033[0m\n' >&2; exit 75;;
                 esac
                 """
@@ -128,6 +128,7 @@ class StartStepsTest {
                         .keep(true)
                         .minutes(1)
                         .repository("p")
+                        .conversation("plan-1")
                         .build();
         final int code =
                 new TaskLaunch(context, request, steps)

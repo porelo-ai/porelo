@@ -192,7 +192,7 @@ class VaultClearingTest {
                         + TransportFixture.SERVICES
                         + "\"scheme\":\""
                         + scheme
-                        + "\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\","
+                        + "\",\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\","
                         + "\"clear\"]}");
     }
 
@@ -375,7 +375,7 @@ class VaultClearingTest {
         final Map<String, VaultEntry> entries =
                 new LinkedHashMap<>(context.vault().read(PASSPHRASE));
         entries.put(
-                VaultNames.TRANSPORT_PREFIX + "room/project/p",
+                VaultNames.TRANSPORT_PREFIX + "room/project/p/plan-1",
                 VaultEntry.of("{\"POLLER\":\"p-1\"}"));
         context.vault().write(entries, PASSPHRASE);
         runner.answering(" clear", "{\"removed\":[\"the room\"],\"kept\":[]}");
@@ -410,8 +410,9 @@ class VaultClearingTest {
         final Command projectClear = runner.only("clear --project p");
         assertThat(projectClear.environment())
                 .as("it was given the vault's secrets, so the vault was still there")
-                .containsEntry("POLLER", "p-1")
-                .containsEntry("ADMIN", "a-1");
+                .containsEntry("ADMIN", "a-1")
+                .as("no conversation's relay is handed over: each names its secrets alike")
+                .doesNotContainKey("POLLER");
         assertThat(
                         runner.invocations().stream()
                                 .filter(each -> each.describe().endsWith(" clear"))

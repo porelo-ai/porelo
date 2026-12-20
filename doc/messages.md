@@ -1,19 +1,21 @@
 # Messages between tasks
 
-You want to talk with your project's tasks. Join its conversation and write in the room or in a direct chat.
-Tasks exchange messages through a mailbox inside each task.
+You want to talk with the tasks of one piece of work. Join their conversation and write in the room or in a
+direct chat. Tasks exchange messages through a mailbox inside each task.
 
 In detail: [Messages between tasks in detail](messages-details.md).
 
 ## Where the conversation lives
 
-You want to join your project's room in your chat client.
+You want to join a conversation in your chat client. A task is in the conversation its start names with
+`porelo task start --conversation NAME`; a task whose start names none works on its own.
 
-1. Run `porelo talk join PROJECT PERSON`. Use `--display NAME` to choose the name shown in the room.
+1. Run `porelo talk join --project PROJECT --conversation NAME PERSON`. Use `--display SHOWN` to choose the name
+   shown in the room.
 2. Use the login printed by the command in your client.
-3. Run `porelo talk members PROJECT` to see who joined and their accounts.
+3. Run `porelo talk members --project PROJECT --conversation NAME` to see who joined and their accounts.
 
-Your project's transport connects Porelo to the chat service. For Matrix, the conversation is one room.
+A transport connects Porelo to the chat service. For Matrix, each conversation is one room.
 An administrator can name it under `mail.transports` in the [project file](project-file.md):
 
 ```yaml
@@ -25,7 +27,7 @@ mail:
       tls_verify: on                           # off only for development
 ```
 
-Use `porelo talk remove PROJECT PERSON` to remove a member. After the transport removes the account,
+Use `porelo talk remove --project PROJECT --conversation NAME PERSON` to remove a member. After the transport removes the account,
 the member leaves Porelo's members list too.
 
 See [room setup, names and membership](messages-details.md#where-the-conversation-lives).
@@ -66,17 +68,18 @@ and the task's own names under `you`.
 
 ## Your mailbox
 
-This task has a mailbox at `/run/porelo/mail`. Through it you take part in your project's conversation:
-with the other tasks of your project and with the people in it. Nothing else in this task can
+This task has a mailbox at `/run/porelo/mail`. Through it you take part in the conversation your
+start named: with the other tasks in it and with the people in it. A task whose start named none
+works on its own, and its card lists nobody to talk with. Nothing else in this task can
 reach them.
 
 ### Who reads what
 
 - **A task's message reaches only the tasks its `metadata.to` names**, by its exact room
   display name, short task name, or container name when it arrives that way. A message to `people` reaches no task.
-  A name that identifies no task of this project on this machine reaches no task here.
+  A name that identifies no task of your conversation on this machine reaches no task here.
   The persons still see every message in the room.
-- **A person's words in the project's room reach every task of the project**, you included.
+- **A person's words in the room reach every task of your conversation**, you included.
 - **A message meant for you names you** in `metadata.to`: a person writes `@` and your task's
   name, or answers a message of yours. Act on what names you.
 - **`/run/porelo/mail/agent-card.json` names you under `you`**: your short task name (`task`), your room display
@@ -95,6 +98,9 @@ reach them.
   into the room and mentions them. A direct message is answered to them by name with
   `"via": "direct"`: it goes into your direct chat with them. A task's message is answered to
   that task.
+- **A note from `person` or from `porelo` is never answered with a message**, though it has
+  `"via": "direct"`: neither is on your card, and Porelo refuses both as an address. The person who
+  wrote a note reads your answer in your own output.
 - When a message for you arrives while you wait at your prompt, a line may appear there saying
   so; not every agent is given one.
 
@@ -103,11 +109,12 @@ reach them.
 `/run/porelo/mail/agent-card.json` lists whom you can reach right now, by name. **Read it before you write**: it changes
 while you work, as other tasks start and stop. Use only the names it lists in `metadata.to`:
 container and room display names are accepted on arrival, but are not outgoing peer names.
-- `people` is the persons in your project's room. No other task reads what you send there.
+- `people` is the persons in your room. No other task reads what you send there.
 - A person's own name (as `metadata.from` shows it on their messages) reaches them: in the
   room, mentioned, or with `"via": "direct"` in your direct chat with them. Write to them
   directly only to answer a direct message, or when you are asked to.
-- Another task's name reaches that task, and the conversation sees it too.
+- Another task's name reaches that task, and the conversation sees it too. The card lists only
+  tasks of your conversation.
 
 ### Receiving
 

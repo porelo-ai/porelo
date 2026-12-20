@@ -16,11 +16,9 @@ import org.fuin.porelo.app.messaging.ModerateRequest;
 import org.fuin.porelo.app.messaging.PeersRequest;
 import org.fuin.porelo.app.messaging.ReadHeldRequest;
 import org.fuin.porelo.app.messaging.ReleaseRequest;
-import org.fuin.porelo.app.messaging.RemoveMessageMemberRequest;
 import org.fuin.porelo.app.messaging.RoomMembersPageRequest;
 import org.fuin.porelo.app.messaging.RoomMembersRequest;
 import org.fuin.porelo.app.messaging.SayRequest;
-import org.fuin.porelo.app.messaging.SetUpMessagesRequest;
 import org.fuin.porelo.app.messaging.TellRequest;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
@@ -52,7 +50,8 @@ final class MessagingMethods {
         }
         try {
             final org.fuin.porelo.app.messaging.RoomMembers members =
-                    org.fuin.porelo.app.messaging.RoomMembers.read(context, project);
+                    org.fuin.porelo.app.messaging.RoomMembers.read(
+                            context, project, chat(project, request.conversation()));
             return pages.first(
                     name,
                     members.room(),
@@ -167,12 +166,6 @@ final class MessagingMethods {
         // Answered once: the login is in this reply and nowhere else, never kept.
         TypedMethods.register(
                 server,
-                MessagingRequests.SET_UP_MESSAGES,
-                Allowed.OWNER,
-                (caller, request, replies) -> replies.last(setUpMessages(context, request)));
-
-        TypedMethods.register(
-                server,
                 MessagingRequests.JOIN_MESSAGES,
                 Allowed.OWNER,
                 (caller, request, replies) -> replies.last(joinMessages(context, request)));
@@ -192,12 +185,6 @@ final class MessagingMethods {
                 MessagingRequests.DISMISS_MACHINE,
                 Allowed.OWNER,
                 (caller, request, replies) -> replies.last(dismissMachine(context, request)));
-
-        TypedMethods.register(
-                server,
-                MessagingRequests.REMOVE_MESSAGE_MEMBER,
-                Allowed.OWNER,
-                (caller, request, replies) -> replies.last(removeMessageMember(context, request)));
 
         TypedMethods.register(
                 server,
@@ -248,7 +235,11 @@ final class MessagingMethods {
         final org.fuin.porelo.core.project.Project project =
                 read != null ? read : context.projectReader().read(named);
         final org.fuin.porelo.app.messaging.Moderation moderation =
-                org.fuin.porelo.app.messaging.Moderation.of(context, project);
+                org.fuin.porelo.app.messaging.Moderation.of(
+                        context,
+                        project,
+                        org.fuin.porelo.app.messaging.TaskChats.of(
+                                context, owned.project(), request.task()));
         final java.util.List<Map<String, Object>> peers = new java.util.ArrayList<>();
         final org.fuin.porelo.core.project.Mail mail = owned.mail();
         // Counted the way the budget counts, so what a client shows is what the next
@@ -461,7 +452,8 @@ final class MessagingMethods {
         replies.last(
                 Map.of(
                         "members",
-                        org.fuin.porelo.app.messaging.Conversations.members(context, project)
+                        org.fuin.porelo.app.messaging.Conversations.members(
+                                        context, project, chat(project, request.conversation()))
                                 .entrySet()
                                 .stream()
                                 .map(
@@ -479,11 +471,20 @@ final class MessagingMethods {
             PoreloContext context, ModerateRequest request, VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        // Per project, for every task of it: 'task' is no longer needed and is ignored.
+        final String task = request.task();
+        if (task != null && !org.fuin.porelo.runtime.ContainerName.isTask(task)) {
+            throw MessagingRefusals.noSuchTask(task);
+        }
         final org.fuin.porelo.core.project.Project project =
                 context.projectReader().read(projectFile(request.project(), context));
         final org.fuin.porelo.app.messaging.Moderation.Change change =
-                org.fuin.porelo.app.messaging.Moderation.of(context, project)
+                org.fuin.porelo.app.messaging.Moderation.of(
+                                context,
+                                project,
+                                request.task() == null
+                                        ? null
+                                        : org.fuin.porelo.app.messaging.TaskChats.of(
+                                                context, project.name(), request.task()))
                         .set(request.name(), request.held(), request.mode(), project);
         if (change.peer() == null) {
             throw MessagingRefusals.failed(change.refused());
@@ -499,58 +500,6 @@ final class MessagingMethods {
     }
 
     /**
-     * Sets up a project's conversation, answering what the transport made.
-     *
-     * @param context The machine.
-     * @param request The call, read.
-     * @return {@code messages}.
-     */
-    static Map<String, Object> setUpMessages(PoreloContext context, SetUpMessagesRequest request) {
-        return setUpMessages(
-                context,
-                request,
-                org.fuin.porelo.app.model.OrganizationProjects.of(context),
-                org.fuin.porelo.app.task.ProjectTaking::take);
-    }
-
-    /**
-     * Sets up a project's conversation, taking first a project the host carries for this person and
-     * that is not here yet, as its first start would, so its room opens before any task.
-     *
-     * @param context The machine.
-     * @param request The call, read.
-     * @param projects What the host carries for this person.
-     * @param taker How a carried project is taken.
-     * @return {@code messages}.
-     */
-    static Map<String, Object> setUpMessages(
-            PoreloContext context,
-            SetUpMessagesRequest request,
-            org.fuin.porelo.app.model.OrganizationProjects projects,
-            ProjectMethods.Taker taker) {
-        final String name = request.project();
-        // Taken first when the host carries it and it is not taken here as the organization's,
-        // as the listing judges a carried row: a file of the same name written here is not it.
-        if (!org.fuin.porelo.app.model.DefaultProject.is(name)
-                && org.fuin.porelo.app.model.ProjectSource.resolve(context, name).outcome()
-                        != org.fuin.porelo.app.model.ProjectSource.Outcome.ORGANIZATION) {
-            final Map<String, Object> took = ProjectMethods.taken(context, name, projects, taker);
-            final Object reason = took.get("reason");
-            if (!"".equals(reason) && !"not-carried".equals(reason)) {
-                throw MessagingRefusals.conversationRefused(String.valueOf(took.get("words")), 69);
-            }
-        }
-        final org.fuin.porelo.core.project.Project project = talking(context, name);
-        try {
-            return Map.of(
-                    "messages",
-                    org.fuin.porelo.app.messaging.Conversations.setUp(context, project));
-        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
-            throw MessagingRefusals.refused(ex);
-        }
-    }
-
-    /**
      * Joins a person to a project's conversation, answering the login made for them once.
      *
      * @param context The machine.
@@ -563,7 +512,11 @@ final class MessagingMethods {
         try {
             said =
                     org.fuin.porelo.app.messaging.Conversations.join(
-                            context, project, request.person(), request.resets());
+                            context,
+                            project,
+                            chat(project, request.conversation()),
+                            request.person(),
+                            request.resets());
         } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
             if (ex.exists() != null) {
                 throw MessagingRefusals.memberExists(request.person(), ex.exists());
@@ -576,7 +529,7 @@ final class MessagingMethods {
         }
         return Map.of(
                 "transport",
-                project.mail().conversations().iterator().next(),
+                org.fuin.porelo.app.messaging.TaskChats.schemes(context, project).getFirst(),
                 "login",
                 login,
                 "shown",
@@ -584,30 +537,6 @@ final class MessagingMethods {
                 // An account the person has already is invited, not made: no password to show.
                 "invited",
                 Boolean.TRUE.equals(said.get("invited")));
-    }
-
-    /**
-     * Returns the removal outcome or the same transport refusal as joining.
-     *
-     * @param context The machine.
-     * @param request The call, read.
-     * @return {@code user}, {@code kept} and {@code why}.
-     */
-    static Map<String, Object> removeMessageMember(
-            PoreloContext context, RemoveMessageMemberRequest request) {
-        final org.fuin.porelo.core.project.Project project = talking(context, request.project());
-        final org.fuin.porelo.app.messaging.Conversations.Removal removed;
-        try {
-            removed =
-                    org.fuin.porelo.app.messaging.Conversations.remove(
-                            context, project, request.person());
-        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
-            if (ex.missing() != null) {
-                throw MessagingRefusals.noSuchMember(ex.missing());
-            }
-            throw MessagingRefusals.refused(ex);
-        }
-        return Map.of("user", removed.user(), "kept", removed.kept(), "why", removed.why());
     }
 
     /**
@@ -685,11 +614,17 @@ final class MessagingMethods {
      */
     private static org.fuin.porelo.core.project.Project talking(
             PoreloContext context, String name) {
-        if (org.fuin.porelo.app.model.DefaultProject.is(name)) {
-            throw MessagingRefusals.conversationRefused(
-                    org.fuin.porelo.app.model.DefaultProject.NO_CONVERSATION, 78);
-        }
         return conversational(context, name);
+    }
+
+    /** The conversation a call names, refusing a call that names none. */
+    private static org.fuin.porelo.app.messaging.Chat chat(
+            final org.fuin.porelo.core.project.Project project, final String name) {
+        try {
+            return org.fuin.porelo.app.messaging.Conversations.named(project, name);
+        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
+            throw MessagingRefusals.refused(ex);
+        }
     }
 
     /**

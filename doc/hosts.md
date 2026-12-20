@@ -407,14 +407,6 @@ hidden, terminated or different process, a different boot, or an unreadable iden
 These identity fields remain inside the member publication. An older Porelo also reports `cannot-say`
 while `taking` is on disk. A non-root admin reading a saved `taking` row receives `cannot-say` because it cannot tell a live run from a stopped one, without opening the follow lock.
 
-### Conversation before the first task
-
-A project the host carries and the person has not taken on this machine yet lists the host's room as its
-conversation when the host names a homeserver for it, not ready until it is set up. `SetUpMessages(project)` takes the project first, as its first start
-would, and then sets the room up, so a person opens the project's room before any task. A project file that does
-not read lists a conversation that is not ready, its detail naming `porelo task start --project <name> --dry-run`, which says why and starts nothing, never the error's words,
-rather than none.
-
 ## Open pull requests over the daemon
 
 `org.fuin.porelo.Tasks1.PullRequests(project)` reads the open pull requests this account's person token can

@@ -1,7 +1,6 @@
 package org.fuin.porelo.app.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,8 +10,6 @@ import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
-import org.fuin.porelo.app.model.DefaultProject;
-import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
@@ -25,7 +22,7 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Tests for {@link TaskConversations}: what is set up for the project {@code default}. */
+/** Tests for {@link TaskConversations}: which starts take part in a conversation. */
 class TaskConversationsTest {
 
     @TempDir Path dir;
@@ -33,110 +30,88 @@ class TaskConversationsTest {
     private final FakeCommandRunner runner = new TransportTestRunner();
 
     @Test
-    void aConversationForDefaultIsRefusedBeforeAnyTransportRuns() throws Exception {
-        // A room for 'default' gave work that nobody configures a way to reach and be reached.
+    void aStartInDefaultTakesPartInTheConversationItNames() throws Exception {
+        // Work without a project's file is planned too, and its agents agree as any others do.
         final PoreloContext context = context();
-        final Project named = namedDefault();
+        final char[] passphrase = "fixture passphrase".toCharArray();
+        final PoreloContext open = context.asking(prompt -> passphrase.clone());
+        Files.createDirectories(open.vault().path().getParent());
+        open.vault().write(java.util.Map.of(), passphrase);
+        assertThat(open.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter())))
+                .as("the fixture opens its own vault without a kernel keyring")
+                .isPresent();
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"conversations\":true,"
+                        + "\"lifecycle\":[\"setup\",\"enroll\"]}");
+        runner.answering(" enroll ", "{\"secrets\":{\"TASK_TOKEN\":\"t-12345678\"}}");
 
-        assertThatThrownBy(() -> new TaskConversations(context).setUp(named))
-                .isInstanceOfSatisfying(
-                        TransportLifecycle.Refused.class,
-                        ex -> {
-                            assertThat(ex.code()).as("refused as a setting is").isEqualTo(78);
-                            assertThat(ex.getMessage())
-                                    .as("the way that gives work a conversation")
-                                    .contains("project repository", "project.yml");
-                        });
-        assertThat(runner.invocations()).as("no transport was run").isEmpty();
+        final String refused =
+                new TaskConversations(open)
+                        .enroll(
+                                namedDefault(),
+                                "porelo-default-fix",
+                                new Chat("default", "plan-1"),
+                                null,
+                                new StartSteps(step -> {}),
+                                false);
+
+        assertThat(refused).as("the start goes on").isNull();
+        assertThat(runner.only(" setup ").arguments())
+                .containsSubsequence("--project", "default", "--conversation", "plan-1");
+        assertThat(runner.only(" enroll ").arguments())
+                .containsSubsequence("--project", "default", "--conversation", "plan-1");
     }
 
     @Test
-    void aStartInDefaultSaysOnceThatItHasNoRoomAndGoesOn() throws Exception {
-        // Skipped without a word, a start in 'default' left a person waiting for a room it never
-        // has.
+    void aStartThatNamesNoConversationSaysOnceThatItIsInNoneAndGoesOn() throws Exception {
+        assertThat(saidWithoutATransport(placed(), null)).contains("No conversation");
+    }
+
+    @Test
+    void aStartOfAnOfflineProjectGoesOnWithoutAChatAndSaysWhy() throws Exception {
+        // Refused, not one task of an offline project's plan could start.
+        final Path file = dir.resolve("off.yml");
+        Files.writeString(
+                file,
+                "project:\n  name: \"off\"\n  security_class: \"offline\"\n"
+                        + "image:\n  from: \"ubuntu:24.04\"\n");
+        final Project offline = ProjectReader.plain().read(file);
+
+        assertThat(saidWithoutATransport(offline, new Chat("off", "plan-1")))
+                .contains("no chat", "offline");
+        assertThat(new TaskConversations(context()).refusal(offline))
+                .as("asked before the start")
+                .isNull();
+    }
+
+    /** Enrolls a start that runs no transport, and returns the one sentence it said. */
+    private String saidWithoutATransport(
+            final Project project, final @org.jspecify.annotations.Nullable Chat chat)
+            throws Exception {
         final PoreloContext context = context();
         final List<StartStep> events = new ArrayList<>();
 
         final String refused =
                 new TaskConversations(context)
                         .enroll(
-                                namedDefault(),
-                                "porelo-default-fix",
+                                project,
+                                "porelo-" + project.name() + "-fix",
+                                chat,
                                 null,
-                                new StartSteps(events::add));
+                                new StartSteps(events::add),
+                                false);
 
         assertThat(refused).as("the start goes on").isNull();
-        assertThat(events)
-                .as("said once, and not as a failure")
-                .filteredOn(event -> event.state() == StartStep.State.STARTED)
-                .singleElement()
-                .satisfies(
-                        event -> {
-                            assertThat(event.step()).isEqualTo(StartStep.Step.CONVERSATION);
-                            assertThat(event.text()).contains(DefaultProject.NAME, "no room");
-                        });
         assertThat(events).noneMatch(event -> event.state() == StartStep.State.FAILED);
         assertThat(runner.invocations()).as("no transport was run").isEmpty();
-    }
-
-    @Test
-    void aStartOfAPlacedProjectWithNoHomeserverSaysItHasNoConversationAndGoesOn() throws Exception {
-        // Refused with 78, a discussion of the organization's idea could not start at all: a
-        // start without a homeserver goes on, and its agents only cannot talk to each other.
-        final PoreloContext context = context();
-        OrganizationProjects.of(context)
-                .write(
-                        new OrganizationProjects.Placed(
-                                "demo",
-                                "c0",
-                                "https://forge.example/demo.git",
-                                null,
-                                List.of(),
-                                null,
-                                null));
-        final Path file = dir.resolve("demo.yml");
-        Files.writeString(
-                file,
-                """
-                project:
-                  name: "demo"
-                  security_class: "guarded"
-                image:
-                  from: "ubuntu:24.04"
-                mail:
-                  transports:
-                    chat: {}
-                  peers:
-                    people:
-                      address: "chat:"
-                      trust: "external"
-                """);
-        final Project demo = ProjectReader.plain().read(file);
-        final List<StartStep> events = new ArrayList<>();
-
-        final String refused =
-                new TaskConversations(context)
-                        .enroll(demo, "porelo-demo-idea", null, new StartSteps(events::add));
-
-        assertThat(refused).as("the start goes on").isNull();
-        assertThat(events)
-                .as("said once, and not as a failure")
-                .filteredOn(event -> event.state() == StartStep.State.STARTED)
-                .singleElement()
-                .satisfies(
-                        event -> {
-                            assertThat(event.step()).isEqualTo(StartStep.Step.CONVERSATION);
-                            assertThat(event.text())
-                                    .contains("demo", "gives no settings", "No conversation")
-                                    .as("it names the step that ends it")
-                                    .contains(
-                                            "a project admin",
-                                            "mail.transports.chat",
-                                            "project.yml",
-                                            "signs it");
-                        });
-        assertThat(events).noneMatch(event -> event.state() == StartStep.State.FAILED);
-        assertThat(runner.invocations()).as("no transport was run").isEmpty();
+        final List<StartStep> started =
+                events.stream().filter(event -> event.state() == StartStep.State.STARTED).toList();
+        assertThat(started).as("said once").hasSize(1);
+        assertThat(started.getFirst().step()).isEqualTo(StartStep.Step.CONVERSATION);
+        return started.getFirst().text();
     }
 
     @Test
@@ -150,6 +125,7 @@ class TaskConversationsTest {
                         .enroll(
                                 placed(),
                                 "porelo-uc-read",
+                                new Chat("uc", "plan-1"),
                                 null,
                                 new StartSteps(events::add),
                                 true);
@@ -172,6 +148,7 @@ class TaskConversationsTest {
         RunPlace.recordParts(
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc-read")),
                 TaskParts.anothersWork(List.of(Right.REPLY)));
+        org.fuin.porelo.app.LegacyTaskFixture.inConversation(context, "porelo-uc-read", "plan-1");
 
         final String refused = new TaskConversations(context).enroll(placed(), "porelo-uc-read");
 
@@ -302,6 +279,7 @@ class TaskConversationsTest {
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         assertThat(adapter.toFile().setExecutable(true)).as("the transport runs").isTrue();
         runner.answering(" setup ", "{\"conversation\":\"room\",\"reaches\":[]}");
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 }

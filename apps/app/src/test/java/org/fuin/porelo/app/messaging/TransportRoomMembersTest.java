@@ -142,6 +142,7 @@ class TransportRoomMembersTest {
                                 RoomMembers.read(
                                         context,
                                         project(),
+                                        new Chat("p", "plan-1"),
                                         name -> {
                                             throw new java.io.UncheckedIOException(
                                                     new java.io.IOException(name + " is missing"));
@@ -185,13 +186,25 @@ class TransportRoomMembersTest {
                 .noneMatch(line -> line.contains(" members "));
     }
 
+    @Test
+    void aTaskOfAnotherConversationIsNoMemberATransportCanClaim() throws Exception {
+        // Harm: a person reads that another plan's task hears this conversation, or misses that it
+        // does.
+        final PoreloContext context = context();
+        org.fuin.porelo.app.LegacyTaskFixture.inConversation(context, TASK, "plan-2");
+        answer(Map.of("room", "!p", "members", List.of(member("task"))));
+
+        refused(context, "task", 76);
+    }
+
     private static String fenceScript(final Command command) {
         return command.arguments().get(command.arguments().indexOf("-c") + 1);
     }
 
     private static void remember(final PoreloContext context, final List<String> reaches)
             throws java.io.IOException {
-        final Path state = context.paths().xdg().state().resolve("transport/room/p.json");
+        final Path state =
+                context.paths().xdg().state().resolve("transport/room/chats/p/plan-1.json");
         Files.createDirectories(state.getParent());
         Files.writeString(state, Json.write(Map.of("conversation", "!p", "reaches", reaches)));
     }
@@ -466,23 +479,72 @@ class TransportRoomMembersTest {
         refused(context, "cut", 76);
     }
 
+    @Test
+    void thePersonsLoginKeptAmongTheSecretsIsNoCredentialWhereAMemberBearsIt() throws Exception {
+        // Harm: on a homeserver whose members bear their logins, no conversation shows its members.
+        final PoreloContext opened =
+                openedKeeping(context(), Map.of("LOGIN", "alice", "ADMIN", SECRET));
+        final Map<String, Object> person = member("person");
+        person.put("id", "@alice:example.org");
+        person.put("shown", "alice");
+        answer(Map.of("room", "#porelo.alice.p:example.org", "members", List.of(person)));
+
+        assertThat(read(opened, project()).members()).as("the person is listed").hasSize(1);
+
+        person.put("shown", "alice " + SECRET);
+        answer(Map.of("room", "#porelo.alice.p:example.org", "members", List.of(person)));
+
+        refused(opened, "supplied credential", 76);
+    }
+
+    @Test
+    void aKeptValueThatIsTheLoginStaysACredentialForATransportThatIsNotGivenTheLogin()
+            throws Exception {
+        // Harm: a short password leaves through the member list of a transport never told the name.
+        final PoreloContext opened = openedKeeping(context(), Map.of("PASSWORD", "alice"));
+        describe(false, true, true);
+        answer(Map.of("room", "alice", "members", List.of()));
+
+        refused(opened, "supplied credential", 76);
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"room", "id", "shown"})
-    void anEchoedCredentialIsRefusedWithoutRepeatingIt(String field) throws Exception {
-        // A successful transport must not leak a supplied credential through a display field.
-        final PoreloContext context = context();
+    @ValueSource(strings = {"on", "off"})
+    void aSettingThatOnlySwitchesSomethingIsNoCredentialInTheNameOfARoom(final String setting)
+            throws Exception {
+        // Harm: a conversation a person named "switch-on" never shows its members.
+        final PoreloContext opened =
+                openedKeeping(context(), Map.of("VERIFY", setting, "ADMIN", SECRET));
+        answer(Map.of("room", "#p.switch-" + setting, "members", List.of(member("person"))));
+
+        assertThat(read(opened, project()).members()).as("the person is listed").hasSize(1);
+
+        answer(Map.of("room", "#p.switch-" + setting + " " + SECRET, "members", List.of()));
+
+        refused(opened, "supplied credential", 76);
+    }
+
+    private static PoreloContext openedKeeping(
+            final PoreloContext context, final Map<String, String> secrets) throws Exception {
         final char[] passphrase = "fixture passphrase".toCharArray();
         Files.createDirectories(context.vault().path().getParent());
         context.vault()
                 .write(
-                        Map.of(
-                                "transport/room/account",
-                                VaultEntry.of(Json.write(Map.of("ADMIN", SECRET)))),
+                        Map.of("transport/room/account", VaultEntry.of(Json.write(secrets))),
                         passphrase);
         final PoreloContext opened = context.asking(prompt -> passphrase.clone());
         assertThat(opened.openerAsking(false, new PrintWriter(Writer.nullWriter())))
                 .as("fixture vault opens")
                 .isPresent();
+        return opened;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"room", "id", "shown"})
+    void anEchoedCredentialIsRefusedWithoutRepeatingIt(String field) throws Exception {
+        // A successful transport must not leak a supplied credential through a display field.
+        final PoreloContext context = context();
+        final PoreloContext opened = openedKeeping(context, Map.of("ADMIN", SECRET));
         if ("room".equals(field)) answer(Map.of("room", SECRET, "members", List.of()));
         else answer(changed(field, SECRET));
 
@@ -518,8 +580,10 @@ class TransportRoomMembersTest {
     }
 
     @Test
-    void aProjectOfTheOrganizationWithNoHomeserverHasNoRoomAndRunsNoTransport() throws Exception {
-        // It started with no conversation: asking for its room says it has none, not a refusal.
+    void aProjectOfTheOrganizationWithNoHomeserverIsNotRefusedForItAndRunsNoTransport()
+            throws Exception {
+        // Without settings its conversations are on this machine's own server, so what it lacks is
+        // the transport it names, which is not installed here: no refusal of its settings.
         final PoreloContext context = context();
         Files.writeString(
                 dir.resolve("project.yml"),
@@ -543,13 +607,13 @@ class TransportRoomMembersTest {
                                 null));
 
         assertThatThrownBy(() -> read(context, project()))
-                .as("no homeserver is no room")
+                .as("no homeserver is no refusal")
                 .isInstanceOfSatisfying(
                         RoomMembers.Refused.class,
                         ex -> {
                             assertThat(ex.failure())
                                     .as("the named failure")
-                                    .isEqualTo(RoomMembers.Failure.NO_ROOM);
+                                    .isEqualTo(RoomMembers.Failure.NO_TRANSPORT);
                             assertThat(ex.code()).as("not a refusal's code").isZero();
                         });
         assertThat(runner.lines())
@@ -559,7 +623,11 @@ class TransportRoomMembersTest {
 
     private static RoomMembers read(final PoreloContext context, final Project project)
             throws RoomMembers.Refused {
-        return RoomMembers.read(context, project, name -> Path.of("/usr/bin", name));
+        return RoomMembers.read(
+                context,
+                project,
+                new Chat(project.name(), "plan-1"),
+                name -> Path.of("/usr/bin", name));
     }
 
     private void refused(PoreloContext context, String field, int code) {
@@ -655,6 +723,7 @@ class TransportRoomMembersTest {
         Files.writeString(
                 context.paths().tasks().taskRecord(TASK).resolve(Sidecar.RECORDED_ID),
                 "a".repeat(64));
+        org.fuin.porelo.app.LegacyTaskFixture.inConversation(context, TASK, "plan-1");
         runner.answering("podman ps", TASK + "\tUp\t0\t0\tp\tguarded\t\t\t" + "a".repeat(64));
         return context;
     }

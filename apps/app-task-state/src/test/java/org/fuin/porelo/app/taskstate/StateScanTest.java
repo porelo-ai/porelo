@@ -90,7 +90,7 @@ class StateScanTest {
     void aTransportRecordNamingTheTaskOrNotReadingKeepsItsState() throws IOException {
         final StateScan scan = scan();
         final Path addresses =
-                Files.createDirectories(dir.resolve("state/transport/scheme/addresses"));
+                Files.createDirectories(dir.resolve("state/transport/scheme/addresses/web"));
         Files.writeString(addresses.resolve("other.json"), "{\"porelo-web-y\":\"a\"}");
 
         assertThat(scan.transportState(NAME)).as("another task's record").isFalse();
@@ -98,6 +98,17 @@ class StateScanTest {
         assertThat(scan.transportState(NAME)).as("a record naming it").isTrue();
         Files.writeString(addresses.resolve("named.json"), "[]");
         assertThat(scan.transportState(NAME)).as("a record that is no map").isTrue();
+    }
+
+    @Test
+    void aTaskAConversationStillListsKeepsItsNameThoughItHasNoAddressThere() throws IOException {
+        // Handed to a new task, the name would carry the former one's account in the conversation.
+        final StateScan scan = scan();
+        final Path enrolled =
+                Files.createDirectories(dir.resolve("state/transport/scheme/enrolled/web"));
+        Files.writeString(enrolled.resolve("plan-1.json"), "{\"" + NAME + "\":\"" + NAME + "\"}");
+
+        assertThat(scan.transportState(NAME)).isTrue();
     }
 
     @Test

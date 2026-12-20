@@ -49,6 +49,8 @@ import org.jspecify.annotations.Nullable;
  * @param endWithAgent Whether the agent ending ends the session too; implies stopOnExit.
  * @param sources The repositories a new checkout is made of; none for a start on a repository.
  * @param checkout Where it is made, or {@code null}.
+ * @param conversation The conversation of its project the task is put into, its name checked, or
+ *     {@code null} for none; fixed when the task is made.
  */
 public record LaunchRequest(
         String task,
@@ -85,7 +87,8 @@ public record LaunchRequest(
         boolean stopOnExit,
         boolean endWithAgent,
         java.util.List<ChosenSource> sources,
-        @Nullable NewCheckout checkout) {
+        @Nullable NewCheckout checkout,
+        @Nullable String conversation) {
 
     /** Keeps the files in the order they were given, and unchangeable. */
     public LaunchRequest {
@@ -267,6 +270,7 @@ public record LaunchRequest(
         builder.endWithAgent = endWithAgent;
         builder.sources = sources;
         builder.checkout = checkout;
+        builder.conversation = conversation;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -333,6 +337,7 @@ public record LaunchRequest(
         private boolean endWithAgent;
         private java.util.List<ChosenSource> sources = java.util.List.of();
         private @Nullable NewCheckout checkout;
+        private @Nullable String conversation;
 
         private Builder() {}
 
@@ -774,6 +779,19 @@ public record LaunchRequest(
         }
 
         /**
+         * Sets {@code conversation}. Defaults to {@code null}.
+         *
+         * @param value The conversation of its project the task is put into, its name checked, or
+         *     {@code null} for none.
+         * @return This builder.
+         */
+        public Builder conversation(final @Nullable String value) {
+            this.conversation = value;
+            supplied.add("conversation");
+            return this;
+        }
+
+        /**
          * Builds the LaunchRequest.
          *
          * @return The LaunchRequest.
@@ -821,7 +839,8 @@ public record LaunchRequest(
                     stopOnExit,
                     endWithAgent,
                     sources,
-                    checkout);
+                    checkout,
+                    conversation);
         }
     }
 

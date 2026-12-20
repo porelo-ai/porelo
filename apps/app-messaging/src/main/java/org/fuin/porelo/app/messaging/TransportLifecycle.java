@@ -43,8 +43,8 @@ import org.jspecify.annotations.Nullable;
  * account} a verb prints in the account's vault, opaque, and hands them back as they were printed.
  *
  * <p><strong>Three scopes, three entries, none ever in a task:</strong> the account's ({@code
- * transport/<scheme>/account}, only for the lifecycle verbs), a project's ({@code
- * transport/<scheme>/project/<p>}, what {@code poll} reads), and a task's ({@code
+ * transport/<scheme>/account}, only for the lifecycle verbs), a conversation's ({@code
+ * transport/<scheme>/project/<p>/<conversation>}, what {@code poll} reads), and a task's ({@code
  * transport/<scheme>/task/<t>}, what {@code send}, {@code read} and {@code receipt} read).
  *
  * <p><strong>A fourth thing is only borrowed:</strong> a secret of the person's that {@code
@@ -287,6 +287,13 @@ public final class TransportLifecycle {
         boolean test(String project) throws org.fuin.porelo.app.model.ProjectMembers.Withheld;
     }
 
+    /** Reads the conversation a task's start named. */
+    @FunctionalInterface
+    public interface Chats {
+        /** Returns it, or {@code null} for a task that takes part in none. */
+        @Nullable Chat of(String project, String container);
+    }
+
     /** The files, readers and execution policies used by a lifecycle and its helpers. */
     public record Parts(
             Supplier<org.fuin.porelo.app.kernel.PoreloPaths> paths,
@@ -305,7 +312,8 @@ public final class TransportLifecycle {
             Supplier<org.fuin.porelo.app.model.NeedCredentials> credentials,
             Admitted admitted,
             Listed listed,
-            java.util.function.Function<String, org.fuin.porelo.core.project.Project> project) {
+            java.util.function.Function<String, org.fuin.porelo.core.project.Project> project,
+            Chats chats) {
 
         /** Requires every reader and action at the composition boundary. */
         public Parts {
@@ -326,6 +334,7 @@ public final class TransportLifecycle {
             java.util.Objects.requireNonNull(admitted, "admitted");
             java.util.Objects.requireNonNull(listed, "listed");
             java.util.Objects.requireNonNull(project, "project");
+            java.util.Objects.requireNonNull(chats, "chats");
         }
 
         /**
@@ -357,7 +366,8 @@ public final class TransportLifecycle {
                     () -> new org.fuin.porelo.app.model.NeedCredentials(context),
                     project -> org.fuin.porelo.app.model.ProjectMembers.admitted(context, project),
                     project -> org.fuin.porelo.app.model.ProjectMembers.listed(context, project),
-                    project -> org.fuin.porelo.app.model.GateSupport.byName(context, project));
+                    project -> org.fuin.porelo.app.model.GateSupport.byName(context, project),
+                    (project, container) -> TaskChats.of(context, project, container));
         }
 
         /** Uses explicit file and program locations without changing the other readers. */
@@ -380,7 +390,8 @@ public final class TransportLifecycle {
                     credentials,
                     admitted,
                     listed,
-                    project);
+                    project,
+                    chats);
         }
 
         /** Uses the feature holds supplied by the composition. */
@@ -402,7 +413,8 @@ public final class TransportLifecycle {
                     credentials,
                     admitted,
                     listed,
-                    project);
+                    project,
+                    chats);
         }
 
         TransportVerbs project(
@@ -454,9 +466,9 @@ public final class TransportLifecycle {
      * @return What the conversation is and what it reaches.
      * @throws Refused If the transport refused, or its secrets cannot be kept.
      */
-    public Conversation setup(String scheme, String project, Map<String, Object> settings)
+    public Conversation setup(String scheme, Chat chat, Map<String, Object> settings)
             throws Refused {
-        return setup(scheme, project, settings, false);
+        return setup(scheme, chat, settings, false);
     }
 
     /**
@@ -475,8 +487,7 @@ public final class TransportLifecycle {
      * @return What the conversation is and what it reaches.
      * @throws Refused If the transport refused, or its secrets cannot be kept.
      */
-    Conversation setup(
-            String scheme, String project, Map<String, Object> settings, boolean loopbackOnly)
+    Conversation setup(String scheme, Chat chat, Map<String, Object> settings, boolean loopbackOnly)
             throws Refused {
         lendable(scheme, "setup");
         writable(scheme);
@@ -489,7 +500,7 @@ public final class TransportLifecycle {
                     TransportRoster.lockOf(accountFile(scheme)),
                     () -> {
                         try {
-                            found[0] = setupHeld(scheme, project, settings, loopbackOnly);
+                            found[0] = setupHeld(scheme, chat, settings, loopbackOnly);
                         } catch (Refused ex) {
                             refused[0] = ex;
                         }
@@ -522,15 +533,20 @@ public final class TransportLifecycle {
 
     /** Runs the transport's setup and keeps what it said; under the account's lock. */
     private Conversation setupHeld(
-            String scheme, String project, Map<String, Object> settings, boolean loopbackOnly)
+            String scheme, Chat chat, Map<String, Object> settings, boolean loopbackOnly)
             throws Refused {
         // The account's and the project's, as they were printed: so it keeps what it made - the
         // project's relay
         // - rather than making it again (asked on 2026-09-30).
         final String accountScope = accountScope(scheme, settings);
-        final Map<String, String> given = given(scheme, project, accountScope);
+        final Map<String, String> given = given(scheme, chat, accountScope);
         final Map<?, ?> said =
-                execution.run(scheme, settings, given, loopbackOnly, "setup", "--project", project);
+                execution.run(
+                        scheme,
+                        settings,
+                        given,
+                        loopbackOnly,
+                        chat.verb("setup").toArray(String[]::new));
         final Conversation found = Conversation.of(said);
         if (loopbackOnly) {
             // What it says it reaches is checked here, after every setup, not only before a task
@@ -555,11 +571,11 @@ public final class TransportLifecycle {
             execution.keep(scheme, accountScope, account);
         }
         if (said.get("secrets") instanceof Map<?, ?> secrets && !secrets.isEmpty()) {
-            execution.keep(scheme, "project/" + project, secrets);
+            execution.keep(scheme, chat.scope(), secrets);
         }
         // Kept even when this machine is not admitted yet: the account the transport registered is
         // in the vault by now, and the name a person needs to let it in is in what is remembered.
-        roster.remember(scheme, project, found);
+        roster.remember(scheme, chat, found);
         return found;
     }
 
@@ -572,9 +588,9 @@ public final class TransportLifecycle {
      * @param settings What the project says to this transport.
      * @throws Refused If the transport refused, or its secrets cannot be kept.
      */
-    public void enroll(String scheme, String project, String task, Map<String, Object> settings)
+    public void enroll(String scheme, Chat chat, String task, Map<String, Object> settings)
             throws Refused {
-        enroll(scheme, project, task, settings, false);
+        enroll(scheme, chat, task, settings, false);
     }
 
     /**
@@ -590,12 +606,12 @@ public final class TransportLifecycle {
      */
     void enroll(
             String scheme,
-            String project,
+            Chat chat,
             String task,
             Map<String, Object> settings,
             boolean loopbackOnly)
             throws Refused {
-        enroll(scheme, project, task, null, settings, loopbackOnly);
+        enroll(scheme, chat, task, null, settings, loopbackOnly);
     }
 
     /**
@@ -615,7 +631,7 @@ public final class TransportLifecycle {
      */
     public void enroll(
             String scheme,
-            String project,
+            Chat chat,
             String task,
             @Nullable String agent,
             Map<String, Object> settings,
@@ -624,17 +640,17 @@ public final class TransportLifecycle {
         lendable(scheme, "enroll");
         writable(scheme);
         try (FeatureHeld _ = featureHeld(scheme, settings)) {
-            enrollHeld(scheme, project, task, agent, settings, loopbackOnly);
+            enrollHeld(scheme, chat, task, agent, settings, loopbackOnly);
         }
     }
 
     /**
-     * Enrolls a task as {@link #enroll(String, String, String, String, Map, boolean)} does, for a
+     * Enrolls a task as {@link #enroll(String, Chat, String, String, Map, boolean)} does, for a
      * caller that holds the conversation's feature already, from before its setup on.
      */
     void enrollHeld(
             String scheme,
-            String project,
+            Chat chat,
             String task,
             @Nullable String agent,
             Map<String, Object> settings,
@@ -642,11 +658,11 @@ public final class TransportLifecycle {
             throws Refused {
         lendable(scheme, "enroll");
         writable(scheme);
-        final Map<String, String> given = given(scheme, project, settings);
+        final Map<String, String> given = given(scheme, chat, settings);
         final Path adapter = transports.find(scheme);
         final boolean shows = adapter != null && execution.description(adapter).takes(DISPLAY);
-        final Path file = roster.addressesFile(scheme, project);
-        final Path shown = roster.displaysFile(scheme, project);
+        final Path file = roster.addressesFile(scheme, chat);
+        final Path shown = roster.displaysFile(scheme, chat);
         final Refused[] refused = new Refused[1];
         try {
             FileLocks.holding(
@@ -655,7 +671,7 @@ public final class TransportLifecycle {
                         try {
                             enrolled(
                                     scheme,
-                                    project,
+                                    chat,
                                     task,
                                     agent,
                                     settings,
@@ -673,7 +689,7 @@ public final class TransportLifecycle {
             // A name nobody recorded could be handed to the next task as well.
             throw new Refused(
                     "the names of "
-                            + project
+                            + chat.project()
                             + "'s tasks in its "
                             + scheme
                             + " conversation could not be kept: "
@@ -688,7 +704,7 @@ public final class TransportLifecycle {
     /** Runs the transport's enroll and records what it said; under the addresses file's lock. */
     private void enrolled(
             String scheme,
-            String project,
+            Chat chat,
             String task,
             @Nullable String agent,
             Map<String, Object> settings,
@@ -698,6 +714,7 @@ public final class TransportLifecycle {
             Path file,
             Path shownFile)
             throws Refused, IOException {
+        final String project = chat.project();
         final Map<String, String> held = new LinkedHashMap<>(TransportRoster.names(shownFile));
         final String shown =
                 shows
@@ -708,28 +725,29 @@ public final class TransportLifecycle {
                                 roster.heldWithEarlier(project, held, file))
                         : null;
         final String named = contractName(project, task);
-        final List<String> verb =
-                new java.util.ArrayList<>(List.of("enroll", "--project", project, "--task", named));
+        final List<String> verb = chat.verb("enroll", "--task", named);
         if (shown != null) {
             verb.add("--display");
             verb.add(shown);
         }
         final Map<?, ?> said =
                 execution.run(scheme, settings, given, loopbackOnly, verb.toArray(String[]::new));
-        if (said.get("secrets") instanceof Map<?, ?> secrets && !secrets.isEmpty()) {
-            execution.keep(scheme, "task/" + task, secrets);
-        }
         Directories.create(file.getParent());
-        final Path enrolledFile = roster.enrolledFile(scheme, project);
+        final Path enrolledFile = roster.enrolledFile(scheme, chat);
         final Map<String, String> enrolledAs =
                 new LinkedHashMap<>(TransportRoster.names(enrolledFile));
-        if (!named.equals(task) && !named.equals(enrolledAs.get(task))) {
-            // Retire must give the transport the name the account was made under.
+        if (!named.equals(enrolledAs.get(task))) {
+            // Retire must give the transport the name the account was made under, and find the
+            // conversation it is in when the task's own record is gone.
             Directories.create(enrolledFile.getParent());
             enrolledAs.put(task, named);
             TransportRoster.whole(enrolledFile, Json.write(enrolledAs));
         }
-        final Path leavesFile = roster.leavesFile(scheme, project);
+        // After the record: secrets no record names would be found by no retire.
+        if (said.get("secrets") instanceof Map<?, ?> secrets && !secrets.isEmpty()) {
+            execution.keep(scheme, "task/" + task, secrets);
+        }
+        final Path leavesFile = roster.leavesFile(scheme, chat);
         final Map<String, String> leaving = new LinkedHashMap<>(TransportRoster.names(leavesFile));
         final boolean leavesNow = Boolean.TRUE.equals(said.get("leaves"));
         if (leavesNow != "true".equals(leaving.get(task))) {
@@ -831,15 +849,17 @@ public final class TransportLifecycle {
      * @param project The project.
      * @return Task container to its name; empty when none was given one.
      */
-    Map<String, String> displays(String scheme, String project) {
-        return roster.displays(scheme, project);
+    Map<String, String> displays(String scheme, Chat chat) {
+        return roster.displays(scheme, chat);
     }
 
     /**
      * Returns the recorded room displays a wake can use without asking a transport or the vault.
      */
-    List<String> displayNames(final String project, final String container) throws IOException {
-        return roster.displayNames(project, container);
+    List<String> displayNames(
+            final String project, final @Nullable Chat chat, final String container)
+            throws IOException {
+        return roster.displayNames(project, chat, container);
     }
 
     /**
@@ -850,8 +870,8 @@ public final class TransportLifecycle {
      * @param project The project.
      * @return Task container to its address; empty when the transport named none.
      */
-    Map<String, String> addresses(String scheme, String project) {
-        return roster.addresses(scheme, project);
+    Map<String, String> addresses(String scheme, Chat chat) {
+        return roster.addresses(scheme, chat);
     }
 
     /**
@@ -861,8 +881,8 @@ public final class TransportLifecycle {
      * @param project The project.
      * @return Person to their account.
      */
-    Map<String, String> people(String scheme, String project) {
-        return roster.people(scheme, project);
+    Map<String, String> people(String scheme, Chat chat) {
+        return roster.people(scheme, chat);
     }
 
     /**
@@ -890,8 +910,8 @@ public final class TransportLifecycle {
      * @param persons The project's admitted members, as {@link #persons} read them.
      * @return Person to their account.
      */
-    Map<String, String> heard(String scheme, String project, java.util.Set<String> persons) {
-        return roster.heard(scheme, project, persons);
+    Map<String, String> heard(String scheme, Chat chat, java.util.Set<String> persons) {
+        return roster.heard(scheme, chat, persons);
     }
 
     /**
@@ -902,8 +922,8 @@ public final class TransportLifecycle {
      * @param project The project.
      * @return Person to their account.
      */
-    Map<String, String> heard(String scheme, String project) {
-        return roster.heard(scheme, project);
+    Map<String, String> heard(String scheme, Chat chat) {
+        return roster.heard(scheme, chat);
     }
 
     /**
@@ -915,15 +935,15 @@ public final class TransportLifecycle {
      * @param person Their host account.
      * @param user The account the conversation knows them by.
      */
-    void remember(String scheme, String project, String person, String user) {
-        roster.remember(scheme, project, person, user);
+    void remember(String scheme, Chat chat, String person, String user) {
+        roster.remember(scheme, chat, person, user);
     }
 
     /** Whether the transport's enroll said this task leaves its room when it stops. */
-    private boolean leaves(String scheme, String project, String task) {
+    private boolean leaves(String scheme, Chat chat, String task) {
         // And holds secrets to retire it with: a locked vault shows none, and a task is never
         // released while its account could not be taken out.
-        return "true".equals(TransportRoster.names(roster.leavesFile(scheme, project)).get(task))
+        return "true".equals(TransportRoster.names(roster.leavesFile(scheme, chat)).get(task))
                 && !secrets(scheme, "task/" + task).isEmpty();
     }
 
@@ -949,19 +969,35 @@ public final class TransportLifecycle {
      * @return Whether the task left.
      * @throws Refused When the transport refused.
      */
-    boolean leave(String scheme, String project, String task, Map<String, Object> settings)
+    boolean leave(String scheme, Chat chat, String task, Map<String, Object> settings)
             throws Refused {
         // The enroll's own answer for this task alone: another setup's may not have said it, and a
         // retire there would end the account for good.
-        if (!leaves(scheme, project, task)) {
+        if (!leaves(scheme, chat, task)) {
             return false;
         }
-        retire(scheme, project, task, settings);
+        retire(scheme, chat, task, settings);
         return true;
     }
 
-    java.util.Set<String> enrolled(String scheme, String project) {
-        return roster.enrolled(scheme, project, container -> owns(project, container));
+    java.util.Set<String> enrolled(String scheme, Chat chat) {
+        // By its own record too: another conversation's task of this project is not this one's.
+        return roster.enrolled(
+                scheme,
+                chat,
+                container ->
+                        owns(chat.project(), container)
+                                && chat.equals(parts.chats().of(chat.project(), container)));
+    }
+
+    /** Returns the conversations of a project this machine keeps something of. */
+    List<Chat> chats(String scheme, String project) {
+        return roster.chats(scheme, project);
+    }
+
+    /** Returns the conversation a task is enrolled in, or {@code null} when it is in none. */
+    @Nullable Chat enrolledIn(String scheme, String project, String task) {
+        return roster.enrolledIn(scheme, project, task);
     }
 
     /**
@@ -980,15 +1016,15 @@ public final class TransportLifecycle {
      */
     List<String> leaveEnded(
             String scheme,
-            String project,
+            Chat chat,
             Map<String, Object> settings,
             java.util.function.Predicate<String> here,
             java.util.function.BiConsumer<String, String> failed) {
         final List<String> left = new java.util.ArrayList<>();
-        for (final String task : enrolled(scheme, project)) {
+        for (final String task : enrolled(scheme, chat)) {
             // The cheap question first, from the record already read: a task whose enroll did not
             // say it leaves never does, so it costs no look at the containers.
-            if (!leaves(scheme, project, task)) {
+            if (!leaves(scheme, chat, task)) {
                 continue;
             }
             final Refused[] refused = new Refused[1];
@@ -1005,7 +1041,7 @@ public final class TransportLifecycle {
                                                 return Boolean.FALSE;
                                             }
                                             try {
-                                                return leave(scheme, project, task, settings);
+                                                return leave(scheme, chat, task, settings);
                                             } catch (Refused ex) {
                                                 refused[0] = ex;
                                                 return Boolean.FALSE;
@@ -1029,30 +1065,31 @@ public final class TransportLifecycle {
     }
 
     /** Public for the tests that use it, which live in another package. */
-    public void retire(String scheme, String project, String task, Map<String, Object> settings)
+    public void retire(String scheme, Chat chat, String task, Map<String, Object> settings)
             throws Refused {
         lendable(scheme, "retire");
         final Map<String, String> own = secrets(scheme, "task/" + task);
         if (!own.isEmpty()) {
-            final Map<String, String> given = given(scheme, project, settings);
+            final Map<String, String> given = given(scheme, chat, settings);
             given.putAll(own);
             final String named =
-                    TransportRoster.names(roster.enrolledFile(scheme, project))
+                    TransportRoster.names(roster.enrolledFile(scheme, chat))
                             .getOrDefault(task, task);
             execution.run(
                     scheme,
                     settings,
                     given,
                     false,
-                    "retire",
-                    "--project",
-                    project,
-                    "--task",
-                    named);
+                    chat.verb("retire", "--task", named).toArray(String[]::new));
             execution.forget(scheme, "task/" + task);
         }
         // Only once its account is gone: until then a head of its name still reaches it.
-        roster.release(scheme, project, task);
+        roster.release(scheme, chat, task);
+        forgetDirect(scheme, task);
+    }
+
+    /** Removes what a task's direct chats were polled into. */
+    void forgetDirect(String scheme, String task) throws Refused {
         // What its direct chats were polled into ends with its account, held secrets or not.
         final Path direct =
                 parts.paths()
@@ -1142,10 +1179,14 @@ public final class TransportLifecycle {
                     execution.forget(scheme, each.getKey());
                 }
             } else {
-                final Map<String, String> given =
-                        new LinkedHashMap<>(secrets(scheme, accountScope(scheme, settings)));
-                given.putAll(secrets(scheme, "project/" + project));
-                clearOnce(scheme, settings, given, project, removed);
+                // The account's alone: each conversation's relay names its secrets alike, so no
+                // one map could hold them all.
+                clearOnce(
+                        scheme,
+                        settings,
+                        secrets(scheme, accountScope(scheme, settings)),
+                        project,
+                        removed);
             }
         }
         if (!parts.vault().get().exists() || parts.opener().get().isEmpty()) {
@@ -1160,6 +1201,7 @@ public final class TransportLifecycle {
                     .get()
                     .locked(
                             () -> {
+                                final String chats = entry(scheme, Chat.scopes(project));
                                 final String tasks =
                                         TaskSecrets.TRANSPORT_PREFIX + scheme + "/task/";
                                 parts.vault()
@@ -1167,7 +1209,9 @@ public final class TransportLifecycle {
                                         .update(
                                                 parts.opener().get().orElseThrow(),
                                                 all -> {
-                                                    all.remove(entry(scheme, "project/" + project));
+                                                    all.keySet()
+                                                            .removeIf(
+                                                                    name -> name.startsWith(chats));
                                                     all.keySet()
                                                             .removeIf(
                                                                     name ->
@@ -1186,19 +1230,7 @@ public final class TransportLifecycle {
             throw new Refused("Task credentials could not be cleared: " + ex.getMessage(), 0);
         }
         try {
-            Files.deleteIfExists(roster.state(scheme, project));
-            Files.deleteIfExists(roster.addressesFile(scheme, project));
-            Files.deleteIfExists(roster.displaysFile(scheme, project));
-            Files.deleteIfExists(roster.takenFile(scheme, project));
-            Files.deleteIfExists(
-                    parts.paths()
-                            .get()
-                            .xdg()
-                            .state()
-                            .resolve("transport")
-                            .resolve(scheme)
-                            .resolve("members")
-                            .resolve(project + ".json"));
+            roster.forget(scheme, project);
         } catch (IOException ex) {
             throw new Refused(
                     "what this machine kept of the "
@@ -1229,13 +1261,9 @@ public final class TransportLifecycle {
      * @throws Refused If the transport refused.
      */
     Map<?, ?> join(
-            String scheme,
-            String project,
-            String person,
-            boolean reset,
-            Map<String, Object> settings)
+            String scheme, Chat chat, String person, boolean reset, Map<String, Object> settings)
             throws Refused {
-        return join(scheme, project, person, reset, settings, false);
+        return join(scheme, chat, person, reset, settings, false);
     }
 
     /**
@@ -1252,13 +1280,13 @@ public final class TransportLifecycle {
      */
     Map<?, ?> join(
             String scheme,
-            String project,
+            Chat chat,
             String person,
             boolean reset,
             Map<String, Object> settings,
             boolean loopbackOnly)
             throws Refused {
-        return join(scheme, project, person, reset, settings, loopbackOnly, false);
+        return join(scheme, chat, person, reset, settings, loopbackOnly, false);
     }
 
     /**
@@ -1277,14 +1305,14 @@ public final class TransportLifecycle {
      */
     Map<?, ?> join(
             String scheme,
-            String project,
+            Chat chat,
             String person,
             boolean reset,
             Map<String, Object> settings,
             boolean loopbackOnly,
             boolean token)
             throws Refused {
-        return join(scheme, project, person, reset, settings, loopbackOnly, token, null);
+        return join(scheme, chat, person, reset, settings, loopbackOnly, token, null);
     }
 
     /**
@@ -1305,7 +1333,7 @@ public final class TransportLifecycle {
      */
     Map<?, ?> join(
             String scheme,
-            String project,
+            Chat chat,
             String person,
             boolean reset,
             Map<String, Object> settings,
@@ -1314,10 +1342,8 @@ public final class TransportLifecycle {
             @Nullable String display)
             throws Refused {
         notAnAgent(person, display);
-        final Map<String, String> given = given(scheme, project, settings);
-        final java.util.List<String> verb =
-                new java.util.ArrayList<>(
-                        java.util.List.of("join", "--project", project, "--person", person));
+        final Map<String, String> given = given(scheme, chat, settings);
+        final java.util.List<String> verb = chat.verb("join", "--person", person);
         if (reset) {
             verb.add("--reset");
         }
@@ -1344,7 +1370,7 @@ public final class TransportLifecycle {
      */
     public Map<?, ?> part(
             String scheme,
-            String project,
+            Chat chat,
             String person,
             Map<String, Object> settings,
             boolean loopbackOnly)
@@ -1362,17 +1388,13 @@ public final class TransportLifecycle {
                                     .orElse("the " + scheme + " transport does not offer part"),
                     0);
         }
-        final Map<String, String> given = given(scheme, project, settings);
+        final Map<String, String> given = given(scheme, chat, settings);
         return execution.run(
                 scheme,
                 settings,
                 given,
                 loopbackOnly,
-                "part",
-                "--project",
-                project,
-                "--person",
-                person);
+                chat.verb("part", "--person", person).toArray(String[]::new));
     }
 
     private static final int ROOM_ID_LENGTH = 1024;
@@ -1390,7 +1412,7 @@ public final class TransportLifecycle {
      * @throws Refused If the verb is unsupported, the transport refuses or its answer is invalid.
      */
     RoomMembers members(
-            String scheme, String project, Map<String, Object> settings, boolean loopbackOnly)
+            String scheme, Chat chat, Map<String, Object> settings, boolean loopbackOnly)
             throws Refused {
         final Path adapter = TransportSettingsCheck.installed(scheme, transports.find(scheme));
         final TransportDescription described = execution.description(adapter);
@@ -1413,12 +1435,10 @@ public final class TransportLifecycle {
                             scheme,
                             described,
                             settings,
-                            given(scheme, project, settings),
+                            given(scheme, chat, settings),
                             loopbackOnly,
-                            parts.knownProject(verbs, scheme, project, loopbackOnly),
-                            "members",
-                            "--project",
-                            project);
+                            parts.knownProject(verbs, scheme, chat.project(), loopbackOnly),
+                            chat.verb("members").toArray(String[]::new));
         } catch (final IllegalArgumentException
                 | org.fuin.porelo.core.process.CommandException ex) {
             throw new Refused(
@@ -1428,19 +1448,19 @@ public final class TransportLifecycle {
                             + StartStep.cleanLines(String.valueOf(ex.getMessage())),
                     77);
         }
-        return judgedMembers(said, project, described.takes(LOGIN), containersOf(scheme, project));
+        return judgedMembers(said, chat, described.takes(LOGIN), containersOf(scheme, chat));
     }
 
     /** Each name a task was enrolled under, to the container it is. */
-    private Map<String, String> containersOf(String scheme, String project) {
+    private Map<String, String> containersOf(String scheme, Chat chat) {
         final Map<String, String> containers = new LinkedHashMap<>();
-        TransportRoster.names(roster.enrolledFile(scheme, project))
+        TransportRoster.names(roster.enrolledFile(scheme, chat))
                 .forEach((container, named) -> containers.put(named, container));
         return containers;
     }
 
     private RoomMembers judgedMembers(
-            Map<?, ?> said, String project, boolean takesLogin, Map<String, String> enrolledAs)
+            Map<?, ?> said, Chat chat, boolean takesLogin, Map<String, String> enrolledAs)
             throws Refused {
         if (!(said.get("members") instanceof List<?> listed)) {
             throw badMembers("members must be a list");
@@ -1494,12 +1514,13 @@ public final class TransportLifecycle {
                 // One host snapshot, only when a task of this account needs verification.
                 containers =
                         parts.tasks().get().stream()
-                                .filter(eachTask -> project.equals(eachTask.project()))
+                                .filter(eachTask -> chat.project().equals(eachTask.project()))
                                 .map(TaskInventory.Task::name)
+                                .filter(name -> chat.equals(parts.chats().of(chat.project(), name)))
                                 .collect(java.util.stream.Collectors.toSet());
             }
             if (!containers.contains(task)) {
-                throw badMembers("task is not a recorded container of project " + project);
+                throw badMembers("task is not a recorded container of " + chat);
             }
             if (!tasks.add(task)) {
                 throw badMembers("duplicate task container");
@@ -1548,8 +1569,8 @@ public final class TransportLifecycle {
      * @param project The project.
      * @return It, or {@code null} when it was never set up.
      */
-    @Nullable Conversation conversation(String scheme, String project) {
-        final Path file = roster.state(scheme, project);
+    @Nullable Conversation conversation(String scheme, Chat chat) {
+        final Path file = roster.state(scheme, chat);
         if (!Files.isRegularFile(file)) {
             return null;
         }
@@ -1562,6 +1583,19 @@ public final class TransportLifecycle {
             // Unreadable: set up again.
         }
         return null;
+    }
+
+    /**
+     * Returns every host a project's conversations reach, as their setups said: they share the
+     * project's settings, so a verb for one of them goes nowhere another would not.
+     */
+    List<String> reaches(String scheme, String project) {
+        return chats(scheme, project).stream()
+                .map(chat -> conversation(scheme, chat))
+                .filter(java.util.Objects::nonNull)
+                .flatMap(conversation -> conversation.reaches().stream())
+                .distinct()
+                .toList();
     }
 
     private boolean owns(String project, String container) {
@@ -1582,7 +1616,7 @@ public final class TransportLifecycle {
      * Returns the secrets kept for a scope.
      *
      * @param scheme The transport.
-     * @param scope {@code account}, {@code project/<p>} or {@code task/<t>}.
+     * @param scope {@code account}, a conversation's {@link Chat#scope} or {@code task/<t>}.
      * @return The variables, empty when nothing is kept or the vault is locked.
      */
     public Map<String, String> secrets(String scheme, String scope) {
@@ -1748,7 +1782,7 @@ public final class TransportLifecycle {
         return execution.run(
                 scheme,
                 settings,
-                given(scheme, project, settings),
+                secrets(scheme, accountScope(scheme, settings)),
                 false,
                 "admit",
                 "--project",
@@ -1776,7 +1810,7 @@ public final class TransportLifecycle {
         return execution.run(
                 scheme,
                 settings,
-                given(scheme, project, settings),
+                secrets(scheme, accountScope(scheme, settings)),
                 false,
                 "dismiss",
                 "--project",
@@ -1930,14 +1964,14 @@ public final class TransportLifecycle {
                 all -> all.keySet().removeIf(key -> key.equals(own) || key.startsWith(own + "/")));
     }
 
-    /** The secrets a lifecycle verb about a project is given: the account's and the project's. */
-    private Map<String, String> given(String scheme, String project, Map<String, Object> settings)
+    /** The secrets a verb about a conversation is given: the account's and its relay's. */
+    private Map<String, String> given(String scheme, Chat chat, Map<String, Object> settings)
             throws Refused {
-        return given(scheme, project, accountScope(scheme, settings));
+        return given(scheme, chat, accountScope(scheme, settings));
     }
 
-    private Map<String, String> given(String scheme, String project, String accountScope) {
-        return roster.given(scheme, project, accountScope, this::secrets);
+    private Map<String, String> given(String scheme, Chat chat, String accountScope) {
+        return roster.given(scheme, chat, accountScope, this::secrets);
     }
 
     /**

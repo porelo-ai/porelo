@@ -8,11 +8,13 @@ import org.jspecify.annotations.Nullable;
  * What a call of {@code JoinMessages} asks.
  *
  * @param project The project whose conversation the person joins.
+ * @param conversation The conversation, as the starts of its tasks named it.
  * @param person Whom the account is for.
  * @param reset Whether to give an existing account a new password, or {@code null} when the call
  *     sent no boolean.
  */
-public record JoinMessagesRequest(String project, String person, @Nullable Boolean reset) {
+public record JoinMessagesRequest(
+        String project, String conversation, String person, @Nullable Boolean reset) {
 
     /**
      * Reads a call, refusing a field that is missing or of another type.
@@ -23,6 +25,7 @@ public record JoinMessagesRequest(String project, String person, @Nullable Boole
     public static JoinMessagesRequest from(final Map<String, Object> fields) {
         return new JoinMessagesRequest(
                 RequestFields.text(fields, "project"),
+                RequestFields.text(fields, "conversation"),
                 RequestFields.text(fields, "person"),
                 RequestFields.optionalFlag(fields, "reset"));
     }

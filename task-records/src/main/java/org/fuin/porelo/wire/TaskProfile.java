@@ -72,6 +72,8 @@ import org.jspecify.annotations.Nullable;
  *     brought back keeps it; a profile from before it was recorded has none.
  * @param stopOnExit Whether a normal session end stops and keeps the task.
  * @param endWithAgent Whether the agent ending ends the session too; implies stopOnExit.
+ * @param conversation The conversation of its project the task's start named, or {@code null} for a
+ *     task in none. A task brought back keeps it.
  */
 public record TaskProfile(
         int version,
@@ -94,11 +96,84 @@ public record TaskProfile(
         @Nullable String callerKey,
         @Nullable String effort,
         boolean stopOnExit,
-        boolean endWithAgent) {
+        boolean endWithAgent,
+        @Nullable String conversation) {
 
     /** Ending with the agent also stops the task when its session ends. */
     public TaskProfile {
         stopOnExit = stopOnExit || endWithAgent;
+    }
+
+    /**
+     * Creates a profile whose start named no conversation.
+     *
+     * @param version Schema version.
+     * @param agent Agent running in the task, or {@code null}.
+     * @param mode How a person is meant to be involved.
+     * @param prompt What an unattended task was asked to do, or {@code null}.
+     * @param branch Ref the work goes to, or {@code null}.
+     * @param startedAt When it started, ISO-8601.
+     * @param clearance What it does with a blocked connection.
+     * @param label Its caption, or {@code null}.
+     * @param provider Its model provider, or {@code null}.
+     * @param model Model it runs on, or {@code null}.
+     * @param forgeBranch The branch beyond the gate, or {@code null}.
+     * @param subagents The most subagents at the same time.
+     * @param parent The task that started it, or {@code null}.
+     * @param modelFrom Where its model was settled from.
+     * @param modelLabel What a person is shown for the model, or {@code null}.
+     * @param named The task's name as its start was given it, or {@code null}.
+     * @param settingsHash Hash of the repository overrides it was created with, or {@code null}.
+     * @param callerKey The key its caller gave it, or {@code null}.
+     * @param effort The effort it was started with, or {@code null}.
+     * @param stopOnExit Whether a normal session end stops and keeps the task.
+     * @param endWithAgent Whether the agent ending ends the session too; implies stopOnExit.
+     */
+    public TaskProfile(
+            int version,
+            @Nullable String agent,
+            TaskMode mode,
+            @Nullable String prompt,
+            @Nullable String branch,
+            String startedAt,
+            @Nullable String clearance,
+            @Nullable String label,
+            @Nullable String provider,
+            @Nullable String model,
+            @Nullable String forgeBranch,
+            int subagents,
+            @Nullable String parent,
+            String modelFrom,
+            @Nullable String modelLabel,
+            @Nullable String named,
+            @Nullable String settingsHash,
+            @Nullable String callerKey,
+            @Nullable String effort,
+            boolean stopOnExit,
+            boolean endWithAgent) {
+        this(
+                version,
+                agent,
+                mode,
+                prompt,
+                branch,
+                startedAt,
+                clearance,
+                label,
+                provider,
+                model,
+                forgeBranch,
+                subagents,
+                parent,
+                modelFrom,
+                modelLabel,
+                named,
+                settingsHash,
+                callerKey,
+                effort,
+                stopOnExit,
+                endWithAgent,
+                null);
     }
 
     /**
@@ -711,7 +786,8 @@ public record TaskProfile(
                 callerKey,
                 effort,
                 stopOnExit,
-                endWithAgent);
+                endWithAgent,
+                conversation);
     }
 
     /**
@@ -746,7 +822,8 @@ public record TaskProfile(
                 callerKey,
                 effort,
                 stopOnExit,
-                endWithAgent);
+                endWithAgent,
+                conversation);
     }
 
     /**
@@ -800,6 +877,7 @@ public record TaskProfile(
         document.put("effort", effort == null ? "" : effort);
         document.put("stopOnExit", stopOnExit);
         document.put("endWithAgent", endWithAgent);
+        document.put("conversation", conversation == null ? "" : conversation);
         final Path file = stateDirectory.resolve(FILE);
         Files.writeString(file, Json.write(document), StandardCharsets.UTF_8);
         // A prompt is the operator's own words and may name anything they were working on; the same
@@ -858,7 +936,9 @@ public record TaskProfile(
                     // A task started before it was recorded, or without one, ran on its own.
                     text(document, "effort"),
                     Boolean.TRUE.equals(document.get("stopOnExit")),
-                    Boolean.TRUE.equals(document.get("endWithAgent")));
+                    Boolean.TRUE.equals(document.get("endWithAgent")),
+                    // A task started before it was recorded, or without one, is in none.
+                    text(document, "conversation"));
         } catch (IOException | RuntimeException ex) {
             // A half-written file from a start that was killed. A task nobody can describe is still
             // a task somebody may need to stop.

@@ -337,7 +337,12 @@ public final class AgentWake {
             final List<String> displays =
                     new TransportLifecycle(
                                     context, TransportDirectory.of(context.paths().messaging()))
-                            .displayNames(knownProject, container);
+                            .displayNames(
+                                    knownProject,
+                                    project == null
+                                            ? null
+                                            : TaskChats.of(context, project, container),
+                                    container);
             if (Files.isDirectory(mailbox.inboxNew())) {
                 try (java.util.stream.Stream<Path> listed = Files.list(mailbox.inboxNew())) {
                     listed.filter(path -> path.getFileName().toString().endsWith(".json"))

@@ -51,9 +51,14 @@ See [what a task's agent is told](running.md#what-a-tasks-agent-is-told).
 
 ## Where the conversation lives
 
-A project gets its conversation from a transport named under `mail.transports` in its
-[project file](project-file.md), or by its host's file where the project file names no homeserver or room; for
-Matrix, the project's conversation is one room.
+A conversation belongs to the tasks whose starts name it: `porelo task start --conversation NAME`, or `Start`'s
+`conversation`. Its tasks and the people in it hear each other and nobody else; a task of another conversation of the
+same project is no peer and receives nothing. A task whose start names none takes part in none. A project has no
+conversation of its own. For Matrix, each conversation is one room.
+
+The transport is the one named under `mail.transports` in the [project file](project-file.md). Where the file names
+none, it is the one installed transport that keeps conversations; with none installed, or several, a start that names
+a conversation is refused before anything is made.
 
 ### Organization names and retries
 
@@ -82,11 +87,10 @@ A transport configuration refusal
 
 - **Without `homeserver`**, the conversation is on a homeserver of your own account, run as a user unit on a
   port the transport picks and keeps. It needs no root, and no other user on the machine shares it.
-- **An `offline` project** messages through a homeserver on this machine's loopback only: the transport is told to
-  contact nothing else, and a conversation it says reaches anywhere else refuses the project's tasks before they
-  start.
+- **A task of an `offline` project takes part in no conversation**: the project's messages never leave this machine.
+  A start that names one says so and goes on without it.
 
-  Sending, polling and every other verb except `setup` run behind the
+- Sending, polling and every other verb except `setup` run behind the
   [transport's network fence](security.md#a-transports-network), with only the saved loopback ports mapped.
 - **On a shared homeserver every account is a person's**, named by their login, whatever machine they sit at: the
   transport is given this account's login and suffixes each account it makes with it, so two people's tasks of the
@@ -95,17 +99,17 @@ A transport configuration refusal
   removed.
 
   Its token stays in your vault; the task never holds it and has no route to the homeserver.
-- **The room is the project's conversation.** The persons see every message there.
+- **The room is the conversation.** The persons see every message there.
 
   A task's message is handed
-  only to the task it names here; a person's words in the room reach every task of the project.
-- **A person joins** with `porelo talk join PROJECT PERSON`, which makes them an account, invites it into the
+  only to the task it names here; a person's words in the room reach every task of the conversation.
+- **A person joins** with `porelo talk join --project PROJECT --conversation NAME PERSON`, which makes them an account, invites it into the
   room and prints the login once for their client; `--into-vault ID` keeps the person's access token in the vault
   as a credential of that id instead and prints no password but the room's id, which is how an agent joins; `--display NAME` is the name the room
   shows for them, which is how others address them.
 
-  `porelo talk members PROJECT` lists who joined and their
-  accounts. `porelo talk remove PROJECT PERSON` removes them through the transport and, only after it
+  `porelo talk members --project PROJECT --conversation NAME` lists who joined and their
+  accounts. `porelo talk remove --project PROJECT --conversation NAME PERSON` removes them through the transport and, only after it
   succeeds, from the members list; it says why if their account stays.
 
   Their room messages no longer reach
@@ -120,7 +124,7 @@ A transport is a package on the host; [writing a transport](transports.md) says 
 
 ### Room membership over the daemon
 
-The daemon's `RoomMembers(project)` reads the room's current membership through the transport. It returns the
+The daemon's `RoomMembers(project, conversation)` reads the room's current membership through the transport. It returns the
 room and each member's `id`, `shown` name, `state` (`join` or `invite`) and `kind` (`task`, `person`, `helper` or
 `other`). Only a task carries `task`, the container name checked against this project's tasks on this machine;
 on a shared server only this account's own task members are included. These are transport claims for display,
@@ -130,7 +134,7 @@ not permission to deliver a message. `MessageMembers` and `porelo talk members` 
 |---|---|
 | Empty members list | The room exists and has no members. |
 | `NoTransport` | No transport, or no `members` operation. |
-| `NoRoom` | No room configured or set up. |
+| `NoRoom` | The conversation has no room here yet: no task started in it and nobody joined it. Also when no transport keeps the project's conversations. |
 | `HomeserverUnreachable` | The server could not be reached; transport exit 75. |
 | `ConversationRefused` | Missing settings or secrets (78), or malformed response (76), with a diagnostic. |
 
@@ -172,7 +176,7 @@ is locked, what arrives for it waits; a task whose project file cannot be read a
 
 A task's project
 is the one its container is labelled with, else, once the container is gone, the one its start recorded, else
-its name when it fits one project alone; so a removed task keeps its own project's conversation and certifiers. A task with no certified key sends nothing signed: its messages are held and it is told, all but a run's
+its name when it fits one project alone; so a removed task keeps its own project's certifiers. A task with no certified key sends nothing signed: its messages are held and it is told, all but a run's
 submission to the review and its reply to a review thread, which go on unsigned through the filter.
 
 At a push waiting at the gate its items

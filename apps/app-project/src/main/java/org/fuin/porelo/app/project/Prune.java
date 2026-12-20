@@ -706,6 +706,14 @@ public final class Prune {
                 apply,
                 removes,
                 keeps);
+        sweep(
+                context.paths().messaging().moderation("x").getParent(),
+                "",
+                "how the peers in its conversations were moderated",
+                remaining,
+                apply,
+                removes,
+                keeps);
         // A clone left beside no record: a project the organization no longer names leaves one.
         sweep(
                 context.paths().projects().organizationClone("x").getParent(),
@@ -719,12 +727,19 @@ public final class Prune {
         for (final String scheme : names(transports)) {
             final Path root = transports.resolve(scheme);
             final String what = "the " + scheme + " conversation's record of it";
-            // <project>.json beside the four directories, each of which is keyed by project too.
-            sweep(root, ".json", what, remaining, apply, removes, keeps);
-            sweep(root.resolve("members"), ".json", what, remaining, apply, removes, keeps);
-            sweep(root.resolve("addresses"), ".json", what, remaining, apply, removes, keeps);
-            sweep(root.resolve("taken"), ".json", what, remaining, apply, removes, keeps);
-            sweep(root.resolve("inbound"), "", what, remaining, apply, removes, keeps);
+            // Each holds a directory for a project, with a file or directory for each conversation.
+            for (final String kind :
+                    List.of(
+                            "chats",
+                            "members",
+                            "addresses",
+                            "displays",
+                            "enrolled",
+                            "leaves",
+                            "taken",
+                            "inbound")) {
+                sweep(root.resolve(kind), "", what, remaining, apply, removes, keeps);
+            }
         }
     }
 
@@ -836,7 +851,7 @@ public final class Prune {
      * @param containers The containers that exist.
      * @param remaining The projects that stay.
      * @return {@code true} for {@code task/<gone>/…}, {@code transport/<scheme>/task/<gone>} and
-     *     {@code transport/<scheme>/project/<gone>}.
+     *     {@code transport/<scheme>/project/<gone>/<conversation>}.
      */
     static boolean orphanedEntry(
             final String name, final Set<String> containers, final Set<String> remaining) {
@@ -848,7 +863,7 @@ public final class Prune {
             if (parts.length == 4 && "task".equals(parts[2])) {
                 return !containers.contains(parts[3]);
             }
-            if (parts.length == 4 && "project".equals(parts[2])) {
+            if (parts.length == 5 && "project".equals(parts[2])) {
                 return !remaining.contains(parts[3]);
             }
         }

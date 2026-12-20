@@ -13,8 +13,6 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.AdmitMachineRequest;
 import org.fuin.porelo.app.messaging.Conversations;
 import org.fuin.porelo.app.messaging.DismissMachineRequest;
-import org.fuin.porelo.app.messaging.RemoveMessageMemberRequest;
-import org.fuin.porelo.app.messaging.SetUpMessagesRequest;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -27,7 +25,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Holds conversation revocation and its distinct refusals at the daemon boundary. */
@@ -40,39 +37,6 @@ class MessagingMethodsTest {
     @TempDir Path dir;
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
-
-    @ParameterizedTest
-    @CsvSource({
-        "removed, @alice, false, ''",
-        "kept, @alice, true, another room",
-        "empty, '', false, ''"
-    })
-    void removingAMemberReturnsTheTransportsOutcomeAndChangesTheListing(
-            String answer, String user, boolean kept, String why) throws Exception {
-        // Clients must distinguish a retained account from deactivation and from nothing left.
-        final PoreloContext context = context();
-        runner.answering(
-                " part ",
-                answer.equals("empty")
-                        ? "{}"
-                        : org.fuin.porelo.wire.Json.write(Map.of(answer, user, "why", why)));
-        final Map<String, Object> reply =
-                MessagingMethods.removeMessageMember(
-                        context, new RemoveMessageMemberRequest("p", "alice"));
-
-        assertThat(reply)
-                .as("the wire carries the complete removal outcome")
-                .containsExactlyInAnyOrderEntriesOf(Map.of("user", user, "kept", kept, "why", why));
-        assertThat(
-                        Conversations.members(
-                                context, ProjectReader.plain().read(dir.resolve("project.yml"))))
-                .as("the membership used by the daemon listing observes removal")
-                .isEmpty();
-        assertThat(runner.only(" part ").arguments())
-                .as("the daemon uses the same lifecycle, part without the login")
-                .containsSubsequence("part", "--project", "p", "--person", "alice")
-                .doesNotContain("--login");
-    }
 
     @Test
     void aTalkEventCarriesTheRecordsMarkAndNeverOneTheMessageWrote() {
@@ -135,7 +99,15 @@ class MessagingMethodsTest {
                 daemon(
                         context,
                         "JoinMessages",
-                        Map.of("project", "p", "person", "alice", "reset", false));
+                        Map.of(
+                                "project",
+                                "p",
+                                "conversation",
+                                "plan-1",
+                                "person",
+                                "alice",
+                                "reset",
+                                false));
 
         assertThat(joined.get("login"))
                 .as("the daemon answers the transport's login")
@@ -158,7 +130,15 @@ class MessagingMethodsTest {
                 daemon(
                         context,
                         "JoinMessages",
-                        Map.of("project", "p", "person", "alice", "reset", false));
+                        Map.of(
+                                "project",
+                                "p",
+                                "conversation",
+                                "plan-1",
+                                "person",
+                                "alice",
+                                "reset",
+                                false));
 
         assertThat(joined.get("invited"))
                 .as("the transport's invitation reaches the window")
@@ -174,56 +154,43 @@ class MessagingMethodsTest {
                 daemon(
                         context,
                         "JoinMessages",
-                        Map.of("project", "p", "person", "alice", "reset", false));
+                        Map.of(
+                                "project",
+                                "p",
+                                "conversation",
+                                "plan-1",
+                                "person",
+                                "alice",
+                                "reset",
+                                false));
 
         assertThat(joined.get("invited")).as("a made account is no invitation").isEqualTo(false);
     }
 
     @Test
-    void aSetUpByTheDaemonIsGivenThisAccountsLogin() throws Exception {
-        // As a join's: an account set up without the login is shared by two persons' projects.
-        final PoreloContext context = context(false);
-
-        daemon(context, "SetUpMessages", Map.of("project", "p"));
-
-        assertThat(runner.only(" setup ").arguments())
-                .as("setup names the person's login")
-                .containsSubsequence("--login", LOGIN);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"SetUpMessages", "JoinMessages", "RemoveMessageMember"})
-    void aConversationForDefaultIsRefusedNamingAProjectRepository(final String method)
-            throws Exception {
-        // Answered NoConversation, 'default' read as a project that only lacks a mail.transports.
+    void aConversationThatDoesNotReadAsANameIsRefusedBeforeAnyTransportRuns() throws Exception {
+        // Handed on, a name with a separator would name another conversation's account or room.
         final PoreloContext context = context(false);
         final int before = runner.invocations().size();
 
-        assertThatThrownBy(
-                        () ->
-                                daemon(
-                                        context,
-                                        method,
-                                        switch (method) {
-                                            case "SetUpMessages" -> Map.of("project", "default");
-                                            case "JoinMessages" ->
-                                                    Map.of(
-                                                            "project", "default",
-                                                            "person", "alice",
-                                                            "reset", false);
-                                            default ->
-                                                    Map.of("project", "default", "person", "alice");
-                                        }))
-                .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".ConversationRefused");
-                            assertThat(((Number) ex.getParameters().get("code")).intValue())
-                                    .isEqualTo(78);
-                            assertThat(String.valueOf(ex.getParameters().get("message")))
-                                    .contains("project repository", "project.yml");
-                        });
+        for (final String name : new String[] {"", "a/b", "--token", "Plan", "a".repeat(49)}) {
+            assertThatThrownBy(
+                            () ->
+                                    daemon(
+                                            context,
+                                            "JoinMessages",
+                                            Map.of(
+                                                    "project",
+                                                    "p",
+                                                    "conversation",
+                                                    name,
+                                                    "person",
+                                                    "alice",
+                                                    "reset",
+                                                    false)))
+                    .as("the conversation '" + name + "'")
+                    .isInstanceOf(VarlinkException.class);
+        }
         assertThat(runner.invocations().subList(before, runner.invocations().size()))
                 .as("no transport was run")
                 .isEmpty();
@@ -237,29 +204,30 @@ class MessagingMethodsTest {
         final PoreloContext context = context(false);
         System.setProperty("user.name", login);
 
-        for (final String method : new String[] {"SetUpMessages", "JoinMessages"}) {
-            assertThatThrownBy(
-                            () ->
-                                    daemon(
-                                            context,
-                                            method,
-                                            "JoinMessages".equals(method)
-                                                    ? Map.of(
-                                                            "project", "p", "person", "alice",
-                                                            "reset", false)
-                                                    : Map.of("project", "p")))
-                    .as(method + " for login " + login)
-                    .isInstanceOfSatisfying(
-                            VarlinkException.class,
-                            ex -> {
-                                assertThat(ex.getErrorName())
-                                        .as("the named refusal")
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".ConversationRefused");
-                                assertThat(((Number) ex.getParameters().get("code")).intValue())
-                                        .as("a refused login's code")
-                                        .isEqualTo(78);
-                            });
-        }
+        assertThatThrownBy(
+                        () ->
+                                daemon(
+                                        context,
+                                        "JoinMessages",
+                                        Map.of(
+                                                "project",
+                                                "p",
+                                                "conversation",
+                                                "plan-1",
+                                                "person",
+                                                "alice",
+                                                "reset",
+                                                false)))
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        ex -> {
+                            assertThat(ex.getErrorName())
+                                    .as("the named refusal")
+                                    .isEqualTo(PoreloDaemon.INTERFACE + ".ConversationRefused");
+                            assertThat(((Number) ex.getParameters().get("code")).intValue())
+                                    .as("a refused login's code")
+                                    .isEqualTo(78);
+                        });
         assertThat(runner.invocations())
                 .as("no transport set up or joined")
                 .noneMatch(command -> command.arguments().contains("setup"))
@@ -268,104 +236,39 @@ class MessagingMethodsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"Alice", "--token", "-x", "al_ice"})
-    void aPersonNoTransportTakesIsNeitherJoinedNorPartedWithoutAnAccessFile(final String person)
+    void aPersonNoTransportTakesIsNotJoinedWithoutAnAccessFile(final String person)
             throws Exception {
         // With no access file nobody is checked against the persons; a person read as an option
         // reached the transport as one.
         final PoreloContext context = context();
         final int before = runner.invocations().size();
 
-        for (final String method : new String[] {"JoinMessages", "RemoveMessageMember"}) {
-            if ("RemoveMessageMember".equals(method)) {
-                // Listed as joined, as a join before the check could have left it.
-                final Path members =
-                        context.paths().xdg().state().resolve("transport/room/members/p.json");
-                assertThat(members).as("alice's join recorded her").exists();
-                Files.writeString(
-                        members,
-                        org.fuin.porelo.wire.Json.write(
-                                Map.of("alice", "@alice", person, "@someone")));
-            }
-            assertThatThrownBy(
-                            () ->
-                                    daemon(
-                                            context,
-                                            method,
-                                            "JoinMessages".equals(method)
-                                                    ? Map.of(
-                                                            "project", "p", "person", person,
-                                                            "reset", false)
-                                                    : Map.of("project", "p", "person", person)))
-                    .as(method + " for '" + person + "'")
-                    .isInstanceOfSatisfying(
-                            VarlinkException.class,
-                            ex ->
-                                    assertThat(ex.getErrorName())
-                                            .as("the named refusal")
-                                            .isEqualTo(
-                                                    PoreloDaemon.INTERFACE
-                                                            + ".ConversationRefused"));
-        }
+        assertThatThrownBy(
+                        () ->
+                                daemon(
+                                        context,
+                                        "JoinMessages",
+                                        Map.of(
+                                                "project",
+                                                "p",
+                                                "conversation",
+                                                "plan-1",
+                                                "person",
+                                                person,
+                                                "reset",
+                                                false)))
+                .as("a join for '" + person + "'")
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        ex ->
+                                assertThat(ex.getErrorName())
+                                        .as("the named refusal")
+                                        .isEqualTo(
+                                                PoreloDaemon.INTERFACE + ".ConversationRefused"));
         assertThat(runner.invocations().subList(before, runner.invocations().size()))
                 .as("no transport is run for '" + person + "'")
                 .noneMatch(command -> command.arguments().contains("--person"))
                 .noneMatch(command -> command.arguments().contains("setup"));
-    }
-
-    @Test
-    void removingAnUnknownMemberReturnsNoSuchMemberWithoutRunningATransport() throws Exception {
-        // An unknown name is a distinct outcome clients can act on without parsing sentences.
-        final PoreloContext context = context();
-        final int before = runner.invocations().size();
-        assertThatThrownBy(
-                        () ->
-                                MessagingMethods.removeMessageMember(
-                                        context, new RemoveMessageMemberRequest("p", "missing")))
-                .as("an unlisted person is NoSuchMember")
-                .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex -> {
-                            assertThat(ex.getErrorName())
-                                    .as("the named refusal")
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".NoSuchMember");
-                            assertThat(ex.getParameters())
-                                    .as("the name that was refused")
-                                    .containsExactlyEntriesOf(Map.of("person", "missing"));
-                        });
-        assertThat(runner.invocations())
-                .as("no transport is run for an unknown member")
-                .hasSize(before);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {75, 77, 78})
-    void aRefusedRemovalPreservesMembershipAndReturnsTheTransportsCode(int code) throws Exception {
-        // Remote failure must not look successful or revoke only the local half of membership.
-        final PoreloContext context = context();
-        runner.failing(" part ", code, "cannot remove this account");
-        assertThatThrownBy(
-                        () ->
-                                MessagingMethods.removeMessageMember(
-                                        context, new RemoveMessageMemberRequest("p", "alice")))
-                .as("the transport refusal crosses the wire")
-                .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex -> {
-                            assertThat(ex.getErrorName())
-                                    .as("join and remove share the refusal")
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".ConversationRefused");
-                            assertThat(ex.getParameters().get("code"))
-                                    .as("the transport exit code is preserved")
-                                    .isEqualTo(code);
-                            assertThat(ex.getParameters().get("message").toString())
-                                    .as("the transport's own words")
-                                    .contains("cannot remove this account");
-                        });
-        assertThat(
-                        Conversations.members(
-                                context, ProjectReader.plain().read(dir.resolve("project.yml"))))
-                .as("the member remains after a failed part")
-                .hasSize(1);
     }
 
     @Test
@@ -379,7 +282,7 @@ class MessagingMethodsTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"admit\",\"dismiss\","
+                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"admit\",\"dismiss\","
                         + "\"settings\"]}");
         // It lists settings, so it is asked them, and says it has none to refuse.
         runner.answering(" settings", "{}");
@@ -445,90 +348,6 @@ class MessagingMethodsTest {
         }
     }
 
-    /** Writes the host's file of project demo, as a host carrying it for this person does. */
-    private Path hostFiles() throws Exception {
-        final Path hostFiles = Files.createDirectories(dir.resolve("host-files"));
-        final Map<String, @Nullable Object> file = new java.util.LinkedHashMap<>();
-        file.put("project", "demo");
-        file.put("revision", "the-organizations");
-        file.put("address", "git@forge.example.org:acme/demo.git");
-        file.put("fetch_from", null);
-        file.put("signing_keys", java.util.List.of());
-        file.put("homeserver", "unix:/run/porelo-chat/client.sock");
-        file.put("room", "#demo:host");
-        Files.writeString(hostFiles.resolve("demo.json"), org.fuin.porelo.wire.Json.write(file));
-        return hostFiles;
-    }
-
-    @Test
-    void aSetupOfACarriedProjectNotTakenHereTakesItFirst() throws Exception {
-        // The room of a project the host carries opens before its first task (2026-11-14).
-        final PoreloContext context = context();
-        final java.util.List<String> took = new java.util.ArrayList<>();
-        final var projects =
-                new org.fuin.porelo.app.model.OrganizationProjects(
-                        context.paths().projects().organizationProjects(), hostFiles());
-
-        assertThatThrownBy(
-                        () ->
-                                MessagingMethods.setUpMessages(
-                                        context,
-                                        new SetUpMessagesRequest("demo"),
-                                        projects,
-                                        (machine, project) -> took.add(project)))
-                .as("the fake takes nothing, so the project is still not here")
-                .isInstanceOf(VarlinkException.class);
-        assertThat(took).containsExactly("demo");
-    }
-
-    @Test
-    void aSetupTakesACarriedProjectEvenWhereAFileOfItsNameWasWrittenHere() throws Exception {
-        // The listing calls that row carried; a file of the same name here is not the
-        // organization's.
-        final PoreloContext context = context();
-        final Path local = dir.resolve("local-demo.yml");
-        Files.writeString(
-                local,
-                "project:\n  name: demo\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n");
-        Files.writeString(
-                context.paths().projects().projectRegistry().resolve("demo"), local + "\n");
-        final java.util.List<String> took = new java.util.ArrayList<>();
-        final var projects =
-                new org.fuin.porelo.app.model.OrganizationProjects(
-                        context.paths().projects().organizationProjects(), hostFiles());
-
-        assertThatThrownBy(
-                        () ->
-                                MessagingMethods.setUpMessages(
-                                        context,
-                                        new SetUpMessagesRequest("demo"),
-                                        projects,
-                                        (machine, project) -> took.add(project)))
-                .isInstanceOf(VarlinkException.class);
-        assertThat(took).containsExactly("demo");
-    }
-
-    @Test
-    void aSetupOfAProjectNoHostCarriesTakesNothing() throws Exception {
-        final PoreloContext context = context();
-        final java.util.List<String> took = new java.util.ArrayList<>();
-        final var projects =
-                new org.fuin.porelo.app.model.OrganizationProjects(
-                        context.paths().projects().organizationProjects(),
-                        Files.createDirectories(dir.resolve("no-host")));
-
-        assertThatThrownBy(
-                        () ->
-                                MessagingMethods.setUpMessages(
-                                        context,
-                                        new SetUpMessagesRequest("demo"),
-                                        projects,
-                                        (machine, project) -> took.add(project)))
-                .isInstanceOf(VarlinkException.class)
-                .hasMessageContaining("NoSuchProject");
-        assertThat(took).isEmpty();
-    }
-
     private PoreloContext context() throws Exception {
         return context(true);
     }
@@ -563,7 +382,7 @@ class MessagingMethodsTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,\"takes\":[\"login\"],\"lifecycle\":[\"setup\",\"join\",\"part\"]}");
+                        + "\"scheme\":\"room\",\"poll\":true,\"takes\":[\"login\"],\"conversations\":true,\"lifecycle\":[\"setup\",\"join\",\"part\"]}");
         runner.answering(
                 " setup ", "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"}}");
         runner.answering(" join ", "{\"login\":{\"user\":\"@alice\"}}");
@@ -575,7 +394,8 @@ class MessagingMethodsTest {
         Files.writeString(
                 context.paths().projects().projectRegistry().resolve("p"), project + "\n");
         if (joined) {
-            Conversations.join(context, ProjectReader.plain().read(project), "alice", false);
+            final org.fuin.porelo.core.project.Project read = ProjectReader.plain().read(project);
+            Conversations.join(context, read, Conversations.named(read, "plan-1"), "alice", false);
         }
         return context;
     }

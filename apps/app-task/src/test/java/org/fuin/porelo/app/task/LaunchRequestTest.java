@@ -59,6 +59,7 @@ class LaunchRequestTest {
                 .endWithAgent(true)
                 .sources(List.of(new ChosenSource("s", "main", "dir")))
                 .checkout(new NewCheckout("/f", "c"))
+                .conversation("plan-7")
                 .build();
     }
 
@@ -148,6 +149,7 @@ class LaunchRequestTest {
                                 false,
                                 false,
                                 List.of(),
+                                null,
                                 null));
     }
 
@@ -236,6 +238,7 @@ class LaunchRequestTest {
         assertThat(full.effort()).as("effort").isEqualTo("high");
         assertThat(full.stopOnExit()).as("stopOnExit").isEqualTo(true);
         assertThat(full.endWithAgent()).as("endWithAgent").isEqualTo(true);
+        assertThat(full.conversation()).as("conversation").isEqualTo("plan-7");
     }
 
     @Test
@@ -260,6 +263,7 @@ class LaunchRequestTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final LaunchRequest.Builder reversed = LaunchRequest.builder();
+        reversed.conversation("plan-7");
         reversed.checkout(new NewCheckout("/f", "c"));
         reversed.sources(List.of(new ChosenSource("s", "main", "dir")));
         reversed.endWithAgent(true);

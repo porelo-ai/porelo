@@ -1,5 +1,5 @@
 
-# Someone who has joined a project's conversation.
+# Someone who has joined a conversation of a project.
 type MessageMember (
   # The name join was given.
   person: string,
@@ -254,7 +254,7 @@ method Release(
 # case without matching on the sentence. A client MUST render a value it does not know rather than
 # failing on it; this enumeration may gain entries.
 type NotDeliverable (
-  # Held from a task outside the project's conversation on its transport. Starting the task again
+  # Held from a task that is not enrolled in its conversation on the transport. Starting the task again
   # enrols it; then the release goes.
   NOT_IN_CONVERSATION,
   # A person refused it for good, and the sender was told. Nothing sends it; the task writes anew.
@@ -273,13 +273,15 @@ type NotDeliverable (
   SIGNATURE_MISSING
 )
 
-# Holds a peer or releases it, for the whole project: every task of it, including tasks started later.
+# Holds a peer or releases it, in one conversation of the project: for every task of it, including tasks
+# started later, and for no task of another conversation.
 #
 # A mode is not set here: the project's project.yml sets it once, for every task, and a 'mode' given
 # here fails with a message that says where.
 # x-mcp: false holding or releasing a peer's messages is the person's
 method Moderate(
-  # Ignored: a decision is the project's, not one task's. Accepted so an older client still works.
+  # A task of the conversation the decision is for. Absent, it is for the project's tasks that take part in
+  # no conversation.
   task: ?string,
   # The project's name, as the other project methods take it. Its verified project.yml decides whether unread work may leave.
   project: string,
@@ -291,26 +293,18 @@ method Moderate(
   mode: ?string
 ) -> (name: string, mode: string, held: bool)
 
-# Sets a project's conversation up on this machine, or confirms it, without starting a task: what binding a
-# machine to a project runs, so it learns the name this machine goes by there and whether it is let in yet.
-# Run again after a person let it in, and 'admitted' turns true. Refused with ConversationRefused, carrying
-# the transport's words and code; for the project 'default', which talks to nobody, with code 78 and words
-# naming a project repository as the way, before any transport runs. A project a host carries for this
-# person and not taken here yet is taken first, as its first start would, so its room opens before any task;
-# a refused take answers ConversationRefused with code 69 and its words.
-# x-mcp: false who is in a conversation is the person's
-method SetUpMessages(project: string) -> (messages: ProjectMessages)
-
-# Lets a person into a project's conversation with an account made for them, or gives it a new password
-# with reset. Answered once: the login is in this reply and nowhere else, never kept.
+# Lets a person into one conversation of a project: with their existing account, or with one made for them; reset
+# gives that a new password. Answered once: the login is in this reply and nowhere else, never kept.
 #
-# 'login' is the transport's, passed through as it gave it. For a chat transport, for example: server, user, room, password,
-# and loopback ("true" when the server is this machine's loopback) with port - a client elsewhere then
+# 'login' is the transport's, passed through as it gave it. For a chat transport, for example: homeserver, user, room,
+# password, and loopback ("true" when the homeserver is this machine's loopback) with port - a client elsewhere then
 # forwards that port (ssh -L port:127.0.0.1:port) before its client reaches the server. 'shown'
 # is what a terminal prints.
 # x-mcp: false who is in a conversation is the person's
 method JoinMessages(
   project: string,
+  # The conversation, as the starts of its tasks named it.
+  conversation: string,
   # Whom the account is for, as MessageMembers lists them.
   person: string,
   # Give the person's existing account a new password; without it, a second join is MemberExists.
@@ -324,7 +318,7 @@ method JoinMessages(
   invited: bool
 )
 
-# Lets another machine into a project's conversation on this machine's server. Answered once: the
+# Lets another machine into a project's conversations on this machine's server. Answered once: the
 # admission and its secrets are in this reply and nowhere else, never kept here. Refused for an offline
 # project, whose messages never leave this machine, and when the transport does not offer it.
 # x-mcp: false who is in a conversation is the person's
@@ -341,7 +335,7 @@ method AdmitMachine(
 )
 
 # Takes another machine off this machine's conversation server, asked through one project: out of
-# every project's conversation there, and its registration refused. Refused for an offline project,
+# every conversation there, and its registration refused. Refused for an offline project,
 # which admits nobody.
 # x-mcp: false who is in a conversation is the person's
 method DismissMachine(
@@ -352,11 +346,15 @@ method DismissMachine(
   removed: []string
 )
 
-# Who has joined a project's conversation, by the name join was given.
+# Who has joined one conversation of a project, by the name join was given.
 # x-mcp: false who is in a conversation is the person's
-method MessageMembers(project: string) -> (members: []MessageMember)
+method MessageMembers(
+  project: string,
+  # The conversation, as the starts of its tasks named it.
+  conversation: string
+) -> (members: []MessageMember)
 
-# Reads the current room through its transport without setting it up or changing membership.
+# Reads the room of one conversation through its transport without setting it up or changing membership.
 # An existing empty room returns members: []; no configured or set-up room is NoRoom.
 # NoTransport means no installed transport offers members. HomeserverUnreachable is exit 75;
 # missing settings or secrets (78) and malformed answers (76) are ConversationRefused.
@@ -365,7 +363,11 @@ method MessageMembers(project: string) -> (members: []MessageMember)
 # members holds the first of them, paged says how many there are, and RoomMembersPage gives the rest of
 # this same reading. Absent when every member is here.
 # x-mcp: false a host-credentialed query that returns unfiltered server names for the operator
-method RoomMembers(project: string) -> (room: string, members: []RoomMember, paged: ?RoomMembersPaged)
+method RoomMembers(
+  project: string,
+  # The conversation, as the starts of its tasks named it.
+  conversation: string
+) -> (room: string, members: []RoomMember, paged: ?RoomMembersPaged)
 
 # How much of a RoomMembers reading there is when its reply holds only the first members.
 type RoomMembersPaged (
@@ -421,15 +423,8 @@ error NoRoom(project: string)
 
 error HomeserverUnreachable(project: string, transport: string, message: string, code: int)
 
-# Removes a joined person; user is empty when nothing remained, why explains a kept account.
-# x-mcp: false who is in a conversation is the person's
-method RemoveMessageMember(project: string, person: string) -> (user: string, kept: bool, why: string)
-
 # The person has joined already; reset gives them a new password.
 error MemberExists(person: string, user: string)
-
-# The person has not joined the project's conversation.
-error NoSuchMember(person: string)
 
 # The transport refused; message is its own words, code its exit code (75 temporary, 77 refused, 78
 # configuration missing).

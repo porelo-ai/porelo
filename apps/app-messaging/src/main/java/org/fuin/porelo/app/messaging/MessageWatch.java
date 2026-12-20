@@ -170,14 +170,14 @@ public final class MessageWatch implements AutoCloseable {
             java.util.function.Supplier<List<org.fuin.porelo.runtime.ContainerSummary>> candidates,
             TransportLifecycle.Recipients recipients,
             java.util.function.Supplier<TaskReservations> reservations,
-            java.util.function.Function<Project, Moderation> moderation,
+            java.util.function.BiFunction<Project, @Nullable Chat, Moderation> moderation,
             java.util.function.BiFunction<String, @Nullable Project, MessageSigners> signers,
             java.util.function.BiFunction<String, @Nullable String, MessageSigners> nobody,
             java.util.function.Function<
                             org.fuin.porelo.runtime.ContainerSummary,
                             org.fuin.porelo.app.taskstate.TaskIdentities.Result>
                     identities,
-            java.util.function.Function<Project, java.util.Map<String, String>> members,
+            java.util.function.BiFunction<Project, Chat, java.util.Map<String, String>> members,
             java.util.function.Predicate<String> reading,
             java.util.function.Supplier<String> vaultWait,
             Wake wake,
@@ -235,11 +235,11 @@ public final class MessageWatch implements AutoCloseable {
                     () -> context.containers().taskCandidates(),
                     (container, project) -> TaskRecipients.lookup(context, container, project),
                     () -> new TaskReservations(context),
-                    project -> Moderation.of(context, project),
+                    (project, chat) -> Moderation.of(context, project, chat),
                     (container, project) -> MessageSigners.of(context, container, project),
                     (container, owner) -> MessageSigners.believingNobody(context, container, owner),
                     task -> new org.fuin.porelo.app.taskstate.TaskIdentities(context).read(task),
-                    project -> Conversations.members(context, project),
+                    (project, chat) -> Conversations.members(context, project, chat),
                     container -> ReadingTasks.readsAnothersWork(context, container),
                     () -> Conversations.vaultWait(context),
                     (mailbox, container, project) -> {
@@ -248,9 +248,7 @@ public final class MessageWatch implements AutoCloseable {
                         wake.announceFiles(container);
                     },
                     () -> new org.fuin.porelo.app.model.TaskSecrets(context).withForgeToken(),
-                    (project, scheme) ->
-                            org.fuin.porelo.app.model.ProjectMembers.settings(
-                                    context, project, scheme),
+                    (project, scheme) -> TaskChats.settings(context, project, scheme),
                     context::projectReader);
         }
 
@@ -601,10 +599,11 @@ public final class MessageWatch implements AutoCloseable {
         prepared.pass()
                 .acting(
                         (transport, container) ->
-                                projects.get(container) == null
-                                        ? null
-                                        : conversations.acting(
-                                                transport, projects.get(container), container));
+                                acting(
+                                        conversations,
+                                        transport,
+                                        projects.get(container),
+                                        container));
         return move(prepared, mailboxes);
     }
 
@@ -789,11 +788,19 @@ public final class MessageWatch implements AutoCloseable {
         }
         pass.acting(
                 (transport, container) ->
-                        projects.get(container) == null
-                                ? null
-                                : conversations.acting(
-                                        transport, projects.get(container), container));
+                        acting(conversations, transport, projects.get(container), container));
         return failures;
+    }
+
+    /** What a task sends with, or {@code null} for one that takes part in no conversation. */
+    private TransportSend.@Nullable Acting acting(
+            final TransportConversations conversations,
+            final String transport,
+            final @Nullable String project,
+            final String container)
+            throws java.io.IOException {
+        final Chat chat = project == null ? null : watchPeers.chatOf(project, container);
+        return chat == null ? null : conversations.acting(transport, chat, container);
     }
 
     /**
@@ -854,10 +861,15 @@ public final class MessageWatch implements AutoCloseable {
                     own != null
                             ? watchPeers.withSiblings(own, container)
                             : watchPeers.peersOf(container);
+            final Chat chat = watchPeers.chatOf(project, container);
+            if (chat == null) {
+                // Started without a conversation: nothing is polled for it.
+                continue;
+            }
             for (final String scheme : peers.conversations()) {
                 members.add(
                         new TransportConversations.Member(
-                                container, new Mailbox(mailbox), project, scheme));
+                                container, new Mailbox(mailbox), chat, scheme));
             }
         }
         return members;
@@ -961,8 +973,7 @@ public final class MessageWatch implements AutoCloseable {
         members.forEach(
                 member ->
                         groups.computeIfAbsent(
-                                        TransportConversations.key(
-                                                member.scheme(), member.project()),
+                                        TransportConversations.key(member.scheme(), member.chat()),
                                         key -> new ArrayList<>())
                                 .add(member));
         groups.values()
@@ -1064,7 +1075,10 @@ public final class MessageWatch implements AutoCloseable {
                         return;
                     }
                     BackgroundPass.start(
-                            "porelo-conversation-" + group.getFirst().project(),
+                            "porelo-conversation-"
+                                    + group.getFirst().project()
+                                    + "-"
+                                    + group.getFirst().chat().name(),
                             () -> {
                                 try {
                                     while (running) {
@@ -1290,7 +1304,7 @@ public final class MessageWatch implements AutoCloseable {
         // whether it names a feature or not.
         final java.util.Set<String> asked = new java.util.HashSet<>();
         for (final TransportConversations.Member member : members) {
-            final String key = TransportConversations.key(member.scheme(), member.project());
+            final String key = TransportConversations.key(member.scheme(), member.chat());
             if (!asked.add(key)) {
                 continue;
             }

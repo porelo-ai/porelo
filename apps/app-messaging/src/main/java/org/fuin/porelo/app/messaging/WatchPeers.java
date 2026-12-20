@@ -127,7 +127,8 @@ final class WatchPeers {
                 return parts.moderation()
                         .apply(
                                 GateSupport.project(
-                                        parts.projectReader().get(), Path.of(summary.file())));
+                                        parts.projectReader().get(), Path.of(summary.file())),
+                                chatOf(summary.name(), container));
             } catch (final RuntimeException ex) {
                 break;
             }
@@ -186,7 +187,10 @@ final class WatchPeers {
                     TransportLifecycle.of(
                                     parts.lifecycle().get(),
                                     TransportDirectory.of(parts.paths().get().messaging()))
-                            .displayNames(project == null ? "" : project, container);
+                            .displayNames(
+                                    project == null ? "" : project,
+                                    project == null ? null : chatOf(project, container),
+                                    container);
         } catch (IOException | RuntimeException ex) {
             // Read again on the next pass; the card must not keep the task's messages from moving.
             room = java.util.List.of();
@@ -253,13 +257,12 @@ final class WatchPeers {
     }
 
     /**
-     * Returns the project's written peers with its own other tasks added.
+     * Returns the project's written peers with the other tasks of the task's conversation added.
      *
-     * <p><strong>Nobody writes these down.</strong> A project is a unit of work over one or more
-     * repositories and a task works on exactly one of them, so coordination between repositories
-     * happens between tasks - and a peer list somebody has to maintain for tasks this machine
-     * starts and stops by itself would be wrong most of the time. The tasks of one project are
-     * peers because they are tasks of one project.
+     * <p><strong>Nobody writes these down.</strong> A peer list somebody has to maintain for tasks
+     * this machine starts and stops by itself would be wrong most of the time. Tasks are peers
+     * because their starts named the same conversation of one project; a task whose start named
+     * none is standalone and has no task and no person as a peer.
      *
      * <p><strong>A written peer of the same name wins.</strong> That is how an exception stays
      * possible and stays explicit: naming a task in {@code mail.peers} sends to what the file says
@@ -273,74 +276,104 @@ final class WatchPeers {
      * @return The peers this task may address.
      */
     public Mail withSiblings(final Project project, final String container) {
-        final List<org.fuin.porelo.core.project.Mail.Peer> peers =
-                new ArrayList<>(project.mail().peers());
-        // The people in the project's conversation, whom nobody has to write down.
-        final org.fuin.porelo.core.project.Mail.Peer people = project.mail().people();
-        if (people != null) {
-            peers.add(people);
+        final Chat chat = chatOf(project.name(), container);
+        // An offline project's start names a conversation and goes on without it.
+        if (chat == null
+                || project.securityClass() == org.fuin.porelo.core.project.SecurityClass.OFFLINE) {
+            return standalone(project.mail());
         }
-        // And each of them by the name they joined with, reached in a direct chat with them
-        // (2026-10-04).
-        final java.util.Set<String> rooms = project.mail().conversations();
-        if (!rooms.isEmpty()) {
-            final List<String> named =
-                    peers.stream().map(org.fuin.porelo.core.project.Mail.Peer::name).toList();
-            parts.members()
-                    .apply(project)
-                    .forEach(
-                            (person, account) -> {
-                                if (!named.contains(person)
-                                        && !org.fuin.porelo.core.project.Mail.PEOPLE.equals(
-                                                person)) {
-                                    try {
-                                        peers.add(
-                                                new org.fuin.porelo.core.project.Mail.Peer(
-                                                        person,
-                                                        rooms.iterator().next() + ":" + account,
-                                                        org.fuin.porelo.core.project.Mail.Peer
-                                                                .EXTERNAL));
-                                    } catch (
-                                            final org.fuin.porelo.core.project.ProjectException
-                                                    ex) {
-                                        // A name no peer can carry: that person is reached in the
-                                        // room, as all of them are.
-                                    }
-                                }
-                            });
-        }
-        final List<String> written =
-                peers.stream().map(org.fuin.porelo.core.project.Mail.Peer::name).toList();
-        final List<org.fuin.porelo.runtime.ContainerSummary> listed = TASKS.get();
-        for (final org.fuin.porelo.runtime.ContainerSummary task :
-                listed != null ? listed : parts.tasks().get()) {
-            final String name = task.name();
-            final TaskIdentities.Result selected = parts.identities().apply(task);
-            if (name.equals(container)
-                    || !(selected instanceof TaskIdentities.Found found)
-                    || !project.name().equals(found.identity().project())) {
-                continue;
-            }
-            final String sibling = found.identity().task();
-            if (written.contains(sibling)) {
-                continue;
-            }
-            // Through the project's conversation, on whichever transport keeps it: a person in it
-            // sees what the tasks say to each other. A project without one is standalone - its
-            // tasks do not message each other at all (decided on 2026-09-30, when the local
-            // transport was retired).
-            final java.util.Set<String> conversations = project.mail().conversations();
-            if (conversations.isEmpty()) {
-                break;
-            }
-            peers.add(
-                    new org.fuin.porelo.core.project.Mail.Peer(
-                            sibling,
-                            conversations.iterator().next() + ":",
-                            org.fuin.porelo.core.project.Mail.Peer.VOUCHED));
+        final List<Mail.Peer> peers = new ArrayList<>(project.mail().peers());
+        final List<String> schemes = TaskChats.schemes(project, this::installed);
+        if (!schemes.isEmpty()) {
+            final String scheme = schemes.getFirst();
+            people(project, chat, scheme, peers);
+            siblings(project, chat, container, scheme, peers);
         }
         return new Mail(
                 List.copyOf(peers), project.mail().transports(), project.mail().outgoingReported());
+    }
+
+    /**
+     * Returns the conversation a task takes part in, or {@code null} for a standalone task and for
+     * one that reads another task's work, which takes part in none whatever its start named.
+     */
+    @Nullable Chat chatOf(final String project, final String container) {
+        if (parts.reading().test(container)) {
+            return null;
+        }
+        return parts.lifecycle().get().chats().of(project, container);
+    }
+
+    /**
+     * What a task without a conversation may address: the peers the file names that no conversation
+     * reaches. It has no account to send into one with.
+     */
+    private static Mail standalone(final Mail mail) {
+        return new Mail(
+                mail.peers().stream()
+                        .filter(peer -> !mail.conversations().contains(peer.transport()))
+                        .toList(),
+                java.util.Map.of(),
+                mail.outgoingReported());
+    }
+
+    private List<String> installed() {
+        return TaskChats.installed(
+                parts.runner(),
+                org.fuin.porelo.app.mailbox.TransportDirectory.of(parts.paths().get().messaging()),
+                parts.limits().get());
+    }
+
+    /** The people in the conversation, together and each by the name they joined with. */
+    private void people(
+            final Project project,
+            final Chat chat,
+            final String scheme,
+            final List<Mail.Peer> peers) {
+        final List<String> written = peers.stream().map(Mail.Peer::name).toList();
+        if (!written.contains(Mail.PEOPLE)) {
+            peers.add(new Mail.Peer(Mail.PEOPLE, scheme + ":", Mail.Peer.EXTERNAL));
+        }
+        parts.members()
+                .apply(project, chat)
+                .forEach(
+                        (person, account) -> {
+                            if (written.contains(person) || Mail.PEOPLE.equals(person)) {
+                                return;
+                            }
+                            try {
+                                peers.add(
+                                        new Mail.Peer(
+                                                person,
+                                                scheme + ":" + account,
+                                                Mail.Peer.EXTERNAL));
+                            } catch (final org.fuin.porelo.core.project.ProjectException ex) {
+                                // A name no peer can carry: that person is reached in the room, as
+                                // all of them are.
+                            }
+                        });
+    }
+
+    /** The other tasks of the same conversation, and no other task of the project. */
+    private void siblings(
+            final Project project,
+            final Chat chat,
+            final String container,
+            final String scheme,
+            final List<Mail.Peer> peers) {
+        final List<String> written = peers.stream().map(Mail.Peer::name).toList();
+        final List<org.fuin.porelo.runtime.ContainerSummary> listed = TASKS.get();
+        for (final org.fuin.porelo.runtime.ContainerSummary task :
+                listed != null ? listed : parts.tasks().get()) {
+            if (task.name().equals(container)
+                    || !(parts.identities().apply(task) instanceof TaskIdentities.Found found)
+                    || !project.name().equals(found.identity().project())
+                    || !chat.equals(chatOf(project.name(), task.name()))
+                    || written.contains(found.identity().task())) {
+                continue;
+            }
+            peers.add(new Mail.Peer(found.identity().task(), scheme + ":", Mail.Peer.VOUCHED));
+        }
     }
 
     @Nullable List<org.fuin.porelo.runtime.ContainerSummary> tasks() {

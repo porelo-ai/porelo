@@ -252,7 +252,12 @@ class TransportVerbsTest {
         remember(context, "p", List.of("127.0.0.1:8008"));
         register(context, "guarded");
 
-        lifecycle.join("room", "p", "alice", false, Map.of("homeserver", "https://192.0.2.30"));
+        lifecycle.join(
+                "room",
+                new Chat("p", "plan-1"),
+                "alice",
+                false,
+                Map.of("homeserver", "https://192.0.2.30"));
 
         final String line = "services=2.5,machines=1.0,polling=1.0,retries=1.0";
         for (final String verb : List.of("describe", "join")) {
@@ -297,7 +302,12 @@ class TransportVerbsTest {
         remember(context, "other", List.of("127.0.0.1:8009", "192.0.2.20"));
         register(context, "guarded");
 
-        lifecycle.join("room", "p", "alice", false, Map.of("homeserver", "https://192.0.2.30"));
+        lifecycle.join(
+                "room",
+                new Chat("p", "plan-1"),
+                "alice",
+                false,
+                Map.of("homeserver", "https://192.0.2.30"));
 
         final Command command = runner.only(" join ");
         assertThat(command.program())
@@ -380,7 +390,7 @@ class TransportVerbsTest {
         assertThatThrownBy(() -> lifecycle.clear("room", "p", Map.of()))
                 .as("description failure stops cleanup rather than declaring clear unsupported")
                 .isInstanceOf(TransportLifecycle.Refused.class);
-        assertThat(context.paths().xdg().state().resolve("transport/room/p.json"))
+        assertThat(context.paths().xdg().state().resolve("transport/room/chats/p/plan-1.json"))
                 .as("the conversation remains available for a retry")
                 .exists();
         assertThat(launches(runner)).as("nothing follows the failed description").hasSize(1);
@@ -410,7 +420,8 @@ class TransportVerbsTest {
                                         .contains("room")
                                         .contains("refused")
                                         .contains("adapters/room/adapter"));
-        assertThat(context.paths().xdg().state().resolve("transport/room/p.json")).exists();
+        assertThat(context.paths().xdg().state().resolve("transport/room/chats/p/plan-1.json"))
+                .exists();
         assertThat(runner.invocations())
                 .as("clear itself was never run")
                 .noneMatch(command -> command.describe().contains(" clear"));
@@ -430,7 +441,7 @@ class TransportVerbsTest {
         register(context, "guarded");
         remember(context, "p", List.of("127.0.0.1:8008", "192.0.2.10"));
         lifecycle.retainAccountReaches();
-        Files.delete(context.paths().xdg().state().resolve("transport/room/p.json"));
+        Files.delete(context.paths().xdg().state().resolve("transport/room/chats/p/plan-1.json"));
 
         lifecycle.clear("room", null, Map.of());
 
@@ -480,7 +491,7 @@ class TransportVerbsTest {
         remember(context, "p", List.of("/run/porelo-chat/client.sock", "192.0.2.10"));
         register(context, "guarded");
 
-        lifecycle.join("room", "p", "alice", false, Map.of());
+        lifecycle.join("room", new Chat("p", "plan-1"), "alice", false, Map.of());
 
         final Command command = runner.only(" join ");
         assertThat(command.program())
@@ -570,9 +581,14 @@ class TransportVerbsTest {
             final PoreloContext context, final String project, final List<String> reaches)
             throws Exception {
         final Path directory =
-                Files.createDirectories(context.paths().xdg().state().resolve("transport/room"));
+                Files.createDirectories(
+                        context.paths()
+                                .xdg()
+                                .state()
+                                .resolve("transport/room/chats")
+                                .resolve(project));
         Files.writeString(
-                directory.resolve(project + ".json"),
+                directory.resolve("plan-1.json"),
                 Json.write(Map.of("conversation", "!room", "reaches", reaches)));
     }
 

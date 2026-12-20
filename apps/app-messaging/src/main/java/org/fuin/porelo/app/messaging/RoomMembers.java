@@ -76,29 +76,26 @@ public record RoomMembers(String room, List<Member> members) {
     }
 
     /** Reads the live room without setting it up or changing membership. */
-    public static RoomMembers read(PoreloContext context, Project project) throws Refused {
-        return read(context, project, TransportVerbs.programs(context.runner()));
+    public static RoomMembers read(PoreloContext context, Project project, Chat chat)
+            throws Refused {
+        return read(context, project, chat, TransportVerbs.programs(context.runner()));
     }
 
     /** Replaces only program resolution for tests whose runner never starts namespace tools. */
     static RoomMembers read(
             final PoreloContext context,
             final Project project,
+            final Chat chat,
             final java.util.function.Function<String, java.nio.file.Path> programs)
             throws Refused {
-        if (project.mail().conversations().isEmpty()) {
+        final List<String> schemes = TaskChats.schemes(context, project);
+        if (schemes.isEmpty()) {
             throw new Refused(Failure.NO_ROOM, "", "the project has no room", 0);
         }
-        final String scheme = project.mail().conversations().iterator().next();
+        final String scheme = schemes.getFirst();
         final java.util.Map<String, Object> settings;
         try {
-            settings = ProjectMembers.settings(context, project, scheme);
-        } catch (ProjectMembers.NoConversation ex) {
-            throw new Refused(
-                    Failure.NO_ROOM,
-                    scheme,
-                    "the project gives its transport no settings, so it has no room",
-                    0);
+            settings = TaskChats.settings(context, project, scheme);
         } catch (ProjectMembers.Withheld ex) {
             throw new Refused(Failure.REFUSED, scheme, String.valueOf(ex.getMessage()), 78);
         }
@@ -125,7 +122,7 @@ public record RoomMembers(String room, List<Member> members) {
                                     transports)
                             .members(
                                     scheme,
-                                    project.name(),
+                                    chat,
                                     settings,
                                     project.securityClass() == SecurityClass.OFFLINE);
             if (result.room().isEmpty()) {

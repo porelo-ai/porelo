@@ -689,12 +689,34 @@ public final class PullRequestReviewSteps {
      */
     @When("a certified task is started in {string} for the stub agent and left running")
     public void aCertifiedTask(String project) throws IOException {
+        certifiedStart(project, "");
+    }
+
+    /**
+     * Starts a certified task that takes part in a conversation of its project, and leaves it
+     * running as the scenario's task.
+     *
+     * @param task The task's name.
+     * @param project The project.
+     * @param conversation The conversation.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When(
+            "a certified task called {string} is started in {string} for the stub agent in the conversation {string} and left running")
+    public void aCertifiedTaskInAConversation(String task, String project, String conversation)
+            throws IOException {
+        certifiedStart(project, quote(task) + " --conversation " + quote(conversation));
+    }
+
+    private void certifiedStart(String project, String more) throws IOException {
         placedProjects.add(project);
         final Ssh.Output output =
                 world.run(
                         certified(
                                 placed(project)
-                                        + "timeout 900 porelo task start --project "
+                                        + "timeout 900 porelo task start "
+                                        + more
+                                        + " --project "
                                         + quote(project)
                                         + " --repository "
                                         + quote(project)

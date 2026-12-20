@@ -136,6 +136,7 @@ announce is never passed, since an unknown one is its 64:
 | `"shown": true` | passes `--shown <file>` to `send`: a file beside the message, written by the host from the checked message, holding the line a person is shown for it, with the sending task's mark in front, as `[unverified] ...`, where it has one |
 | `"mention": true` | passes `--mention <account>` to `send`: the account of the task or person the message is for, so the conversation shows whom it is meant for; never in a direct chat |
 | `"persons": true` | passes `--persons` to `poll`: hand over what people say in the conversation as well |
+| `"conversations": true` | starts tasks into conversations on it: the transport keeps the conversations of one project apart, each named by `--conversation`. Absent or anything else, a start that names a conversation is refused before anything is made |
 | `"direct": true` | also polls each task's direct chats, with `poll --into <dir> --direct` and that task's secrets, and hands what arrived to that task alone |
 | `"waits": true` | passes `--wait <seconds>` to `poll` (at most 30): the server may hold its answer open until something arrives |
 
@@ -164,6 +165,18 @@ Such a transport offers a lifecycle. Every verb takes the project's settings (wh
 `mail.transports.<scheme>`) and the secrets Porelo kept for it, never as arguments. It prints one JSON object and exits with the codes above. **A setting named `*_file` is a path, never a value.** A setting that carries its
 value inline has another name, as a CA's text in `ca_certificate`. Any `secrets` it prints are kept in the account's vault and handed back; they are never
 shown, logged or put into a task.
+
+### Conversations of a project
+
+**A conversation belongs to one project and is named by its tasks' starts** (`porelo task start --conversation N`). Its
+name is `[a-z][a-z0-9-]{0,47}`, and the same name in two projects is two conversations. A project has no conversation of
+its own: a task started without one is in none, and no verb runs for it. `--conversation N` stands right after
+`--project P` on `setup`, `enroll`, `retire`, `join`, `part` and `members`; `poll`, `send`, `read` and `receipt` take
+none, since the secrets they are handed say whose they are.
+
+**Which transport keeps them:** the one the project names under `mail.transports` or in a peer's address, else the one
+installed transport that says `"conversations": true`, which then gets `{}` as its settings. With none, or with several
+and none named, the start is refused.
 
 ### Secret handoff
 
@@ -228,20 +241,20 @@ under `secrets` or `account` is dropped, and it stays where the person put it.
 
 | Verb | When Porelo runs it | Given | Prints |
 |---|---|---|---|
-| `setup --project P` | before the first task of the project starts, and whenever its secrets are missing | the account's secrets | `secrets` (the project's), `account` (the account's), `conversation`, `reaches`, and on a shared server `login`, `address`, `room`, `admitted` |
-| `enroll --project P --task T` | when a task starts, before its container exists; `T` is `porelo-<P>-<task>`, the task's own name, whatever its container is called, and `retire` gets the same | account and project secrets | `secrets` (the task's), `address`, and `leaves` (`true` when a stop of the task takes it out of its room, as `retire` does; kept with the task, absent or not `true` means it does not) |
-| `retire --project P --task T` | when the task is removed; and when it is stopped with `task stop` or the daemon's `Stop`, on a transport whose `enroll` answered `"leaves": true` for the task (where the next start's `enroll` brings the account back), never in a bulk stop; on such a transport also by `porelod` for a task whose container ended without a stop (it exited, crashed, or the machine was off), at the daemon's start, once a minute and when the vault opens, while no start of it is unfinished | account, project and task secrets | `{}` |
-| `join --project P --person N [--reset] [--token] [--display NAME]` | on `porelo talk join` | account and project secrets | `login` (for an interface, answered once), `shown` (for the command line); with `--token`, `secrets` holding the person's access token as its one entry and no password anywhere, which `talk join --into-vault` keeps as a credential at the project's homeserver, and `login.room`, the room's id, which it prints; `--display` is the name the room shows, checked by the transport |
-| `part --project P --person N` | on `porelo talk remove`; `N`, as `join`'s, is always a login, `[a-z][a-z0-9-]{0,31}` | account and project secrets | `{"removed":"<account>"}`, `{"kept":"<account>","why":"<words>"}`, or `{}` when nothing remains |
-| `members --project P` | on the daemon's `RoomMembers` | account and project secrets on stdin; requires `"secrets": "input"` | `{"room":"<room>","members":[{"id":"<account>","shown":"<name>","state":"join\|invite","kind":"task\|person\|helper\|other","task":"<container>"}]}`; `task` only for a task; `members: []` with no room before setup |
-| `clear [--project P]` | when a project is cleared from the machine, with `--project`; when the account's vault is cleared, without | the account's secrets, and the project's with `--project` | `removed` |
+| `setup --project P --conversation N` | before each task of the conversation starts | the account's secrets | `secrets` (the conversation's), `account` (the account's), `conversation`, `reaches`, and on a shared server `login`, `address`, `room`, `admitted` |
+| `enroll --project P --conversation N --task T` | when a task starts, before its container exists; `T` is `porelo-<P>-<task>`, the task's own name, whatever its container is called, and `retire` gets the same | account and conversation secrets | `secrets` (the task's), `address`, and `leaves` (`true` when a stop of the task takes it out of its room, as `retire` does; kept with the task, absent or not `true` means it does not) |
+| `retire --project P --conversation N --task T` | when the task is removed; and when it is stopped with `task stop` or the daemon's `Stop`, on a transport whose `enroll` answered `"leaves": true` for the task (where the next start's `enroll` brings the account back), never in a bulk stop; on such a transport also by `porelod` for a task whose container ended without a stop (it exited, crashed, or the machine was off), at the daemon's start, once a minute and when the vault opens, while no start of it is unfinished | account, conversation and task secrets | `{}` |
+| `join --project P --conversation N --person L [--reset] [--token] [--display NAME]` | on `porelo talk join` | account and conversation secrets | `login` (for an interface, answered once), `shown` (for the command line); with `--token`, `secrets` holding the person's access token as its one entry and no password anywhere, which `talk join --into-vault` keeps as a credential at the project's homeserver, and `login.room`, the room's id, which it prints; `--display` is the name the room shows, checked by the transport |
+| `part --project P --conversation N --person L` | on `porelo talk remove`; `L`, as `join`'s, is always a login, `[a-z][a-z0-9-]{0,31}` | account and conversation secrets | `{"removed":"<account>"}`, `{"kept":"<account>","why":"<words>"}`, or `{}` when nothing remains |
+| `members --project P --conversation N` | on the daemon's `RoomMembers` | account and conversation secrets on stdin; requires `"secrets": "input"` | `{"room":"<room>","members":[{"id":"<account>","shown":"<name>","state":"join\|invite","kind":"task\|person\|helper\|other","task":"<container>"}]}`; `task` only for a task; `members: []` with no room before setup |
+| `clear [--project P]` | when a project is cleared from the machine, with `--project`; when the account's vault is cleared, without | the account's secrets | `removed`: with `--project`, every conversation of it |
 | `settings` | when a project file is checked, before a verb that is lent a credential, before `enroll`, and by `porelod` at each timed pass for each conversation it polls | nothing: no secrets, no network | `refused`, `warnings`, `lent` (each credential it borrows, by the name its `describe` gives, to the instance it is borrowed at: `https://<host>/` or plain `http` on loopback; a name it did not describe refuses the answer), `person` (the instance a person's access token is held at), `instance` (optional: a text of 1 to 128 characters, no control characters, naming the server the settings point at, equal for equal servers, such as `own`, `unix:/run/x/gate.sock` or `https://h.example:443/`; Porelo keeps the account `setup` made for each instance apart, so projects on two servers never share one, and refuses a verb whose answer gives another kind of value; without it the account is kept by `person`'s server, and without either, one for the transport), `feature` (optional, and only when the conversation needs a part of the installation that can be taken out alone: its feature name, `[a-z][a-z0-9-]{0,31}`, as [feature locks](feature-locks.md) name them, such as `matrix`; any other value refuses the answer, and no key means it needs none. `porelod` holds that feature for each conversation it polls, and `enroll` is refused with 75 while the feature is being taken out and with 69 while it is not installed). A transport that borrows and offers no `settings` is lent nothing |
-| `admit --project P --machine M` | on `porelo talk admit`, on the machine whose server holds the conversation | account and project secrets | `admission` (what machine `M` needs to reach the conversation) and `secrets` (what it keeps as secrets), answered once, never kept here |
-| `dismiss --project P --machine M` | on `porelo talk dismiss` | account and project secrets | `removed`: every account of M taken out of every project's conversation on this server, and M's registration refused; the project only names the server |
+| `admit --project P --machine M` | on `porelo talk admit`, on the machine whose server holds the conversation | the account's secrets | `admission` (what machine `M` needs to reach the conversation) and `secrets` (what it keeps as secrets), answered once, never kept here |
+| `dismiss --project P --machine M` | on `porelo talk dismiss` | the account's secrets | `removed`: every account of M taken out of every project's conversation on this server, and M's registration refused; the project only names the server |
 
 ### Secret scope and setup concurrency
 
-- **Every map of secrets is complete** for the verbs that use it: a project's are what `poll` reads and what
+- **Every map of secrets is complete** for the verbs that use it: a conversation's are what `poll` reads and what
   `send` uses for Porelo's own helper answers, a task's are what its `send`, `read` and `receipt` read, and the
   account's go only to lifecycle verbs, including `join` and `part`, never to `poll` or `send`.
 
@@ -306,10 +319,19 @@ under `secrets` or `account` is dropped, and it stays where the person put it.
 
 - A verb a transport does not list is never run.
 
+## Where a person's Matrix client signs in
+
+On a local installation with the Matrix feature, `porelo-host` picks a port on this machine's loopback and records it
+in `/etc/porelo-host/local.json` as `{"person":"<login>","matrix_port":<port>}`, root's alone to change. The person's
+Matrix client signs in at `http://localhost:<port>`. The window learns the port from the daemon's `Node`, which reads
+the file at each call and answers `matrixPort` only in the account `person` names; in any other account, or without the
+file, it answers no port. A file that is not root's alone, is not JSON with exactly those two members or names no port
+from 1024 to 65535 gives `matrixPortRefused` with the reason instead. A task cannot call `Node`.
+
 ## Polling and read receipts
 
-Porelo polls each conversation once per pass with the project's secrets, hands what arrived to every task of that
-project on this machine but the one that posted it, drops what no task here is to read, runs `read` with a task's secrets once its agent has moved a
+Porelo polls each conversation once per pass with that conversation's secrets, hands what arrived to every task of that
+conversation on this machine but the one that posted it, and to no other task of the project, drops what no task here is to read, runs `read` with a task's secrets once its agent has moved a
 message into `inbox/cur`, and asks `receipt` about what a task sent, by the recipient's address.
 
 ## Messages from people
@@ -340,8 +362,7 @@ When the line names only the room's helper accounts, the transport instead inclu
 empty `to`: exactly the JSON boolean `true` means no task reads it. Any other value, or no field, keeps the
 ordinary delivery behavior.
 
-Porelo answers such a line itself, once, through the transport's `send`, using the project's secrets and
-conversation. It signs a message from `porelo` to the person's account with a key made for that answer alone, which
+Porelo answers such a line itself, once, through the transport's `send`, using the conversation's secrets. It signs a message from `porelo` to the person's account with a key made for that answer alone, which
 no task accepts, and passes this line as `--shown`, mentioning the person with `--mention`, when the transport announces those
 options: "This is Porelo's technical account; it passes your messages on to the tasks and does not answer
 itself.

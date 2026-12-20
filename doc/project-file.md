@@ -207,7 +207,7 @@ mail:
     # and only for a task a start can make: not 'people', 'person' or only digits, not beginning
     # 'porelo-', and with 'porelo-<project>-<task>' at most 64 characters.
     reviewer:
-      # Required. <transport>:<address>; '<transport>:' is the project's conversation there.
+      # Required. <transport>:<address>; '<transport>:' is the task's conversation there.
       address: "chat:"
       # Optional: vouched (one of your own machines) or external (default, checked again here).
       trust: external
@@ -219,8 +219,8 @@ mail:
   # waits for a person), allow (it goes once the filter accepts it), deny (it never goes), off
   # (like allow; the filter still checks). A person can still hold a peer's messages.
   # rules:
-  #   project: allow   # another task of this project - the default
-  #   room: allow      # the project's conversation and the people in it - the default
+  #   project: allow   # another task of the same conversation - the default
+  #   room: allow      # the conversation and the people in it - the default
   #   others: deny     # every other peer - the default
   # Whatever the mode, only what the filter flags waits for a person. A mode outside the four is
   # refused when the file is read, naming the key. The mode is read at every message, so a changed
