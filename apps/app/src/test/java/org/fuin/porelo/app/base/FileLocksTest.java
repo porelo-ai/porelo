@@ -122,20 +122,17 @@ class FileLocksTest {
     }
 
     @Test
-    void aReadOfTheKernelsListThatMissesTheLineOnceStillReadsTheLockAsHeld() throws IOException {
+    void readsOfTheKernelsListThatMissTheLineStillReadTheLockAsHeld() throws IOException {
         // The kernel writes /proc/locks in pieces while every process takes and drops locks; one
-        // read during a busy build missed a held lock and failed the probe test above.
+        // read during a busy build missed a held lock, and so did two in a row: either failed the
+        // probe test above.
         final String line = "1: POSIX  ADVISORY  WRITE 4242 00:2a:77 0 EOF";
         final java.util.Iterator<List<String>> reads =
-                List.of(List.<String>of(), List.of(line), List.of(line)).iterator();
+                List.of(List.<String>of(), List.<String>of(), List.of(line)).iterator();
         assertThat(heldIn(reads::next, "4242", 77))
-                .as("a lock missing from one read but listed by the next two is held")
+                .as("a lock missing from two reads in a row but listed by the next is held")
                 .isTrue();
-        final java.util.Iterator<List<String>> none =
-                List.of(List.<String>of(), List.<String>of()).iterator();
-        assertThat(heldIn(none::next, "4242", 77))
-                .as("a lock two reads in a row do not list is not held")
-                .isFalse();
+        assertThat(heldIn(List::of, "4242", 77)).as("a lock no read lists is not held").isFalse();
     }
 
     /** Says whether the kernel lists a lock of this process on the file. */
@@ -151,22 +148,17 @@ class FileLocksTest {
     }
 
     /**
-     * Reads the list until two reads in a row agree, at most five times, and answers what they
-     * agree on; with no agreement, whether any read listed the lock.
+     * Reads the list at most five times, until a read lists the lock: the kernel leaves a held lock
+     * out of a read now and then, but lists none that is not held.
      */
     private static boolean heldIn(final LockList list, final String pid, final long inode)
             throws IOException {
-        Boolean last = null;
-        boolean seen = false;
         for (int read = 0; read < 5; read++) {
-            final boolean now = listed(list.read(), pid, inode);
-            seen |= now;
-            if (last != null && last == now) {
-                return now;
+            if (listed(list.read(), pid, inode)) {
+                return true;
             }
-            last = now;
         }
-        return seen;
+        return false;
     }
 
     private static boolean listed(final List<String> lines, final String pid, final long inode) {
