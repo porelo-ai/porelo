@@ -1,0 +1,2 @@
+title: A task whose unreviewed work cannot be read, because git or Podman failed, is kept and the reason is said, at the end of a session started with --rm and when Podman fails during a removal, instead of being removed with that work
+type: fixed

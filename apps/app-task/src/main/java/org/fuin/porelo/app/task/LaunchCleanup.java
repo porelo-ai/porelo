@@ -493,10 +493,11 @@ final class LaunchCleanup {
             }
             return code;
         }
-        final boolean exists =
-                recorded != null
-                        && context.containers().stateOf(recorded)
-                                != org.fuin.porelo.runtime.container.ContainerState.ABSENT;
+        final org.fuin.porelo.runtime.container.ContainerState found =
+                recorded == null
+                        ? org.fuin.porelo.runtime.container.ContainerState.ABSENT
+                        : context.containers().stateOf(recorded);
+        final boolean exists = found != org.fuin.porelo.runtime.container.ContainerState.ABSENT;
         boolean unmade = false;
         // A task that read its whole project wrote nothing anybody can take back, so its end asks
         // nothing about work. It is kept as any task is, for its Result: removed at its end, a
@@ -564,14 +565,13 @@ final class LaunchCleanup {
             // The same question 'task remove' asks before it removes anything. A workspace is in
             // the container's own writable layer, so this remove destroys it - and asking there but
             // not here was the difference between refusing to discard unreviewed work and
-            // discarding it because somebody typed 'exit'. Only answerable while the container
-            // runs, which it still is: the shell was an exec beside 'sleep infinity'. Not asked of
+            // discarding it because somebody typed 'exit'. Asked while the container runs, which it
+            // still does: the shell was an exec beside 'sleep infinity'; of one stopped meanwhile
+            // its note is read. An answer nobody could read is never "nothing held". Not asked of
             // a task that only read: whatever it wrote is nothing it can hand on.
-            final String held =
-                    !reading && exists && context.containers().running(container)
-                            ? new TaskControl(context).heldBy(container).phrase()
-                            : null;
-            if (held == null) {
+            final org.fuin.porelo.app.model.UnhandedWork.Held held =
+                    !reading && exists ? new TaskControl(context).held(container, found) : null;
+            if (held == null || held.readable() && !held.anything()) {
                 // The ordinary ending, as 'task remove' ends a task: the container, and its account
                 // in the project's conversations, its tokens and its mailbox with it. Removed with
                 // the container alone, the account stayed at the transport, and a prune later
@@ -584,18 +584,23 @@ final class LaunchCleanup {
                     unmade = true;
                 }
             } else {
+                // Said before the stop: a runtime that does not answer fails that too, and only the
+                // failed stop would be read.
+                notices.notice(
+                        Notice.said(
+                                "kept      "
+                                        + container
+                                        + (held.readable()
+                                                ? " - it holds "
+                                                        + held.phrase()
+                                                        + " that never reached the gate"
+                                                : " - what it holds could not be read, so nothing"
+                                                        + " was removed")));
                 // Stopped rather than left up, for the reason the failed branch is: a task nobody
                 // is watching that still holds a firewall, a gate and a credential proxy is not
                 // kept, it is abandoned.
                 final TaskControl.Stopped stopped = new TaskControl(context).stop(container);
                 if (!cleanedBy(stopped, notices)) return failedIfZero(code);
-                notices.notice(
-                        Notice.said(
-                                "kept      "
-                                        + container
-                                        + " - it holds "
-                                        + held
-                                        + " that never reached the gate"));
                 notices.notice(
                         Notice.said(
                                 "          go back in with 'porelo task attach "

@@ -238,11 +238,7 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
                 return 65;
             }
             case NOTHING_KNOWS -> {
-                err.println(
-                        "porelo: refusing to remove "
-                                + container
-                                + ": it is stopped and"
-                                + " nothing recorded what it holds");
+                err.println("porelo: refusing to remove " + container + ": " + result.why());
                 // Not "start it to see": after a restart the record this needs is the one that is
                 // gone, so that advice would name a way out that does not exist in this state.
                 err.println("       --force discards it unseen.");

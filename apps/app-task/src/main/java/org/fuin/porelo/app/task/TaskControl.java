@@ -404,6 +404,12 @@ public final class TaskControl {
         return stopper().heldBy(container);
     }
 
+    /** What a task holds, as {@link TaskStopper#held} reads it. */
+    UnhandedWork.Held held(
+            final String container, final org.fuin.porelo.runtime.container.ContainerState state) {
+        return stopper().held(container, state);
+    }
+
     /**
      * Starts a stopped task again, with the workspace it already has; see {@link
      * TaskResumer#resume}.

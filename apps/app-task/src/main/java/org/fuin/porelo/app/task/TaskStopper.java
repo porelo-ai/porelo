@@ -180,6 +180,18 @@ final class TaskStopper {
         return new Stopped(outcome, work, null, false, 0, List.of(), null, null, 0);
     }
 
+    /**
+     * What a task holds that never reached the gate: asked of one that may run, read from its note
+     * once it is known to have stopped.
+     *
+     * @param container The task.
+     * @param state What the runtime says of its container.
+     * @return What is held; not readable when nobody could look.
+     */
+    UnhandedWork.Held held(final String container, final ContainerState state) {
+        return state == ContainerState.UNCONFIRMED ? heldBy(container) : recordedOf(container);
+    }
+
     /** What a stopped task's note says it holds: the one saved from the runtime folder after it. */
     private UnhandedWork.Held recordedOf(String container) {
         final Path state = context.paths().tasks().containerState(container);
@@ -455,13 +467,27 @@ final class TaskStopper {
         // After a reboot the runtime directory is gone, and the note saved from it is what knows
         // what the task held: without it every such task answered NOTHING_KNOWS, and a guard that
         // must always be forced is none.
-        final UnhandedWork.Held held = running ? heldBy(container) : recordedOf(container);
+        final UnhandedWork.Held held = held(container, initial);
         final String work = held.phrase();
 
         // "nobody looked" rather than "held nothing": only the first is a reason to refuse.
-        if (purge && initial != ContainerState.ABSENT && !running && !held.readable() && !force) {
+        // A rescue of a running task says it in its own words below. One that only seems to run,
+        // because the runtime failed between two questions, is refused here as well.
+        if (purge
+                && initial != ContainerState.ABSENT
+                && !held.readable()
+                && !force
+                && !(running && rescue)) {
             return new Stopped(
-                    Outcome.NOTHING_KNOWS, null, null, false, 0, List.of(), state, null, 0);
+                    Outcome.NOTHING_KNOWS,
+                    null,
+                    null,
+                    false,
+                    0,
+                    List.of(),
+                    state,
+                    running ? "what it holds could not be read" : null,
+                    0);
         }
         if (work != null && purge && !rescue && !force) {
             return new Stopped(Outcome.HOLDS_WORK, work, null, false, 0, List.of(), state, null, 0);

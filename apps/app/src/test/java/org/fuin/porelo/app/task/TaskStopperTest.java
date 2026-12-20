@@ -36,6 +36,16 @@ class TaskStopperTest {
 
     private final StoppingCommandRunner runner = new StoppingCommandRunner();
 
+    /** From which question about the task's state on podman fails; below zero, it never does. */
+    private int failingFrom = -1;
+
+    private org.fuin.porelo.core.process.CommandResult unanswered(
+            final org.fuin.porelo.core.process.Command command) {
+        failingFrom = 0;
+        return new org.fuin.porelo.core.process.CommandResult(
+                command, 125, "", "Error: the runtime does not answer");
+    }
+
     /** Podman is a stand-in; the git that reads the gate's mirror is the real one. */
     private final org.fuin.porelo.core.process.CommandRunner gitIsReal =
             new org.fuin.porelo.core.process.CommandRunner() {
@@ -45,6 +55,18 @@ class TaskStopperTest {
                 @Override
                 public org.fuin.porelo.core.process.CommandResult run(
                         final org.fuin.porelo.core.process.Command command) {
+                    if (command.describe().contains("{{.State.Status}}") && failingFrom >= 0) {
+                        // The runtime says the task stopped, and fails from this question on.
+                        return --failingFrom > 0
+                                ? new org.fuin.porelo.core.process.CommandResult(
+                                        command, 0, "exited", "")
+                                : unanswered(command);
+                    }
+                    if (failingFrom == 0
+                            && (command.describe().contains(" exec ")
+                                    || command.describe().contains("{{.State.Pid}}"))) {
+                        return unanswered(command);
+                    }
                     return command.program().equals("git")
                             ? real.run(command)
                             : runner.run(command);
@@ -236,6 +258,137 @@ class TaskStopperTest {
         assertThat(files())
                 .as("every file of the task, its reservation's among them, as it was")
                 .isEqualTo(before);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "from question {0} on")
+    @org.junit.jupiter.params.provider.CsvSource({
+        "1, STILL_RUNNING, it is running",
+        "2, NOTHING_KNOWS, what it holds could not be read",
+        "3, HOLDS_WORK, 2 commits and 3 changed files"
+    })
+    void aStoppedTaskThatHoldsWorkStaysWhenTheRuntimeFailsDuringItsRemoval(
+            final int from, final String outcome, final String why) throws Exception {
+        final PoreloContext context = running();
+        runner.answering("ps", CONTAINER + "\tExited (0)\t\t\tuc\tguarded\t\t\t" + ID + "\n");
+        for (final Path folder :
+                java.util.List.of(
+                        context.paths().tasks().containerState(CONTAINER),
+                        context.paths().tasks().taskRecord(CONTAINER))) {
+            org.fuin.porelo.app.model.UnhandedWork.note(
+                    folder, new org.fuin.porelo.app.model.UnhandedWork.Held(true, 3, 2, null));
+        }
+        failingFrom = from;
+
+        final TaskControl.Stopped refused = stopper(context).remove(CONTAINER, false, false);
+
+        assertThat(refused.outcome().name()).isEqualTo(outcome);
+        assertThat(refused.why()).contains(why);
+        assertThat(refused.removed()).isFalse();
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman rm "));
+        assertThat(context.paths().tasks().containerState(CONTAINER)).isDirectory();
+    }
+
+    /** Ends, well, a session of a task started with {@code --rm}, and returns what is said. */
+    private String sessionEnded(final PoreloContext context) {
+        final java.io.StringWriter said = new java.io.StringWriter();
+        final java.io.PrintWriter out = new java.io.PrintWriter(said, true);
+        final LaunchCleanup cleanup = new LaunchCleanup(context, new Removing());
+        cleanup.begin();
+        cleanup.created(ID);
+        cleanup.handOver();
+        cleanup.cleanUp(CONTAINER, 0, false, new PrintedNotices(out, out));
+        out.flush();
+        return said.toString();
+    }
+
+    private void assertKept(final PoreloContext context, final String said) {
+        assertThat(runner.lines())
+                .as("the container, which holds the only copy, stays: %s", said)
+                .noneMatch(line -> line.startsWith("podman rm "));
+        assertThat(context.paths().tasks().containerState(CONTAINER)).isDirectory();
+        assertThat(said)
+                .contains(
+                        "kept      "
+                                + CONTAINER
+                                + " - what it holds could not be read, so nothing was removed");
+    }
+
+    @Test
+    void aSessionsEndKeepsATaskWhoseWorkGitCannotCount() throws Exception {
+        final PoreloContext context = running();
+        runner.answering("{{.State.Pid}}", "4711");
+        runner.failing("git status --porcelain", 3, "");
+
+        assertKept(context, sessionEnded(context));
+    }
+
+    @Test
+    void aSessionsEndKeepsATaskAndSaysWhyWhenTheRuntimeDoesNotAnswer() throws Exception {
+        final PoreloContext context = running();
+        failingFrom = 1;
+
+        assertKept(context, sessionEnded(context));
+    }
+
+    @Test
+    void aSessionsEndKeepsATaskThatStoppedWithoutANoteOfWhatItHolds() throws Exception {
+        final PoreloContext context = running();
+        runner.answering("{{.State.Status}} " + ID, "exited");
+
+        assertKept(context, sessionEnded(context));
+    }
+
+    @Test
+    void aSessionsEndRemovesATaskThatHoldsNothing() throws Exception {
+        final PoreloContext context = running();
+        runner.answering("{{.State.Pid}}", "4711");
+        runner.answering("git status --porcelain", "0 0");
+
+        final String said = sessionEnded(context);
+
+        assertThat(runner.lines())
+                .as("removed as ever: %s", said)
+                .anyMatch(line -> line.startsWith("podman rm "));
+        assertThat(said).doesNotContain("kept ");
+    }
+
+    /** A launch asked to remove its task at the session's end. */
+    private static final class Removing implements LaunchCleanup.Port {
+
+        @Override
+        public boolean keep() {
+            return false;
+        }
+
+        @Override
+        public boolean reads(final String container) {
+            return false;
+        }
+
+        @Override
+        public boolean discarding() {
+            return false;
+        }
+
+        @Override
+        public org.fuin.porelo.core.project.@org.jspecify.annotations.Nullable Project
+                enrolledIn() {
+            return null;
+        }
+
+        @Override
+        public boolean enrolledInConversations() {
+            return false;
+        }
+
+        @Override
+        public void cleanUpFailed() {}
+
+        @Override
+        public void forgotten(final boolean all) {}
+
+        @Override
+        public void writeResumeRecord(final String container, final StartNotices notices) {}
     }
 
     /** Answers what a rescue asks the container, the push itself as the agent's git reports it. */

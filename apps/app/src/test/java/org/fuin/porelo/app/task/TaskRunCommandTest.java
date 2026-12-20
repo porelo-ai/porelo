@@ -13105,11 +13105,15 @@ public class TaskRunCommandTest {
         execExit = 127;
         // Without this the container does not exist as far as the fake runtime is concerned, the
         // keep branch is unreachable, and the test would pass however the verdict is computed.
+        // It is read before the container goes: an answer nobody can read keeps the task.
+        final PoreloContext prepared = context(dir, true);
+        runner.answering("{{.State.Pid}}", "4711\n");
         runner.answering("container inspect", "c0ffee\n");
+        runner.answering("git status --porcelain", "0 0\n");
 
         final int code =
                 execute(
-                        context(dir, true),
+                        prepared,
                         "task",
                         "start",
                         "--rm",
