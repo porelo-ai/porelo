@@ -332,6 +332,29 @@ class TaskGuideTest {
     }
 
     @Test
+    void aGuideWrittenAgainNeverPassesThroughADirectoryTheTaskDoesNotSee() throws IOException {
+        // Harm: on an SELinux host a guide renamed in from there keeps the host's label, and the
+        // agent of a task started again can no longer read it.
+        final TaskGuide guide = new TaskGuide(paths(), TASK);
+        TaskGuideText.write(guide, false);
+        final Path outside = guide.directory().getParent();
+        final var rights = Files.getPosixFilePermissions(outside);
+        Files.setPosixFilePermissions(outside, PosixFilePermissions.fromString("r-x------"));
+        try {
+            TaskGuideText.write(guide, true);
+        } finally {
+            Files.setPosixFilePermissions(outside, rights);
+        }
+
+        assertThat(guide.file()).hasContent(TaskGuideText.text(true));
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(guide.file())))
+                .isEqualTo("rw-r--r--");
+        try (var left = Files.list(guide.directory())) {
+            assertThat(left).as("nothing staged is left").containsExactly(guide.file());
+        }
+    }
+
+    @Test
     void aTaskMadeBeforeTheGuideKeepsItsMailboxsGuide() throws IOException {
         final PoreloPaths paths = paths();
         final Mailbox mailbox = new Mailbox(paths.messaging().mailbox(TASK));

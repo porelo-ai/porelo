@@ -4,8 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -398,37 +396,6 @@ public final class MailboxGuide {
                 && Files.readString(file, StandardCharsets.UTF_8).equals(text)) {
             return;
         }
-        // Beside it and renamed, so the agent never reads half of it; readable by the agent,
-        // writable only here. Never renamed in from the host's half: on an SELinux host it would
-        // keep the host's label, and the agent could no longer read it.
-        final Path staged = mailbox.box().resolve(".guide" + java.util.UUID.randomUUID() + ".tmp");
-        try {
-            // The box is the task's: the file is written as it is made, and its rights are set on
-            // no link, so nothing put in its place there leads the host to another file.
-            Files.writeString(
-                    staged,
-                    text,
-                    StandardCharsets.UTF_8,
-                    java.nio.file.StandardOpenOption.CREATE_NEW,
-                    java.nio.file.StandardOpenOption.WRITE);
-            Files.getFileAttributeView(
-                            staged,
-                            java.nio.file.attribute.PosixFileAttributeView.class,
-                            java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                    .setPermissions(PosixFilePermissions.fromString("rw-r--r--"));
-            Files.move(
-                    staged,
-                    file,
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-        } catch (final IOException | RuntimeException ex) {
-            // Left behind, one more piled up at every pass, and the mailbox could not be deleted.
-            try {
-                Files.deleteIfExists(staged);
-            } catch (final IOException cleanup) {
-                ex.addSuppressed(cleanup);
-            }
-            throw ex;
-        }
+        GuideFile.put(mailbox.box(), file, text);
     }
 }

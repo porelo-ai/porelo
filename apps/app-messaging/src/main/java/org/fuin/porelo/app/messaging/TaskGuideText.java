@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskGuide;
@@ -668,11 +667,6 @@ public final class TaskGuideText {
                 && Files.readString(file, StandardCharsets.UTF_8).equals(text)) {
             return;
         }
-        // Beside the mounted directory and renamed into it, so the agent never reads half of it.
-        final Path staged = Files.createTempFile(directory.getParent(), ".guide", ".tmp");
-        Files.writeString(staged, text, StandardCharsets.UTF_8);
-        Files.setPosixFilePermissions(staged, PosixFilePermissions.fromString("rw-r--r--"));
-        Files.move(
-                staged, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        GuideFile.put(directory, file, text);
     }
 }

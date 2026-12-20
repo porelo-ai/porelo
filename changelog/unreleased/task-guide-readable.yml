@@ -1,0 +1,2 @@
+title: "The agent of a task started again can still read its guide on a machine with SELinux when the guide has changed since"
+type: fixed
