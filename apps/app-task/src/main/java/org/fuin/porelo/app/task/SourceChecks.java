@@ -384,7 +384,7 @@ public final class SourceChecks {
                             "",
                             ""));
         }
-        return settled(asked, checks, sources);
+        return List.copyOf(new TreeMap<>(settled(asked, checks, sources)).values());
     }
 
     /**
@@ -408,27 +408,18 @@ public final class SourceChecks {
      *
      * @param chosen Them.
      * @param branch The task's branch, or {@code null} while the task has no name.
-     * @return One check for each; one that is ready names its branch.
+     * @return One check for each, in their order; one that is ready names its branch.
      */
     public List<Check> chosen(final List<Chosen> chosen, final @Nullable String branch) {
         final Set<String> twice =
                 SourceInputs.takenTwice(chosen.stream().map(Chosen::directory).toList());
-        final List<Check> taken = new ArrayList<>();
-        final Map<String, Check> checks = new TreeMap<>();
-        final Map<String, Source> sources = new TreeMap<>();
+        final Map<String, Check> checks = new HashMap<>();
+        final Map<String, Source> sources = new LinkedHashMap<>();
         for (final Chosen each : chosen) {
-            final Source source =
-                    new Source(
-                            new SubtreeHistory.Found(each.directory(), "", "", true, List.of()),
-                            new Confirmed(each.address(), each.branch()));
-            if (twice.contains(each.directory().toLowerCase(java.util.Locale.ROOT))) {
-                taken.add(
-                        source.answer(
-                                Outcome.DIRECTORY_TAKEN,
-                                "another chosen repository has this directory: name one"
-                                        + " differently"));
+            if (taken(twice, each)) {
                 continue;
             }
+            final Source source = source(each);
             sources.put(each.directory(), source);
             try {
                 SourceInputs.directory(each.directory());
@@ -438,20 +429,74 @@ public final class SourceChecks {
                         source.answer(Outcome.NOT_ALLOWED, String.valueOf(ex.getMessage())));
             }
         }
-        if (!taken.isEmpty()) {
-            sources.forEach(
-                    (directory, source) ->
-                            taken.add(checks.getOrDefault(directory, unasked(source))));
-            return List.copyOf(taken);
+        if (!twice.isEmpty()) {
+            return chosen.stream()
+                    .map(
+                            each ->
+                                    taken(twice, each)
+                                            ? source(each)
+                                                    .answer(
+                                                            Outcome.DIRECTORY_TAKEN,
+                                                            "another chosen repository has this"
+                                                                    + " directory: name one"
+                                                                    + " differently")
+                                            : checks.getOrDefault(each.directory(), unasked(each)))
+                    .toList();
         }
-        return settled(
-                new Asked(
-                        new SubtreeHistory.Reading("", List.of(), List.of(), List.of(), false),
-                        null,
-                        List.of(),
-                        branch),
-                checks,
-                sources);
+        final Map<String, Check> settled =
+                settled(
+                        new Asked(
+                                new SubtreeHistory.Reading(
+                                        "", List.of(), List.of(), List.of(), false),
+                                null,
+                                List.of(),
+                                branch),
+                        checks,
+                        sources);
+        return chosen.stream()
+                .map(
+                        each ->
+                                java.util.Objects.requireNonNull(
+                                        settled.get(each.directory()), "each is checked"))
+                .toList();
+    }
+
+    private static boolean taken(final Set<String> twice, final Chosen each) {
+        return twice.contains(each.directory().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private static Source source(final Chosen each) {
+        return new Source(
+                new SubtreeHistory.Found(each.directory(), "", "", true, List.of()),
+                new Confirmed(each.address(), each.branch()));
+    }
+
+    /**
+     * Answers for a chosen repository that is not asked, since another one refuses the start.
+     *
+     * @param chosen It.
+     * @return Its check.
+     */
+    static Check unasked(final Chosen chosen) {
+        return unasked(source(chosen));
+    }
+
+    /**
+     * Puts the checks of a checkout that was made into the order its sources were chosen in.
+     *
+     * @param checks The checks, by directory.
+     * @param chosen The directories as chosen; empty for a checkout nobody chose sources for.
+     * @return The checks in that order, one for a directory nobody chose after them.
+     */
+    static List<Check> inOrderOf(final List<Check> checks, final List<String> chosen) {
+        final List<Check> ordered = new ArrayList<>(checks);
+        ordered.sort(
+                java.util.Comparator.comparingInt(
+                        check -> {
+                            final int at = chosen.indexOf(check.directory());
+                            return at < 0 ? chosen.size() : at;
+                        }));
+        return List.copyOf(ordered);
     }
 
     private static Check unasked(final Source source) {
@@ -463,18 +508,18 @@ public final class SourceChecks {
                 null);
     }
 
-    private List<Check> settled(
+    private Map<String, Check> settled(
             final Asked asked, final Map<String, Check> checks, final Map<String, Source> sources) {
         judged(asked, sources).forEach(checks::putIfAbsent);
-        final Map<String, Source> open = new TreeMap<>(sources);
+        final Map<String, Source> open = new LinkedHashMap<>(sources);
         open.keySet().removeAll(checks.keySet());
         // Nothing is asked of a network while something here refuses the start already.
         if (!checks.isEmpty()) {
             open.forEach((directory, source) -> checks.put(directory, unasked(source)));
-            return List.copyOf(checks.values());
+            return checks;
         }
         checks.putAll(answered(asked, open));
-        return List.copyOf(checks.values());
+        return checks;
     }
 
     /** What can be said of the sources without asking one. */

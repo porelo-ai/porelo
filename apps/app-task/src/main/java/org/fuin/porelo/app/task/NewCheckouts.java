@@ -196,7 +196,7 @@ final class NewCheckouts {
      * @param checkout What the checkout will be called.
      * @param sources Them.
      * @param branch The task's branch, or {@code null} while it has no name.
-     * @return One check for each.
+     * @return One check for each, in their order.
      */
     List<SourceChecks.Check> checks(
             final Project project,
@@ -205,7 +205,7 @@ final class NewCheckouts {
             final @Nullable String branch) {
         final boolean ofProject = !DefaultProject.is(project.name());
         final List<SourceChecks.Chosen> chosen = new ArrayList<>();
-        final List<SourceChecks.Check> refused = new ArrayList<>();
+        final List<SourceChecks.Check> unasked = new ArrayList<>();
         for (final ChosenSource each : sources) {
             String address = each.address();
             String named = address;
@@ -213,7 +213,7 @@ final class NewCheckouts {
                 final Repository row = row(project, each.address());
                 final String upstream = row == null || row.made() ? null : row.upstream();
                 if (row == null || upstream == null) {
-                    refused.add(
+                    unasked.add(
                             new SourceChecks.Check(
                                     each.directory() == null ? each.address() : each.directory(),
                                     null,
@@ -239,7 +239,7 @@ final class NewCheckouts {
                 named = row.name();
             }
             final String directory = each.directory();
-            chosen.add(
+            final SourceChecks.Chosen taken =
                     new SourceChecks.Chosen(
                             directory == null || directory.isEmpty()
                                     ? RepositoryAddress.nameOf(named)
@@ -247,10 +247,12 @@ final class NewCheckouts {
                             address,
                             each.branch() == null || each.branch().isEmpty()
                                     ? null
-                                    : each.branch()));
+                                    : each.branch());
+            chosen.add(taken);
+            unasked.add(SourceChecks.unasked(taken));
         }
-        if (!refused.isEmpty()) {
-            return List.copyOf(refused);
+        if (chosen.size() < sources.size()) {
+            return List.copyOf(unasked);
         }
         return new SourceChecks(
                         SourceChecks.Parts.of(context, project.name(), checkout, directory -> null))

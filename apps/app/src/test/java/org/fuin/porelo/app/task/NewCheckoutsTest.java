@@ -128,6 +128,65 @@ class NewCheckoutsTest {
     }
 
     @Test
+    void theChecksStandInTheOrderTheSourcesWereChosenIn() {
+        assertThat(checked(defaults(), chosen(two, "zoo"), chosen(one, "app")))
+                .as("each can take part")
+                .containsExactly("zoo READY", "app READY");
+        assertThat(checked(defaults(), chosen(two, "zoo"), chosen(one, "-")))
+                .as("one is refused")
+                .containsExactly("zoo READY", "- NOT_ALLOWED");
+    }
+
+    @Test
+    void twoWithOneDirectoryStandWhereTheyWereChosen() {
+        assertThat(
+                        checked(
+                                defaults(),
+                                chosen(one, "zoo"),
+                                chosen(one, "lib"),
+                                chosen(two, "app"),
+                                chosen(two, "LIB")))
+                .containsExactly(
+                        "zoo READY", "lib DIRECTORY_TAKEN", "app READY", "LIB DIRECTORY_TAKEN");
+    }
+
+    @Test
+    void aRepositoryTheProjectDoesNotNameLeavesTheOthersTheirEntries() {
+        final ChosenSource named = new ChosenSource("app", null, "zoo");
+
+        assertThat(checked(shop(), named, chosen(one, "one"), new ChosenSource("app", null, null)))
+                .containsExactly("zoo READY", "one NOT_ALLOWED", "app READY");
+    }
+
+    @Test
+    void theSourcesAreAddedInTheOrderTheyWereChosenIn() {
+        final Path place = checkouts.place(defaults(), new NewCheckout(folder.toString(), "both"));
+        final List<String> told = new ArrayList<>();
+
+        checkouts.make(
+                defaults(),
+                place,
+                checkouts.checks(
+                        defaults(),
+                        "both",
+                        List.of(chosen(two, "zoo"), chosen(one, "app")),
+                        "porelo/t"),
+                noting(told));
+
+        assertThat(told).containsExactly("zoo", "zoo.", "app", "app.");
+    }
+
+    private static ChosenSource chosen(final Path repository, final String directory) {
+        return new ChosenSource(repository.toString(), null, directory);
+    }
+
+    private List<String> checked(final Project project, final ChosenSource... sources) {
+        return checkouts.checks(project, "both", List.of(sources), "porelo/t").stream()
+                .map(check -> check.directory() + " " + check.outcome())
+                .toList();
+    }
+
+    @Test
     void aSourceIsNamedAfterItsAddressAndTakenAtItsDefaultBranch() {
         final List<SourceChecks.Check> checks = ready(defaults());
 

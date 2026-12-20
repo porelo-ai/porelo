@@ -356,6 +356,9 @@ public final class TaskLaunch {
     private java.util.List<org.fuin.porelo.app.task.SourceChecks.Check> sources =
             java.util.List.of();
 
+    /** The directories of the sources this start's checkout is made from, as they were chosen. */
+    private java.util.List<String> chosenDirectories = java.util.List.of();
+
     /** The exit code of a start refused for its credentials without a typed refusal. */
     private int credentialCheckCode = 69;
 
@@ -2673,20 +2676,31 @@ public final class TaskLaunch {
                                                     final Project project,
                                                     final String checkout,
                                                     final java.util.List<ChosenSource> chosen) {
-                                        return checkouts.checks(
-                                                project,
-                                                checkout,
-                                                chosen,
-                                                TaskBranch.settle(
+                                        final java.util.List<
+                                                        org.fuin.porelo.app.task.SourceChecks.Check>
+                                                found =
+                                                        checkouts.checks(
                                                                 project,
                                                                 checkout,
-                                                                request.task(),
-                                                                project.parameters()
-                                                                        .resolve(
-                                                                                request
-                                                                                        .parameters()),
-                                                                request.branch())
-                                                        .name());
+                                                                chosen,
+                                                                TaskBranch.settle(
+                                                                                project,
+                                                                                checkout,
+                                                                                request.task(),
+                                                                                project.parameters()
+                                                                                        .resolve(
+                                                                                                request
+                                                                                                        .parameters()),
+                                                                                request.branch())
+                                                                        .name());
+                                        chosenDirectories =
+                                                found.stream()
+                                                        .map(
+                                                                org.fuin.porelo.app.task
+                                                                                .SourceChecks.Check
+                                                                        ::directory)
+                                                        .toList();
+                                        return found;
                                     }
 
                                     /** {@inheritDoc} */
@@ -4006,7 +4020,14 @@ public final class TaskLaunch {
                                                         java.util.Objects.requireNonNull(
                                                                 forgeBranch,
                                                                 "a gated task has a branch"));
-                                        sources = found.checks();
+                                        sources =
+                                                org.fuin.porelo.app.task.SourceChecks.ready(
+                                                                found.checks())
+                                                        ? found.checks()
+                                                        : org.fuin.porelo.app.task.SourceChecks
+                                                                .inOrderOf(
+                                                                        found.checks(),
+                                                                        chosenDirectories);
                                         sourcesStart = found.start();
                                         return found;
                                     }

@@ -100,7 +100,9 @@ class CheckoutMakingTest {
                 new SubtreeCheckout.NotAdded("lib", SubtreeCheckout.Reason.SUBMODULE, "it has one");
 
         refused(run(read(asked(), false)), StartRefusal.SOURCES_REFUSED, "lib");
-        assertThat(did).containsExactly("place", "checks", "make", "checked [SUBMODULE]");
+        assertThat(did)
+                .as("the others keep their entries")
+                .containsExactly("place", "checks", "make", "checked [READY, SUBMODULE]");
         assertThat(steps).last().extracting(StartStep::state).isEqualTo(StartStep.State.FAILED);
         assertThat(steps).last().extracting(StartStep::directory).isEqualTo("lib");
     }

@@ -66,7 +66,7 @@ final class CheckoutMaking implements LaunchStep<ProjectRead, ProjectRead> {
             return new StepOutcome.GoOn<>(input);
         }
         final Path place;
-        final List<SourceChecks.Check> checks;
+        List<SourceChecks.Check> checks = List.of();
         final MadeCheckouts.Made made;
         try {
             place = ports.place(input.project(), asked);
@@ -93,7 +93,7 @@ final class CheckoutMaking implements LaunchStep<ProjectRead, ProjectRead> {
             ports.refused(ex);
             return refused(StartRefusal.CHECKOUT_REFUSED, ex.detail());
         } catch (final SubtreeCheckout.NotAdded ex) {
-            final List<SourceChecks.Check> failed = List.of(check(ex));
+            final List<SourceChecks.Check> failed = failed(checks, check(ex));
             ports.checked(failed);
             return refused(StartRefusal.SOURCES_REFUSED, SourceLines.refused(failed));
         }
@@ -148,6 +148,14 @@ final class CheckoutMaking implements LaunchStep<ProjectRead, ProjectRead> {
     private interface Told {
 
         void step(StartStep.State state, String directory, String cause);
+    }
+
+    /** Every source's check, the one that could not be added with its refusal. */
+    private static List<SourceChecks.Check> failed(
+            final List<SourceChecks.Check> checks, final SourceChecks.Check refused) {
+        return checks.stream()
+                .map(check -> check.directory().equals(refused.directory()) ? refused : check)
+                .toList();
     }
 
     private static SourceChecks.Check check(final SubtreeCheckout.NotAdded ex) {

@@ -70,6 +70,25 @@ class SourceChecksTest {
     }
 
     @Test
+    void theChecksOfAMadeCheckoutTakeTheOrderItsSourcesWereChosenIn() {
+        assertThat(
+                        SourceChecks.inOrderOf(
+                                List.of(named("app"), named("lib"), named("zoo")),
+                                List.of("zoo", "app", "lib")))
+                .extracting(SourceChecks.Check::directory)
+                .containsExactly("zoo", "app", "lib");
+        assertThat(SourceChecks.inOrderOf(List.of(named("app"), named("lib")), List.of()))
+                .as("a checkout nobody chose sources for")
+                .extracting(SourceChecks.Check::directory)
+                .containsExactly("app", "lib");
+    }
+
+    private static SourceChecks.Check named(final String directory) {
+        return new SourceChecks.Check(
+                directory, null, null, SourceChecks.Outcome.READY, null, "", null, null, "", "");
+    }
+
+    @Test
     void aSourceThatCannotTakePartIsNeverRecorded() {
         final SourceChecks.Check refused =
                 new SourceChecks.Check(
