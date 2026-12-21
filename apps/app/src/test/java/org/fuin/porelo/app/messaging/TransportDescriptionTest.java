@@ -79,12 +79,9 @@ class TransportDescriptionTest {
                         verbs,
                         (scheme, settings) -> null);
 
-        assertThat(execution.run("room", read, Map.of(), Map.of(), false, verbs, "send").get("ok"))
+        assertThat(execution.run("room", read, Map.of(), Map.of(), verbs, "send").get("ok"))
                 .isEqualTo(Boolean.TRUE);
-        assertThatThrownBy(
-                        () ->
-                                execution.run(
-                                        "room", read, Map.of(), Map.of(), false, verbs, "members"))
+        assertThatThrownBy(() -> execution.run("room", read, Map.of(), Map.of(), verbs, "members"))
                 .isInstanceOf(TransportLifecycle.Refused.class)
                 .hasMessageContaining("room")
                 .hasMessageContaining("members");

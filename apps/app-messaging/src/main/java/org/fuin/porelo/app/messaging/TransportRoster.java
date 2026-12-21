@@ -545,6 +545,31 @@ final class TransportRoster {
     private static final List<String> KINDS =
             List.of("chats", "addresses", "displays", "enrolled", "leaves", "members", "taken");
 
+    /** Returns every project this machine keeps something of a conversation of, by name. */
+    List<String> projects(String scheme) {
+        final java.util.Set<String> names = new java.util.TreeSet<>();
+        for (final String kind : KINDS) {
+            final Path kept = directory(scheme).resolve(kind);
+            if (!Files.isDirectory(kept)) {
+                continue;
+            }
+            try (var files = Files.list(kept)) {
+                files.filter(Files::isDirectory)
+                        .map(path -> path.getFileName().toString())
+                        // A directory Porelo did not make names no project.
+                        .filter(
+                                name ->
+                                        name.matches(
+                                                org.fuin.porelo.core.project.Project.NAME_PATTERN))
+                        .forEach(names::add);
+            } catch (IOException ex) {
+                throw new java.io.UncheckedIOException(
+                        "Cannot read the projects of the " + scheme + " transport", ex);
+            }
+        }
+        return List.copyOf(names);
+    }
+
     /** Returns the conversations of a project this machine keeps something of, by name. */
     List<Chat> chats(String scheme, String project) {
         final java.util.Set<String> names = new java.util.TreeSet<>();

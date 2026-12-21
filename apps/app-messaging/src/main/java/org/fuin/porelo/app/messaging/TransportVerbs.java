@@ -180,7 +180,7 @@ final class TransportVerbs implements CommandRunner {
                 saved.addAll(
                         project.offline
                                 ? project.reaches.stream()
-                                        .filter(TaskConversations::loopback)
+                                        .filter(TaskConversations::onThisMachine)
                                         .toList()
                                 : project.reaches);
             }
@@ -206,8 +206,10 @@ final class TransportVerbs implements CommandRunner {
         final Command chosen =
                 handed(command.inheritsEnvironment() ? HelperEnvironment.chosen(command) : command);
         // Setup's unfenced network is accepted: its first local endpoint is chosen inside the verb.
-        if (command.arguments().size() > 1 && "setup".equals(command.arguments().get(1)))
-            return chosen;
+        // An offline project's setup is fenced as its other verbs are.
+        if (!offline
+                && command.arguments().size() > 1
+                && "setup".equals(command.arguments().get(1))) return chosen;
         return new TransportFence(runner, reaches, offline, programs, resolver, resolvConf)
                 .command(chosen);
     }

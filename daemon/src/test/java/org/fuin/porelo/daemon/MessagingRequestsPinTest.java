@@ -732,62 +732,15 @@ class MessagingRequestsPinTest {
     }
 
     @Test
-    void joinMessagesRefusesASecondJoinWithoutATrueResetAsMemberExistsAndAMalformedField()
-            throws Exception {
+    void joinMessagesRefusesASecondJoinAsMemberExistsAndAMalformedField() throws Exception {
         serving(
                 client -> {
-                    for (final Map<String, Object> again :
-                            List.<Map<String, Object>>of(
-                                    Map.of(
-                                            "project",
-                                            PROJECT,
-                                            "conversation",
-                                            "plan-1",
-                                            "person",
-                                            "alice"),
-                                    Map.of(
-                                            "project",
-                                            PROJECT,
-                                            "conversation",
-                                            "plan-1",
-                                            "person",
-                                            "alice",
-                                            "reset",
-                                            false))) {
-                        refused(
-                                client,
-                                "JoinMessages",
-                                again,
-                                "MemberExists",
-                                Map.of("person", "alice", "user", "@alice"));
-                    }
-                    final Map<String, Object> reset =
-                            call(
-                                    client,
-                                    "JoinMessages",
-                                    Map.of(
-                                            "project",
-                                            PROJECT,
-                                            "conversation",
-                                            "plan-1",
-                                            "person",
-                                            "alice",
-                                            "reset",
-                                            true));
-                    assertThat(reset).containsOnlyKeys("transport", "login", "shown", "invited");
-                    invalid(
+                    refused(
                             client,
                             "JoinMessages",
-                            Map.of(
-                                    "project",
-                                    PROJECT,
-                                    "conversation",
-                                    "plan-1",
-                                    "person",
-                                    "alice",
-                                    "reset",
-                                    "true"),
-                            "reset");
+                            Map.of("project", PROJECT, "conversation", "plan-1", "person", "alice"),
+                            "MemberExists",
+                            Map.of("person", "alice", "user", "@alice"));
                     invalid(
                             client,
                             "JoinMessages",
@@ -1057,7 +1010,9 @@ class MessagingRequestsPinTest {
                         + "\"conversations\":true,\"lifecycle\":[\"setup\",\"join\",\"part\"]}");
         runner.answering(
                 " setup ", "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"}}");
-        runner.answering(" join ", "{\"login\":{\"user\":\"@alice\"}}");
+        runner.answering(
+                " join ",
+                "{\"where\":{\"homeserver\":\"https://example.org\"},\"user\":\"@alice\",\"room\":\"!r\"}");
         final Path registry = Files.createDirectories(made.paths().projects().projectRegistry());
         final Path talking = dir.resolve("project.yml");
         Files.writeString(
@@ -1078,7 +1033,7 @@ class MessagingRequestsPinTest {
                         + "      trust: vouched\n      per_day: 7\n      mode: prompt\n");
         Files.writeString(registry.resolve(WRITING), writing + "\n");
         final org.fuin.porelo.core.project.Project read = ProjectReader.plain().read(talking);
-        Conversations.join(made, read, Conversations.named(read, "plan-1"), "alice", false);
+        Conversations.join(made, read, Conversations.named(read, "plan-1"), "alice");
         new Mailbox(made.paths().messaging().mailbox(TASK)).create();
         new Mailbox(made.paths().messaging().mailbox("porelo-q-t")).create();
         return made;

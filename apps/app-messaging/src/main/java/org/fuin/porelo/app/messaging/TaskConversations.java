@@ -15,7 +15,6 @@ import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
-import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.jspecify.annotations.Nullable;
@@ -199,7 +198,7 @@ public final class TaskConversations {
                         steps.failed(StartStep.Step.CONVERSATION, refusal);
                         return refusal;
                     }
-                    lifecycle.enrollHeld(scheme, chat, container, agent, settings, false);
+                    lifecycle.enrollHeld(scheme, chat, container, agent, settings);
                     steps.done(StartStep.Step.CONVERSATION);
                 }
             } catch (org.fuin.porelo.core.process.CommandException ex) {
@@ -611,68 +610,16 @@ public final class TaskConversations {
      * @param project The project.
      * @param chat The conversation.
      * @param person Whom the account is for.
-     * @param reset Whether to give an existing one a new password.
-     * @return What the transport printed: {@code login} for an interface and {@code shown} for a
-     *     terminal.
-     * @throws TransportLifecycle.Refused If the project has no conversation, or the transport
-     *     refused.
+     * @return What the transport printed: {@code where}, {@code user}, {@code room} and {@code
+     *     shown}.
+     * @throws TransportLifecycle.Refused If the project has no conversation, the person has joined
+     *     already, or the transport refused.
      */
-    Map<?, ?> join(PoreloContext context, Project project, Chat chat, String person, boolean reset)
-            throws TransportLifecycle.Refused {
-        return join(context, project, chat, person, reset, false);
-    }
-
-    /**
-     * Lets a person into the project's conversation, asking for an access token instead of a
-     * password when asked to.
-     *
-     * @param context Where the state is.
-     * @param project The project.
-     * @param chat The conversation.
-     * @param person Whom the account is for.
-     * @param reset Whether to give an existing account new credentials.
-     * @param token Whether the transport answers the access token in {@code secrets}, and no
-     *     password anywhere.
-     * @return What the transport printed.
-     * @throws TransportLifecycle.Refused If the person has joined already or the transport refused.
-     */
-    Map<?, ?> join(
-            PoreloContext context,
-            Project project,
-            Chat chat,
-            String person,
-            boolean reset,
-            boolean token)
-            throws TransportLifecycle.Refused {
-        return join(context, project, chat, person, reset, token, null);
-    }
-
-    /**
-     * Lets a person into the project's conversation under the name the conversation shows for them.
-     *
-     * @param context Where the state is.
-     * @param project The project.
-     * @param chat The conversation.
-     * @param person Whom the account is for.
-     * @param reset Whether to give an existing account new credentials.
-     * @param token Whether the transport answers the access token in {@code secrets}, and no
-     *     password anywhere.
-     * @param display The name shown for the person, or {@code null} for the transport's own.
-     * @return What the transport printed.
-     * @throws TransportLifecycle.Refused If the person has joined already or the transport refused.
-     */
-    Map<?, ?> join(
-            PoreloContext context,
-            Project project,
-            Chat chat,
-            String person,
-            boolean reset,
-            boolean token,
-            @Nullable String display)
+    Map<?, ?> join(PoreloContext context, Project project, Chat chat, String person)
             throws TransportLifecycle.Refused {
         ofProject(project, chat);
         // Before setup, too: nobody else checks the person's name.
-        TransportLifecycle.notAnAgent(person, display);
+        TransportLifecycle.notAnAgent(person);
         TransportLifecycle.login(person);
         try {
             ProjectMembers.requireAdmitted(context, project.name(), person);
@@ -681,33 +628,29 @@ public final class TaskConversations {
         }
         kept(project);
         final String scheme = scheme(project);
-        if (!reset && members(context, project, chat).containsKey(person)) {
+        if (members(context, project, chat).containsKey(person)) {
             throw new TransportLifecycle.Refused(
                     "'"
                             + person
                             + "' has joined "
                             + chat
                             + " already, as "
-                            + members(context, project, chat).get(person)
-                            + "; --reset gives them a new password",
+                            + members(context, project, chat).get(person),
                     17);
         }
         final boolean offline = project.securityClass() == SecurityClass.OFFLINE;
         lifecycle.setup(scheme, chat, settings(project, scheme), offline);
-        final Map<?, ?> said =
-                lifecycle.join(
-                        scheme,
-                        chat,
-                        person,
-                        reset,
-                        settings(project, scheme),
-                        offline,
-                        token,
-                        display);
-        final String user =
-                said.get("login") instanceof Map<?, ?> login && login.get("user") != null
-                        ? String.valueOf(login.get("user"))
-                        : person;
+        final Map<?, ?> said = lifecycle.join(scheme, chat, person, settings(project, scheme));
+        final Map<String, String> login = joinLogin(said);
+        if (login == null) {
+            throw new TransportLifecycle.Refused(
+                    "the "
+                            + scheme
+                            + " transport answered join without a user, a room and the server"
+                            + " they are on; nobody was listed",
+                    76);
+        }
+        final String user = java.util.Objects.requireNonNull(login.get("user"), "checked above");
         try {
             member(context, project, chat, scheme, person, user);
         } catch (java.io.IOException ex) {
@@ -718,13 +661,47 @@ public final class TaskConversations {
     }
 
     /**
+     * The login a transport's answer to a join names: its non-blank {@code user} and {@code room},
+     * the {@code homeserver} its {@code where} names and, for a server on this machine's loopback,
+     * that server's {@code port}, which a client elsewhere forwards.
+     *
+     * @param said What the transport answered.
+     * @return {@code homeserver}, {@code port} when on the loopback, {@code user} and {@code room};
+     *     {@code null} when the answer lacks any of them, or names a port no server listens on.
+     */
+    public static @Nullable Map<String, String> joinLogin(final Map<?, ?> said) {
+        if (!(said.get("where") instanceof Map<?, ?> where)
+                || !(where.get("homeserver") instanceof String homeserver)
+                || !(said.get("user") instanceof String user)
+                || user.isBlank()
+                || !(said.get("room") instanceof String room)
+                || room.isBlank()) {
+            return null;
+        }
+        final Map<String, String> login = new java.util.LinkedHashMap<>();
+        login.put("homeserver", homeserver);
+        if (Boolean.TRUE.equals(where.get("loopback"))) {
+            if (!(where.get("port") instanceof Number port)
+                    || port.doubleValue() != port.longValue()
+                    || port.longValue() < 1
+                    || port.longValue() > 65_535) {
+                return null;
+            }
+            login.put("port", String.valueOf(port.longValue()));
+        }
+        login.put("user", user);
+        login.put("room", room);
+        return login;
+    }
+
+    /**
      * Removes a listed person only after the transport succeeds.
      *
      * @param context Where the state is.
      * @param project The project.
      * @param chat The conversation.
      * @param person Whom to remove.
-     * @return What the transport removed or kept.
+     * @return What the transport removed.
      * @throws Conversations.Refused If the person is absent or removal could not be completed.
      */
     Conversations.Removal part(PoreloContext context, Project project, Chat chat, String person)
@@ -757,24 +734,15 @@ public final class TaskConversations {
         final String scheme = scheme(project);
         final Map<?, ?> said;
         try {
-            said =
-                    lifecycle.part(
-                            scheme,
-                            chat,
-                            person,
-                            settings(project, scheme),
-                            project.securityClass() == SecurityClass.OFFLINE);
+            said = lifecycle.part(scheme, chat, person, settings(project, scheme));
         } catch (TransportLifecycle.Refused ex) {
             throw new Conversations.Refused(String.valueOf(ex.getMessage()), ex.code(), null);
         }
         final Conversations.Removal removed;
         if (said.get("removed") instanceof String user) {
-            removed = new Conversations.Removal(user, false, "");
-        } else if (said.get("kept") instanceof String user
-                && said.get("why") instanceof String why) {
-            removed = new Conversations.Removal(user, true, why);
+            removed = new Conversations.Removal(user);
         } else if (said.isEmpty()) {
-            removed = new Conversations.Removal("", false, "");
+            removed = new Conversations.Removal("");
         } else {
             throw new Conversations.Refused(
                     "the " + scheme + " transport answered part with no removal outcome", 76, null);
@@ -972,38 +940,32 @@ public final class TaskConversations {
                         .resolve("members"));
     }
 
-    /**
-     * Returns the instance a person's credential for the project's conversation is held at, which
-     * the transport names as {@code person} when asked its settings.
-     *
-     * @param project The project.
-     * @return The transport at the instance, or {@code null} when it names none a credential can
-     *     hold: it offers no settings, or the address is a gate on a socket, or not plain https, a
-     *     gate's name or loopback http.
-     * @throws TransportLifecycle.Refused If the project's settings are withheld, or the address is
-     *     refused as an instance (code 64).
-     */
-    Credential.@Nullable Instance personInstance(Project project)
-            throws TransportLifecycle.Refused {
-        final String scheme = scheme(project);
-        final TransportSettingsCheck.SettingsCheck said =
-                lifecycle.settings(scheme, settings(project, scheme));
-        final String address = said == null ? null : said.person();
-        try {
-            return address == null ? null : Credential.Instance.at(scheme, address);
-        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
-            throw new TransportLifecycle.Refused(
-                    "the conversation's instance is none a credential can name: " + ex.getMessage(),
-                    64);
-        }
-    }
-
     private Map<String, Object> settings(Project project, String scheme)
             throws TransportLifecycle.Refused {
         try {
             return TaskChats.settings(context, project, scheme);
         } catch (ProjectMembers.Withheld ex) {
             throw new TransportLifecycle.Refused(String.valueOf(ex.getMessage()), 78);
+        }
+    }
+
+    /**
+     * Returns whether a reach is on this machine: its loopback, or a Unix socket named by its plain
+     * absolute path, which only a process of this machine opens.
+     *
+     * @param reach As the transport said it.
+     * @return Whether it stays on this machine.
+     */
+    public static boolean onThisMachine(String reach) {
+        return loopback(reach) || socket(reach);
+    }
+
+    /** A Unix socket by its plain absolute path, as the fence judges one; anything else is not. */
+    private static boolean socket(final String reach) {
+        try {
+            return TransportFence.socket(reach);
+        } catch (final IllegalArgumentException ex) {
+            return false;
         }
     }
 

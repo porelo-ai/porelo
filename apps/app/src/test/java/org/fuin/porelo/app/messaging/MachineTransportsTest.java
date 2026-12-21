@@ -206,10 +206,9 @@ class MachineTransportsTest {
         PlacedFixture.record(context, "p", row("alice", ALICE));
     }
 
-    // Harm guarded: join and reset must not create credentials for a person the project denies.
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void aDeniedJoinRefusesBeforeAnyTransportCall(final boolean reset) throws Exception {
+    // Harm guarded: a join must not create credentials for a person the project denies.
+    @Test
+    void aDeniedJoinRefusesBeforeAnyTransportCall() throws Exception {
         final PoreloContext context = unlockedVault();
         personsTransport("{\"invited\":[],\"removed\":[]}");
         followed(context);
@@ -217,14 +216,10 @@ class MachineTransportsTest {
         runner.answering(" join", "{\"shown\":\"" + TOKEN + "\"}");
         final int before = runner.invocations().size();
         final List<String> args =
-                new java.util.ArrayList<>(
-                        List.of("talk", "join", "-p", "p", "--conversation", "plan-1", "bob"));
-        if (reset) {
-            args.add("--reset");
-        }
+                List.of("talk", "join", "-p", "p", "--conversation", "plan-1", "bob");
 
         assertThat(execute(context, args.toArray(String[]::new)))
-                .as("a denied login cannot create or reset an account: " + err)
+                .as("a denied login cannot create an account: " + err)
                 .isEqualTo(69);
         assertThat(err.toString())
                 .as("the login and refusal are named")
@@ -313,9 +308,7 @@ class MachineTransportsTest {
         final int before = runner.invocations().size();
 
         assertThatThrownBy(
-                        () ->
-                                Conversations.join(
-                                        context, project, new Chat("p", "plan-1"), "bob", false))
+                        () -> Conversations.join(context, project, new Chat("p", "plan-1"), "bob"))
                 .as("a denied login has no existing account to offer through the API")
                 .isInstanceOfSatisfying(
                         Conversations.Refused.class,

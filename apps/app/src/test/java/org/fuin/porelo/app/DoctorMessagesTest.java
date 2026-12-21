@@ -189,6 +189,32 @@ class DoctorMessagesTest {
     }
 
     @Test
+    void aSocketOfThisMachineBesideItsLoopbackKeepsTheLoopbackAsked() throws Exception {
+        // A socket is this machine's too, so the server is still its own and is asked.
+        final PoreloContext context = context();
+        project(context, "mail:\n  transports:\n    room: {}\n");
+        installed(context);
+        runner.answering("describe", DESCRIBED);
+        final Path recorded =
+                context.paths()
+                        .xdg()
+                        .state()
+                        .resolve("transport")
+                        .resolve(SCHEME)
+                        .resolve("chats/p/plan-1.json");
+        Files.createDirectories(recorded.getParent());
+        Files.writeString(
+                recorded,
+                "{\"conversation\":\"!room-p\",\"reaches\":[\"127.0.0.1:8008\","
+                        + "\"/run/porelo-matrix/client.sock\"]}");
+
+        final Probe probe = probe(context, false);
+
+        assertThat(asked).as("the loopback alone is asked").containsExactly("127.0.0.1:8008");
+        assertThat(probe.state()).as("a silent server is no OK").isNotEqualTo(Probe.State.OK);
+    }
+
+    @Test
     void aServerElsewhereIsNotAsked() throws Exception {
         final PoreloContext context = context();
         project(context, "mail:\n  transports:\n    room: {server: 'https://example.org'}\n");

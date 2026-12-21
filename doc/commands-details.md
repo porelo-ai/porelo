@@ -2116,7 +2116,7 @@ A task's mailbox. Each command names the task by its container name.
 | `porelo talk verify TASK` | Names the first entry of the message record that does not check out: a message changed after it arrived, or one signed by a key whose task certificate this machine and its host no longer keep. |
 | `porelo talk machine` | Prints the name this account goes by on a transport, its login, as a transport that takes it is given it with `--login`, which a project admin lists to let it into a conversation. |
 | `porelo talk members --project PROJECT --conversation NAME` | Lists each person who joined the conversation and their account, or says nobody has joined. Exit 69 where no installed transport keeps conversations. |
-| `porelo talk remove --project PROJECT --conversation NAME PERSON` | Removes a person through the transport, then drops them from the members list. Says why if their account stays; a failed removal leaves them listed. |
+| `porelo talk remove --project PROJECT --conversation NAME PERSON` | Removes a person through the transport, then drops them from the members list; a failed removal leaves them listed. |
 | `porelo talk admit PROJECT MACHINE --into FILE` | Lets another machine into the project's conversation on this machine's server, and writes what it needs - its secret among it - to a new file readable by you only. Refused for an offline project. |
 | `porelo talk dismiss PROJECT MACHINE` | Takes another machine out of this machine's conversation server: out of every project's conversation there, not only PROJECT's, and its registration token revoked, so a machine that still holds another project here is cut off from it too. Refused for an offline project. |
 
@@ -2140,9 +2140,9 @@ Malformed audience metadata refuses without printing its content. An empty recor
 
 ### talk join
 
-`porelo talk join --project PROJECT --conversation NAME PERSON [--reset] [--into-vault ID] [--display SHOWN]`
+`porelo talk join --project PROJECT --conversation NAME PERSON`
 
-Makes a person an account in one conversation of the project and shows the login once. `--reset` sets a new password. `--into-vault` keeps the person's access token in the vault as the credential `ID`, at the conversation's homeserver with the functions `read` and `send` and the invited account as its confirmed account, and shows no password, for an agent whose output is its transcript; it refuses before making the account when `ID` is no credential id, when the homeserver is none a credential can name or when there is no open vault, and its line names the room's id. `--display` is the name the conversation shows for the person, which others address them by; the transport checks it, and one starting with `-` is refused. `PERSON` is a login, `[a-z][a-z0-9-]{0,31}`, or refused before any transport runs, as it is by `talk remove`.
+Makes a person an account in one conversation of the project and shows the login once, in the transport's words. A person who has joined already is refused (exit 1). `PERSON` is a login, `[a-z][a-z0-9-]{0,31}`, or refused before any transport runs, as it is by `talk remove`.
 
 A message is never edited. Read it before you release it. A message released despite the filter is
 recorded as such, and the receiving peer may refuse it again.
@@ -2257,7 +2257,8 @@ and `default` are refused: 65 `not-allowed`.
 ### Clearing a project
 
 **`clear`** clears the project from this machine in one step: its tasks with their workspaces and
-mailboxes, its mirrors and image, its placed file, its conversation and what this machine kept for it,
+mailboxes, its mirrors and image, its placed file, what the transport keeps for this login in its conversation (its relays and tasks
+leave the room and log out; the room stays) and what this machine kept for it,
 and any deploy keys made by an earlier version from the vault. Without `--yes` it only lists what
 would go. Each earlier key is still forgotten here and named for you to remove at the forge,
 alongside this machine's line in a `machine-signers` an earlier version had the project list, which

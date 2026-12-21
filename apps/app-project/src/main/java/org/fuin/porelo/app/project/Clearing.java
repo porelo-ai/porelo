@@ -192,6 +192,12 @@ public final class Clearing {
     private final BiConsumer<String, Exception> failures;
 
     /**
+     * The transports of a whole account's clear, while it runs: its project clears run through it,
+     * so its account clear afterwards knows they were handed the accounts.
+     */
+    private @Nullable TransportLifecycle accountTransports;
+
+    /**
      * Constructor for a caller that shows the answer alone.
      *
      * @param context The machine.
@@ -368,6 +374,7 @@ public final class Clearing {
         final TransportLifecycle transports =
                 new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         if (!dryRun) transports.retainAccountReaches();
+        accountTransports = transports;
         new ProjectInventory(context).projects().forEach(summary -> names.add(summary.name()));
         names.remove(DefaultProject.NAME);
         for (final String name : names) {
@@ -585,12 +592,19 @@ public final class Clearing {
             final List<ConversationSettings> settings,
             final boolean dryRun,
             final List<Item> items) {
+        final TransportLifecycle shared = accountTransports;
         final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
+                shared != null
+                        ? shared
+                        : new TransportLifecycle(
+                                context, TransportDirectory.of(context.paths().messaging()));
         for (final ConversationSettings each : settings) {
             final String scheme = each.scheme();
             final String what =
-                    "the project's " + scheme + " conversation, and what this machine kept for it";
+                    "what the "
+                            + scheme
+                            + " transport keeps for this login in the project's conversation, whose"
+                            + " room stays, and what this machine kept for it";
             if (dryRun) {
                 items.add(
                         new Item(

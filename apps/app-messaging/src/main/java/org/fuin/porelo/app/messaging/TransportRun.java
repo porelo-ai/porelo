@@ -78,6 +78,49 @@ final class TransportRun {
 
     private final Map<String, TransportVerbs> retainedAccounts = new LinkedHashMap<>();
 
+    /**
+     * Runs the clear of one project that the account's clear asks for, fenced by the reaches the
+     * account's projects had when they were retained, since a project cleared before has left none
+     * of its own.
+     */
+    Map<?, ?> accountClear(
+            String scheme, Map<String, Object> settings, Map<String, String> kept, String project)
+            throws Refused {
+        final Path adapter = transports.find(scheme);
+        if (adapter == null) {
+            throw new Refused("no transport for '" + scheme + "' is installed", 0);
+        }
+        return run(
+                scheme,
+                TransportDescription.of(verbs, adapter),
+                settings,
+                kept,
+                retainedAccounts.get(scheme),
+                "clear",
+                "--project",
+                project);
+    }
+
+    /**
+     * Runs an offline project's setup behind the offline fence, which reaches nothing beyond the
+     * namespace's own loopback, as every other verb of that project runs.
+     */
+    Map<?, ?> offlineSetup(
+            String scheme, Map<String, Object> settings, Map<String, String> kept, String... verb)
+            throws Refused {
+        final Path adapter = transports.find(scheme);
+        if (adapter == null) {
+            throw new Refused("no transport for '" + scheme + "' is installed", 0);
+        }
+        return run(
+                scheme,
+                TransportDescription.of(verbs, adapter),
+                settings,
+                kept,
+                verbs.reaching(List.of(), true),
+                verb);
+    }
+
     /** From this length a value is withheld inside a word too. */
     private static final int WHOLE_ANYWHERE = 8;
 
@@ -222,23 +265,13 @@ final class TransportRun {
     }
 
     Map<?, ?> run(
-            String scheme,
-            Map<String, Object> settings,
-            Map<String, String> kept,
-            boolean loopbackOnly,
-            String... verb)
+            String scheme, Map<String, Object> settings, Map<String, String> kept, String... verb)
             throws Refused {
         final Path adapter = transports.find(scheme);
         if (adapter == null) {
             throw new Refused("no transport for '" + scheme + "' is installed", 0);
         }
-        return run(
-                scheme,
-                TransportDescription.of(verbs, adapter),
-                settings,
-                kept,
-                loopbackOnly,
-                verb);
+        return run(scheme, TransportDescription.of(verbs, adapter), settings, kept, verb);
     }
 
     /** Keeps invocation and judgment on one capability snapshot. */
@@ -247,10 +280,9 @@ final class TransportRun {
             TransportDescription described,
             Map<String, Object> settings,
             Map<String, String> kept,
-            boolean loopbackOnly,
             String... verb)
             throws Refused {
-        return run(scheme, described, settings, kept, loopbackOnly, null, verb);
+        return run(scheme, described, settings, kept, (TransportVerbs) null, verb);
     }
 
     /** Retains an already-read project policy without changing how any verb is executed. */
@@ -259,7 +291,6 @@ final class TransportRun {
             final TransportDescription described,
             final Map<String, Object> settings,
             final Map<String, String> kept,
-            final boolean loopbackOnly,
             final @Nullable TransportVerbs scoped,
             final String... verb)
             throws Refused {
@@ -270,9 +301,6 @@ final class TransportRun {
         final List<String> arguments = new java.util.ArrayList<>();
         arguments.add(adapter.toString());
         arguments.addAll(List.of(verb));
-        if (loopbackOnly) {
-            arguments.add("--loopback-only");
-        }
         // The person's login, to a transport that takes it: every account it makes on a shared
         // server is suffixed by it, so two persons' tasks of the same name never share one.
         // Never what setup answered, and never a machine's name: a person reaches the host from any
@@ -296,16 +324,8 @@ final class TransportRun {
         }
         final CommandResult result;
         try {
-            final @Nullable TransportVerbs retained =
-                    "clear".equals(verb[0]) && !List.of(verb).contains("--project")
-                            ? retainedAccounts.get(scheme)
-                            : null;
             final TransportVerbs execution =
-                    scoped != null
-                            ? scoped
-                            : retained != null
-                                    ? retained
-                                    : parts.forCommand(verbs, scheme, List.of(verb), loopbackOnly);
+                    scoped != null ? scoped : parts.forCommand(verbs, scheme, List.of(verb));
             result =
                     execution.run(
                             TransportInput.handed(
@@ -429,19 +449,16 @@ final class TransportRun {
      * be read as the task's own words.
      *
      * @param person Whom the account is for.
-     * @param display The name shown for them, or {@code null} for the transport's own.
-     * @throws Refused If either begins with "Agent " or "agent-", in any case.
+     * @throws Refused If it begins with "Agent " or "agent-", in any case.
      */
-    static void notAnAgent(final String person, final @Nullable String display) throws Refused {
-        for (final String name : java.util.Arrays.asList(person, display)) {
-            if (name != null && agentLike(name)) {
-                throw new Refused(
-                        "'"
-                                + name.replaceAll("\\p{Cntrl}", "?")
-                                + "' is no name a person may join under: a name beginning with"
-                                + " 'Agent ' or 'agent-' is a task's in the room",
-                        64);
-            }
+    static void notAnAgent(final String person) throws Refused {
+        if (agentLike(person)) {
+            throw new Refused(
+                    "'"
+                            + person.replaceAll("\\p{Cntrl}", "?")
+                            + "' is no name a person may join under: a name beginning with"
+                            + " 'Agent ' or 'agent-' is a task's in the room",
+                    64);
         }
     }
 

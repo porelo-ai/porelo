@@ -256,7 +256,6 @@ class TransportVerbsTest {
                 "room",
                 new Chat("p", "plan-1"),
                 "alice",
-                false,
                 Map.of("homeserver", "https://192.0.2.30"));
 
         final String line = "services=2.5,machines=1.0,polling=1.0,retries=1.0";
@@ -306,7 +305,6 @@ class TransportVerbsTest {
                 "room",
                 new Chat("p", "plan-1"),
                 "alice",
-                false,
                 Map.of("homeserver", "https://192.0.2.30"));
 
         final Command command = runner.only(" join ");
@@ -354,6 +352,55 @@ class TransportVerbsTest {
                 .as("the old external destination is now refused")
                 .contains("policy drop;", "oifname \"lo\" accept")
                 .doesNotContain("192.0.2.10");
+    }
+
+    @Test
+    void anOfflineProjectsSetupRunsBehindTheOfflineFenceWithNoReaches() throws Exception {
+        // Harm: the one unfenced verb let an offline project's transport reach any server.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+        final char[] passphrase = "correct horse battery staple".toCharArray();
+        final PoreloContext context = context(runner).asking(prompt -> passphrase.clone());
+        Files.createDirectories(context.vault().path().getParent());
+        new org.fuin.porelo.vault.VaultFile(context.vault().path()).write(Map.of(), passphrase);
+        assertThat(
+                        context.openerAsking(
+                                false, new java.io.PrintWriter(java.io.Writer.nullWriter())))
+                .as("the fixture opens its vault without a kernel keyring")
+                .isPresent();
+        final Path adapters = Files.createDirectories(dir.resolve("adapters"));
+        final Path adapter = TransportFixture.standInFile(adapters, "room");
+        assertThat(adapter.toFile().setExecutable(true))
+                .as("the fixture adapter is executable")
+                .isTrue();
+        final TransportLifecycle lifecycle =
+                TransportLifecycle.of(
+                        TransportLifecycle.Parts.of(context)
+                                .withFilesAndPrograms(
+                                        dir.resolve("host"), name -> Path.of("/usr/bin", name)),
+                        new TransportDirectory(List.of(adapters)));
+        runner.answering(
+                "describe",
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"]}");
+        runner.answering(
+                " setup ", "{\"conversation\":\"!room\",\"reaches\":[\"127.0.0.1:8008\"]}");
+        remember(context, "p", List.of("127.0.0.1:8008", "192.0.2.10"));
+        register(context, "offline");
+
+        lifecycle.setup(
+                "room", new Chat("p", "plan-1"), Map.of("homeserver", "https://192.0.2.30"), true);
+
+        final Command command = runner.only(" setup ");
+        assertThat(command.program())
+                .as("an offline setup enters pasta")
+                .isEqualTo("/usr/bin/pasta");
+        assertThat(command.arguments())
+                .as("no port of the host is mapped")
+                .containsSubsequence("-T", "none")
+                .doesNotContain("8008");
+        assertThat(script(command))
+                .as("nothing beyond the namespace's own loopback")
+                .contains("policy drop;", "oifname \"lo\" accept")
+                .doesNotContain("ip daddr", "ip6 daddr");
     }
 
     @Test
@@ -491,7 +538,7 @@ class TransportVerbsTest {
         remember(context, "p", List.of("/run/porelo-chat/client.sock", "192.0.2.10"));
         register(context, "guarded");
 
-        lifecycle.join("room", new Chat("p", "plan-1"), "alice", false, Map.of());
+        lifecycle.join("room", new Chat("p", "plan-1"), "alice", Map.of());
 
         final Command command = runner.only(" join ");
         assertThat(command.program())

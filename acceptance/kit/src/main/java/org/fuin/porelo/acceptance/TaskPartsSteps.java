@@ -679,7 +679,7 @@ public final class TaskPartsSteps {
             if verb == "setup":
                 print(json.dumps({"secrets": {"PORELO_SCHEME_KEY": room.name + "/relay"},
                     "account": {"PORELO_SCHEME_KEY": "account"}, "conversation": room.name,
-                    "reaches": ["127.0.0.1"], "admitted": True}))
+                    "reaches": ["/run/porelo-SCHEME/client.sock"], "admitted": True}))
             elif verb == "enroll":
                 task = option("--task")
                 print(json.dumps({"secrets": {"PORELO_SCHEME_KEY": room.name + "/" + task},

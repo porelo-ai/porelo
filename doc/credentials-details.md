@@ -979,15 +979,7 @@ porelo credentials check git@forge.example:acme/x.git    # what would be used, a
   instance, `--service chat:register`, `--kind token` and the token on standard input; `porelo project
   show` names them in `lent`: for each transport the project gives settings, each credential it borrows by its name
   and the instance it is lent at, `{"<transport>": {"<name>": "<transport>@<instance>"}}`.
-- **An invitation's token is a credential too:** `porelo talk join --into-vault ID` stores the person's access token
-  as the credential `ID` at the conversation's homeserver, service `chat`, functions `read` and `send`, the
-  person as holder and the invited account as its account, confirmed by the homeserver's answer to the join.
-  `porelo credentials list` shows it with that account. The account is confirmed only when the join's answer
-  names one (`login.user`); with none, the person's own login stands, unconfirmed. An id that already names a record of
-  another instance or scope, or a store that would be refused, is refused before the join, so no account is made or
-  reset for it. At a host's gate that has a name under `.localhost`, the instance is that name; a gate on a socket has
-  no address, and `--into-vault` is refused there.
-- **A task is given the invitation's token by the record's id:** a project's `credentials: <id>: <destination>` finds
+- **A task is given a `chat` record by its id:** a project's `credentials: <id>: <destination>` finds
   a record of the `chat` service by its id, its secret read as the record's binding allows, and a plain vault entry of
   the same name wins. No other record is named this way. The registration token is lent only to `setup` and `enroll`
   of the transport, whatever else its describe lists, from a vault record, a file or a variable, and only from a record

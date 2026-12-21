@@ -14,15 +14,16 @@ import picocli.CommandLine.Spec;
 
 /**
  * Clears one project from this machine in one step: its tasks with their workspaces and mailboxes,
- * its mirrors, its placed file, its conversation and what this machine kept for it, and its deploy
- * keys from the vault. Lists it first; {@code --yes} clears it.
+ * its mirrors, its placed file, what the transport keeps for this login in its conversation, whose
+ * room stays, and what this machine kept for it, and its deploy keys from the vault. Lists it
+ * first; {@code --yes} clears it.
  */
 @Command(
         name = "clear",
         mixinStandardHelpOptions = true,
         description =
-                "Clears a project from this machine: tasks, mailboxes, mirrors, its placed file, its conversation"
-                        + " and deploy keys. Lists it first; --yes clears it.")
+                "Clears a project from this machine: tasks, mailboxes, mirrors, its placed file, this login's"
+                        + " part in its conversation and deploy keys. Lists it first; --yes clears it.")
 public class ProjectClearCommand
         implements Callable<Integer>, PoreloFactory.ContextAware, Suggests {
 

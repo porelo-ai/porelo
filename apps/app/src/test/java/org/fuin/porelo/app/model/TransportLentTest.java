@@ -345,14 +345,14 @@ class TransportLentTest {
     void aVerbItDoesNotListIsNotGivenItAndDoesNotAskTheVault() throws Exception {
         final PoreloContext opened = open(fake, Map.of(ENTRY, TOKEN));
         transport(opened, described(",\"lent\":[\"setup\"]"));
-        lifecycle(opened).part("chat", new Chat("p", "plan-1"), "alice", SETTINGS, false);
+        lifecycle(opened).part("chat", new Chat("p", "plan-1"), "alice", SETTINGS);
         assertThat(secretsOf(" part "))
                 .as("a verb not listed is lent nothing, the vault being open")
                 .doesNotContainKey(NAME);
 
         final PoreloContext shut = context(fake);
         assertThat(shut.opener()).as("the vault is shut for the second part").isEmpty();
-        lifecycle(shut).part("chat", new Chat("p", "plan-1"), "bob", SETTINGS, false);
+        lifecycle(shut).part("chat", new Chat("p", "plan-1"), "bob", SETTINGS);
         assertThat(fake.lines())
                 .as("a shut vault is nothing to a verb not listed: it was never asked")
                 .anyMatch(line -> line.contains(" part ") && line.contains("bob"));
@@ -384,7 +384,7 @@ class TransportLentTest {
         }
         assertThat(TransportLifecycle.borrows("chat", listing, "setup")).containsExactly(NAME);
         assertThat(TransportLifecycle.borrows("chat", listing, "enroll")).containsExactly(NAME);
-        lifecycle(context).part("chat", new Chat("p", "plan-1"), "alice", SETTINGS, false);
+        lifecycle(context).part("chat", new Chat("p", "plan-1"), "alice", SETTINGS);
         assertThat(secretsOf(" part ")).as("a listed part").doesNotContainKey(NAME);
         lifecycle(context).setup("chat", new Chat("p", "plan-1"), SETTINGS);
         assertThat(secretsOf(" setup ")).containsEntry(NAME, TOKEN);
@@ -634,8 +634,7 @@ class TransportLentTest {
                     lifecycle.enroll("chat", new Chat("p", "plan-1"), "porelo-p-t", SETTINGS);
             case "retire" ->
                     lifecycle.retire("chat", new Chat("p", "plan-1"), "porelo-p-t", SETTINGS);
-            case "part" ->
-                    lifecycle.part("chat", new Chat("p", "plan-1"), "alice", SETTINGS, false);
+            case "part" -> lifecycle.part("chat", new Chat("p", "plan-1"), "alice", SETTINGS);
             case "admit" -> lifecycle.admit("chat", "p", "m", SETTINGS);
             case "dismiss" -> lifecycle.dismiss("chat", "p", "m", SETTINGS);
             default -> throw new IllegalArgumentException(verb);

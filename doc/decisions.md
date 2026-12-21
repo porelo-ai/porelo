@@ -1157,9 +1157,8 @@ person, let it into the conversation's room and direct chats, record the account
 without storing the password; the person uses any Matrix client, and no registration stays open. What that account
 writes in the room or a direct chat is delivered to the conversation's tasks as `ROLE_USER` without an SSH signature or
 content filtering, while host actions (starting, stopping, configuring, or approving) remain at the host's command line
-and Varlink socket. A person who already has an account on the same homeserver is invited into a second
-room instead: `JoinMessages` then answers `invited: true` and a login without a password, and the person accepts the
-invitation in the client they use already.
+and Varlink socket. A person who has joined the conversation already is refused (`MemberExists`); nothing gives an
+existing account a new password.
 
 ## A machine on a shared server is admitted by a person
 

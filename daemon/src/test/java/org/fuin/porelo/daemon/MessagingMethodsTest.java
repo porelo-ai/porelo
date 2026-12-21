@@ -94,24 +94,25 @@ class MessagingMethodsTest {
         // A transport suffixes every account it makes with the login: without it, two persons'
         // tasks of one name would share an account on a shared homeserver.
         final PoreloContext context = context(false);
+        runner.answering(
+                " join ",
+                "{\"where\":{\"homeserver\":\"https://h.example\",\"loopback\":false},"
+                        + "\"user\":\"@alice:h.example\",\"room\":\"!r\",\"shown\":\"sign in\"}");
 
-        final Map<String, Object> joined =
-                daemon(
-                        context,
-                        "JoinMessages",
-                        Map.of(
-                                "project",
-                                "p",
-                                "conversation",
-                                "plan-1",
-                                "person",
-                                "alice",
-                                "reset",
-                                false));
+        final Map<String, Object> joined = join(context);
 
+        assertThat(joined).as("the answer's shape").containsOnlyKeys("transport", "login", "shown");
         assertThat(joined.get("login"))
-                .as("the daemon answers the transport's login")
-                .isEqualTo(Map.of("user", "@alice"));
+                .as("the login is built from the transport's answer")
+                .isEqualTo(
+                        Map.of(
+                                "homeserver",
+                                "https://h.example",
+                                "user",
+                                "@alice:h.example",
+                                "room",
+                                "!r"));
+        assertThat(joined.get("shown")).isEqualTo("sign in");
         for (final String verb : new String[] {" setup ", " join "}) {
             assertThat(runner.only(verb).arguments())
                     .as(verb.strip() + " names the person's login")
@@ -120,51 +121,33 @@ class MessagingMethodsTest {
     }
 
     @Test
-    void aJoinThatInvitedAnAccountThePersonHasSaysSo() throws Exception {
-        // Told to sign in with a password that does not exist, a person asks for a new one and
-        // loses their account's sessions; an invitation is accepted in the client they use.
+    void aJoinAtThisMachinesLoopbackCarriesThePortAClientForwards() throws Exception {
+        // A client elsewhere reaches a server on this machine's loopback only through that port.
         final PoreloContext context = context(false);
-        runner.answering(" join ", "{\"login\":{\"user\":\"@alice\"},\"invited\":true}");
+        runner.answering(
+                " join ",
+                "{\"where\":{\"homeserver\":\"http://127.0.0.1:8008\",\"port\":8008,"
+                        + "\"loopback\":true},\"user\":\"@alice:h\",\"room\":\"!r\","
+                        + "\"shown\":\"sign in\"}");
 
-        final Map<String, Object> joined =
-                daemon(
-                        context,
-                        "JoinMessages",
+        assertThat(join(context).get("login"))
+                .isEqualTo(
                         Map.of(
-                                "project",
-                                "p",
-                                "conversation",
-                                "plan-1",
-                                "person",
-                                "alice",
-                                "reset",
-                                false));
-
-        assertThat(joined.get("invited"))
-                .as("the transport's invitation reaches the window")
-                .isEqualTo(true);
+                                "homeserver",
+                                "http://127.0.0.1:8008",
+                                "port",
+                                "8008",
+                                "user",
+                                "@alice:h",
+                                "room",
+                                "!r"));
     }
 
-    @Test
-    void aJoinThatMadeAnAccountSaysItInvitedNobody() throws Exception {
-        // An absent field read as an invitation would hide the password made once.
-        final PoreloContext context = context(false);
-
-        final Map<String, Object> joined =
-                daemon(
-                        context,
-                        "JoinMessages",
-                        Map.of(
-                                "project",
-                                "p",
-                                "conversation",
-                                "plan-1",
-                                "person",
-                                "alice",
-                                "reset",
-                                false));
-
-        assertThat(joined.get("invited")).as("a made account is no invitation").isEqualTo(false);
+    private Map<String, Object> join(final PoreloContext context) throws Exception {
+        return daemon(
+                context,
+                "JoinMessages",
+                Map.of("project", "p", "conversation", "plan-1", "person", "alice"));
     }
 
     @Test
@@ -185,9 +168,7 @@ class MessagingMethodsTest {
                                                     "conversation",
                                                     name,
                                                     "person",
-                                                    "alice",
-                                                    "reset",
-                                                    false)))
+                                                    "alice")))
                     .as("the conversation '" + name + "'")
                     .isInstanceOf(VarlinkException.class);
         }
@@ -215,9 +196,7 @@ class MessagingMethodsTest {
                                                 "conversation",
                                                 "plan-1",
                                                 "person",
-                                                "alice",
-                                                "reset",
-                                                false)))
+                                                "alice")))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> {
@@ -254,9 +233,7 @@ class MessagingMethodsTest {
                                                 "conversation",
                                                 "plan-1",
                                                 "person",
-                                                person,
-                                                "reset",
-                                                false)))
+                                                person)))
                 .as("a join for '" + person + "'")
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -385,7 +362,9 @@ class MessagingMethodsTest {
                         + "\"scheme\":\"room\",\"poll\":true,\"takes\":[\"login\"],\"conversations\":true,\"lifecycle\":[\"setup\",\"join\",\"part\"]}");
         runner.answering(
                 " setup ", "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"}}");
-        runner.answering(" join ", "{\"login\":{\"user\":\"@alice\"}}");
+        runner.answering(
+                " join ",
+                "{\"where\":{\"homeserver\":\"https://example.org\"},\"user\":\"@alice\",\"room\":\"!r\"}");
         final Path project = dir.resolve("project.yml");
         Files.writeString(
                 project,
@@ -395,7 +374,7 @@ class MessagingMethodsTest {
                 context.paths().projects().projectRegistry().resolve("p"), project + "\n");
         if (joined) {
             final org.fuin.porelo.core.project.Project read = ProjectReader.plain().read(project);
-            Conversations.join(context, read, Conversations.named(read, "plan-1"), "alice", false);
+            Conversations.join(context, read, Conversations.named(read, "plan-1"), "alice");
         }
         return context;
     }

@@ -56,10 +56,7 @@ class TransportRunTest {
         final List<String> said = new ArrayList<>();
         execution.saying(said::add);
 
-        assertThat(
-                        execution
-                                .run("chat", description(), Map.of(), Map.of(), false, "setup")
-                                .get("ok"))
+        assertThat(execution.run("chat", description(), Map.of(), Map.of(), "setup").get("ok"))
                 .isEqualTo(Boolean.TRUE);
         assertThat(said).containsExactly("chat: marker");
     }
@@ -76,7 +73,6 @@ class TransportRunTest {
                 description(),
                 Map.of(),
                 Map.of("PORELO_TOKEN", "fixture-value-for-withholding"),
-                false,
                 "setup");
 
         assertThat(said).containsExactly("chat: marker [withheld]");
@@ -86,10 +82,7 @@ class TransportRunTest {
     void aNonJsonAnswerIsRefusedWithTheSameMessageAndCode() throws Exception {
         final TransportRun execution = execution("cat > /dev/null\necho marker\n");
 
-        assertThatThrownBy(
-                        () ->
-                                execution.run(
-                                        "chat", description(), Map.of(), Map.of(), false, "setup"))
+        assertThatThrownBy(() -> execution.run("chat", description(), Map.of(), Map.of(), "setup"))
                 .isInstanceOfSatisfying(
                         TransportLifecycle.Refused.class,
                         refused -> {
@@ -110,10 +103,7 @@ class TransportRunTest {
                                 + "echo 'failed fixture-returned-value' >&2\n"
                                 + "exit 77\n");
 
-        assertThatThrownBy(
-                        () ->
-                                execution.run(
-                                        "chat", description(), Map.of(), Map.of(), false, "setup"))
+        assertThatThrownBy(() -> execution.run("chat", description(), Map.of(), Map.of(), "setup"))
                 .isInstanceOfSatisfying(
                         TransportLifecycle.Refused.class,
                         refused -> {

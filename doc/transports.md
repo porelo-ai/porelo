@@ -244,10 +244,10 @@ under `secrets` or `account` is dropped, and it stays where the person put it.
 | `setup --project P --conversation N` | before each task of the conversation starts | the account's secrets | `secrets` (the conversation's), `account` (the account's), `conversation`, `reaches`, and on a shared server `login`, `address`, `room`, `admitted` |
 | `enroll --project P --conversation N --task T` | when a task starts, before its container exists; `T` is `porelo-<P>-<task>`, the task's own name, whatever its container is called, and `retire` gets the same | account and conversation secrets | `secrets` (the task's), `address`, and `leaves` (`true` when a stop of the task takes it out of its room, as `retire` does; kept with the task, absent or not `true` means it does not) |
 | `retire --project P --conversation N --task T` | when the task is removed; and when it is stopped with `task stop` or the daemon's `Stop`, on a transport whose `enroll` answered `"leaves": true` for the task (where the next start's `enroll` brings the account back), never in a bulk stop; on such a transport also by `porelod` for a task whose container ended without a stop (it exited, crashed, or the machine was off), at the daemon's start, once a minute and when the vault opens, while no start of it is unfinished | account, conversation and task secrets | `{}` |
-| `join --project P --conversation N --person L [--reset] [--token] [--display NAME]` | on `porelo talk join` | account and conversation secrets | `login` (for an interface, answered once), `shown` (for the command line); with `--token`, `secrets` holding the person's access token as its one entry and no password anywhere, which `talk join --into-vault` keeps as a credential at the project's homeserver, and `login.room`, the room's id, which it prints; `--display` is the name the room shows, checked by the transport |
-| `part --project P --conversation N --person L` | on `porelo talk remove`; `L`, as `join`'s, is always a login, `[a-z][a-z0-9-]{0,31}` | account and conversation secrets | `{"removed":"<account>"}`, `{"kept":"<account>","why":"<words>"}`, or `{}` when nothing remains |
+| `join --project P --conversation N --person L` | on `porelo talk join` | account and conversation secrets | `where`, `user` (the account made, which Porelo lists for the person), `room` and `shown` (for the command line), answered once |
+| `part --project P --conversation N --person L` | on `porelo talk remove`; `L`, as `join`'s, is always a login, `[a-z][a-z0-9-]{0,31}` | account and conversation secrets | `{"removed":"<account>"}`, or `{}` when nothing remains; any other answer is refused (76) and the person stays listed |
 | `members --project P --conversation N` | on the daemon's `RoomMembers` | account and conversation secrets on stdin; requires `"secrets": "input"` | `{"room":"<room>","members":[{"id":"<account>","shown":"<name>","state":"join\|invite","kind":"task\|person\|helper\|other","task":"<container>"}]}`; `task` only for a task; `members: []` with no room before setup |
-| `clear [--project P]` | when a project is cleared from the machine, with `--project`; when the account's vault is cleared, without | the account's secrets | `removed`: with `--project`, every conversation of it |
+| `clear --project P` | when a project is cleared from the machine; when the account or its vault is cleared, once for each project this machine still keeps a conversation of, each handed every account this machine keeps for the transport, one at a time; with an account kept and no such project, refused and the account kept | the account's secrets | `removed`: what it ended. It removes no conversation: this login's relays and tasks leave their rooms and log out, and its poll positions are forgotten; the rooms stay, and a conversation ends only by `close` from the login that made it |
 | `settings` | when a project file is checked, before a verb that is lent a credential, before `enroll`, and by `porelod` at each timed pass for each conversation it polls | nothing: no secrets, no network | `refused`, `warnings`, `lent` (each credential it borrows, by the name its `describe` gives, to the instance it is borrowed at: `https://<host>/` or plain `http` on loopback; a name it did not describe refuses the answer), `person` (the instance a person's access token is held at), `instance` (optional: a text of 1 to 128 characters, no control characters, naming the server the settings point at, equal for equal servers, such as `own`, `unix:/run/x/gate.sock` or `https://h.example:443/`; Porelo keeps the account `setup` made for each instance apart, so projects on two servers never share one, and refuses a verb whose answer gives another kind of value; without it the account is kept by `person`'s server, and without either, one for the transport), `feature` (optional, and only when the conversation needs a part of the installation that can be taken out alone: its feature name, `[a-z][a-z0-9-]{0,31}`, as [feature locks](feature-locks.md) name them, such as `matrix`; any other value refuses the answer, and no key means it needs none. `porelod` holds that feature for each conversation it polls, and `enroll` is refused with 75 while the feature is being taken out and with 69 while it is not installed). A transport that borrows and offers no `settings` is lent nothing |
 | `admit --project P --machine M` | on `porelo talk admit`, on the machine whose server holds the conversation | the account's secrets | `admission` (what machine `M` needs to reach the conversation) and `secrets` (what it keeps as secrets), answered once, never kept here |
 | `dismiss --project P --machine M` | on `porelo talk dismiss` | the account's secrets | `removed`: every account of M taken out of every project's conversation on this server, and M's registration refused; the project only names the server |
@@ -265,10 +265,9 @@ under `secrets` or `account` is dropped, and it stays where the person put it.
 
 - **`reaches`** is every host the project's messages reach, in the transport's own word. Porelo shows it, in
   `porelo doctor` and in the conversation the daemon describes to an interface, and uses the saved reaches to fence
-  every verb except `setup`. For an offline project it adds `--loopback-only` to `setup`, `enroll`, `join`, `part`
-  and `members`, and the transport refuses
-  (78) before it contacts anything but loopback; after every `setup`, and again before a task enrolls, Porelo refuses
-  a conversation whose `reaches` names a host other than loopback.
+  every verb except `setup`. After every `setup` of an offline project, and again before a task enrolls, Porelo
+  refuses a conversation whose `reaches` names anything but this machine: loopback, or a Unix socket by its plain
+  absolute path.
 
 - **Every verb except `setup` has a network fence.** Literal IPv4 and IPv6 addresses in `reaches` are allowed;
   host names are resolved before each launch and only their returned addresses are allowed for that run.
@@ -288,8 +287,7 @@ under `secrets` or `account` is dropped, and it stays where the person put it.
   (`[a-z][a-z0-9-]{0,31}`), the rule of every other login of Porelo. No verb is given this machine's name.
 
 - **`part` never receives `--login`**, even when the transport announces it. A successful part (exit 0)
-  removes the person from Porelo's members list, including when the account stays for the reason in `why`,
-  or nothing remains. A failure leaves the list unchanged: 75 temporary, 77 refused, 78 configuration
+  removes the person from Porelo's members list, also when nothing remains. A failure leaves the list unchanged: 75 temporary, 77 refused, 78 configuration
   missing, with the transport's own words. If `lifecycle` does not list `part`, removal is refused (69)
   naming the transport, without running a lifecycle verb.
 
@@ -351,7 +349,7 @@ It then keeps the sender as that person's account,
 apart from who joined, so a task can answer them while its members name them, and not a moment longer;
 `porelo talk members` lists admitted persons with their known accounts. A manual join, a remembered account and a
 read receipt count only while the members admit that login. A locked, revoked or unnamed login is
-neither heard nor answered, and `talk join`, including `--reset`, refuses it before any transport call.
+neither heard nor answered, and `talk join` refuses it before any transport call.
 
 Its records
 stay for a later unlock. An unreadable admission decision admits nobody. A project of this machine alone keeps its manual joins.

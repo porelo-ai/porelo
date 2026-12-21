@@ -10,8 +10,7 @@ In detail: [Messages between tasks in detail](messages-details.md).
 You want to join a conversation in your chat client. A task is in the conversation its start names with
 `porelo task start --conversation NAME`; a task whose start names none works on its own.
 
-1. Run `porelo talk join --project PROJECT --conversation NAME PERSON`. Use `--display SHOWN` to choose the name
-   shown in the room.
+1. Run `porelo talk join --project PROJECT --conversation NAME PERSON`.
 2. Use the login printed by the command in your client.
 3. Run `porelo talk members --project PROJECT --conversation NAME` to see who joined and their accounts.
 

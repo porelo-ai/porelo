@@ -491,7 +491,7 @@ Here TASK is the container name shown by `porelo task list`.
 | `porelo talk log TASK [--json]` | Shows what happened to messages. |
 | `porelo talk verify TASK` | Checks the saved message record. |
 | `porelo talk machine` | Shows this machine’s transport login. |
-| `porelo talk join --project PROJECT --conversation NAME PERSON [--reset] [--into-vault ID] [--display SHOWN]` | Creates a person’s conversation account. |
+| `porelo talk join --project PROJECT --conversation NAME PERSON` | Creates a person’s conversation account. |
 | `porelo talk members --project PROJECT --conversation NAME` | Lists people in the conversation. |
 | `porelo talk remove --project PROJECT --conversation NAME PERSON` | Removes a person from the conversation. |
 | `porelo talk admit PROJECT MACHINE --into FILE` | Writes a private admission file for another machine. |

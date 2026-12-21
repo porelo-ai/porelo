@@ -504,7 +504,7 @@ final class MessagingMethods {
      *
      * @param context The machine.
      * @param request The call, read.
-     * @return {@code transport}, {@code login}, {@code shown} and {@code invited}.
+     * @return {@code transport}, {@code login} and {@code shown}.
      */
     static Map<String, Object> joinMessages(PoreloContext context, JoinMessagesRequest request) {
         final org.fuin.porelo.core.project.Project project = talking(context, request.project());
@@ -515,28 +515,32 @@ final class MessagingMethods {
                             context,
                             project,
                             chat(project, request.conversation()),
-                            request.person(),
-                            request.resets());
+                            request.person());
         } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
             if (ex.exists() != null) {
                 throw MessagingRefusals.memberExists(request.person(), ex.exists());
             }
             throw MessagingRefusals.refused(ex);
         }
-        final Map<String, String> login = new LinkedHashMap<>();
-        if (said.get("login") instanceof Map<?, ?> given) {
-            given.forEach((key, value) -> login.put(String.valueOf(key), String.valueOf(value)));
-        }
         return Map.of(
                 "transport",
                 org.fuin.porelo.app.messaging.TaskChats.schemes(context, project).getFirst(),
                 "login",
-                login,
+                login(said),
                 "shown",
-                said.get("shown") instanceof String shown ? shown : "",
-                // An account the person has already is invited, not made: no password to show.
-                "invited",
-                Boolean.TRUE.equals(said.get("invited")));
+                said.get("shown") instanceof String shown ? shown : "");
+    }
+
+    /**
+     * Builds the login a client needs from the transport's answer to a join: its {@code user} and
+     * {@code room}, the {@code homeserver} its {@code where} names, and that server's {@code port}
+     * when it is on this machine's loopback, which a client elsewhere forwards.
+     */
+    static Map<String, String> login(final Map<?, ?> said) {
+        // The join refused an answer without them before anything was recorded.
+        return java.util.Objects.requireNonNull(
+                org.fuin.porelo.app.messaging.TaskConversations.joinLogin(said),
+                "a join's answer is checked when it is made");
     }
 
     /**

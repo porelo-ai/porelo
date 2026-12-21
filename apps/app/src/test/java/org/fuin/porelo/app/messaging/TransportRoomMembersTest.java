@@ -78,8 +78,8 @@ class TransportRoomMembersTest {
                 .as("offline membership runs through the namespace too")
                 .isEqualTo("/usr/bin/pasta");
         assertThat(command.arguments())
-                .as("the cooperative offline flag remains")
-                .contains("--loopback-only");
+                .as("the transport is given no flag of its own: the fence alone holds")
+                .doesNotContain("--loopback-only");
         assertThat(fenceScript(command))
                 .as("the enforced rule is loopback alone")
                 .contains("policy drop;", "oifname \"lo\" accept")

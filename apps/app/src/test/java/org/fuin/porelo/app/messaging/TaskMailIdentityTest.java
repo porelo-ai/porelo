@@ -261,12 +261,7 @@ class TaskMailIdentityTest {
                     new TransportLifecycle(
                             context, TransportDirectory.of(context.paths().messaging()));
             lifecycle.enroll(
-                    "room",
-                    new Chat("web", "plan-1"),
-                    "porelo-web-review",
-                    "scout",
-                    Map.of(),
-                    false);
+                    "room", new Chat("web", "plan-1"), "porelo-web-review", "scout", Map.of());
             assertThat(lifecycle.displays("room", new Chat("web", "plan-1")))
                     .containsEntry("porelo-web-review", "Agent Review");
         }

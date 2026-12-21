@@ -108,19 +108,10 @@
           "name": "conversation"
         },
         {
-          "name": "display"
-        },
-        {
-          "name": "intoVault"
-        },
-        {
           "name": "person"
         },
         {
           "name": "projectName"
-        },
-        {
-          "name": "reset"
         },
         {
           "name": "spec"

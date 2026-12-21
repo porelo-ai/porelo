@@ -398,12 +398,14 @@ class VaultClearingTest {
                             assertThat(item.project()).isEqualTo("p");
                         });
         final List<String> lines = runner.lines();
-        final int project = indexOf(lines, line -> line.contains(" clear --project p"));
-        final int account = indexOf(lines, line -> line.endsWith(" clear"));
-        assertThat(project).as("the project's clear ran: %s", lines).isNotNegative();
-        assertThat(account)
-                .as("the account's clear ran after it: %s", lines)
-                .isGreaterThan(project);
+        assertThat(lines)
+                .as("the project's clear ran once: %s", lines)
+                .filteredOn(line -> line.contains(" clear --project p"))
+                .hasSize(1);
+        assertThat(lines)
+                .as("every clear names its project, the account's too, which finds none left")
+                .filteredOn(line -> line.contains(" clear"))
+                .allMatch(line -> line.contains(" clear --project "));
         assertThat(lines)
                 .as("a project with no server elsewhere is the account's to clear")
                 .noneMatch(line -> line.contains(" clear --project q"));
@@ -413,15 +415,57 @@ class VaultClearingTest {
                 .containsEntry("ADMIN", "a-1")
                 .as("no conversation's relay is handed over: each names its secrets alike")
                 .doesNotContainKey("POLLER");
-        assertThat(
-                        runner.invocations().stream()
-                                .filter(each -> each.describe().endsWith(" clear"))
-                                .findFirst()
-                                .orElseThrow()
-                                .environment())
-                .as("the account's clear runs after the vault went")
-                .doesNotContainKey("ADMIN");
         assertThat(context.vault().path()).doesNotExist();
+    }
+
+    // Harm: an account the transport could clear only by a project's clear was forgotten with no
+    // project to clear it by, so whatever it made on its server was left with nobody to remove it.
+    @Test
+    void anAccountsClearThatFindsNoProjectForAKeptTransportAccountRefusesAndForgetsNothing()
+            throws IOException {
+        final PoreloContext context = unlockedVault();
+        transport("room");
+        runner.answering(" clear", "{\"removed\":[\"the room\"]}");
+
+        final Clearing.Result cleared = new Clearing(context).account(false, false);
+
+        assertThat(cleared.items())
+                .as("said as not removed: %s", cleared.items())
+                .anySatisfy(
+                        item -> {
+                            assertThat(item.kind()).isEqualTo("transport");
+                            assertThat(item.status()).isEqualTo(Clearing.Status.NOT_REMOVED);
+                            assertThat(item.why()).contains("room", "no project");
+                        });
+        assertThat(runner.lines())
+                .as("no clear ran without a project to name")
+                .noneMatch(line -> line.contains(" clear"));
+        assertThat(context.vault().read(PASSPHRASE))
+                .as("the account is kept for a retry")
+                .containsKey(VaultNames.TRANSPORT_PREFIX + "room/account");
+    }
+
+    // Harm: an account its project's clear of the same run was handed was kept for ever, and the
+    // account's clear never succeeded.
+    @Test
+    void anAccountsClearForgetsAKeptTransportAccountItsProjectClearsWereHanded()
+            throws IOException {
+        final PoreloContext context = unlockedVault();
+        transport("room");
+        project("p", "mail:\n  transports:\n    room:\n      server: https://example.org\n");
+        runner.answering(" clear", "{\"removed\":[\"the room\"]}");
+
+        final Clearing.Result cleared = new Clearing(context).account(false, false);
+
+        assertThat(cleared.items())
+                .as("nothing kept: %s", cleared.items())
+                .noneMatch(item -> item.status() == Clearing.Status.NOT_REMOVED);
+        assertThat(runner.lines())
+                .as("the project's clear ran with the account")
+                .anyMatch(line -> line.contains(" clear --project p"));
+        assertThat(context.vault().read(PASSPHRASE))
+                .as("the account is forgotten after")
+                .doesNotContainKey(VaultNames.TRANSPORT_PREFIX + "room/account");
     }
 
     @Test
@@ -621,16 +665,6 @@ class VaultClearingTest {
     @Test
     void anAccountWithNoVaultHasNothingToClear() {
         assertThat(new VaultClearing(context()).clear(false, false).items()).isEmpty();
-    }
-
-    private static int indexOf(
-            final List<String> lines, final java.util.function.Predicate<String> which) {
-        for (int i = 0; i < lines.size(); i++) {
-            if (which.test(lines.get(i))) {
-                return i;
-            }
-        }
-        return -1;
     }
 
     @Test

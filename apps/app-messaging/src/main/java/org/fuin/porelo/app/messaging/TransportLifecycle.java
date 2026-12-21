@@ -438,17 +438,15 @@ public final class TransportLifecycle {
             return TransportVerbs.of(scope.in(verbs, scheme, null, false, false), limits.get());
         }
 
+        /** Fences a verb by its project, whose own security class says whether it is offline. */
         TransportVerbs forCommand(
-                final TransportVerbs verbs,
-                final String scheme,
-                final List<String> arguments,
-                final boolean offline) {
+                final TransportVerbs verbs, final String scheme, final List<String> arguments) {
             if ("setup".equals(arguments.getFirst()) || "settings".equals(arguments.getFirst()))
                 return verbs;
             final int project = arguments.indexOf("--project");
             return project < 0
                     ? account(verbs, scheme)
-                    : project(verbs, scheme, arguments.get(project + 1), offline);
+                    : project(verbs, scheme, arguments.get(project + 1), false);
         }
     }
 
@@ -472,22 +470,20 @@ public final class TransportLifecycle {
     }
 
     /**
-     * Sets up a project's conversation, telling the transport when it may reach nothing beyond this
+     * Sets up a project's conversation, refusing one of an offline project that reaches beyond this
      * machine.
      *
-     * <p><strong>{@code --loopback-only}</strong> for an offline project: the transport refuses
-     * (78) before it contacts anything but this machine's loopback. Checking {@code reaches}
-     * afterwards alone came too late - the transport had already reached out (found on 2026-09-30).
-     * Both hold: the transport is told, and what it says it reaches is still checked.
+     * <p>The verb runs fenced by the project's own security class; what the transport says it
+     * reaches is checked before anything it answered is kept.
      *
      * @param scheme The transport.
      * @param project The project.
      * @param settings What the project says to this transport.
-     * @param loopbackOnly Whether the project is offline.
+     * @param offline Whether the project is offline.
      * @return What the conversation is and what it reaches.
      * @throws Refused If the transport refused, or its secrets cannot be kept.
      */
-    Conversation setup(String scheme, Chat chat, Map<String, Object> settings, boolean loopbackOnly)
+    Conversation setup(String scheme, Chat chat, Map<String, Object> settings, boolean offline)
             throws Refused {
         lendable(scheme, "setup");
         writable(scheme);
@@ -500,7 +496,7 @@ public final class TransportLifecycle {
                     TransportRoster.lockOf(accountFile(scheme)),
                     () -> {
                         try {
-                            found[0] = setupHeld(scheme, chat, settings, loopbackOnly);
+                            found[0] = setupHeld(scheme, chat, settings, offline);
                         } catch (Refused ex) {
                             refused[0] = ex;
                         }
@@ -533,29 +529,27 @@ public final class TransportLifecycle {
 
     /** Runs the transport's setup and keeps what it said; under the account's lock. */
     private Conversation setupHeld(
-            String scheme, Chat chat, Map<String, Object> settings, boolean loopbackOnly)
+            String scheme, Chat chat, Map<String, Object> settings, boolean offline)
             throws Refused {
         // The account's and the project's, as they were printed: so it keeps what it made - the
         // project's relay
         // - rather than making it again (asked on 2026-09-30).
         final String accountScope = accountScope(scheme, settings);
         final Map<String, String> given = given(scheme, chat, accountScope);
+        final String[] verb = chat.verb("setup").toArray(String[]::new);
         final Map<?, ?> said =
-                execution.run(
-                        scheme,
-                        settings,
-                        given,
-                        loopbackOnly,
-                        chat.verb("setup").toArray(String[]::new));
+                offline
+                        ? execution.offlineSetup(scheme, settings, given, verb)
+                        : execution.run(scheme, settings, given, verb);
         final Conversation found = Conversation.of(said);
-        if (loopbackOnly) {
+        if (offline) {
             // What it says it reaches is checked here, after every setup, not only before a task
             // enrolls: a setup through the daemon or a join is checked nowhere else. Before
             // anything
             // is kept: the project's secrets in the vault would start polling a server elsewhere.
             final List<String> away =
                     found.reaches().stream()
-                            .filter(host -> !TaskConversations.loopback(host))
+                            .filter(reach -> !TaskConversations.onThisMachine(reach))
                             .toList();
             if (!away.isEmpty()) {
                 throw new Refused(
@@ -590,28 +584,7 @@ public final class TransportLifecycle {
      */
     public void enroll(String scheme, Chat chat, String task, Map<String, Object> settings)
             throws Refused {
-        enroll(scheme, chat, task, settings, false);
-    }
-
-    /**
-     * Enrolls a task, telling the transport when it may reach nothing beyond this machine, shown by
-     * its short name.
-     *
-     * @param scheme The transport.
-     * @param project The task's project.
-     * @param task The task's container.
-     * @param settings What the project says to this transport.
-     * @param loopbackOnly Whether the project is offline.
-     * @throws Refused If the transport refused, or its secrets cannot be kept.
-     */
-    void enroll(
-            String scheme,
-            Chat chat,
-            String task,
-            Map<String, Object> settings,
-            boolean loopbackOnly)
-            throws Refused {
-        enroll(scheme, chat, task, null, settings, loopbackOnly);
+        enroll(scheme, chat, task, null, settings);
     }
 
     /**
@@ -626,7 +599,6 @@ public final class TransportLifecycle {
      * @param task The task's container.
      * @param agent The task's agent, or {@code null} to show it by its short name.
      * @param settings What the project says to this transport.
-     * @param loopbackOnly Whether the project is offline.
      * @throws Refused If the transport refused, or its secrets or its name cannot be kept.
      */
     public void enroll(
@@ -634,27 +606,25 @@ public final class TransportLifecycle {
             Chat chat,
             String task,
             @Nullable String agent,
-            Map<String, Object> settings,
-            boolean loopbackOnly)
+            Map<String, Object> settings)
             throws Refused {
         lendable(scheme, "enroll");
         writable(scheme);
         try (FeatureHeld _ = featureHeld(scheme, settings)) {
-            enrollHeld(scheme, chat, task, agent, settings, loopbackOnly);
+            enrollHeld(scheme, chat, task, agent, settings);
         }
     }
 
     /**
-     * Enrolls a task as {@link #enroll(String, Chat, String, String, Map, boolean)} does, for a
-     * caller that holds the conversation's feature already, from before its setup on.
+     * Enrolls a task as {@link #enroll(String, Chat, String, String, Map)} does, for a caller that
+     * holds the conversation's feature already, from before its setup on.
      */
     void enrollHeld(
             String scheme,
             Chat chat,
             String task,
             @Nullable String agent,
-            Map<String, Object> settings,
-            boolean loopbackOnly)
+            Map<String, Object> settings)
             throws Refused {
         lendable(scheme, "enroll");
         writable(scheme);
@@ -670,16 +640,7 @@ public final class TransportLifecycle {
                     () -> {
                         try {
                             enrolled(
-                                    scheme,
-                                    chat,
-                                    task,
-                                    agent,
-                                    settings,
-                                    loopbackOnly,
-                                    given,
-                                    shows,
-                                    file,
-                                    shown);
+                                    scheme, chat, task, agent, settings, given, shows, file, shown);
                         } catch (Refused ex) {
                             refused[0] = ex;
                         }
@@ -708,7 +669,6 @@ public final class TransportLifecycle {
             String task,
             @Nullable String agent,
             Map<String, Object> settings,
-            boolean loopbackOnly,
             Map<String, String> given,
             boolean shows,
             Path file,
@@ -730,8 +690,7 @@ public final class TransportLifecycle {
             verb.add("--display");
             verb.add(shown);
         }
-        final Map<?, ?> said =
-                execution.run(scheme, settings, given, loopbackOnly, verb.toArray(String[]::new));
+        final Map<?, ?> said = execution.run(scheme, settings, given, verb.toArray(String[]::new));
         Directories.create(file.getParent());
         final Path enrolledFile = roster.enrolledFile(scheme, chat);
         final Map<String, String> enrolledAs =
@@ -1079,7 +1038,6 @@ public final class TransportLifecycle {
                     scheme,
                     settings,
                     given,
-                    false,
                     chat.verb("retire", "--task", named).toArray(String[]::new));
             execution.forget(scheme, "task/" + task);
         }
@@ -1119,6 +1077,9 @@ public final class TransportLifecycle {
                     0);
         }
     }
+
+    /** The transports whose clear of a project this lifecycle ran, handing it the account. */
+    private final java.util.Set<String> projectCleared = new java.util.HashSet<>();
 
     /**
      * Clears a project's conversation, or with no project the account's, and forgets what Porelo
@@ -1167,15 +1128,31 @@ public final class TransportLifecycle {
         }
         if (adapter != null && described.offers("clear")) {
             if (project == null) {
-                // Every account kept for the transport, the one made before there was one per
-                // server included, is handed to the transport's own clear and forgotten only once
-                // that has succeeded; no settings are asked, a whole clear names no project.
+                // The transport's clear names its project, so a whole clear is one for each project
+                // this machine keeps a conversation of. Every account kept for the transport, the
+                // one made before there was one per server included, is handed to each and
+                // forgotten only once they have succeeded; no settings are asked.
+                final List<String> projects = roster.projects(scheme);
                 final Map<String, Map<String, String>> kept = accountRecords(scheme);
+                if (projects.isEmpty() && !kept.isEmpty() && !projectCleared.contains(scheme)) {
+                    // Only a project's clear reaches what the account made: forgotten before any
+                    // was handed it, it would be left on its server with nobody able to remove it.
+                    throw new Refused(
+                            "the "
+                                    + scheme
+                                    + " transport keeps an account, and no project is left whose"
+                                    + " clear it could be handed to; the account is kept",
+                            0);
+                }
                 if (kept.isEmpty()) {
-                    clearOnce(scheme, settings, Map.of(), null, removed);
+                    for (final String each : projects) {
+                        clearOnce(scheme, settings, Map.of(), each, true, removed);
+                    }
                 }
                 for (final Map.Entry<String, Map<String, String>> each : kept.entrySet()) {
-                    clearOnce(scheme, settings, each.getValue(), null, removed);
+                    for (final String named : projects) {
+                        clearOnce(scheme, settings, each.getValue(), named, true, removed);
+                    }
                     execution.forget(scheme, each.getKey());
                 }
             } else {
@@ -1186,7 +1163,9 @@ public final class TransportLifecycle {
                         settings,
                         secrets(scheme, accountScope(scheme, settings)),
                         project,
+                        false,
                         removed);
+                projectCleared.add(scheme);
             }
         }
         if (!parts.vault().get().exists() || parts.opener().get().isEmpty()) {
@@ -1253,127 +1232,35 @@ public final class TransportLifecycle {
      * Lets a person into a project's conversation, and returns what they are to be shown, once.
      *
      * @param scheme The transport.
-     * @param project The project.
+     * @param chat The conversation.
      * @param person Whom the account is for.
-     * @param reset Whether to give an existing one a new password.
      * @param settings What the project says to this transport.
-     * @return What the transport printed: {@code login} and {@code shown}. Never kept.
+     * @return What the transport printed: {@code where}, {@code user}, {@code room} and {@code
+     *     shown}. Never kept.
      * @throws Refused If the transport refused.
      */
-    Map<?, ?> join(
-            String scheme, Chat chat, String person, boolean reset, Map<String, Object> settings)
+    Map<?, ?> join(String scheme, Chat chat, String person, Map<String, Object> settings)
             throws Refused {
-        return join(scheme, chat, person, reset, settings, false);
-    }
-
-    /**
-     * Lets a person in, telling the transport when it may reach nothing beyond this machine.
-     *
-     * @param scheme The transport.
-     * @param project The project.
-     * @param person Whom the account is for.
-     * @param reset Whether to give an existing one a new password.
-     * @param settings What the project says to this transport.
-     * @param loopbackOnly Whether the project is offline.
-     * @return What the transport printed.
-     * @throws Refused If the transport refused.
-     */
-    Map<?, ?> join(
-            String scheme,
-            Chat chat,
-            String person,
-            boolean reset,
-            Map<String, Object> settings,
-            boolean loopbackOnly)
-            throws Refused {
-        return join(scheme, chat, person, reset, settings, loopbackOnly, false);
-    }
-
-    /**
-     * Lets a person in, asking for the person's access token instead of a password when asked to.
-     *
-     * @param scheme The transport.
-     * @param project The project.
-     * @param person Whom the account is for.
-     * @param reset Whether to give an existing one a new password.
-     * @param settings What the project says to this transport.
-     * @param loopbackOnly Whether the project is offline.
-     * @param token Whether the transport answers the access token in {@code secrets}, and no
-     *     password anywhere.
-     * @return What the transport printed.
-     * @throws Refused If the transport refused.
-     */
-    Map<?, ?> join(
-            String scheme,
-            Chat chat,
-            String person,
-            boolean reset,
-            Map<String, Object> settings,
-            boolean loopbackOnly,
-            boolean token)
-            throws Refused {
-        return join(scheme, chat, person, reset, settings, loopbackOnly, token, null);
-    }
-
-    /**
-     * Lets a person in under the name the conversation shows for them.
-     *
-     * @param scheme The transport.
-     * @param project The project.
-     * @param person Whom the account is for.
-     * @param reset Whether to give an existing one a new password.
-     * @param settings What the project says to this transport.
-     * @param loopbackOnly Whether the project is offline.
-     * @param token Whether the transport answers the access token in {@code secrets}, and no
-     *     password anywhere.
-     * @param display The name shown for the person, checked by the transport, or {@code null} for
-     *     the transport's own.
-     * @return What the transport printed.
-     * @throws Refused If the transport refused.
-     */
-    Map<?, ?> join(
-            String scheme,
-            Chat chat,
-            String person,
-            boolean reset,
-            Map<String, Object> settings,
-            boolean loopbackOnly,
-            boolean token,
-            @Nullable String display)
-            throws Refused {
-        notAnAgent(person, display);
+        notAnAgent(person);
         final Map<String, String> given = given(scheme, chat, settings);
-        final java.util.List<String> verb = chat.verb("join", "--person", person);
-        if (reset) {
-            verb.add("--reset");
-        }
-        if (token) {
-            verb.add("--token");
-        }
-        if (display != null) {
-            verb.add("--display");
-            verb.add(display);
-        }
-        return execution.run(scheme, settings, given, loopbackOnly, verb.toArray(String[]::new));
+        return execution.run(
+                scheme,
+                settings,
+                given,
+                chat.verb("join", "--person", person).toArray(String[]::new));
     }
 
     /**
      * Removes a person from a conversation, with the same secrets and settings as join.
      *
      * @param scheme The transport.
-     * @param project The project.
+     * @param chat The conversation.
      * @param person Whom to remove.
      * @param settings What the project says to this transport.
-     * @param loopbackOnly Whether the project is offline.
-     * @return What the transport removed or kept, or an empty object when nothing remained.
+     * @return What the transport removed, or an empty object when nothing remained.
      * @throws Refused If part is not offered or the transport refused.
      */
-    public Map<?, ?> part(
-            String scheme,
-            Chat chat,
-            String person,
-            Map<String, Object> settings,
-            boolean loopbackOnly)
+    public Map<?, ?> part(String scheme, Chat chat, String person, Map<String, Object> settings)
             throws Refused {
         // Listed by a join before persons were checked, a name read as an option is one.
         login(person);
@@ -1393,7 +1280,6 @@ public final class TransportLifecycle {
                 scheme,
                 settings,
                 given,
-                loopbackOnly,
                 chat.verb("part", "--person", person).toArray(String[]::new));
     }
 
@@ -1407,12 +1293,11 @@ public final class TransportLifecycle {
      * @param scheme The transport.
      * @param project The project.
      * @param settings What the project says to this transport.
-     * @param loopbackOnly Whether the project is offline.
+     * @param offline Whether the project is offline, which fences the verb to this machine.
      * @return The judged room and its members, with an empty room before setup.
      * @throws Refused If the verb is unsupported, the transport refuses or its answer is invalid.
      */
-    RoomMembers members(
-            String scheme, Chat chat, Map<String, Object> settings, boolean loopbackOnly)
+    RoomMembers members(String scheme, Chat chat, Map<String, Object> settings, boolean offline)
             throws Refused {
         final Path adapter = TransportSettingsCheck.installed(scheme, transports.find(scheme));
         final TransportDescription described = execution.description(adapter);
@@ -1436,8 +1321,7 @@ public final class TransportLifecycle {
                             described,
                             settings,
                             given(scheme, chat, settings),
-                            loopbackOnly,
-                            parts.knownProject(verbs, scheme, chat.project(), loopbackOnly),
+                            parts.knownProject(verbs, scheme, chat.project(), offline),
                             chat.verb("members").toArray(String[]::new));
         } catch (final IllegalArgumentException
                 | org.fuin.porelo.core.process.CommandException ex) {
@@ -1759,7 +1643,7 @@ public final class TransportLifecycle {
         if (adapter == null || !execution.description(adapter).offers("settings")) {
             return null;
         }
-        return execution.run(scheme, settings, Map.of(), false, "settings");
+        return execution.run(scheme, settings, Map.of(), "settings");
     }
 
     /**
@@ -1783,7 +1667,6 @@ public final class TransportLifecycle {
                 scheme,
                 settings,
                 secrets(scheme, accountScope(scheme, settings)),
-                false,
                 "admit",
                 "--project",
                 project,
@@ -1811,7 +1694,6 @@ public final class TransportLifecycle {
                 scheme,
                 settings,
                 secrets(scheme, accountScope(scheme, settings)),
-                false,
                 "dismiss",
                 "--project",
                 project,
@@ -1875,11 +1757,10 @@ public final class TransportLifecycle {
      * be read as the task's own words.
      *
      * @param person Whom the account is for.
-     * @param display The name shown for them, or {@code null} for the transport's own.
-     * @throws Refused If either begins with "Agent " or "agent-", in any case.
+     * @throws Refused If it begins with "Agent " or "agent-", in any case.
      */
-    static void notAnAgent(final String person, final @Nullable String display) throws Refused {
-        TransportRun.notAnAgent(person, display);
+    static void notAnAgent(final String person) throws Refused {
+        TransportRun.notAnAgent(person);
     }
 
     /**
@@ -1909,19 +1790,22 @@ public final class TransportLifecycle {
         return TransportRun.withheld(text, secrets);
     }
 
-    /** Runs the transport's clear once with these secrets, adding what it says it removed. */
+    /**
+     * Runs the transport's clear of a project once with these secrets, adding what it says it
+     * removed; as part of the account's clear, fenced by the account's retained reaches.
+     */
     private void clearOnce(
             String scheme,
             Map<String, Object> settings,
             Map<String, String> given,
-            @Nullable String project,
+            String project,
+            boolean account,
             List<String> removed)
             throws Refused {
         final Map<?, ?> said =
-                project == null
-                        ? execution.run(scheme, settings, given, false, "clear")
-                        : execution.run(
-                                scheme, settings, given, false, "clear", "--project", project);
+                account
+                        ? execution.accountClear(scheme, settings, given, project)
+                        : execution.run(scheme, settings, given, "clear", "--project", project);
         if (said.get("removed") instanceof List<?> listed) {
             listed.forEach(each -> removed.add(String.valueOf(each)));
         }

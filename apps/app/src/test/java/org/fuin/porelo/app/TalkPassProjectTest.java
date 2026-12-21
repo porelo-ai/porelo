@@ -579,10 +579,8 @@ class TalkPassProjectTest {
                 new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         recorded(context, "porelo-p-review", "p");
         recorded(context, "porelo-p-build", "p");
-        lifecycle.enroll(
-                "room", new Chat("p", "plan-1"), "porelo-p-review", "scout", Map.of(), false);
-        lifecycle.enroll(
-                "room", new Chat("p", "plan-1"), "porelo-p-build", "scout", Map.of(), false);
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-review", "scout", Map.of());
+        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-build", "scout", Map.of());
         recorded(context, "porelo-p-review", "p");
         recorded(context, "porelo-p-build", "p");
         final Mailbox review = new Mailbox(context.paths().messaging().mailbox("porelo-p-review"));

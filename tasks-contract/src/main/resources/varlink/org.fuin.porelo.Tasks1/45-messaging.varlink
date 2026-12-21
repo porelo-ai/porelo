@@ -293,29 +293,23 @@ method Moderate(
   mode: ?string
 ) -> (name: string, mode: string, held: bool)
 
-# Lets a person into one conversation of a project: with their existing account, or with one made for them; reset
-# gives that a new password. Answered once: the login is in this reply and nowhere else, never kept.
+# Lets a person into one conversation of a project with an account made for them; a person who has joined already is
+# MemberExists. Answered once: the login is in this reply and nowhere else, never kept.
 #
-# 'login' is the transport's, passed through as it gave it. For a chat transport, for example: homeserver, user, room,
-# password, and loopback ("true" when the homeserver is this machine's loopback) with port - a client elsewhere then
-# forwards that port (ssh -L port:127.0.0.1:port) before its client reaches the server. 'shown'
-# is what a terminal prints.
+# 'login' is built from the transport's answer: homeserver, user and room, and port when the homeserver is on this
+# machine's loopback - a client elsewhere then forwards that port (ssh -L port:127.0.0.1:port) before its client
+# reaches the server. 'shown' is what a terminal prints, and the only place a password appears.
 # x-mcp: false who is in a conversation is the person's
 method JoinMessages(
   project: string,
   # The conversation, as the starts of its tasks named it.
   conversation: string,
   # Whom the account is for, as MessageMembers lists them.
-  person: string,
-  # Give the person's existing account a new password; without it, a second join is MemberExists.
-  reset: ?bool
+  person: string
 ) -> (
   transport: string,
   login: [string]string,
-  shown: string,
-  # true when the person's existing account was invited into this room rather than made: the login has
-  # no password, and the person accepts the invitation in the client they use already.
-  invited: bool
+  shown: string
 )
 
 # Lets another machine into a project's conversations on this machine's server. Answered once: the
@@ -423,7 +417,7 @@ error NoRoom(project: string)
 
 error HomeserverUnreachable(project: string, transport: string, message: string, code: int)
 
-# The person has joined already; reset gives them a new password.
+# The person has joined already.
 error MemberExists(person: string, user: string)
 
 # The transport refused; message is its own words, code its exit code (75 temporary, 77 refused, 78

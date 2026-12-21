@@ -68,11 +68,9 @@ public final class Conversations {
     /**
      * A successful removal from a project's conversation.
      *
-     * @param user The removed or retained account, or empty when nothing was left.
-     * @param kept Whether the transport kept the account.
-     * @param why Why the account stays, or empty.
+     * @param user The removed account, or empty when nothing was left.
      */
-    public record Removal(String user, boolean kept, String why) {}
+    public record Removal(String user) {}
 
     private Conversations() {}
 
@@ -108,13 +106,11 @@ public final class Conversations {
      * @param project The project.
      * @param chat The conversation.
      * @param person Whom the account is for.
-     * @param reset Whether to give an existing one a new password.
-     * @return What the transport printed: {@code login} and {@code shown}.
-     * @throws Refused If the person has joined already and {@code reset} was not asked, or the
-     *     transport refused.
+     * @return What the transport printed: {@code where}, {@code user}, {@code room} and {@code
+     *     shown}.
+     * @throws Refused If the person has joined already, or the transport refused.
      */
-    public static Map<?, ?> join(
-            PoreloContext context, Project project, Chat chat, String person, boolean reset)
+    public static Map<?, ?> join(PoreloContext context, Project project, Chat chat, String person)
             throws Refused {
         final TaskConversations conversations = new TaskConversations(context);
         try {
@@ -123,14 +119,14 @@ public final class Conversations {
             throw new Refused(String.valueOf(ex.getMessage()), 69, null);
         }
         final String existing = conversations.members(context, project, chat).get(person);
-        if (existing != null && !reset) {
+        if (existing != null) {
             throw new Refused(
                     "'" + person + "' has joined " + chat + " already, as " + existing,
                     0,
                     existing);
         }
         try {
-            return conversations.join(context, project, chat, person, reset);
+            return conversations.join(context, project, chat, person);
         } catch (TransportLifecycle.Refused ex) {
             throw new Refused(String.valueOf(ex.getMessage()), ex.code(), null);
         }

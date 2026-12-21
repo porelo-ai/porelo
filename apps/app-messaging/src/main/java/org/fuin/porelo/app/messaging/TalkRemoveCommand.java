@@ -60,26 +60,12 @@ public class TalkRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
             return ex.missing() != null || ex.code() == 64 ? 64 : ex.code() == 17 ? 1 : 69;
         }
         final PrintWriter out = spec.commandLine().getOut();
-        if (removed.kept()) {
-            out.println(
-                    "removed   "
-                            + person
-                            + " from "
-                            + projectName
-                            + "'s conversation "
-                            + conversation
-                            + "; their account "
-                            + removed.user()
-                            + " stays: "
-                            + removed.why());
-        } else {
-            out.println(
-                    "removed   "
-                            + person
-                            + (removed.user().isEmpty()
-                                    ? " (nothing was left in the room)"
-                                    : " (" + removed.user() + ")"));
-        }
+        out.println(
+                "removed   "
+                        + person
+                        + (removed.user().isEmpty()
+                                ? " (nothing was left in the room)"
+                                : " (" + removed.user() + ")"));
         out.flush();
         return 0;
     }

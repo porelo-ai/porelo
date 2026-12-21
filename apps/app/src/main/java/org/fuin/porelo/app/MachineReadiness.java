@@ -349,10 +349,15 @@ public final class MachineReadiness {
                             .map(String::valueOf)
                             .distinct()
                             .toList();
-            // Loopback alone is a server of this account's own; one elsewhere is not asked.
+            // This machine alone is a server of this account's own; one elsewhere is not asked. A
+            // socket is not probed here: the transport names a missing one itself.
             final java.util.List<String> silent =
-                    !reaches.isEmpty() && reaches.stream().allMatch(TaskConversations::loopback)
-                            ? reaches.stream().filter(reach -> !answers.test(reach)).toList()
+                    !reaches.isEmpty()
+                                    && reaches.stream().allMatch(TaskConversations::onThisMachine)
+                            ? reaches.stream()
+                                    .filter(TaskConversations::loopback)
+                                    .filter(reach -> !answers.test(reach))
+                                    .toList()
                             : java.util.List.of();
             if (!silent.isEmpty()) {
                 problems.add(
