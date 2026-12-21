@@ -83,7 +83,7 @@ Feature: The tasks of a conversation talk to each other, and to nobody else
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a message transport "rooms" that keeps conversations is installed
         And a project called "quiet" of class "offline" with a file in it
-        When a script runs "timeout 900 porelo task start alone --project quiet --repository quiet --conversation plan-one --attach shell --detach --clearance deny"
+        When a script runs "timeout 900 porelo task start alone --project quiet --repository quiet --conversation plan-one --agent stub --attach shell --detach --clearance deny"
         Then it exits zero
         And its output contains "no chat"
         When a script runs "test ! -e ${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/rooms/rooms/quiet+plan-one && porelo task remove porelo-quiet_alone --force"
