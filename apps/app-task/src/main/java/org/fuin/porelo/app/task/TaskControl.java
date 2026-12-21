@@ -94,6 +94,12 @@ public final class TaskControl {
         /** The runtime could not be asked; the task is as it was. */
         RUNTIME_UNREACHABLE,
 
+        /**
+         * Not started: this machine's container runtime cannot start a stopped container again as
+         * the same container; the task is as it was.
+         */
+        RESTART_UNSUPPORTED,
+
         /** Resumed, but the task recorded no helpers for this version to start. */
         NO_HELPERS_RECORDED,
 

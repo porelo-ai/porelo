@@ -30,6 +30,13 @@ import org.jspecify.annotations.Nullable;
  */
 final class TaskBringBack {
 
+    /**
+     * What bringing back a stopped task is refused with on a runtime that cannot start it again.
+     */
+    static final String RESTART_UNSUPPORTED =
+            "this machine's container runtime cannot start a stopped container again, so a stopped"
+                    + " task cannot come back";
+
     private final LaunchParts parts;
 
     private final PoreloContext context;
@@ -218,6 +225,18 @@ final class TaskBringBack {
             }
             return new BringBackOutcome.NotThere();
         }
+        // Stopped, it comes back only as the same container: on a runtime that cannot start one
+        // again it is refused before it is reserved, its ended run settled or its saved state
+        // read, and before it is enrolled, its mailbox or guide written or its run begun.
+        if (!summary.get().running() && context.restarts().isEmpty()) {
+            return refused(
+                    reporter,
+                    container,
+                    project.name(),
+                    StartRefusal.MACHINE_UNSUPPORTED,
+                    null,
+                    RESTART_UNSUPPORTED);
+        }
         final BringBackOutcome kept;
         try {
             kept =
@@ -234,7 +253,6 @@ final class TaskBringBack {
         if (summary.get().running()) {
             return running(reporter, goingIn, container, project);
         }
-
         // A stopped task brought back to run its agent with nobody attached, by a prompt or from
         // its inbox, waits while the account's starts are held; one a person goes into waits only
         // for the host's hold for the reason down.
@@ -648,6 +666,7 @@ final class TaskBringBack {
             case NOT_A_TASK -> StartRefusal.WRONG_USE;
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
             case RUNTIME_UNREACHABLE -> StartRefusal.RECORD_UNREADABLE;
+            case RESTART_UNSUPPORTED -> StartRefusal.MACHINE_UNSUPPORTED;
             case BLOCK_OPEN -> StartRefusal.NETWORK_BLOCK_OPEN;
             case BLOCK_UNREADABLE, BLOCK_UNREADABLE_KEPT -> StartRefusal.NETWORK_BLOCK_UNREADABLE;
             case EGRESS_RULES_DIFFER -> StartRefusal.EGRESS_RULES_DIFFER;

@@ -154,6 +154,17 @@ public class Podman
     }
 
     /**
+     * Returns the restarts of a task's stopped container, built from this runtime's settings: a
+     * stopped podman container keeps its id and files, so podman has the role.
+     *
+     * @return The restarts.
+     */
+    @Override
+    public Optional<org.fuin.porelo.runtime.container.TaskRestarts> restarts() {
+        return Optional.of(new PodmanRestarts(settings));
+    }
+
+    /**
      * Returns the commands run in a task's container, built from this runtime's settings.
      *
      * @return The commands.

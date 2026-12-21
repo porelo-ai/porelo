@@ -500,6 +500,32 @@ class StartRefusalPinTest {
     }
 
     @Test
+    void runtimeThatLosesTheWorkOverAStop(@TempDir Path dir) throws Exception {
+        final org.fuin.porelo.runtime.recording.RecordingRuntime recording =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        recording
+                .state()
+                .guarantees
+                .remove(org.fuin.porelo.runtime.container.Guarantee.KEEPS_WORK_OVER_STOP);
+
+        assertRefusal(
+                context(dir).withRuntimes(settings -> recording),
+                request(projectFile(dir, MINIMAL)).dryRun(false),
+                69,
+                """
+                porelo: this machine's container runtime does not keep a task's work over a stop, so a stop would lose it; Porelo starts tasks only on a runtime that keeps it
+                """);
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused MACHINE_UNSUPPORTED");
+        assertThat(recording.state().asked)
+                .as("asked what it keeps, and made nothing")
+                .contains("guarantees")
+                .noneMatch(line -> line.startsWith("create ") || line.startsWith("build "));
+        assertThat(recording.state().tasks).isEmpty();
+    }
+
+    @Test
     void oldOpenSsh(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
         runner.answering("ssh -V", "", "OpenSSH_8.8p1\n");

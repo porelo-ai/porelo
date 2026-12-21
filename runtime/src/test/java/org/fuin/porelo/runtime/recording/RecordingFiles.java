@@ -63,6 +63,22 @@ public final class RecordingFiles implements TaskFiles {
     @Override
     public void copyOut(final String container, final String source, final Path target) {
         state.ask("copyOut " + container);
+        copy(state, container, source, target);
+    }
+
+    /**
+     * Copies out as {@link #copyOut} does, without recording a call: for each role that copies.
+     *
+     * @param state The runtime's state.
+     * @param container Container name.
+     * @param source Path in the container.
+     * @param target Path on the host.
+     */
+    static void copy(
+            final RecordingRuntime.State state,
+            final String container,
+            final String source,
+            final Path target) {
         final RecordingRuntime.Task task = HeldTasks.of(state, container);
         final Path into =
                 Files.isDirectory(target)

@@ -4,12 +4,15 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.runtime.HookInstaller;
+import org.fuin.porelo.runtime.container.Guarantee;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Refuses a machine below podman's, OpenSSH's or pasta's floor, or with unset commit hooks.
+ * Refuses a machine whose container runtime does not keep a task's work over a stop, one below
+ * podman's, OpenSSH's or pasta's floor, or one with unset commit hooks.
  *
  * <p>A start that finds the hooks missing or out of date registers them with podman before it goes
  * on, and says so; that write is not undone when a later step refuses.
@@ -18,6 +21,13 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
 
     /** What the step asks of the machine. */
     interface Ports {
+
+        /**
+         * Returns the promises the machine's container runtime keeps for every task.
+         *
+         * @return The guarantees.
+         */
+        Set<Guarantee> guarantees();
 
         /**
          * Says why podman's version is below what Porelo works with.
@@ -48,6 +58,11 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
         HookInstaller hooks();
     }
 
+    /** What a start is refused with on a runtime that does not keep a task's work over a stop. */
+    static final String LOSES_WORK =
+            "this machine's container runtime does not keep a task's work over a stop, so a stop"
+                    + " would lose it; Porelo starts tasks only on a runtime that keeps it";
+
     private final Ports ports;
 
     /**
@@ -62,6 +77,11 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
     /** {@inheritDoc} */
     @Override
     public StepOutcome<MachineAccepted> run(final Requested input, final StartNotices notices) {
+        // First, before the hooks are written into the operator's configuration: every stop of a
+        // task, at the end of its session or in a panic, is safe only where its work is kept.
+        if (!ports.guarantees().contains(Guarantee.KEEPS_WORK_OVER_STOP)) {
+            return refused(LOSES_WORK);
+        }
         final Optional<String> tooOld = ports.unsupportedPodman();
         if (tooOld.isPresent()) {
             // Refused rather than run with less than the guarantees Porelo describes. podman 4 has

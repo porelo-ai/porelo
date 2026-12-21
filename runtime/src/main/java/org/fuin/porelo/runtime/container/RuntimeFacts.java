@@ -1,7 +1,7 @@
 package org.fuin.porelo.runtime.container;
 
-import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** What the container runtime on this machine is, and what it gives. */
 public interface RuntimeFacts {
@@ -21,11 +21,11 @@ public interface RuntimeFacts {
     String version();
 
     /**
-     * Names the promises this runtime keeps for a task, each in a few words.
+     * Returns the promises this runtime keeps for every task, which Porelo asks before a start.
      *
-     * @return The guarantees, in a fixed order.
+     * @return The guarantees.
      */
-    List<String> guarantees();
+    Set<Guarantee> guarantees();
 
     /**
      * Says why this runtime cannot keep Porelo's promises, if it cannot.

@@ -87,8 +87,9 @@ public interface TaskContainers {
     String create(ContainerDescription description);
 
     /**
-     * Starts a created container. A runtime that cannot be asked throws {@link
-     * org.fuin.porelo.core.process.CommandException}.
+     * Starts a created container for the first time. A stopped container is started again only
+     * through {@link TaskRestarts}, which a runtime may lack. A runtime that cannot be asked throws
+     * {@link org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      */

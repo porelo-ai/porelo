@@ -53,16 +53,23 @@ class TaskResumerTest {
     private PoreloContext enforcedTask(
             final String state, final org.fuin.porelo.runtime.container.TaskNetwork network)
             throws Exception {
-        return enforcedTask(state, network, runner);
+        return enforcedTask(state, org.fuin.porelo.runtime.TestRuntimes.probing(network));
+    }
+
+    /** As {@link #task(String)} over the runtime given, its block enforced by nftables. */
+    private PoreloContext enforcedTask(
+            final String state, final org.fuin.porelo.runtime.container.RuntimeFactory runtimes)
+            throws Exception {
+        return enforcedTask(state, runtimes, runner);
     }
 
     /**
-     * As {@link #enforcedTask(String, org.fuin.porelo.runtime.container.TaskNetwork)}, its commands
-     * asked through {@code asked}.
+     * As {@link #enforcedTask(String, org.fuin.porelo.runtime.container.RuntimeFactory)}, its
+     * commands asked through {@code asked}.
      */
     private PoreloContext enforcedTask(
             final String state,
-            final org.fuin.porelo.runtime.container.TaskNetwork network,
+            final org.fuin.porelo.runtime.container.RuntimeFactory runtimes,
             final org.fuin.porelo.core.process.CommandRunner asked)
             throws Exception {
         final XdgPaths xdg =
@@ -79,7 +86,7 @@ class TaskResumerTest {
         runner.answering("{{.Id}}", ID);
         final PoreloContext context =
                 new PoreloContext(asked, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.probing(network))
+                        .withRuntimes(runtimes)
                         .recognizingTasks();
         Sidecar.recordId(context.paths().tasks().containerState(CONTAINER), ID);
         LegacyTaskFixture.record(context, CONTAINER, "uc", ID);
@@ -202,7 +209,8 @@ class TaskResumerTest {
                 RulesLoadedAsPrepared.on(
                         enforcedTask(
                                 "Exited (0)",
-                                org.fuin.porelo.runtime.TestRuntimes.HOLDING,
+                                org.fuin.porelo.runtime.TestRuntimes.probing(
+                                        org.fuin.porelo.runtime.TestRuntimes.HOLDING),
                                 command -> {
                                     final String line = command.describe();
                                     if (line.contains("{{.Id}}")) {
@@ -340,6 +348,87 @@ class TaskResumerTest {
         assertThat(runner.lines().subList(asked, runner.lines().size()))
                 .as("no container start")
                 .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
+    void aRuntimeThatCannotStartAStoppedContainerAgainRefusesAResumeAndChangesNothing()
+            throws Exception {
+        final PoreloContext context =
+                RulesLoadedAsPrepared.on(
+                        enforcedTask(
+                                "Exited (0)",
+                                org.fuin.porelo.runtime.TestRuntimes.withoutRestarts(
+                                        org.fuin.porelo.runtime.TestRuntimes.HOLDING)));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path record = context.paths().tasks().taskRecord(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        final Path standIn = HelperStandIn.write(helpers, true);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "first",
+                                        List.of(
+                                                standIn.toString(),
+                                                "--pid-file",
+                                                state.resolve("first.pid").toString()),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(state);
+        // What a resume clears: an ended run's marker.
+        new org.fuin.porelo.app.taskstate.TaskDone(context.paths()).record(CONTAINER);
+        final Map<Path, String> stateBefore = contents(state);
+        final Map<Path, String> recordBefore = contents(record);
+        final int asked = runner.lines().size();
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.RESTART_UNSUPPORTED);
+            assertThat(HelperStandIn.started(helpers)).as("no helper started").isZero();
+            assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
+            assertThat(contents(record)).as("its record as it was").isEqualTo(recordBefore);
+            assertThat(runner.lines().subList(asked, runner.lines().size()))
+                    .as("the runtime only asked, nothing started")
+                    .allMatch(
+                            line ->
+                                    line.startsWith("podman ps ")
+                                            || line.startsWith("podman container inspect "));
+            assertThat(TaskBringBack.resumeRefusal(resumed.outcome()))
+                    .isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);
+            final java.io.StringWriter output = new java.io.StringWriter();
+            final java.io.StringWriter error = new java.io.StringWriter();
+            assertThat(
+                            ResumeLines.render(
+                                    resumed,
+                                    CONTAINER,
+                                    new java.io.PrintWriter(output),
+                                    new java.io.PrintWriter(error),
+                                    null))
+                    .isEqualTo(69);
+            assertThat(output.toString()).isEmpty();
+            assertThat(error.toString())
+                    .isEqualTo(
+                            "porelo: "
+                                    + CONTAINER
+                                    + " cannot be started again: this machine's container runtime"
+                                    + " cannot start a stopped container again; the task is as it"
+                                    + " was\n");
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
+    @Test
+    void aRunningTaskOverARuntimeThatCannotStartOneAgainIsStillAnsweredRunning() throws Exception {
+        // Harm: a task that runs is refused only because a stopped one could not be started again.
+        final PoreloContext context =
+                RulesLoadedAsPrepared.on(
+                        enforcedTask(
+                                "Up 4 minutes",
+                                org.fuin.porelo.runtime.TestRuntimes.withoutRestarts(
+                                        org.fuin.porelo.runtime.TestRuntimes.HOLDING)));
+
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .isEqualTo(TaskControl.Outcome.ALREADY_RUNNING);
     }
 
     @Test

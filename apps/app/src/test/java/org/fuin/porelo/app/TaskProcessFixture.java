@@ -94,6 +94,11 @@ public final class TaskProcessFixture implements TaskProcesses {
         }
 
         @Override
+        public java.util.Optional<org.fuin.porelo.runtime.container.TaskRestarts> restarts() {
+            return runtime.restarts();
+        }
+
+        @Override
         public TaskCommands commands() {
             return runtime.commands();
         }

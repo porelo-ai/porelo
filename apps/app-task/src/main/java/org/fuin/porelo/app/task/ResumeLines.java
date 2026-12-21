@@ -54,6 +54,15 @@ final class ResumeLines {
                 err.flush();
                 return 69;
             }
+            case RESTART_UNSUPPORTED -> {
+                err.println(
+                        "porelo: "
+                                + container
+                                + " cannot be started again: this machine's container runtime"
+                                + " cannot start a stopped container again; the task is as it was");
+                err.flush();
+                return 69;
+            }
             case ALREADY_RUNNING -> {
                 out.println("running   " + container + " is already up; nothing to resume");
                 if (result.state() != null) {

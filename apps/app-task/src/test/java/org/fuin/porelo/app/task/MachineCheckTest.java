@@ -4,14 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.runtime.HookInstaller;
+import org.fuin.porelo.runtime.container.Guarantee;
 import org.junit.jupiter.api.Test;
 
 /** Tests {@link MachineCheck} alone, over a machine that answers as the test says. */
 class MachineCheckTest {
+
+    private Set<Guarantee> guarantees = EnumSet.allOf(Guarantee.class);
 
     private Optional<String> podman = Optional.empty();
 
@@ -65,6 +70,11 @@ class MachineCheckTest {
         return new MachineCheck(
                         new MachineCheck.Ports() {
                             @Override
+                            public Set<Guarantee> guarantees() {
+                                return guarantees;
+                            }
+
+                            @Override
                             public Optional<String> unsupportedPodman() {
                                 return podman;
                             }
@@ -113,6 +123,23 @@ class MachineCheckTest {
         final RecordedNotices notices = new RecordedNotices();
 
         assertThat(check(notices)).isInstanceOf(StepOutcome.GoOn.class);
+        assertThat(notices.lines).isEmpty();
+    }
+
+    @Test
+    void aRuntimeThatDoesNotKeepATasksWorkOverAStopRefusesFirstAndWritesNoHooks() {
+        guarantees = Set.of();
+        podman = Optional.of("podman marker");
+        hooks.first = HookInstaller.Registration.MISSING;
+        final RecordedNotices notices = new RecordedNotices();
+
+        final StartResult.Refused refused = refusal(check(notices));
+
+        assertThat(refused.reason()).isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);
+        assertThat(refused.detail())
+                .as("the line naming the reason, before podman's floor")
+                .containsExactly(MachineCheck.LOSES_WORK);
+        assertThat(hooks.installed).as("no hooks written into the configuration").isFalse();
         assertThat(notices.lines).isEmpty();
     }
 
@@ -226,6 +253,11 @@ class MachineCheckTest {
         final MachineCheck check =
                 new MachineCheck(
                         new MachineCheck.Ports() {
+                            @Override
+                            public Set<Guarantee> guarantees() {
+                                return guarantees;
+                            }
+
                             @Override
                             public Optional<String> unsupportedPodman() {
                                 return Optional.empty();

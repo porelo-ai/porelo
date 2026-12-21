@@ -1172,6 +1172,16 @@ public record PoreloContext(
     }
 
     /**
+     * Returns the restarts of a task's stopped container, from {@link #runtime()}, where the
+     * runtime has them.
+     *
+     * @return The restarts, or empty when a stopped container never starts again.
+     */
+    public java.util.Optional<org.fuin.porelo.runtime.container.TaskRestarts> restarts() {
+        return runtime().restarts();
+    }
+
+    /**
      * Returns the commands run in a task's container, from {@link #runtime()}.
      *
      * @return The commands.

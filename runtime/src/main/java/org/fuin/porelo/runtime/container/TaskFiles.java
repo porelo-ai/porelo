@@ -19,8 +19,9 @@ public interface TaskFiles {
     FileRead read(String container, String path, long most, Path target);
 
     /**
-     * Copies a file or directory out of the container. A runtime that refuses or cannot be run
-     * throws {@link org.fuin.porelo.core.process.CommandException}.
+     * Copies a file or directory out of a running container. Out of a stopped one it copies only
+     * through {@link TaskRestarts}, which a runtime may lack. A runtime that refuses or cannot be
+     * run throws {@link org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      * @param source Path in the container.

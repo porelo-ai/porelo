@@ -3349,7 +3349,10 @@ public final class TaskLaunch {
         return ended(outcome);
     }
 
-    /** Refuses a machine below podman's, OpenSSH's or pasta's floor, or with unset commit hooks. */
+    /**
+     * Refuses a machine whose runtime does not keep a task's work over a stop, one below podman's,
+     * OpenSSH's or pasta's floor, or one with unset commit hooks.
+     */
     private java.util.Optional<StartResult> refusedByMachine(final LaunchReporter reporter) {
         return ended(machineCheck().run(new Requested(request), reporter.notices()));
     }
@@ -3357,6 +3360,12 @@ public final class TaskLaunch {
     private MachineCheck machineCheck() {
         return new MachineCheck(
                 new MachineCheck.Ports() {
+                    /** {@inheritDoc} */
+                    @Override
+                    public java.util.Set<org.fuin.porelo.runtime.container.Guarantee> guarantees() {
+                        return context.facts().guarantees();
+                    }
+
                     /** {@inheritDoc} */
                     @Override
                     public java.util.Optional<String> unsupportedPodman() {

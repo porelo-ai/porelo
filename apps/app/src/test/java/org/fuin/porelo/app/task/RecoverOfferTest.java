@@ -79,6 +79,37 @@ class RecoverOfferTest {
     }
 
     @Test
+    void aRuntimeThatCannotReadAStoppedContainerOffersNoCopy() {
+        final List<String> asked = new java.util.ArrayList<>();
+        final Offer offer =
+                new Offer(
+                        question -> {
+                            asked.add(question);
+                            return "";
+                        },
+                        false,
+                        false,
+                        new PrintWriter(new StringWriter(), true));
+
+        assertThat(
+                        TaskResumeCommand.recover(
+                                "porelo-uc-a",
+                                offer,
+                                context()
+                                        .withRuntimes(
+                                                org.fuin.porelo.runtime.TestRuntimes
+                                                        .withoutRestarts(
+                                                                org.fuin.porelo.runtime.TestRuntimes
+                                                                        .HOLDING)),
+                                dir,
+                                new PrintWriter(out, true)))
+                .isFalse();
+        assertThat(asked).as("nothing offered").isEmpty();
+        assertThat(runner.lines()).noneMatch(line -> line.contains("cp"));
+        assertThat(out.toString()).isEmpty();
+    }
+
+    @Test
     void nobodyToAskOrANoIsTheRefusalAsBefore() {
         assertThat(
                         TaskResumeCommand.recover(

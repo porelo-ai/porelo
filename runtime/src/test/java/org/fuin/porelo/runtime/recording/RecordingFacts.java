@@ -1,12 +1,14 @@
 package org.fuin.porelo.runtime.recording;
 
-import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import org.fuin.porelo.runtime.container.Guarantee;
 import org.fuin.porelo.runtime.container.RuntimeFacts;
 
 /**
- * RuntimeFacts in memory: it names itself {@code recording}, keeps no promise for a task unless a
- * test names one, and says the version and the reason it is unsupported that the state holds.
+ * RuntimeFacts in memory: it names itself {@code recording}, keeps every promise for a task unless
+ * a test takes one away, and says the version and the reason it is unsupported that the state
+ * holds.
  */
 public final class RecordingFacts implements RuntimeFacts {
 
@@ -29,9 +31,9 @@ public final class RecordingFacts implements RuntimeFacts {
     }
 
     @Override
-    public List<String> guarantees() {
+    public Set<Guarantee> guarantees() {
         state.ask("guarantees");
-        return List.copyOf(state.guarantees);
+        return Set.copyOf(state.guarantees);
     }
 
     @Override

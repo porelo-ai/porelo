@@ -14,6 +14,14 @@ public interface ContainerRuntime {
     TaskContainers containers();
 
     /**
+     * Returns the role that starts a stopped task's container again and reads out of it, where this
+     * runtime has it.
+     *
+     * @return The restarts, or empty when a stopped container of this runtime never starts again.
+     */
+    java.util.Optional<TaskRestarts> restarts();
+
+    /**
      * Returns the role that runs commands in a task.
      *
      * @return The commands.

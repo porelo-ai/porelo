@@ -28,7 +28,10 @@ public enum StartRefusal {
      */
     AGENT_REFUSED(2),
 
-    /** This machine's podman, OpenSSH or commit hooks are below what a task needs. */
+    /**
+     * This machine's container runtime, podman, OpenSSH or commit hooks are below what a task
+     * needs, or its runtime cannot start a stopped task again.
+     */
     MACHINE_UNSUPPORTED(69),
 
     /** The project's tool repositories cannot be matched to a credential or set up. */

@@ -2,13 +2,16 @@ package org.fuin.porelo.runtime.recording;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.runtime.PinnedBinary;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
+import org.fuin.porelo.runtime.container.Guarantee;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.RuntimeFacts;
 import org.fuin.porelo.runtime.container.RuntimeHost;
@@ -18,6 +21,7 @@ import org.fuin.porelo.runtime.container.TaskFiles;
 import org.fuin.porelo.runtime.container.TaskImages;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.runtime.container.TaskProcesses;
+import org.fuin.porelo.runtime.container.TaskRestarts;
 import org.fuin.porelo.runtime.container.TaskSessions;
 import org.jspecify.annotations.Nullable;
 
@@ -49,8 +53,11 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** The version it reports. */
         public String version = "0.0.0-recording";
 
-        /** The promises it says it keeps for a task; none unless a test names them. */
-        public final List<String> guarantees = new ArrayList<>();
+        /** The promises it says it keeps for a task; every one unless a test takes one away. */
+        public final Set<Guarantee> guarantees = EnumSet.allOf(Guarantee.class);
+
+        /** Whether it starts a stopped task again; it does unless a test says otherwise. */
+        public boolean restarts = true;
 
         /** Why it says it cannot keep Porelo's promises, or {@code null} when it is supported. */
         public @Nullable String unsupported;
@@ -255,6 +262,11 @@ public final class RecordingRuntime implements ContainerRuntime {
     @Override
     public TaskContainers containers() {
         return new RecordingContainers(state);
+    }
+
+    @Override
+    public Optional<TaskRestarts> restarts() {
+        return state.restarts ? Optional.of(new RecordingRestarts(state)) : Optional.empty();
     }
 
     @Override

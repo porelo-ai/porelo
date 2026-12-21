@@ -766,6 +766,7 @@ class StartExistingReasonTest {
                         TaskControl.Outcome.NOT_A_TASK,
                         TaskControl.Outcome.NO_CONTAINER,
                         TaskControl.Outcome.RUNTIME_UNREACHABLE,
+                        TaskControl.Outcome.RESTART_UNSUPPORTED,
                         TaskControl.Outcome.ALREADY_RUNNING,
                         TaskControl.Outcome.RESUMED,
                         TaskControl.Outcome.NO_HELPERS_RECORDED,

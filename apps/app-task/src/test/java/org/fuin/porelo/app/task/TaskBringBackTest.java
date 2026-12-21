@@ -81,6 +81,11 @@ class TaskBringBackTest {
     }
 
     private PoreloContext context(final Path dir) {
+        return context(dir, org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+    }
+
+    private PoreloContext context(
+            final Path dir, final org.fuin.porelo.runtime.container.RuntimeFactory runtimes) {
         final XdgPaths xdg =
                 new XdgPaths(
                         dir.resolve("config"),
@@ -94,7 +99,7 @@ class TaskBringBackTest {
                         arguments -> {
                             throw new AssertionError("a task brought back must never attach");
                         })
-                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                .withRuntimes(runtimes);
     }
 
     private static LaunchParts parts() {
@@ -242,6 +247,75 @@ class TaskBringBackTest {
                         new BringBackOutcome.Refused(
                                 CONTAINER, "p", StartRefusal.MACHINE_UNSUPPORTED, null));
         assertThat(notices.lines).as("the port said why").isEmpty();
+    }
+
+    @Test
+    void aStoppedTaskOverARuntimeThatCannotStartItAgainIsRefusedBeforeAnythingOfItIsTouched(
+            @TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+        final PoreloContext context =
+                context(
+                        dir,
+                        org.fuin.porelo.runtime.TestRuntimes.withoutRestarts(
+                                org.fuin.porelo.runtime.TestRuntimes.HOLDING));
+        // Saved, as a restart of the machine leaves it, with tokens it was never kept with: read,
+        // it would be answered as a task from before the restart.
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "gate",
+                                        List.of("porelo", "gate", "serve"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER)));
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.MACHINE_UNSUPPORTED, null));
+        assertThat(((BringBackOutcome.Answered) outcome).code()).isEqualTo(69);
+        assertThat(notices.lines).containsExactly("porelo: " + TaskBringBack.RESTART_UNSUPPORTED);
+        assertThat(ports.reserved).as("not reserved, so no ended run settled").isEmpty();
+        assertThat(ports.credentialsAsked).as("no credential checked").isZero();
+        assertThat(ports.informed).as("no mailbox or guide written").isEmpty();
+        assertThat(ports.begun).as("no run begun").isEmpty();
+        assertThat(context.paths().tasks().containerState(CONTAINER))
+                .as("nothing put back, nothing enrolled")
+                .doesNotExist();
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" start "));
+    }
+
+    @Test
+    void aRunningTaskOverARuntimeThatCannotStartOneAgainIsStillAnsweredRunning(
+            @TempDir final Path dir) throws Exception {
+        // Harm: a person going into a task that runs is refused only because a stopped one could
+        // not be started again.
+        final Ports ports = new Ports();
+        runner.answering("ps", UP);
+        final PoreloContext context =
+                context(
+                        dir,
+                        org.fuin.porelo.runtime.TestRuntimes.withoutRestarts(
+                                org.fuin.porelo.runtime.TestRuntimes.HOLDING));
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, true);
+
+        assertThat(outcome).isEqualTo(new BringBackOutcome.Running(CONTAINER, "p", 0, null));
+    }
+
+    @Test
+    void aResumeOverARuntimeThatCannotStartATaskAgainRefusesAsAnUnsupportedMachine() {
+        assertThat(TaskBringBack.resumeRefusal(TaskControl.Outcome.RESTART_UNSUPPORTED))
+                .isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);
+        assertThat(
+                        TaskBringBack.resumeAnswer(
+                                "c", "p", 69, TaskControl.Outcome.RESTART_UNSUPPORTED))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                "c", "p", StartRefusal.MACHINE_UNSUPPORTED, null));
     }
 
     @Test
@@ -820,6 +894,8 @@ class TaskBringBackTest {
         /** The tasks whose run was begun at their place. */
         final List<String> begun = new ArrayList<>();
 
+        int credentialsAsked;
+
         @Override
         public Supplier<InstalledAgents> installedAgents() {
             return () -> {
@@ -918,6 +994,7 @@ class TaskBringBackTest {
                 final @org.jspecify.annotations.Nullable TaskProfile profile,
                 final String container,
                 final LaunchReporter reporter) {
+            credentialsAsked++;
             return credentials;
         }
 

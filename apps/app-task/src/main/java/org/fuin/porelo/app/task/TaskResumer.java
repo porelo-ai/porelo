@@ -28,6 +28,7 @@ import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.fuin.porelo.runtime.container.TaskPid;
+import org.fuin.porelo.runtime.container.TaskRestarts;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -228,6 +229,20 @@ final class TaskResumer {
                     Outcome.ALREADY_RUNNING, 0, recorded.helpers().size(), null, logs, List.of());
         }
 
+        // Stopped, it comes back only as the same container, which a runtime may not start again:
+        // asked before anything is put back, stopped, cleared or started, so a runtime without it
+        // leaves the task as it was.
+        final TaskRestarts restarts = context.restarts().orElse(null);
+        if (restarts == null) {
+            return new Resumed(
+                    Outcome.RESTART_UNSUPPORTED,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of());
+        }
+
         // Before anything is put back or started, as at a first start: a part of the installation
         // the task needs that is being taken out refuses it.
         final java.util.Optional<StartResult.Refused> takenOut =
@@ -382,7 +397,7 @@ final class TaskResumer {
         }
         recorded = buildsWatched(recorded);
         if (recorded.helpers().isEmpty()) {
-            context.containers().start(container);
+            restarts.startAgain(container);
             final Resumed differ =
                     rulesDiffer(container, state, List.of(), 0, recorded, null, logs, problems);
             if (differ != null) {
@@ -427,7 +442,7 @@ final class TaskResumer {
         // the broker started for it ran on with no poststop hook ever coming to reap it.
         boolean containerStarted = false;
         try {
-            context.containers().start(container);
+            restarts.startAgain(container);
             containerStarted = true;
             // Before anything enters it or serves its agent: the rules its hook loaded are the ones
             // its start recorded, or it is taken down with the helpers started before it.

@@ -37,3 +37,23 @@ Feature: A task that comes back continues the conversation it was having
         When I run "porelo task start attended --project back --repository back --agent stub --clearance deny"
         Then the screen of task "attended" of "back" shows "stub: continuing"
         And a script runs "porelo task remove porelo-back_attended --force"
+
+    Scenario: a task stopped and started again is the same container, with a file outside its workspace
+        Given a project called "same" of class "guarded" with a file in it
+        When a task called "kept" is started in "same" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            set -e
+            before=$(podman container inspect --format '{{.Id}}' {task})
+            podman exec --user agent {task} sh -c 'echo kept-marker > /home/agent/kept.txt'
+            porelo task stop {task}
+            test "$(podman container inspect --format '{{.State.Running}}' {task})" = false
+            porelo task start {task} --detach --clearance deny
+            after=$(podman container inspect --format '{{.Id}}' {task})
+            if [ "$before" = "$after" ]; then echo "the same container"; fi
+            podman exec --user agent {task} cat /home/agent/kept.txt
+            """
+        Then it exits zero
+        And its output contains "the same container"
+        And its output contains "kept-marker"
+        And a script runs "porelo task remove {task} --force" about the task

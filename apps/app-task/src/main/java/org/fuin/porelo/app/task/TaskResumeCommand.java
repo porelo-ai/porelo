@@ -175,7 +175,8 @@ public class TaskResumeCommand implements Callable<Integer>, PoreloFactory.Conte
      * Offers what a task that cannot come back would tell a person to type: its workspace copied to
      * {@code ./recovered} first, then the task removed - the copy asked with yes as the default,
      * the removal with no, after naming what goes. A folder that is there already is never written
-     * into; the next free name is taken.
+     * into; the next free name is taken. The copy is made out of the stopped container, so it is
+     * offered only on a runtime that can read one.
      *
      * @param container The task.
      * @param offer Who is asked.
@@ -191,7 +192,9 @@ public class TaskResumeCommand implements Callable<Integer>, PoreloFactory.Conte
             final PoreloContext context,
             final java.nio.file.Path into,
             final PrintWriter out) {
-        if (offer == Offer.NOBODY) {
+        final org.fuin.porelo.runtime.container.TaskRestarts restarts =
+                context.restarts().orElse(null);
+        if (offer == Offer.NOBODY || restarts == null) {
             return false;
         }
         java.nio.file.Path target = into.resolve("recovered");
@@ -205,7 +208,7 @@ public class TaskResumeCommand implements Callable<Integer>, PoreloFactory.Conte
                 false)) {
             return false;
         }
-        context.files().copyOut(container, "/workspace", target);
+        restarts.copyOut(container, "/workspace", target);
         out.println("recovered " + container + ":/workspace into " + target);
         if (offer.confirm(
                 "the workspace is copied to " + target,
