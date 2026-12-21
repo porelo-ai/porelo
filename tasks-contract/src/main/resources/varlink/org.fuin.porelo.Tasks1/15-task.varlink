@@ -889,10 +889,16 @@ method Start(
   # its caller, and a task's endpoint cannot give one (ParameterNotAllowed).
   callerKey: ?string,
   # The purpose of a key the person certified ahead (KeyStock, CertifyStock): the start takes the oldest
-  # key of exactly this purpose from the project's stock, that key names the task, and the task starts
-  # certified with no ssh agent asked, attended or not, with a workspace or without one. It needs
-  # callerKey and no task name; the caller key's claim is checked first, so a start refused CallerKeyUsed
-  # draws nothing. With no key left it is refused NoCertifiedKey. A start refused before its container
+  # key of exactly this purpose from the project's stock whose release covers the start, that key names
+  # the task, and the task starts certified with no ssh agent asked, attended or not, with a workspace or
+  # without one. A start with allRepositories needs a key released for the whole project; every other
+  # start, with a workspace, readOnly or noGate, a key whose repositories hold the repository the start
+  # is settled on, by its key in the project file (the project's own for noGate naming none); a key
+  # certified before releases covers every start until it ends. It needs callerKey and no task name.
+  # The stock is looked at first: with keys left and none released for the start, it is refused
+  # NotReleased; with no key left, or only ones other starts took, NoCertifiedKey. Both make nothing,
+  # reserve no name, spend no key and leave the caller's key unclaimed. A key found, the caller key is
+  # claimed before it is drawn, so a start refused CallerKeyUsed draws nothing. A start refused before its container
   # gives its key back; after that the key is spent. A task's endpoint cannot give it
   # (ParameterNotAllowed). Default: none, and the start certifies as before.
   certifiedAhead: ?string,
@@ -986,6 +992,7 @@ method Start(
   # "name_taken" (64): another task already holds the container's name.
   # "caller_key_used" (65): a task of the project has or had the caller's key, and none is made.
   # "no_certified_key" (69): the project's stock holds no certified key of the start's purpose, and none is made.
+  # "not_released" (69): the stock's keys of the start's purpose are released for other repositories, and none is made.
   # "leftover_not_deleted" (70): what an earlier start left under the name could not be deleted.
   # "vault_locked" (69): the vault is shut and the start needs it open.
   # "vault_needed" (77): the vault is shut and the task's messages or shell are not allowed without it.
@@ -1586,6 +1593,11 @@ error CallerKeyUsed(task: string, startedAt: string, ended: bool)
 # A Start's certifiedAhead found no certified key of that purpose left in the project's stock; the
 # start waits for the person to certify more.
 error NoCertifiedKey(project: string, purpose: string)
+# A Start's certifiedAhead found keys of that purpose left in the project's stock, none released for
+# the start: repository is the one the start is settled on, absent for a start with allRepositories,
+# which needs a key released for the whole project. Nothing was made, no name reserved and no key
+# spent; the start waits for the person to certify keys for it.
+error NotReleased(project: string, purpose: string, repository: ?string)
 # A Start carried no prompt: a task starts another only to run one, unattended.
 error PromptRequired()
 # A Start asked for another mode than UNATTENDED; 'mode' is what it asked for.

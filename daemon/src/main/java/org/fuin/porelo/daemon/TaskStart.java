@@ -195,6 +195,7 @@ final class TaskStart {
         containerNameRefused(launch.containerNameTaken());
         callerKeyRefused(launch.callerKeyUsed());
         noCertifiedKeyRefused(launch.noCertifiedKey());
+        notReleasedRefused(launch.notReleased());
         credentialRefused(launch.credentialRefusal());
         startsHeld(launch);
         if (existing == null && code != 0) {
@@ -733,6 +734,23 @@ final class TaskStart {
         throw new VarlinkException(
                 INTERFACE + ".NoCertifiedKey",
                 Map.of("project", none.project, "purpose", none.purpose));
+    }
+
+    /**
+     * A stock whose keys left are released for none of what the start needs is the contract's
+     * error.
+     */
+    static void notReleasedRefused(final TaskLaunch.@Nullable NotReleased refused) {
+        if (refused == null) {
+            return;
+        }
+        final Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("project", refused.project);
+        fields.put("purpose", refused.purpose);
+        if (refused.repository != null) {
+            fields.put("repository", refused.repository);
+        }
+        throw new VarlinkException(INTERFACE + ".NotReleased", fields);
     }
 
     /** Maps the common start gate to the daemon's typed refusals. */

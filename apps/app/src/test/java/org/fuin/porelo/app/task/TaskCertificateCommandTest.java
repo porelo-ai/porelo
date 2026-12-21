@@ -152,6 +152,97 @@ class TaskCertificateCommandTest {
         assertThat(runner.invocations()).as("no host is asked").isEmpty();
     }
 
+    // Harm: a key released for a plan that the record shows without its release lets nobody see
+    // afterwards which work the person released it for; text from it must not drive the terminal.
+    @Test
+    void aStockKeysReleaseIsShownWithTheWordsForTheWorkAsTextAndJson() throws Exception {
+        final KeyRelease release =
+                new KeyRelease(
+                        "plan\u2028\u202eone",
+                        "plan \u201cRound 13\u201d",
+                        List.of("app", "web"),
+                        true);
+        final SshCertificate certificate =
+                certificate(
+                        List.of("-O", "extension:" + KeyRelease.EXTENSION + "=" + release.value()));
+        new TaskCertificateRecords(context()).keep("fix", "alice", certificate);
+
+        assertThat(porelo("task", "certificate", certificate.fingerprint(), "--json")).isZero();
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> answer = (Map<String, Object>) Json.parse(out.toString().strip());
+        assertThat(answer.get("release"))
+                .isEqualTo(
+                        Map.of(
+                                "purpose",
+                                "plan??one",
+                                "work",
+                                "plan \u201cRound 13\u201d",
+                                "repositories",
+                                List.of("app", "web"),
+                                "wholeProject",
+                                true));
+
+        out.getBuffer().setLength(0);
+        assertThat(porelo("task", "certificate", certificate.fingerprint())).isZero();
+        assertThat(out.toString())
+                .contains("purpose       plan??one")
+                .contains("work          plan \u201cRound 13\u201d")
+                .contains("repositories  app, web")
+                .contains("wholeProject  true")
+                .doesNotContain("\u2028")
+                .doesNotContain("\u202e");
+    }
+
+    @Test
+    void aHostsRecordShowsTheReleaseItsCertificateCarries() throws Exception {
+        final KeyRelease release = new KeyRelease("nightly", "", List.of("app"), false);
+        final SshCertificate certificate =
+                certificate(
+                        List.of("-O", "extension:" + KeyRelease.EXTENSION + "=" + release.value()));
+        runner.answering(
+                "porelo-host task show", hostRecord(certificate.fingerprint(), certificate));
+
+        assertThat(porelo("task", "certificate", certificate.fingerprint(), "--json")).isZero();
+
+        assertThat(out.toString())
+                .contains(
+                        "\"release\":{\"purpose\":\"nightly\",\"work\":\"\",\"repositories\":[\"app\"],\"wholeProject\":false}");
+    }
+
+    // Harm: a record whose certificate certifies another key would show that key's release as
+    // the one the asked key was released for.
+    @Test
+    void aRecordWhoseCertificateIsOfAnotherKeyShowsNoReleaseButSaysSo() throws Exception {
+        final KeyRelease release = new KeyRelease("nightly", "", List.of("app"), true);
+        final SshCertificate released =
+                certificate(
+                        List.of("-O", "extension:" + KeyRelease.EXTENSION + "=" + release.value()),
+                        "released");
+        final SshCertificate asked = certificate(List.of(), "asked");
+        final PoreloContext context = context();
+        final TaskCertificateRecords records = new TaskCertificateRecords(context);
+        records.keep("fix", "alice", released);
+        records.keep("fix", "alice", asked);
+        final Path certificates = context.paths().tasks().certificates();
+        Files.copy(
+                certificates.resolve(file(released.fingerprint())),
+                certificates.resolve(file(asked.fingerprint())),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+
+        assertThat(porelo("task", "certificate", asked.fingerprint(), "--json")).isZero();
+
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> answer = (Map<String, Object>) Json.parse(out.toString().strip());
+        assertThat(answer.get("release"))
+                .isEqualTo(Map.of("notShown", "the record's certificate certifies another key"));
+    }
+
+    /** The name a record of a fingerprint is kept under. */
+    private static String file(final String fingerprint) {
+        return fingerprint.substring("SHA256:".length()).replace('+', '-').replace('/', '_')
+                + ".json";
+    }
+
     @Test
     void noneKeptAnywhereOrNoFingerprintIsSaid() {
         runner.failing("porelo-host", 65, "no such task key\n");
@@ -162,23 +253,40 @@ class TaskCertificateCommandTest {
     }
 
     private SshCertificate certificate() throws Exception {
+        return certificate(List.of());
+    }
+
+    /** A task's certificate, with the signing options given beside the usual ones. */
+    private SshCertificate certificate(final List<String> options) throws Exception {
+        return certificate(options, "task");
+    }
+
+    /** A certificate of the key of this name, its certifier made the first time. */
+    private SshCertificate certificate(final List<String> options, final String key)
+            throws Exception {
         final Path ca = dir.resolve("ca");
-        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", ca.toString());
-        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", dir.resolve("task").toString());
-        run(
-                "ssh-keygen",
-                "-q",
-                "-s",
-                ca.toString(),
-                "-I",
-                "porelo task fix by alice",
-                "-n",
-                "task:demo:fix",
-                "-V",
-                "+1d",
-                dir.resolve("task.pub").toString());
+        if (!Files.exists(ca)) {
+            run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", ca.toString());
+        }
+        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", dir.resolve(key).toString());
+        final List<String> command =
+                new java.util.ArrayList<>(
+                        List.of(
+                                "ssh-keygen",
+                                "-q",
+                                "-s",
+                                ca.toString(),
+                                "-I",
+                                "porelo task fix by alice",
+                                "-n",
+                                "task:demo:fix",
+                                "-V",
+                                "+1d"));
+        command.addAll(options);
+        command.add(dir.resolve(key + ".pub").toString());
+        run(command.toArray(String[]::new));
         final SshCertificate certificate =
-                SshCertificate.read(Files.readString(dir.resolve("task-cert.pub")).strip());
+                SshCertificate.read(Files.readString(dir.resolve(key + "-cert.pub")).strip());
         assertThat(certificate.validAt(Instant.now())).isTrue();
         return certificate;
     }

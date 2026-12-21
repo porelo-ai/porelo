@@ -199,8 +199,15 @@ public final class TaskCertification {
      * Takes a certified key a start drew from a stock as the key of the task it names, under the
      * checks a certificate of a start is held to.
      *
-     * @param project The task's project.
+     * <p>The release signed into the certificate is judged once more on the certificate drawn: its
+     * purpose is the stock's and it covers what the start needs, so a stock file exchanged between
+     * the listing and the draw gives nothing.
+     *
      * @param drawn The key and its certificate, as the stock kept them.
+     * @param login The person who starts the task.
+     * @param project The task's project.
+     * @param purpose The stock's purpose.
+     * @param need What the start needs the key's release to name.
      * @param certifiers The keys allowed to certify the project's tasks.
      * @param validity How long a certificate may hold.
      * @param clock The time.
@@ -211,6 +218,8 @@ public final class TaskCertification {
             KeyStock.Drawn drawn,
             String login,
             String project,
+            String purpose,
+            KeyStock.Need need,
             List<String> certifiers,
             Duration validity,
             Clock clock) {
@@ -230,15 +239,18 @@ public final class TaskCertification {
         if (!(fields[0] + " " + fields[1]).equals(drawn.key())) {
             throw new Refused("the stock's private key is not the key its certificate is for");
         }
+        final SshCertificate read;
         try {
-            if (!SshCertificate.read(drawn.certificate())
-                    .keyId()
-                    .equals(keyId(drawn.name(), login))) {
-                throw new Refused(
-                        "the certificate's key id is not '" + keyId(drawn.name(), login) + "'");
-            }
+            read = SshCertificate.read(drawn.certificate());
         } catch (CardException ex) {
             throw new Refused("the task's certificate is not accepted: " + ex.getMessage());
+        }
+        if (!read.keyId().equals(keyId(drawn.name(), login))) {
+            throw new Refused(
+                    "the certificate's key id is not '" + keyId(drawn.name(), login) + "'");
+        }
+        if (!KeyStock.cover(read, purpose).covers(need)) {
+            throw new Refused("the certificate's release does not cover this start");
         }
         return accepted(
                 project,

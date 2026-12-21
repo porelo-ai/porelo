@@ -84,7 +84,18 @@ class TaskCertifyStockCommandTest {
     void theCommandFillsAStockForThisMachineAndEndsItWithEnd() {
         final String until = Instant.now().plus(Duration.ofDays(2)).toString();
 
-        assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "2", "--until", until))
+        assertThat(
+                        run(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "2",
+                                "--until",
+                                until,
+                                "--repository",
+                                "app"))
                 .as(err.toString())
                 .isZero();
 
@@ -94,7 +105,18 @@ class TaskCertifyStockCommandTest {
         assertThat(out.toString()).contains(left.get(0).name() + " until " + left.get(0).until());
 
         out.getBuffer().setLength(0);
-        assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "2", "--until", until))
+        assertThat(
+                        run(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "2",
+                                "--until",
+                                until,
+                                "--repository",
+                                "app"))
                 .as("the same count adds none")
                 .isZero();
         assertThat(KeyStock.of(context).left("demo", PURPOSE)).isEqualTo(left);
@@ -106,11 +128,33 @@ class TaskCertifyStockCommandTest {
     @Test
     void withTheVaultShutFillingRefusesAndEndingStillWorks() {
         final String until = Instant.now().plus(Duration.ofDays(2)).toString();
-        assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "1", "--until", until))
+        assertThat(
+                        run(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "1",
+                                "--until",
+                                until,
+                                "--repository",
+                                "app"))
                 .isZero();
         context.vaultSession().forgetAll();
 
-        assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "2", "--until", until))
+        assertThat(
+                        run(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "2",
+                                "--until",
+                                until,
+                                "--repository",
+                                "app"))
                 .isEqualTo(66);
         assertThat(err.toString()).contains("the vault is shut");
         assertThat(KeyStock.of(context).left("demo", PURPOSE)).hasSize(1);
@@ -150,6 +194,54 @@ class TaskCertifyStockCommandTest {
                                 "--stock", "default", "--host", "a@h", "--for", PURPOSE, "--count",
                                 "1", "--until", until),
                         List.of("--for", PURPOSE),
+                        List.of(
+                                "--stock", "demo", "--for", PURPOSE, "--count", "1", "--until",
+                                until),
+                        List.of(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "1",
+                                "--until",
+                                until,
+                                "--repository",
+                                "web"),
+                        List.of(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "1",
+                                "--until",
+                                until,
+                                "--repository",
+                                "App"),
+                        List.of(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "1",
+                                "--until",
+                                until,
+                                "--repository",
+                                "app",
+                                "--repository",
+                                "app"),
+                        List.of(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--end",
+                                "--repository",
+                                "app"),
+                        List.of("--stock", "demo", "--for", PURPOSE, "--end", "--whole-project"),
+                        List.of("fix", "--repository", "app"),
                         List.of());
         for (final List<String> given : refused) {
             err.getBuffer().setLength(0);
@@ -159,11 +251,166 @@ class TaskCertifyStockCommandTest {
         assertThat(KeyStock.of(context).left("demo", PURPOSE)).isEmpty();
     }
 
+    // Harm: keys signed without the person reading what they may start would release work the
+    // person never saw.
+    @Test
+    void itSaysWhatTheKeysMayStartBeforeItSignsAndSignsThatRelease() {
+        final Instant end = Instant.now().plus(Duration.ofDays(2));
+        final String until = end.toString();
+
+        assertThat(
+                        run(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "2",
+                                "--until",
+                                until,
+                                "--repository",
+                                "app"))
+                .as(err.toString())
+                .isZero();
+
+        final String stamp =
+                java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
+                        .withZone(java.time.ZoneOffset.UTC)
+                        .format(end);
+        assertThat(out.toString())
+                .startsWith(
+                        "The keys signed now may start at most 2 tasks for \"nightly build\""
+                                + " until "
+                                + stamp
+                                + " UTC, in app."
+                                + System.lineSeparator());
+        assertThat(KeyStock.of(context).left("demo", PURPOSE))
+                .hasSize(2)
+                .allSatisfy(
+                        left ->
+                                assertThat(left.cover())
+                                        .isEqualTo(
+                                                new KeyStock.Cover.Released(
+                                                        new org.fuin.porelo.app.task.KeyRelease(
+                                                                PURPOSE,
+                                                                "",
+                                                                List.of("app"),
+                                                                false))));
+
+        out.getBuffer().setLength(0);
+        assertThat(
+                        run(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "2",
+                                "--until",
+                                until,
+                                "--repository",
+                                "app"))
+                .isZero();
+        assertThat(out.toString())
+                .as("nothing is signed, so nothing is said")
+                .doesNotContain("The keys");
+    }
+
+    @Test
+    void withWholeProjectTheKeysMayReadEveryRepositoryAndTheSentenceSaysSo() {
+        final String until = Instant.now().plus(Duration.ofDays(2)).toString();
+
+        assertThat(
+                        run(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "1",
+                                "--until",
+                                until,
+                                "--whole-project"))
+                .as(err.toString())
+                .isZero();
+
+        assertThat(out.toString().lines().findFirst().orElseThrow())
+                .startsWith("The keys signed now may start at most 1 task for \"nightly build\"")
+                .endsWith(" UTC and may read the whole project.");
+        assertThat(
+                        KeyStock.of(context)
+                                .left("demo", PURPOSE)
+                                .get(0)
+                                .cover()
+                                .covers(KeyStock.Need.WHOLE_PROJECT))
+                .isTrue();
+        assertThat(
+                        KeyStock.of(context)
+                                .left("demo", PURPOSE)
+                                .get(0)
+                                .cover()
+                                .covers(KeyStock.Need.of("app")))
+                .as("reading the whole project lets no task work on a repository")
+                .isFalse();
+    }
+
+    @Test
+    void aRepositoryTheProjectDoesNotHaveIsNamedAndARepositoryNamedTwiceIsRefusedByTheRelease() {
+        final String until = Instant.now().plus(Duration.ofDays(2)).toString();
+
+        assertThat(
+                        run(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "1",
+                                "--until",
+                                until,
+                                "--repository",
+                                "web"))
+                .isEqualTo(64);
+        assertThat(err.toString()).contains("project demo has no repository web; it has demo, app");
+        err.getBuffer().setLength(0);
+        assertThat(
+                        run(
+                                "--stock",
+                                "demo",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "1",
+                                "--until",
+                                until,
+                                "--repository",
+                                "app",
+                                "--repository",
+                                "app"))
+                .isEqualTo(64);
+        assertThat(err.toString()).isEqualTo("porelo: release: a repository is named twice\n");
+        err.getBuffer().setLength(0);
+        assertThat(run("--stock", "demo", "--for", PURPOSE, "--count", "1", "--until", until))
+                .isEqualTo(64);
+        assertThat(err.toString()).contains("--repository").contains("--whole-project");
+    }
+
     @Test
     void aProjectThisMachineDoesNotHaveIsNamedAndNothingIsMade() {
         final String until = Instant.now().plus(Duration.ofDays(2)).toString();
 
-        assertThat(run("--stock", "nope", "--for", PURPOSE, "--count", "1", "--until", until))
+        assertThat(
+                        run(
+                                "--stock",
+                                "nope",
+                                "--for",
+                                PURPOSE,
+                                "--count",
+                                "1",
+                                "--until",
+                                until,
+                                "--repository",
+                                "app"))
                 .isEqualTo(66);
         assertThat(err.toString()).contains("there is no project nope here");
     }

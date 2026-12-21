@@ -46,6 +46,12 @@ public enum StartRefusal {
     /** The project's stock holds no certified key of the start's purpose, and none is made. */
     NO_CERTIFIED_KEY(69),
 
+    /**
+     * The project's stock holds keys of the start's purpose, none released for the repository the
+     * start is on or for reading the whole project, and none is made.
+     */
+    NOT_RELEASED(69),
+
     /** What an earlier start left behind under the name could not be deleted. */
     LEFTOVER_NOT_DELETED(70),
 

@@ -372,6 +372,272 @@ class CertifiedAheadStartTest {
         assertThat(launch.noCertifiedKey()).as("the key is drawn, not passed over").isNull();
     }
 
+    // Harm: a key released for one repository would let a start work on another, so a plan's keys
+    // would reach repositories the person never released.
+    @Test
+    void aStartInARepositoryOutsideTheReleaseDrawsNoKey() throws Exception {
+        machine(1, release(List.of("other"), false));
+        final String name = stock.left("p", PURPOSE).get(0).name();
+        final TaskLaunch launch = launchWith(PURPOSE);
+
+        final StartResult result = launch(launch);
+
+        assertThat(leftDuring).as("no key left the stock").doesNotContain(0);
+        assertThat(heldDuring)
+                .as("no task held a key")
+                .allSatisfy(held -> assertThat(held).isEmpty());
+        assertThat(result)
+                .isInstanceOfSatisfying(
+                        StartResult.Refused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(StartRefusal.NOT_RELEASED);
+                            assertThat(refused.detail())
+                                    .containsExactly(
+                                            "p is not released for \"nightly build\": the keys left"
+                                                    + " are for other repositories. Certify keys"
+                                                    + " for it first.");
+                        });
+        assertThat(result.exitCode()).isEqualTo(69);
+        assertThat(launch.notReleased()).isNotNull();
+        assertThat(launch.notReleased().project).isEqualTo("p");
+        assertThat(launch.notReleased().purpose).isEqualTo(PURPOSE);
+        assertThat(launch.notReleased().repository).isEqualTo("p");
+        assertThat(launch.noCertifiedKey()).isNull();
+        assertThat(launch.containerNameTaken()).isNull();
+        assertThat(stock.left("p", PURPOSE)).as("the key is left").hasSize(1);
+        try (TaskReservations.Lease free =
+                new TaskReservations(context).start("p", name, "porelo-p_" + name)) {
+            assertThat(free).as("no name was reserved").isNotNull();
+        }
+        assertThat(new CallerKeyClaims(context).claim("p", KEY, "porelo-p-other"))
+                .as("the claim was freed")
+                .isNotNull();
+    }
+
+    @Test
+    void aSecondStartWithTheSameCallerKeyAfterARefusalOutsideTheReleaseFindsItsKeyFree()
+            throws Exception {
+        machine(1, release(List.of("other"), false));
+        launch(launchWith(PURPOSE));
+
+        final TaskLaunch again = launchWith(PURPOSE);
+        final StartResult result = launch(again);
+
+        assertThat(again.callerKeyUsed()).as("no claim of the first start is left").isNull();
+        assertThat(result)
+                .isInstanceOfSatisfying(
+                        StartResult.Refused.class,
+                        refused ->
+                                assertThat(refused.reason()).isEqualTo(StartRefusal.NOT_RELEASED));
+    }
+
+    @Test
+    void aStartWithNoKeyLeftAtAllIsStillRefusedNoCertifiedKey() throws Exception {
+        machine(0);
+
+        final TaskLaunch launch = launchWith(PURPOSE);
+        launch(launch);
+
+        assertThat(launch.notReleased()).isNull();
+        assertThat(launch.noCertifiedKey()).isNotNull();
+    }
+
+    // Harm: state no task owns that holds every name would turn each key's skip into "the stock
+    // holds no certified key", and the person certifies more keys that are skipped the same way.
+    @Test
+    void aStartWhoseKeysAreAllHeldByStateNoTaskOwnsIsRefusedForThatState() throws Exception {
+        machine(2);
+        final Path transport = context.paths().xdg().state().resolve("transport").resolve("x");
+        Files.createDirectories(transport);
+        Files.writeString(transport.resolve("addresses"), "marker");
+
+        final TaskLaunch launch = launchWith(PURPOSE);
+        launch(launch);
+
+        assertThat(launch.noCertifiedKey()).as("not the stock's refusal").isNull();
+        assertThat(launch.containerNameTaken())
+                .as("the state's own refusal")
+                .isNotNull()
+                .satisfies(taken -> assertThat(taken.ownerTask).isNull());
+        assertThat(stock.left("p", PURPOSE)).as("both keys stay in the stock").hasSize(2);
+    }
+
+    // Harm: a start judged by another repository than the one it is settled on would draw a key
+    // released for a repository it does not work on, or refuse one that was.
+    @Test
+    void eachKindOfStartIsJudgedByWhatItNeedsOfTheRelease() throws Exception {
+        record Case(
+                String said,
+                java.util.function.UnaryOperator<LaunchRequest.Builder> shape,
+                KeyRelease release,
+                boolean drawn) {}
+        final List<Case> cases =
+                List.of(
+                        new Case("a workspace in p", b -> b, release(List.of("p"), false), true),
+                        new Case(
+                                "a workspace outside", b -> b, release(List.of("o"), false), false),
+                        new Case(
+                                "read-only in p",
+                                b -> b.readOnly(true),
+                                release(List.of("p"), false),
+                                true),
+                        new Case(
+                                "read-only outside",
+                                b -> b.readOnly(true),
+                                release(List.of("o"), false),
+                                false),
+                        new Case(
+                                "no gate naming none, on the project's own",
+                                b -> b.noGate(true).repository(null),
+                                release(List.of("p"), false),
+                                true),
+                        new Case(
+                                "no gate naming none, outside",
+                                b -> b.noGate(true).repository(null),
+                                release(List.of("o"), false),
+                                false),
+                        new Case(
+                                "every repository, released for the whole project",
+                                b -> b.allRepositories(true).repository(null),
+                                release(List.of("o"), true),
+                                true),
+                        new Case(
+                                "every repository, released for p only",
+                                b -> b.allRepositories(true).repository(null),
+                                release(List.of("p"), false),
+                                false),
+                        new Case(
+                                "a workspace in p where the whole project may be read",
+                                b -> b,
+                                release(List.of("o"), true),
+                                false));
+        machine(0);
+        for (final Case each : cases) {
+            stock.end("p", PURPOSE);
+            certify(1, each.release());
+            leftDuring.clear();
+            final TaskLaunch launch = launchShaped(PURPOSE, each.shape());
+
+            launch(launch);
+
+            assertThat(leftDuring.contains(0)).as(each.said()).isEqualTo(each.drawn());
+            assertThat(launch.notReleased() != null).as(each.said()).isEqualTo(!each.drawn());
+            if (!each.drawn()) {
+                assertThat(launch.notReleased().repository)
+                        .as(each.said())
+                        .isEqualTo(each.said().startsWith("every repository") ? null : "p");
+            }
+        }
+    }
+
+    @Test
+    void aStartThatReadsTheWholeProjectOutsideItsReleaseReadsItsOwnSentence() throws Exception {
+        machine(1, release(List.of("p"), false));
+        final TaskLaunch launch =
+                launchShaped(PURPOSE, b -> b.allRepositories(true).repository(null));
+
+        final StartResult result = launch(launch);
+
+        assertThat(result)
+                .isInstanceOfSatisfying(
+                        StartResult.Refused.class,
+                        refused ->
+                                assertThat(refused.detail())
+                                        .containsExactly(
+                                                "Reading the whole project is not released for"
+                                                        + " \"nightly build\"."));
+    }
+
+    // Harm: a start that reads every repository and works in a new checkout of a repository
+    // outside the release would carry a key released only to read the whole project into work on
+    // that repository.
+    @Test
+    void aStartThatReadsEveryRepositoryInANewCheckoutDrawsNoKeyReleasedOnlyToReadTheWholeProject()
+            throws Exception {
+        machine(1, release(List.of(), true));
+        final TaskLaunch launch =
+                launchShaped(
+                        PURPOSE,
+                        b ->
+                                b.allRepositories(true)
+                                        .repository(null)
+                                        .sources(List.of(new ChosenSource("p", null, null)))
+                                        .checkout(new NewCheckout(null, "made")));
+
+        final StartResult result = launch(launch);
+
+        assertThat(result)
+                .isInstanceOfSatisfying(
+                        StartResult.Refused.class,
+                        refused -> assertThat(refused.reason()).isEqualTo(StartRefusal.WRONG_USE));
+        assertThat(leftDuring).as("no key left the stock").doesNotContain(0);
+        assertThat(stock.left("p", PURPOSE)).as("the key is left").hasSize(1);
+    }
+
+    // Harm: one plan's releases for two repositories in one stock must not block each other, nor
+    // hand a start a key released for the other repository.
+    @Test
+    void twoReleasesSideBySideInOneStockEachGiveTheStartsTheyCover() throws Exception {
+        machine(1, release(List.of("other"), false));
+        final String elsewhere = stock.left("p", PURPOSE).get(0).name();
+        certify(1, release(List.of("p"), false));
+        final List<String> names =
+                stock.left("p", PURPOSE).stream().map(KeyStock.Left::name).toList();
+        assertThat(names).as("both releases stand in the one stock").hasSize(2);
+        final String here = names.get(1);
+        assertThat(names.get(0)).as("the other release's key is the older").isEqualTo(elsewhere);
+
+        final TaskLaunch launch = launchWith(PURPOSE);
+        launch(launch);
+
+        assertThat(leftDuring).as("the start drew a key").contains(1);
+        assertThat(launch.notReleased()).isNull();
+        assertThat(heldDuring)
+                .as("the key it drew is the one released for its repository")
+                .anySatisfy(
+                        held ->
+                                assertThat(held)
+                                        .anySatisfy(entry -> assertThat(entry).contains(here)));
+        assertThat(heldDuring)
+                .allSatisfy(
+                        held ->
+                                assertThat(held)
+                                        .noneSatisfy(
+                                                entry -> assertThat(entry).contains(elsewhere)));
+    }
+
+    // Harm: keys certified before releases were signed in would stop every start until they end,
+    // though the person released them for the whole project as it then was.
+    @Test
+    void aKeyCertifiedBeforeReleasesStartsATaskInAnyRepository() throws Exception {
+        machine(0);
+        final Instant until = Instant.now().plus(Duration.ofDays(1));
+        final KeyStock.Wanted wanted =
+                stock.keyStock("p", PURPOSE, release(List.of("other"), false), 1, until)
+                        .wanted()
+                        .get(0);
+        final Path file = onlyStockFile(wanted.name());
+        final String record = Files.readString(file);
+        Files.writeString(
+                file,
+                record.substring(0, record.lastIndexOf('}'))
+                        + ", \"certificate\": \""
+                        + sign(wanted, until, null)
+                        + "\"}\n");
+        assertThat(stock.left("p", PURPOSE))
+                .singleElement()
+                .satisfies(
+                        left ->
+                                assertThat(left.cover())
+                                        .isInstanceOf(KeyStock.Cover.Unreleased.class));
+
+        final TaskLaunch launch = launchWith(PURPOSE);
+        launch(launch);
+
+        assertThat(launch.notReleased()).isNull();
+        assertThat(leftDuring).as("the key was drawn").contains(0);
+    }
+
     private Path onlyStockFile(final String name) throws IOException {
         try (java.util.stream.Stream<Path> files =
                 Files.walk(context.paths().xdg().state().resolve("task-key-stocks"))) {
@@ -395,30 +661,48 @@ class CertifiedAheadStartTest {
         return launchWith(purpose, null, KEY, step -> {});
     }
 
+    private TaskLaunch launchShaped(
+            final String purpose,
+            final java.util.function.UnaryOperator<LaunchRequest.Builder> shape)
+            throws IOException {
+        return launchWith(purpose, null, KEY, step -> {}, shape);
+    }
+
     private TaskLaunch launchWith(
             final String purpose,
             final @Nullable String prompt,
             final String key,
             final java.util.function.Consumer<org.fuin.porelo.app.model.StartStep> seen)
             throws IOException {
+        return launchWith(purpose, prompt, key, seen, builder -> builder);
+    }
+
+    private TaskLaunch launchWith(
+            final String purpose,
+            final @Nullable String prompt,
+            final String key,
+            final java.util.function.Consumer<org.fuin.porelo.app.model.StartStep> seen,
+            final java.util.function.UnaryOperator<LaunchRequest.Builder> shape)
+            throws IOException {
         final Path file = Files.writeString(dir.resolve("project.yml"), PROJECT_FILE);
         final LaunchRequest launchRequest =
-                LaunchRequest.builder()
-                        .task("shell")
-                        .projectFile(file)
-                        .agentName(null)
-                        .providerName(null)
-                        .credentialType(null)
-                        .tokenHours(8)
-                        .upstream(null)
-                        .noGate(false)
-                        .dryRun(false)
-                        .clearance("deny")
-                        .keep(true)
-                        .mode(TaskMode.SHELL)
-                        .minutes(1)
-                        .repository("p")
-                        .prompt(prompt)
+                shape.apply(
+                                LaunchRequest.builder()
+                                        .task("shell")
+                                        .projectFile(file)
+                                        .agentName(null)
+                                        .providerName(null)
+                                        .credentialType(null)
+                                        .tokenHours(8)
+                                        .upstream(null)
+                                        .noGate(false)
+                                        .dryRun(false)
+                                        .clearance("deny")
+                                        .keep(true)
+                                        .mode(TaskMode.SHELL)
+                                        .minutes(1)
+                                        .repository("p")
+                                        .prompt(prompt))
                         .build();
         return new TaskLaunch(
                 context,
@@ -446,8 +730,34 @@ class CertifiedAheadStartTest {
                 });
     }
 
-    /** An account with an open vault and a stock of {@code count} keys certified for a purpose. */
+    /**
+     * An account with an open vault and a stock of {@code count} keys certified for a purpose,
+     * released for the repository the starts work on.
+     */
     private void machine(final int count) throws Exception {
+        machine(count, release(List.of("p"), false));
+    }
+
+    private static KeyRelease release(final List<String> repositories, final boolean whole) {
+        return new KeyRelease(PURPOSE, "", repositories, whole);
+    }
+
+    /** Has {@code count} more keys certified for the stock under a release. */
+    private void certify(final int count, final KeyRelease release) throws Exception {
+        final Instant until = Instant.now().plus(Duration.ofDays(1));
+        final List<String> lines = new ArrayList<>();
+        for (final KeyStock.Wanted each :
+                stock.keyStock("p", PURPOSE, release, count, until).wanted()) {
+            lines.add(sign(each, until, release));
+        }
+        stock.certify("p", PURPOSE, lines);
+    }
+
+    /**
+     * An account with an open vault and a stock of {@code count} keys certified for a purpose under
+     * a release.
+     */
+    private void machine(final int count, final @Nullable KeyRelease release) throws Exception {
         final XdgPaths paths =
                 XdgPaths.of(
                         name ->
@@ -482,33 +792,48 @@ class CertifiedAheadStartTest {
         if (count > 0) {
             final Instant until = Instant.now().plus(Duration.ofDays(1));
             final List<String> lines = new ArrayList<>();
-            for (final KeyStock.Wanted each : stock.keyStock("p", PURPOSE, count, until).wanted()) {
-                lines.add(sign(each, until));
+            for (final KeyStock.Wanted each :
+                    stock.keyStock(
+                                    "p",
+                                    PURPOSE,
+                                    release == null ? release(List.of("p"), false) : release,
+                                    count,
+                                    until)
+                            .wanted()) {
+                lines.add(sign(each, until, release));
             }
             assertThat(stock.certify("p", PURPOSE, lines)).isEqualTo(count);
         }
     }
 
-    private String sign(final KeyStock.Wanted wanted, final Instant until)
+    private String sign(
+            final KeyStock.Wanted wanted, final Instant until, final @Nullable KeyRelease release)
             throws IOException, InterruptedException {
         final Path work = Files.createTempDirectory(dir, "sign-");
         Files.writeString(work.resolve("key.pub"), wanted.key() + " stock\n");
-        run(
-                "ssh-keygen",
-                "-q",
-                "-s",
-                dir.resolve("certifier").toString(),
-                "-I",
-                wanted.keyId(),
-                "-n",
-                wanted.principal(),
-                "-V",
-                "-1m:"
-                        + DateTimeFormatter.ofPattern("uuuuMMddHHmmss")
-                                .withZone(ZoneOffset.UTC)
-                                .format(until)
-                        + "Z",
-                work.resolve("key.pub").toString());
+        final List<String> command =
+                new ArrayList<>(
+                        List.of(
+                                "ssh-keygen",
+                                "-q",
+                                "-s",
+                                dir.resolve("certifier").toString(),
+                                "-I",
+                                wanted.keyId(),
+                                "-n",
+                                wanted.principal(),
+                                "-V",
+                                "-1m:"
+                                        + DateTimeFormatter.ofPattern("uuuuMMddHHmmss")
+                                                .withZone(ZoneOffset.UTC)
+                                                .format(until)
+                                        + "Z"));
+        if (release != null) {
+            command.addAll(
+                    List.of("-O", "extension:" + KeyRelease.EXTENSION + "=" + release.value()));
+        }
+        command.add(work.resolve("key.pub").toString());
+        run(command.toArray(String[]::new));
         return Files.readString(work.resolve("key-cert.pub")).strip();
     }
 

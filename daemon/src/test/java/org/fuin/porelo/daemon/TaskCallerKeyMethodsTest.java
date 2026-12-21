@@ -103,6 +103,43 @@ class TaskCallerKeyMethodsTest {
     }
 
     @Test
+    void aStockReleasedForOtherRepositoriesIsTheContractsErrorNamingTheRepository() {
+        assertThatThrownBy(
+                        () ->
+                                TaskStart.notReleasedRefused(
+                                        new org.fuin.porelo.app.task.TaskLaunch.NotReleased(
+                                                "p", "nightly", "web")))
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        refused -> {
+                            assertThat(refused.getErrorName())
+                                    .isEqualTo("org.fuin.porelo.Tasks1.NotReleased");
+                            assertThat(refused.getParameters())
+                                    .containsOnly(
+                                            Map.entry("project", "p"),
+                                            Map.entry("purpose", "nightly"),
+                                            Map.entry("repository", "web"));
+                        });
+        assertThatThrownBy(
+                        () ->
+                                TaskStart.notReleasedRefused(
+                                        new org.fuin.porelo.app.task.TaskLaunch.NotReleased(
+                                                "p", "nightly", null)))
+                .as("a start that reads the whole project names no repository")
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        refused ->
+                                assertThat(refused.getParameters())
+                                        .containsOnly(
+                                                Map.entry("project", "p"),
+                                                Map.entry("purpose", "nightly")));
+        assertThat(TaskStart.word(org.fuin.porelo.app.task.StartRefusal.NOT_RELEASED))
+                .isEqualTo("not_released");
+        assertThat(org.fuin.porelo.app.task.StartRefusal.NOT_RELEASED.exitCode()).isEqualTo(69);
+        TaskStart.notReleasedRefused(null);
+    }
+
+    @Test
     void aStartNoTaskHoldsTheKeyOfRefusesNothing() {
         TaskStart.callerKeyRefused(null);
     }

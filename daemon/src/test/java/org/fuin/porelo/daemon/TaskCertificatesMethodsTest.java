@@ -110,6 +110,94 @@ class TaskCertificatesMethodsTest {
                 .isEqualTo("org.varlink.service.InvalidParameter");
     }
 
+    // Harm: a stock filled without a release, or with one that cannot be signed in, would make keys
+    // the person never released for a repository.
+    @Test
+    void keyStockRefusesAMissingReleaseOrOneThatCannotBeSignedInNamingRelease() throws Exception {
+        final Map<String, Object> none = parameters("demo", "p");
+        none.remove("release");
+        final Map<String, Object> badName = parameters("demo", "p");
+        badName.put("release", release(List.of("Not A Name"), false));
+        final Map<String, Object> twice = parameters("demo", "p");
+        twice.put("release", release(List.of("app", "app"), false));
+        final Map<String, Object> nothing = parameters("demo", "p");
+        nothing.put("release", release(List.of(), false));
+        final Map<String, Object> longWork = parameters("demo", "p");
+        longWork.put(
+                "release",
+                Map.of(
+                        "work",
+                        "w".repeat(301),
+                        "repositories",
+                        List.of("app"),
+                        "wholeProject",
+                        false));
+
+        for (final Map<String, Object> each : List.of(none, badName, twice, nothing, longWork)) {
+            final Throwable thrown =
+                    org.assertj.core.api.Assertions.catchThrowable(
+                            () -> client.call(contract("KeyStock"), each));
+            assertThat(thrown)
+                    .as("%s", each.get("release"))
+                    .isInstanceOfSatisfying(
+                            VarlinkException.class,
+                            ex -> {
+                                assertThat(ex.getErrorName())
+                                        .isEqualTo("org.varlink.service.InvalidParameter");
+                                assertThat(ex.getParameters())
+                                        .containsEntry("parameter", "release");
+                            });
+        }
+        final Map<String, Object> whole = parameters("demo", "p");
+        whole.put("release", release(List.of(), true));
+        assertThat(refused("KeyStock", whole))
+                .as("the whole project alone is a release; the vault is what is missing")
+                .isEqualTo(PoreloDaemon.INTERFACE + ".VaultLocked");
+    }
+
+    @Test
+    void stockLeftAnswersEachKeysReleaseAbsentForAKeyWithoutOneAndLeavesOutOneThatDoesNotRead() {
+        final Instant until = Instant.parse("2030-01-01T00:00:00Z");
+        final List<Map<String, Object>> rows =
+                TaskCertificatesMethods.left(
+                        List.of(
+                                new org.fuin.porelo.app.task.KeyStock.Left(
+                                        "ahead-00000001",
+                                        until,
+                                        new org.fuin.porelo.app.task.KeyStock.Cover.Released(
+                                                new org.fuin.porelo.app.task.KeyRelease(
+                                                        "p",
+                                                        "plan \u201cRound 13\u201d",
+                                                        List.of("web", "app"),
+                                                        true))),
+                                new org.fuin.porelo.app.task.KeyStock.Left(
+                                        "ahead-00000002",
+                                        until,
+                                        new org.fuin.porelo.app.task.KeyStock.Cover.Unreleased()),
+                                new org.fuin.porelo.app.task.KeyStock.Left(
+                                        "ahead-00000003",
+                                        until,
+                                        new org.fuin.porelo.app.task.KeyStock.Cover.Unreadable(
+                                                "the release does not read"))));
+
+        assertThat(rows)
+                .containsExactly(
+                        Map.of(
+                                "name",
+                                "ahead-00000001",
+                                "until",
+                                "2030-01-01T00:00:00Z",
+                                "release",
+                                Map.of(
+                                        "work",
+                                        "plan \u201cRound 13\u201d",
+                                        "repositories",
+                                        List.of("app", "web"),
+                                        "wholeProject",
+                                        true)),
+                        Map.of("name", "ahead-00000002", "until", "2030-01-01T00:00:00Z"));
+    }
+
     @Test
     void aTasksEndpointAndTheMcpListOfferNoneOfTheFourMethods() {
         assertThat(McpMethods.NEVER).containsAll(METHODS);
@@ -135,7 +223,13 @@ class TaskCertificatesMethodsTest {
         final Map<String, Object> parameters = plain(project, purpose);
         parameters.put("count", 1);
         parameters.put("until", Instant.now().plusSeconds(3600).toString());
+        parameters.put("release", release(List.of("app"), false));
         return parameters;
+    }
+
+    private static Map<String, Object> release(
+            final List<String> repositories, final boolean wholeProject) {
+        return Map.of("work", "", "repositories", repositories, "wholeProject", wholeProject);
     }
 
     private static Map<String, Object> certificates(

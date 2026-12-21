@@ -80,9 +80,13 @@ class RepositorySettlingTest {
         /** Whether the claim drew a key from a stock, which reserves the task's name itself. */
         private boolean drew;
 
+        /** The repository the claim drew for, or {@code null} before it. */
+        private @Nullable Repository drewFor;
+
         @Override
-        public boolean claimAndDraw(final Project project) {
+        public boolean claimAndDraw(final Project project, final Repository repository) {
             seen.add("claim");
+            drewFor = repository;
             return drew;
         }
 
@@ -181,6 +185,22 @@ class RepositorySettlingTest {
     private static StartResult.Refused refusal(final StepOutcome<RepositorySettled> outcome) {
         assertThat(outcome).isInstanceOf(StepOutcome.Refused.class);
         return ((StepOutcome.Refused<RepositorySettled>) outcome).refusal();
+    }
+
+    // Harm: a draw judged by another repository than the one the start works on would hand out a
+    // key released elsewhere.
+    @Test
+    void theDrawIsForTheRepositorySettledHereAndADryRunDrawsNothing() throws IOException {
+        settle(false);
+
+        assertThat(reserving.drewFor)
+                .as("the settled repository goes with the draw")
+                .isEqualTo(APP);
+
+        reserving.drewFor = null;
+        settle(true);
+
+        assertThat(reserving.drewFor).as("a dry run draws nothing").isNull();
     }
 
     @Test
@@ -319,7 +339,8 @@ class RepositorySettlingTest {
                         ports(),
                         new RepositorySettling.Reserving() {
                             @Override
-                            public boolean claimAndDraw(final Project project) {
+                            public boolean claimAndDraw(
+                                    final Project project, final Repository repository) {
                                 seen.add("claim");
                                 return false;
                             }

@@ -1,12 +1,16 @@
 package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.TaskCertificateRecords;
+import org.fuin.porelo.vault.CardException;
+import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine;
@@ -20,7 +24,9 @@ import picocli.CommandLine.Spec;
  *
  * <p>A signature by a task's plain key names only the key's fingerprint. What this machine kept
  * answers first; on a host whose persons start tasks, the host's own record answers the rest, and
- * an answer about another key is not believed.
+ * an answer about another key is not believed. A key of a stock shows what it was released for and
+ * the words for the work beside its purpose, read from the certificate the record holds, so a
+ * record a host made before releases were shown shows them too.
  */
 @CommandLine.Command(
         name = "certificate",
@@ -84,15 +90,68 @@ public class TaskCertificateCommand implements Callable<Integer>, PoreloFactory.
             final Map<String, Object> hosts = (Map<String, Object>) answer;
             record = hosts;
         }
+        final Map<String, Object> release = release(record, fingerprint);
         if (json) {
-            out.println(Json.write(record));
+            final Map<String, Object> shown = new LinkedHashMap<>(record);
+            if (!release.isEmpty()) {
+                shown.put("release", release);
+            }
+            out.println(Json.write(shown));
         } else {
             for (final var entry : record.entrySet()) {
                 out.printf("%-13s %s%n", entry.getKey(), entry.getValue());
             }
+            for (final var entry : release.entrySet()) {
+                final Object value = entry.getValue();
+                out.printf(
+                        "%-13s %s%n",
+                        entry.getKey(),
+                        value instanceof List<?> names
+                                ? String.join(", ", names.stream().map(String::valueOf).toList())
+                                : value);
+            }
         }
         out.flush();
         return 0;
+    }
+
+    /**
+     * What the certificate a record holds releases its key for, its text made printable: empty for
+     * a key certified without a release, or a record whose certificate does not read. A certificate
+     * that certifies another key than the one asked about shows no release, only that it is not
+     * this key's.
+     */
+    private static Map<String, Object> release(
+            final Map<String, Object> record, final String fingerprint) {
+        final Map<String, Object> release = new LinkedHashMap<>();
+        if (!(record.get("certificate") instanceof String line)) {
+            return release;
+        }
+        final SshCertificate certificate;
+        try {
+            certificate = SshCertificate.read(line);
+        } catch (CardException ex) {
+            return release;
+        }
+        if (!certificate.fingerprint().equals(fingerprint)) {
+            release.put("notShown", "the record's certificate certifies another key");
+            return release;
+        }
+        final java.util.Optional<KeyRelease> read;
+        try {
+            read = KeyRelease.of(certificate);
+        } catch (IllegalArgumentException ex) {
+            release.put("unreadable", Printable.text(String.valueOf(ex.getMessage())));
+            return release;
+        }
+        read.ifPresent(
+                each -> {
+                    release.put("purpose", Printable.text(each.purpose()));
+                    release.put("work", Printable.text(each.work()));
+                    release.put("repositories", each.repositories());
+                    release.put("wholeProject", each.projectReads());
+                });
+        return release;
     }
 
     /**

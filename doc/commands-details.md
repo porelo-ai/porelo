@@ -229,8 +229,8 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | `porelo task prepare -p PROJECT [-r REPOSITORY]` | Builds the project's task image without starting a task; with `-r`, the image a task on that repository gets, chosen as a start chooses it, but for an agent found signed in, which it does not take. |
 | `porelo task clearance TASK MODE` | Sets what happens to a blocked connection: `prompt`, `allow`, `deny` or `off`. |
 | `porelo task certify TASK [--host LOGIN@HOST --project PROJECT]` | Certifies a running task's key anew for another week, by your agent; with `--host`, the task of that project on that host, by its own name, reaching a host your organization lists as `task start --host` does. |
-| `porelo task certify --stock PROJECT --for PURPOSE --count N --until TIME [--host LOGIN@HOST]` | Fills a key stock: makes task keys on this machine, or with `--host` on that host, up to `N`, and certifies each by your agent until `TIME` (UTC, like `2030-01-01T00:00:00Z`, at most `task.certificate_days` away), which starts nothing. The stock is one per project and purpose; the purpose is any text of 1 to 200 characters without control characters, and Porelo reads no structure from it. A higher `N` later adds keys, the same adds none, and a new `TIME` holds for the new keys only. A key past its end is dropped and counts as missing. The command says how many certified keys are left and until when. The private halves stay in that machine's vault, so a shut vault refuses; `--end` drops every key of the stock that no start has drawn, without the vault. No task reaches a stock. |
-| `porelo task certificate FINGERPRINT [--json]` | Says which task a key signed for, who certified it and while, after the task is gone too; on a host, from the host's own record. Exit 78 when this machine's installation kind cannot be read ([hosts](hosts.md#a-task-certificate-judged-for-the-host)), naming the file and why. |
+| `porelo task certify --stock PROJECT --for PURPOSE --count N --until TIME (--repository REPOSITORY... \| --whole-project) [--host LOGIN@HOST]` | Fills a key stock: makes task keys on this machine, or with `--host` on that host, up to `N`, and certifies each by your agent until `TIME` (UTC, like `2030-01-01T00:00:00Z`, at most `task.certificate_days` away), which starts nothing. The stock is one per project and purpose; the purpose is any text of 1 to 200 characters without control characters, and Porelo reads no structure from it. Each certificate carries the [release](#a-key-drawn-from-a-stock) you typed: `--repository`, repeatable, names a repository the keys may start tasks in, by its key in the project file, and is needed unless `--whole-project` or `--end` is given; a name the project does not have, or one named twice, is refused with exit 64. `--whole-project` lets the released tasks also read every repository of the project, never work on one outside the list. Before the first signature it prints `The keys signed now may start at most <count> tasks for "<purpose>" until <end> UTC, in <repositories>.`, ending in `and may read the whole project` with `--whole-project`; it speaks of these keys only, since keys left from an earlier release can start tasks in the same repositories. Only the keys whose release covers the one typed count toward `N`: a higher `N` later adds keys, the same adds none, a release for another repository adds `N` of its own beside those already there, and a new `TIME` holds for the new keys only. A key past its end is dropped and counts as missing. The command says how many certified keys are left and until when. With `--host` your own computer builds the release from the options typed there and signs it; the host gets them only to count. The private halves stay in that machine's vault, so a shut vault refuses; `--end` drops every key of the stock that no start has drawn, without the vault, and is refused with exit 64 beside `--count`, `--until`, `--repository` or `--whole-project`. No task reaches a stock. |
+| `porelo task certificate FINGERPRINT [--json]` | Says which task a key signed for, who certified it and while, after the task is gone too; on a host, from the host's own record. A key of a stock also shows what it was released for, read from its certificate: the purpose, the words for the work, the repositories and whether it may read the whole project, as rows of text or as `release` under `--json`, its text with control and separator characters shown as `?`. Exit 78 when this machine's installation kind cannot be read ([hosts](hosts.md#a-task-certificate-judged-for-the-host)), naming the file and why. |
 | `porelo task check-certificate --task TASK --login LOGIN --keys FILE [--krl FILE] [--most-days DAYS] [--json]` | Run by a host's helper, not by hand: checks the task certificate on standard input before the host records it, and writes nothing ([the host's contract](hosts.md#a-task-certificate-judged-for-the-host)); `--most-days` is the longest it may hold, 1 to 3650 days, 7 without it, the host's own `certificate_days`. |
 
 ### task subtrees
@@ -372,13 +372,30 @@ key proves nothing about its caller, and a task's own endpoint cannot give one.
 #### A key drawn from a stock
 
 `--certified-ahead <purpose>`, like `Start`'s `certifiedAhead`: the start takes the oldest key of exactly this purpose
-from the project's stock of keys certified ahead. That key names the task and leaves the stock, and the task starts
-certified, with no ssh agent asked, attended or not, with a workspace or without one; a task without a workspace
-signs for a service the project's signed list names. It needs `--caller-key` and takes no task name, and always creates
-a new task, never the one this checkout started. The caller key's claim comes first, so a start refused for it draws
-nothing. With no key of the purpose left the start is refused, exits 69 and waits for you to certify more (`Start`
-answers `NoCertifiedKey`). A start refused before its container is made gives its key back; once the container is
-begun the key is spent. A task's own endpoint cannot give it. Without the option nothing changes.
+from the project's stock of keys certified ahead whose release covers the start. That key names the task and leaves the
+stock, and the task starts certified, with no ssh agent asked, attended or not, with a workspace or without one; a task
+without a workspace signs for a service the project's signed list names. It needs `--caller-key` and takes no task
+name, and always creates a new task, never the one this checkout started. The caller key's claim comes first, so a
+start refused for it draws nothing.
+
+A key's release is signed into its certificate by `porelo task certify --stock`, and is read from there, never from a
+file beside it. A start that reads every repository (`--all-repositories`) needs a key released with
+`--whole-project`; every other start, with a workspace, `--read-only` or `--no-gate`, needs the repository it is settled
+on among the key's `--repository` names, compared exactly by the repository's key in the project file, so a key renamed
+later is no longer covered. A `--no-gate` start that names no repository is settled on the project's own. The whole
+project never lets a start work on a repository outside the list. A release names no task: the keys of one purpose
+are one stock, which every start of a plan draws from, and a later release for a repository that was missing fills
+the same stock beside the keys already there.
+
+With keys of the purpose left and none released for the start, it is refused, exits 69 and says
+`<repository> is not released for "<purpose>": the keys left are for other repositories. Certify keys for it first.`,
+or `Reading the whole project is not released for "<purpose>".` for a start that reads every repository (`Start`
+answers `NotReleased`, `reason` `not_released`). With no key of the purpose left, or only keys other starts took
+meanwhile, it is refused, exits 69 and waits for you to certify more (`Start` answers `NoCertifiedKey`). Either refusal
+makes nothing, reserves no name, spends no key and frees the caller's key. A key certified before releases were signed
+in carries none and starts a task in any repository until it ends; a stock takes no new key without a release. A start
+refused before its container is made gives its key back; once the container is begun the key is spent. A task's own
+endpoint cannot give it. Without the option nothing changes.
 
 #### A conversation of the project
 

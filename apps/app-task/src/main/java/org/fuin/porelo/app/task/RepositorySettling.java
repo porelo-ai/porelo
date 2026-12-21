@@ -130,13 +130,15 @@ final class RepositorySettling implements LaunchStep<ProjectRead, RepositorySett
 
         /**
          * Claims the caller's key and draws the key a start takes from the stock, reserving the
-         * name of the key it draws before the draw.
+         * name of the key it draws before the draw; the key's release must cover the repository
+         * settled here.
          *
          * @param project The project.
+         * @param repository The repository the start is settled on.
          * @return Whether it reserved the task's name, as a draw does.
          * @throws IOException When the claim cannot be made.
          */
-        boolean claimAndDraw(Project project) throws IOException;
+        boolean claimAndDraw(Project project, Repository repository) throws IOException;
 
         /**
          * Reserves the task's name.
@@ -203,7 +205,7 @@ final class RepositorySettling implements LaunchStep<ProjectRead, RepositorySett
             // Added before the claim: a claim or a draw that went through is taken back when the
             // reservation after it fails.
             undo.add(reserving::release);
-            if (!reserving.claimAndDraw(project)) {
+            if (!reserving.claimAndDraw(project, repository)) {
                 reserving.reserve(project);
             }
             try {

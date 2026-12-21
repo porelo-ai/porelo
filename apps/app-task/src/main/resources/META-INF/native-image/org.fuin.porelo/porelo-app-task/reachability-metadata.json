@@ -215,6 +215,9 @@
           "name": "purpose"
         },
         {
+          "name": "repositories"
+        },
+        {
           "name": "spec"
         },
         {
@@ -225,6 +228,9 @@
         },
         {
           "name": "until"
+        },
+        {
+          "name": "wholeProject"
         }
       ],
       "methods": [

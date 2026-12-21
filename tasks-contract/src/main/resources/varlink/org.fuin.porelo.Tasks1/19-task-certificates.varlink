@@ -50,31 +50,56 @@ type StockKey (
   key_id: string
 )
 
-# A certified key left in a stock, by the task name it will give, and the end of its certificate,
-# ISO-8601 UTC.
+# What the keys of one KeyStock call are released for, signed into each key's certificate as its
+# release@porelo extension. work is what is started, in the words the person read, such as
+# plan "Round 13", at most 300 characters and no control,
+# format or separator character, or empty; Porelo shows it and never compares it. repositories are the
+# keys the project file gives the repositories its tasks may work on, compared exactly, none twice; a
+# repository renamed later is no longer covered. wholeProject lets the released tasks also read every
+# repository of the project; it never lets a task work on a repository outside repositories.
+# repositories may be empty only with wholeProject.
+type StockRelease (
+  work: string,
+  repositories: []string,
+  wholeProject: bool
+)
+
+# A certified key left in a stock, by the task name it will give, the end of its certificate,
+# ISO-8601 UTC, and the release its certificate carries, absent for a key certified before releases,
+# which starts a task in any repository of the project until it ends.
 type StockLeftKey (
   name: string,
-  until: string
+  until: string,
+  release: ?StockRelease
 )
 
 # The person's own agent fills a stock of task keys for one project and one purpose. purpose is the
 # caller's opaque text, 1 to 200 characters without control characters (else
 # org.varlink.service.InvalidParameter, in every stock method); Porelo reads no structure from it and keeps
-# one stock per project and purpose. Makes keys on this machine up to count and answers in wanted those
-# that lack a certificate; left counts the certified keys left. A higher count later adds keys, the
+# one stock per project and purpose. release is what the keys are wanted for; one that cannot be signed
+# in (a repository name of another shape or named twice, work too long or holding a forbidden character,
+# no repository without wholeProject) is org.varlink.service.InvalidParameter naming release. Only the
+# unused certified keys whose own release covers this one count, beside the keys not certified yet:
+# a key covers it when its repositories hold each of release's, and wholeProject too when release asks
+# it; work is not compared, and a key certified before releases covers every release. Makes keys on
+# this machine up to count and answers in wanted those that lack a certificate, as many as count still
+# needs; left counts the certified keys left that cover release. A higher count later adds keys, the
 # same count adds none; until (ISO-8601 UTC) holds for the keys made by this call only. Certifying starts
 # nothing. The private halves lie in the person's vault: VaultLocked while it is locked. Never over a
 # task's endpoint or an MCP client. certifiers are the keys that may certify the project's keys, as a
 # start's CertifyRequest gives them, once for the whole answer; empty for the default project, which its
 # starter's key certifies. Each certificate's key id is its key's key_id.
 # x-mcp: false the person's own certificates for tasks not yet started
-method KeyStock(project: string, purpose: string, count: int, until: string) -> (wanted: []StockKey, left: int, certifiers: []string)
+method KeyStock(project: string, purpose: string, count: int, until: string, release: StockRelease) -> (wanted: []StockKey, left: int, certifiers: []string)
 
 # Takes back the certificates for the keys KeyStock wanted, one OpenSSH certificate each. Each is
 # checked as a start checks one: this key, exactly its principal, valid now, ending no later than its
-# key's until and at most task.certificate_days away, signed by a certifier of the project; one that
-# does not hold is refused StockCertificateRefused and none of the call is kept. VaultLocked while the
-# vault is locked.
+# key's until and at most task.certificate_days away, signed by a certifier of the project, and carrying
+# a release@porelo extension that reads, for exactly this purpose; one that does not hold - one with no
+# release among them - is refused StockCertificateRefused and none of the call is kept. left counts the
+# certified keys of the whole stock, whatever they are released for, those whose certificate or release
+# does not read among them, while StockLeft lists only the readable ones. VaultLocked while the vault is
+# locked.
 # x-mcp: false the person's own certificates for tasks not yet started
 method CertifyStock(project: string, purpose: string, certificates: []string) -> (left: int)
 
@@ -83,8 +108,10 @@ method CertifyStock(project: string, purpose: string, certificates: []string) ->
 # x-mcp: false the person's own certificates for tasks not yet started
 method EndStock(project: string, purpose: string) -> ()
 
-# The certified keys left in the stock and the end of each; a key past its end is dropped and counts as
-# missing at the next KeyStock. Makes none and needs no open vault.
+# The certified keys left in the stock, the end of each and what it is released for, read from its
+# certificate; a key past its end is dropped and counts as missing at the next KeyStock, and one whose
+# certificate or release does not read starts nothing and is not listed. Makes none and needs no open
+# vault.
 # x-mcp: false the person's own certificates for tasks not yet started
 method StockLeft(project: string, purpose: string) -> (left: []StockLeftKey)
 

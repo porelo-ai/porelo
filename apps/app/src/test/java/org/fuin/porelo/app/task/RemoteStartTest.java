@@ -419,6 +419,80 @@ class RemoteStartTest {
         assertThat(code).as("today's answer").isEqualTo(255);
     }
 
+    private static final KeyRelease RELEASE =
+            new KeyRelease("nightly", "", java.util.List.of("app"), false);
+
+    // Harm: a host that could choose what the person's keys are released for would widen them to
+    // repositories the person never typed.
+    @Test
+    void theReleaseSignedIsThePersonsOwnAndAHostsNeverReachesTheSignature() throws Exception {
+        final Instant until = Instant.now().plusSeconds(3600);
+        final String wider =
+                new KeyRelease("nightly", "", java.util.List.of("app", "prod"), true).value();
+        final Path host =
+                stockHost(
+                        stockLine("task:uc:ahead-0123abcd", until)
+                                .replace("}}", ",\"release\":\"" + wider + "\"}}"),
+                        stockLine("task:uc:ahead-4567ef01", until));
+        final StringWriter out = new StringWriter();
+
+        final int code =
+                new RemoteStart(List.of(host.toString()), socket)
+                        .runStock(
+                                List.of("task", "certify", "--stock=uc", "--for=nightly"),
+                                "uc",
+                                RELEASE,
+                                2,
+                                until,
+                                new PrintWriter(out),
+                                new PrintWriter(new StringWriter()));
+
+        assertThat(code).isZero();
+        assertThat(Files.readAllLines(dir.resolve("answered")))
+                .hasSize(2)
+                .allSatisfy(
+                        line ->
+                                assertThat(KeyRelease.of(SshCertificate.read(line.strip())))
+                                        .contains(RELEASE));
+        final String said = out.toString();
+        assertThat(said)
+                .as("said once, before the first signature and the host's last line")
+                .startsWith(
+                        TaskCertifyCommand.signingSentence(2, RELEASE, until)
+                                + System.lineSeparator())
+                .contains("2 certified keys left");
+        assertThat(said.split("The keys signed now", -1)).hasSize(2);
+        assertThat(TaskCertifyCommand.signingSentence(2, RELEASE, until))
+                .matches(
+                        "The keys signed now may start at most 2 tasks for \"nightly\" until"
+                                + " \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} UTC, in app\\.");
+    }
+
+    @Test
+    void aHostAskingForAKeyOfAStockWhereThePersonChoseNoReleaseGetsNoSignature() throws Exception {
+        final Instant until = Instant.now().plusSeconds(3600);
+        final StringWriter err = new StringWriter();
+
+        final int code =
+                new RemoteStart(
+                                List.of(
+                                        stockHost(stockLine("task:uc:ahead-0123abcd", until))
+                                                .toString()),
+                                socket)
+                        .runStock(
+                                List.of("task", "certify", "--stock=uc", "--end"),
+                                "uc",
+                                null,
+                                1,
+                                until,
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(err));
+
+        assertThat(code).isEqualTo(65);
+        assertThat(Files.readString(dir.resolve("answered")).strip()).isEmpty();
+        assertThat(err.toString()).contains("no release");
+    }
+
     @Test
     void aHostsKeyStockRequestsAreEachCertifiedByTheAgentForANameOfAStocksForm() throws Exception {
         final Instant until = Instant.now().plusSeconds(3600);
@@ -433,6 +507,7 @@ class RemoteStartTest {
                         .runStock(
                                 List.of("task", "certify", "--stock=uc", "--for=nightly"),
                                 "uc",
+                                RELEASE,
                                 2,
                                 until,
                                 new PrintWriter(out),
@@ -471,6 +546,7 @@ class RemoteStartTest {
                             .runStock(
                                     List.of("task", "certify", "--stock=uc"),
                                     "uc",
+                                    RELEASE,
                                     1,
                                     hour,
                                     new PrintWriter(new StringWriter()),
@@ -501,6 +577,7 @@ class RemoteStartTest {
                         .runStock(
                                 List.of("task", "certify", "--stock=uc"),
                                 "uc",
+                                RELEASE,
                                 1,
                                 until,
                                 new PrintWriter(new StringWriter()),
@@ -532,6 +609,7 @@ class RemoteStartTest {
                             .runStock(
                                     List.of("task", "certify", "--stock=" + project),
                                     project,
+                                    RELEASE,
                                     1,
                                     hour,
                                     new PrintWriter(new StringWriter()),

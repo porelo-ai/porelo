@@ -376,6 +376,9 @@ public final class TaskLaunch {
     /** The refusal of a start whose stock had no key of its purpose left. */
     private @Nullable NoCertifiedKey noCertifiedKey;
 
+    /** The refusal of a start whose stock had keys left, none released for it. */
+    private @Nullable NotReleased notReleased;
+
     /** Why a start whose reservation found the vault shut is refused. */
     private StartRefusal reservationVaultRefusal = StartRefusal.VAULT_LOCKED;
 
@@ -403,6 +406,9 @@ public final class TaskLaunch {
 
     /** The container the drawn key was drawn for. */
     private String drawnContainer = "";
+
+    /** What the start the key was drawn for needs its release to name. */
+    private KeyStock.Need drawnNeed = KeyStock.Need.WHOLE_PROJECT;
 
     /** Whether the container the drawn key belongs to was begun, which spends the key. */
     private boolean drawnSpent;
@@ -1684,6 +1690,53 @@ public final class TaskLaunch {
     }
 
     /**
+     * A start's purpose found keys left in the project's stock, and none released for the
+     * repository the start is settled on, or for reading the whole project; the start waits for the
+     * person to certify keys for it.
+     */
+    public static final class NotReleased extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        /** The project whose stock was drawn from. */
+        public final String project;
+
+        /** The purpose the start asked for. */
+        public final String purpose;
+
+        /**
+         * The repository the start is settled on, or {@code null} for reading the whole project.
+         */
+        public final @Nullable String repository;
+
+        /**
+         * The refusal.
+         *
+         * @param project The project.
+         * @param purpose The purpose.
+         * @param repository The repository, or {@code null} for reading the whole project.
+         */
+        public NotReleased(
+                final String project, final String purpose, final @Nullable String repository) {
+            super(sentence(purpose, repository));
+            this.project = project;
+            this.purpose = purpose;
+            this.repository = repository;
+        }
+
+        /** The sentence a person reads, its purpose and repository made printable where made. */
+        private static String sentence(final String purpose, final @Nullable String repository) {
+            final String quoted = "\"" + Printable.text(purpose) + "\"";
+            if (repository == null) {
+                return "Reading the whole project is not released for " + quoted + ".";
+            }
+            return Printable.text(repository)
+                    + " is not released for "
+                    + quoted
+                    + ": the keys left are for other repositories. Certify keys for it first.";
+        }
+    }
+
+    /**
      * Says why a start cannot draw its key from a stock, or {@code null} when it can.
      *
      * @param purpose The purpose, as given.
@@ -1714,6 +1767,16 @@ public final class TaskLaunch {
      */
     public @Nullable NoCertifiedKey noCertifiedKey() {
         return noCertifiedKey;
+    }
+
+    /**
+     * The refusal of a start whose stock had keys left, none released for what it needs.
+     *
+     * @return The project, purpose and repository, or {@code null} when the start was not refused
+     *     for it.
+     */
+    public @Nullable NotReleased notReleased() {
+        return notReleased;
     }
 
     /**
@@ -2120,8 +2183,14 @@ public final class TaskLaunch {
 
     /**
      * Claims the caller's key and, for a start that draws from a stock, draws the key: the oldest
-     * certified key of exactly the purpose names the task and leaves the stock. The claim is made
-     * first, so a start refused for its caller's key draws nothing.
+     * certified key of exactly the purpose whose release covers the start names the task and leaves
+     * the stock. The claim is made first, so a start refused for its caller's key draws nothing.
+     *
+     * <p>A start that reads every repository needs a key released for the whole project; every
+     * other start a key released for the repository it is settled on. Keys left and none released
+     * for it refuses the start {@link NotReleased}; a key's name held by state no task owns refuses
+     * it for that name, as any start is; none left, or only ones other starts took, {@link
+     * NoCertifiedKey}. Each is thrown before a name is reserved, with the caller's key free.
      *
      * <p>A start that draws reserves the key's task name before the draw: the draw keeps the key in
      * the vault under the task's name, which a reservation made after it would read as another
@@ -2129,7 +2198,10 @@ public final class TaskLaunch {
      *
      * @return Whether the task's name is reserved already, by the draw.
      */
-    private boolean claimCallerKeyAndDraw(final Project project, final PrintWriter err)
+    private boolean claimCallerKeyAndDraw(
+            final Project project,
+            final org.fuin.porelo.core.project.Repository repository,
+            final PrintWriter err)
             throws java.io.IOException {
         final String purpose = options.certifiedAhead();
         drawn = null;
@@ -2149,13 +2221,30 @@ public final class TaskLaunch {
         // Only the vault holds a key's private half, and a start draws from a stock with one shut
         // no more than any other start that needs it.
         context.openIfShut(true, true, err);
+        final KeyStock.Need need =
+                request.allRepositories()
+                        ? KeyStock.Need.WHOLE_PROJECT
+                        : KeyStock.Need.of(repository.name());
+        // The request as asked: a refusal names no key's task name it only looked at.
+        final LaunchRequest asked = request;
         final java.util.Set<String> tried = new java.util.HashSet<>();
+        // The first name held by state no task owns, as opposed to another start's reservation.
+        TaskReservations.@Nullable ContainerNameTaken ownerless = null;
         while (true) {
+            final java.util.List<KeyStock.Left> left = stock.left(project.name(), purpose);
             final java.util.Optional<KeyStock.Left> oldest =
-                    stock.left(project.name(), purpose).stream()
+                    left.stream()
                             .filter(each -> !tried.contains(each.name()))
+                            .filter(each -> each.cover().covers(need))
                             .findFirst();
             if (oldest.isEmpty()) {
+                request = asked;
+                if (tried.isEmpty()
+                        && left.stream()
+                                .anyMatch(
+                                        each -> each.cover() instanceof KeyStock.Cover.Released)) {
+                    throw new NotReleased(project.name(), purpose, need.repository());
+                }
                 break;
             }
             final String name = oldest.get().name();
@@ -2173,15 +2262,19 @@ public final class TaskLaunch {
                 // Another start, or what is left of one, holds the name: its key stays for a
                 // later start, and the next oldest is looked at.
                 releaseCallerKey();
+                if (held.ownerTask == null && ownerless == null) {
+                    ownerless = held;
+                }
                 continue;
             }
             try {
                 final java.util.Optional<KeyStock.Drawn> drawn =
-                        stock.draw(project.name(), purpose, name, startContainer(project));
+                        stock.draw(project.name(), purpose, name, startContainer(project), need);
                 if (drawn.isPresent()) {
                     this.drawn = drawn.get();
                     drawnProject = project.name();
                     drawnContainer = startContainer(project);
+                    drawnNeed = need;
                     return true;
                 }
             } catch (final KeyStock.VaultLocked locked) {
@@ -2194,6 +2287,12 @@ public final class TaskLaunch {
             // draw: the name and the claim are freed and the next oldest is looked at.
             releaseLease();
             releaseCallerKey();
+        }
+        if (ownerless != null) {
+            // State no task owns held a key's name: certifying more keys would not help, and the
+            // refusal names what to clear instead.
+            request = asked;
+            throw ownerless;
         }
         throw new NoCertifiedKey(project.name(), purpose);
     }
@@ -2224,6 +2323,9 @@ public final class TaskLaunch {
                     drawn,
                     System.getProperty("user.name", ""),
                     project.name(),
+                    java.util.Objects.requireNonNull(
+                            options.certifiedAhead(), "a drawn key has the start's purpose"),
+                    drawnNeed,
                     TaskCertifying.certifiers(context, project),
                     TaskCertification.validity(context),
                     java.time.Clock.systemUTC());
@@ -2331,6 +2433,7 @@ public final class TaskLaunch {
         credentialRefusal = null;
         callerKeyUsed = null;
         noCertifiedKey = null;
+        notReleased = null;
         checkoutMade = null;
         checkoutRefused = null;
         taskMade = false;
@@ -2378,6 +2481,14 @@ public final class TaskLaunch {
                     notices,
                     new StartResult.Refused(
                             StartRefusal.NO_CERTIFIED_KEY,
+                            java.util.List.of(String.valueOf(ex.getMessage())),
+                            false));
+        } catch (final NotReleased ex) {
+            notReleased = ex;
+            return ended(
+                    notices,
+                    new StartResult.Refused(
+                            StartRefusal.NOT_RELEASED,
                             java.util.List.of(String.valueOf(ex.getMessage())),
                             false));
         } catch (final StockUse ex) {
@@ -3059,8 +3170,10 @@ public final class TaskLaunch {
         return new RepositorySettling.Reserving() {
             /** {@inheritDoc} */
             @Override
-            public boolean claimAndDraw(final Project project) throws java.io.IOException {
-                return claimCallerKeyAndDraw(project, reporter.err());
+            public boolean claimAndDraw(
+                    final Project project, final org.fuin.porelo.core.project.Repository repository)
+                    throws java.io.IOException {
+                return claimCallerKeyAndDraw(project, repository, reporter.err());
             }
 
             /** {@inheritDoc} */

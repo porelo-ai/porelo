@@ -81,6 +81,19 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
     private boolean end;
 
     @Option(
+            names = "--repository",
+            paramLabel = "REPOSITORY",
+            description =
+                    "A repository the stock's keys may start tasks in, by its key in the project"
+                            + " file; repeatable. Needed unless --whole-project or --end is given.")
+    private @Nullable List<String> repositories;
+
+    @Option(
+            names = "--whole-project",
+            description = "Lets the stock's tasks also read every repository of the project.")
+    private boolean wholeProject;
+
+    @Option(
             names = "--host",
             paramLabel = "<login>@<host>",
             description = "The host the task runs on; certified here by your own agent.")
@@ -141,8 +154,15 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             err.flush();
             return 64;
         }
-        if (purpose != null || count != null || until != null || end) {
-            err.println("porelo: --for, --count, --until and --end go with --stock");
+        if (purpose != null
+                || count != null
+                || until != null
+                || end
+                || repositories != null
+                || wholeProject) {
+            err.println(
+                    "porelo: --for, --count, --until, --end, --repository and --whole-project go"
+                            + " with --stock");
             err.flush();
             return 64;
         }
@@ -371,9 +391,14 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             return "the purpose " + refused;
         }
         if (end) {
-            return count != null || until != null
-                    ? "--end drops what is left and takes neither --count nor --until"
+            return count != null || until != null || repositories != null || wholeProject
+                    ? "--end drops what is left and takes neither --count, --until, --repository"
+                            + " nor --whole-project"
                     : null;
+        }
+        if ((repositories == null || repositories.isEmpty()) && !wholeProject) {
+            return "--stock needs --repository, a repository its tasks may start in, or"
+                    + " --whole-project";
         }
         if (count == null || count < 1 || count > KeyStock.COUNT_MOST) {
             return "--stock needs --count, a number from 1 to " + KeyStock.COUNT_MOST;
@@ -397,16 +422,39 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             return 64;
         }
         final String purposeText = java.util.Objects.requireNonNull(purpose);
+        // Built here from what was typed, on the person's own computer with --host too: a host
+        // gets the options only to count.
+        final @Nullable KeyRelease release;
+        try {
+            release =
+                    end
+                            ? null
+                            : new KeyRelease(
+                                    purposeText,
+                                    "",
+                                    repositories == null ? List.of() : repositories,
+                                    wholeProject);
+        } catch (IllegalArgumentException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 64;
+        }
         if (host != null) {
-            return stockOnHost(host, project, purposeText, out, err);
+            return stockOnHost(host, project, purposeText, release, out, err);
         }
         final KeyStock keys = KeyStock.of(context);
         try {
-            if (end) {
+            if (end || release == null) {
                 keys.end(project, purposeText);
                 out.println("ended the stock of " + project + " for that purpose");
                 out.flush();
                 return 0;
+            }
+            final @Nullable String unknown = unknownRepository(project, release);
+            if (unknown != null) {
+                err.println("porelo: " + unknown);
+                err.flush();
+                return 64;
             }
             final List<String> certifiers = keys.certifiersOf(project);
             if (certifiers.isEmpty()) {
@@ -443,14 +491,26 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                 }
                 certifier =
                         new AgentCertifier(
-                                key, java.util.Objects.requireNonNull(agent), context.limits());
+                                key,
+                                java.util.Objects.requireNonNull(agent),
+                                context.limits(),
+                                release);
             }
+            final Instant ending = KeyStock.until(java.util.Objects.requireNonNull(until));
             keys.fill(
                     project,
                     purposeText,
+                    release,
                     java.util.Objects.requireNonNull(count),
-                    KeyStock.until(java.util.Objects.requireNonNull(until)),
-                    certifier);
+                    ending,
+                    certifier,
+                    signed -> {
+                        // Asked over a host's connection, the person's own computer says it.
+                        if (!certifyStdin) {
+                            out.println(signingSentence(signed, release, ending));
+                            out.flush();
+                        }
+                    });
             final List<KeyStock.Left> left = keys.left(project, purposeText);
             out.println(left.size() + " certified key" + (left.size() == 1 ? "" : "s") + " left");
             for (final KeyStock.Left each : left) {
@@ -477,8 +537,72 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
         }
     }
 
+    /**
+     * The sentence a person reads before the keys of a stock are signed: what these keys may start,
+     * claiming no total for the work, since keys left from an earlier release may start tasks in
+     * the same repositories.
+     *
+     * @param count How many keys are signed now, or at most.
+     * @param release What they are released for.
+     * @param until The end of their certificates.
+     * @return The sentence.
+     */
+    static String signingSentence(final int count, final KeyRelease release, final Instant until) {
+        final StringBuilder said =
+                new StringBuilder("The keys signed now may start at most ")
+                        .append(count)
+                        .append(count == 1 ? " task" : " tasks")
+                        .append(" for \"")
+                        .append(Printable.text(release.purpose()))
+                        .append("\" until ")
+                        .append(END.format(until))
+                        .append(" UTC");
+        if (!release.repositories().isEmpty()) {
+            said.append(", in ").append(String.join(", ", release.repositories()));
+        }
+        if (release.projectReads()) {
+            said.append(" and may read the whole project");
+        }
+        return said.append('.').toString();
+    }
+
+    private static final java.time.format.DateTimeFormatter END =
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
+                    .withZone(java.time.ZoneOffset.UTC);
+
+    /**
+     * Says which repository of a release the project does not have, by its key in the project file,
+     * or {@code null} when it has them all.
+     *
+     * @throws KeyStock.NoSuchProject If this machine has no such project.
+     */
+    private @Nullable String unknownRepository(final String project, final KeyRelease release) {
+        final Project known;
+        try {
+            known = GateSupport.byName(context, project);
+        } catch (RuntimeException ex) {
+            throw new KeyStock.NoSuchProject(project);
+        }
+        for (final String each : release.repositories()) {
+            if (known.repository(each) == null) {
+                return "project "
+                        + project
+                        + " has no repository "
+                        + each
+                        + "; it has "
+                        + String.join(", ", known.repositoryNames());
+            }
+        }
+        return null;
+    }
+
     private Integer stockOnHost(
-            String host, String project, String purposeText, PrintWriter out, PrintWriter err) {
+            String host,
+            String project,
+            String purposeText,
+            @Nullable KeyRelease release,
+            PrintWriter out,
+            PrintWriter err) {
         if (!host.matches(RemoteStart.HOST)) {
             err.println("porelo: --host takes <login>@<host>");
             err.flush();
@@ -514,6 +638,13 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             arguments.add("--end");
         } else {
             arguments.addAll(List.of("--certify-stdin", "--count=" + count, "--until=" + until));
+            // For the host to count by: what is signed is built here.
+            if (repositories != null) {
+                repositories.forEach(each -> arguments.add("--repository=" + each));
+            }
+            if (wholeProject) {
+                arguments.add("--whole-project");
+            }
         }
         try (RemoteStart.Connection connection = RemoteStart.connection(context, host, pin)) {
             return new RemoteStart(
@@ -525,6 +656,7 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                     .runStock(
                             arguments,
                             project,
+                            release,
                             end ? 0 : java.util.Objects.requireNonNull(count),
                             end
                                     ? Instant.now()

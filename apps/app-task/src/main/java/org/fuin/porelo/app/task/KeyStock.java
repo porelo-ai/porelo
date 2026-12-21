@@ -127,14 +127,99 @@ public final class KeyStock {
      *
      * @param name The task name it will give.
      * @param until The end of its certificate.
+     * @param cover What its certificate releases it for.
      */
-    public record Left(String name, Instant until) {}
+    public record Left(String name, Instant until, Cover cover) {}
+
+    /**
+     * What a start needs a key's release to name: the repository it is settled on, compared exactly
+     * by its key in the project file, or the whole project for a start that reads every repository.
+     *
+     * @param repository The repository's key, or {@code null} for the whole project.
+     */
+    public record Need(@Nullable String repository) {
+
+        /** A start that reads every repository of its project. */
+        public static final Need WHOLE_PROJECT = new Need(null);
+
+        /**
+         * A start settled on one repository.
+         *
+         * @param repository The repository's key.
+         * @return The need.
+         */
+        public static Need of(final String repository) {
+            return new Need(repository);
+        }
+    }
+
+    /**
+     * What a stock key's certificate releases it for, read from the certificate whose signature its
+     * reader checked, never from a record beside it.
+     */
+    public sealed interface Cover {
+
+        /**
+         * Whether a key may start what a start needs, the one place that decides it: a start that
+         * reads every repository needs the whole project, every other start its repository in the
+         * list, and the whole project never lets a start work on a repository outside it. A key
+         * certified before releases covers every start until it ends; one whose certificate or
+         * release does not read covers none.
+         *
+         * @param need What the start needs.
+         * @return Whether this key covers it.
+         */
+        default boolean covers(final Need need) {
+            return switch (this) {
+                case Unreleased unreleased -> true;
+                case Unreadable unreadable -> false;
+                case Released released -> {
+                    final String repository = need.repository();
+                    yield repository == null
+                            ? released.release().projectReads()
+                            : released.release().repositories().contains(repository);
+                }
+            };
+        }
+
+        /**
+         * Whether a key may start everything a release asked for allows: each of its repositories,
+         * and the whole project when it reads that. The words for the work are not compared.
+         *
+         * @param asked The release asked for.
+         * @return Whether this key covers it.
+         */
+        default boolean covers(final KeyRelease asked) {
+            if (asked.projectReads() && !covers(Need.WHOLE_PROJECT)) {
+                return false;
+            }
+            return asked.repositories().stream().allMatch(each -> covers(Need.of(each)));
+        }
+
+        /** A key certified before releases were signed in: it covers every start until it ends. */
+        record Unreleased() implements Cover {}
+
+        /**
+         * A key whose certificate carries a release for the stock's purpose.
+         *
+         * @param release The release.
+         */
+        record Released(KeyRelease release) implements Cover {}
+
+        /**
+         * A key whose certificate does not read, or whose release does not read or is for another
+         * purpose: it covers nothing.
+         *
+         * @param reason Why.
+         */
+        record Unreadable(String reason) implements Cover {}
+    }
 
     /**
      * What {@link #keyStock} answers.
      *
      * @param wanted The keys that lack a certificate.
-     * @param left How many certified keys are left.
+     * @param left How many certified keys are left that cover the release asked for.
      * @param certifiers The keys that may certify the project's keys, as a start gives them; empty
      *     for a project that names none.
      */
@@ -308,25 +393,57 @@ public final class KeyStock {
     }
 
     /**
-     * Makes the keys a stock misses up to {@code count} and answers those lacking a certificate.
-     *
-     * <p>A higher count later adds keys, the same count adds none, and {@code until} holds for the
-     * keys this call makes. A key past its end is dropped and counts as missing.
+     * Reads the release a call of {@link #keyStock} asks for, judging the project and the purpose
+     * first.
      *
      * @param project The project.
      * @param purpose The purpose.
-     * @param count How many keys the stock holds, certified or not.
+     * @param work The words for the work, or empty.
+     * @param repositories The repositories its keys may start tasks in.
+     * @param wholeProject Whether its tasks may also read the whole project.
+     * @return The release.
+     * @throws BadParameter Naming {@code project} or {@code purpose}, then {@code release} for a
+     *     release that cannot be signed in.
+     */
+    public static KeyRelease release(
+            String project,
+            String purpose,
+            String work,
+            List<String> repositories,
+            boolean wholeProject) {
+        checkNames(project, purpose);
+        try {
+            return new KeyRelease(purpose, work, repositories, wholeProject);
+        } catch (IllegalArgumentException ex) {
+            throw new BadParameter("release", String.valueOf(ex.getMessage()));
+        }
+    }
+
+    /**
+     * Makes the keys a stock misses for a release up to {@code count} and answers those lacking a
+     * certificate.
+     *
+     * <p>Only the unused certified keys whose own release covers the one asked for count, beside
+     * the keys not certified yet; of those, only as many are answered as the count still needs. A
+     * higher count later adds keys, the same count adds none, and {@code until} holds for the keys
+     * this call makes. A key past its end is dropped and counts as missing.
+     *
+     * @param project The project.
+     * @param purpose The purpose.
+     * @param release The release the keys are wanted for; its purpose is {@code purpose}.
+     * @param count How many keys the stock holds for it, certified or not.
      * @param until The end of the new keys' certificates.
-     * @return The keys lacking a certificate, and how many are certified.
+     * @return The keys lacking a certificate, and how many certified ones cover the release.
      * @throws BadParameter If a parameter is not taken.
      * @throws NoSuchProject If this machine has no such project.
      * @throws VaultLocked If the vault is locked.
      */
-    public Wants keyStock(String project, String purpose, int count, Instant until) {
-        final List<Pending> pending = pending(project, purpose, count, until);
+    public Wants keyStock(
+            String project, String purpose, KeyRelease release, int count, Instant until) {
+        final Made made = made(project, purpose, release, count, until);
         return new Wants(
-                pending.stream().map(Pending::wanted).toList(),
-                certifiedCount(project, purpose),
+                made.pending().stream().map(Pending::wanted).toList(),
+                made.covering(),
                 certifiers.apply(project));
     }
 
@@ -336,12 +453,25 @@ public final class KeyStock {
      *
      * @param project The project.
      * @param purpose The purpose.
-     * @param count How many keys the stock holds.
+     * @param release The release the keys are wanted for.
+     * @param count How many keys the stock holds for it.
      * @param until The end of the new keys' certificates.
      * @return The keys lacking a certificate.
      */
-    public List<Pending> pending(String project, String purpose, int count, Instant until) {
+    public List<Pending> pending(
+            String project, String purpose, KeyRelease release, int count, Instant until) {
+        return made(project, purpose, release, count, until).pending();
+    }
+
+    /** What a call that makes keys answers: the keys to certify, and the certified ones that do. */
+    private record Made(List<Pending> pending, int covering) {}
+
+    private Made made(
+            String project, String purpose, KeyRelease release, int count, Instant until) {
         checkNames(project, purpose);
+        if (!release.purpose().equals(purpose)) {
+            throw new BadParameter("release", "the release is for another purpose");
+        }
         if (count < 1 || count > COUNT_MOST) {
             throw new BadParameter(
                     "count", "count is a number from 1 to " + COUNT_MOST + ", not " + count);
@@ -352,15 +482,16 @@ public final class KeyStock {
         final VaultFile.Opener opener = opener();
         try {
             return new TaskReservations(context)
-                    .locked(() -> make(project, purpose, count, until, now, opener));
+                    .locked(() -> make(project, purpose, release, count, until, now, opener));
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
     }
 
-    private List<Pending> make(
+    private Made make(
             String project,
             String purpose,
+            KeyRelease release,
             int count,
             Instant until,
             Instant now,
@@ -374,18 +505,30 @@ public final class KeyStock {
         }
         final List<Entry> held = new ArrayList<>();
         final List<Entry> ended = new ArrayList<>();
+        int covering = 0;
         for (final Entry each : read(project, purpose)) {
             // A key whose private half the vault no longer holds can never be certified or
             // drawn: it is as good as ended and is replaced.
             final boolean usable =
                     each.until().isAfter(now)
                             && inVault.containsKey(vaultName(project, each.name()));
-            (usable ? held : ended).add(each);
+            if (!usable) {
+                ended.add(each);
+                continue;
+            }
+            final String line = each.certificate();
+            if (line == null) {
+                held.add(each);
+            } else if (cover(line, purpose).covers(release)) {
+                // A certified key of another release stays for the starts it covers, and counts
+                // for none of this one.
+                covering++;
+            }
         }
         final Set<String> taken = names(project);
         final Map<String, VaultEntry> made = new LinkedHashMap<>();
         final List<Entry> added = new ArrayList<>();
-        while (held.size() + added.size() < count) {
+        while (covering + held.size() + added.size() < count) {
             String name;
             do {
                 name = "ahead-" + HexFormat.of().formatHex(randomBytes(4));
@@ -422,19 +565,19 @@ public final class KeyStock {
         final List<Entry> all = new ArrayList<>(held);
         all.addAll(added);
         all.sort(ORDER);
-        for (final Entry each : all) {
-            if (each.certificate() == null) {
-                pending.add(
-                        new Pending(
-                                new Wanted(
-                                        each.name(),
-                                        principal(project, each.name()),
-                                        each.key(),
-                                        keyId(each.name())),
-                                each.until()));
-            }
+        // Only as many as the count still needs: the others wait for a call that needs them.
+        final int needed = Math.max(0, Math.min(all.size(), count - covering));
+        for (final Entry each : all.subList(0, needed)) {
+            pending.add(
+                    new Pending(
+                            new Wanted(
+                                    each.name(),
+                                    principal(project, each.name()),
+                                    each.key(),
+                                    keyId(each.name())),
+                            each.until()));
         }
-        return pending;
+        return new Made(pending, covering);
     }
 
     /** Whether a task of the project carries the name: a key named so would name that task. */
@@ -442,25 +585,13 @@ public final class KeyStock {
         return new TaskIdentities(context).lookup(name, project) instanceof TaskIdentities.Found;
     }
 
-    private int certifiedCount(String project, String purpose) {
-        final Instant now = clock.instant();
-        try {
-            return (int)
-                    read(project, purpose).stream()
-                            .filter(each -> each.certificate() != null)
-                            .filter(each -> each.until().isAfter(now))
-                            .count();
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        }
-    }
-
     /**
      * Takes back the certificates for the keys {@link #keyStock} wanted.
      *
      * <p>Each is checked as a start checks one: this key, exactly its principal, valid now, no
      * later than the key's end, itself at most {@code task.certificate_days} away, signed by a
-     * certifier of the project. One that does not hold keeps all of the call out.
+     * certifier of the project, and carrying a readable release for exactly this purpose. One that
+     * does not hold keeps all of the call out.
      *
      * @param project The project.
      * @param purpose The purpose.
@@ -517,6 +648,7 @@ public final class KeyStock {
                     key,
                     certificate,
                     project,
+                    purpose,
                     signers,
                     vault,
                     accepted.containsKey(key.name()),
@@ -551,6 +683,7 @@ public final class KeyStock {
             Entry key,
             SshCertificate certificate,
             String project,
+            String purpose,
             List<String> signers,
             Map<String, VaultEntry> vault,
             boolean again,
@@ -575,6 +708,23 @@ public final class KeyStock {
         }
         if (!certificate.keyId().equals(keyId(name))) {
             throw new CertificateRefused(name, "the certificate's key id must be " + keyId(name));
+        }
+        final Optional<KeyRelease> release;
+        try {
+            release = KeyRelease.of(certificate);
+        } catch (IllegalArgumentException ex) {
+            throw new CertificateRefused(
+                    name, "the certificate's release cannot be read: " + ex.getMessage());
+        }
+        if (release.isEmpty()) {
+            throw new CertificateRefused(
+                    name,
+                    "the certificate carries no release ("
+                            + KeyRelease.EXTENSION
+                            + "): a stock takes only keys released for repositories");
+        }
+        if (!release.get().purpose().equals(purpose)) {
+            throw new CertificateRefused(name, "the certificate's release is for another purpose");
         }
         try {
             TaskCertification.checkValidity(certificate, now, TaskCertification.validity(context));
@@ -660,8 +810,9 @@ public final class KeyStock {
     }
 
     /**
-     * Returns the certified keys left, oldest first, each with the end of its certificate. Makes
-     * none, and reads nothing the vault holds.
+     * Returns the certified keys left, oldest first, each with the end of its certificate and what
+     * it is released for. Makes none, and reads nothing the vault holds; each certificate is read
+     * once.
      *
      * @param project The project.
      * @param purpose The purpose.
@@ -672,11 +823,14 @@ public final class KeyStock {
         checkNames(project, purpose);
         final Instant now = clock.instant();
         try {
-            return read(project, purpose).stream()
-                    .filter(each -> each.certificate() != null)
-                    .filter(each -> each.until().isAfter(now))
-                    .map(each -> new Left(each.name(), each.until()))
-                    .toList();
+            final List<Left> left = new ArrayList<>();
+            for (final Entry each : read(project, purpose)) {
+                final String line = each.certificate();
+                if (line != null && each.until().isAfter(now)) {
+                    left.add(new Left(each.name(), each.until(), cover(line, purpose)));
+                }
+            }
+            return List.copyOf(left);
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
@@ -692,18 +846,21 @@ public final class KeyStock {
      * @param purpose The purpose, exactly as the stock was made for it.
      * @param name The key's task name, one {@link #left} answered.
      * @param container The container name of the task the key names.
-     * @return The key, or empty when it is gone, past its end, not certified or without a private
-     *     half.
+     * @param need What the start needs the key's release to name, judged under the stock's lock
+     *     before the private half moves.
+     * @return The key, or empty when it is gone, past its end, not certified, not released for the
+     *     start or without a private half.
      * @throws BadParameter If a parameter is not taken.
      * @throws VaultLocked If the vault is locked.
      */
-    public Optional<Drawn> draw(String project, String purpose, String name, String container) {
+    public Optional<Drawn> draw(
+            String project, String purpose, String name, String container, Need need) {
         checkNames(project, purpose);
         final VaultFile.Opener opener = opener();
         final Instant now = clock.instant();
         try {
             return new TaskReservations(context)
-                    .locked(() -> drawn(project, purpose, name, container, opener, now));
+                    .locked(() -> drawn(project, purpose, name, container, need, opener, now));
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
@@ -714,6 +871,7 @@ public final class KeyStock {
             String purpose,
             String name,
             String container,
+            Need need,
             VaultFile.Opener opener,
             Instant now)
             throws IOException {
@@ -735,7 +893,8 @@ public final class KeyStock {
         } catch (CardException ex) {
             return Optional.empty();
         }
-        if (!certificate.validAt(now)) {
+        if (!certificate.validAt(now) || !cover(certificate, purpose).covers(need)) {
+            // The file as it is now, under the lock: one exchanged since the listing gives nothing.
             return Optional.empty();
         }
         final VaultEntry seed;
@@ -905,32 +1064,101 @@ public final class KeyStock {
 
     /**
      * Fills a stock the way the person's own side does: makes the keys, has each certified and
-     * takes the certificates back.
+     * takes the certificates back. A certificate whose release does not cover the one asked for is
+     * refused before any is kept: the person's side signs its own release, and this side counted
+     * for this one.
      *
      * @param project The project.
      * @param purpose The purpose.
-     * @param count How many keys the stock holds.
+     * @param release The release the keys are wanted for.
+     * @param count How many keys the stock holds for it.
      * @param until The end of the new keys' certificates.
      * @param certifier The person's side.
+     * @param signing Told how many keys are signed now, before the first is; not told when none is.
      * @return How many certified keys are left.
      * @throws TaskCertification.Refused If the person's side refuses or gives what is not taken.
      */
     int fill(
             String project,
             String purpose,
+            KeyRelease release,
             int count,
             Instant until,
-            TaskCertification.Certifier certifier) {
+            TaskCertification.Certifier certifier,
+            java.util.function.IntConsumer signing) {
+        final List<Pending> pending = pending(project, purpose, release, count, until);
+        if (!pending.isEmpty()) {
+            signing.accept(pending.size());
+        }
         final List<String> lines = new ArrayList<>();
-        for (final Pending each : pending(project, purpose, count, until)) {
-            lines.add(
+        for (final Pending each : pending) {
+            final String line =
                     certifier.certify(
                             each.wanted().key(),
                             each.wanted().principal(),
                             each.wanted().keyId(),
-                            each.until()));
+                            each.until());
+            if (!cover(line, purpose).covers(release)) {
+                throw new TaskCertification.Refused(
+                        "the certificate for "
+                                + each.wanted().name()
+                                + " is not released for what was asked: "
+                                + said(release));
+            }
+            lines.add(line);
         }
         return certify(project, purpose, lines);
+    }
+
+    /** A release as a refusal names it: its repositories, and whether it reads the project. */
+    private static String said(KeyRelease release) {
+        final String repositories = String.join(", ", release.repositories());
+        if (!release.projectReads()) {
+            return repositories;
+        }
+        return repositories.isEmpty()
+                ? "reading the whole project"
+                : repositories + " and reading the whole project";
+    }
+
+    /**
+     * Reads what a stock key's certificate releases it for, checking the certificate's signature.
+     *
+     * @param line The certificate line.
+     * @param purpose The stock's purpose, which the release must carry exactly.
+     * @return What it covers.
+     */
+    static Cover cover(String line, String purpose) {
+        final SshCertificate certificate;
+        try {
+            certificate = SshCertificate.read(line);
+        } catch (CardException ex) {
+            return new Cover.Unreadable("the certificate does not read");
+        }
+        return cover(certificate, purpose);
+    }
+
+    /**
+     * Reads what a stock key's read certificate releases it for.
+     *
+     * @param certificate The certificate, its signature checked by its reader.
+     * @param purpose The stock's purpose, which the release must carry exactly.
+     * @return What it covers.
+     */
+    static Cover cover(SshCertificate certificate, String purpose) {
+        final Optional<KeyRelease> release;
+        try {
+            release = KeyRelease.of(certificate);
+        } catch (IllegalArgumentException ex) {
+            return new Cover.Unreadable("the release does not read: " + ex.getMessage());
+        }
+        if (release.isEmpty()) {
+            return new Cover.Unreleased();
+        }
+        if (!release.get().purpose().equals(purpose)) {
+            return new Cover.Unreadable("the release is for another purpose");
+        }
+        return new Cover.Released(release.get());
     }
 
     private static final Comparator<Entry> ORDER =
@@ -965,7 +1193,7 @@ public final class KeyStock {
         return bytes;
     }
 
-    private void checkNames(String project, String purpose) {
+    private static void checkNames(String project, String purpose) {
         if (!project.matches(RemoteStart.PROJECT)) {
             throw new BadParameter("project", "project is not a project's name");
         }

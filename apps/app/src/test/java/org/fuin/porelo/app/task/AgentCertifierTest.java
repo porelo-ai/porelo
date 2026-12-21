@@ -172,6 +172,24 @@ class AgentCertifierTest {
                                             Clock.systemUTC()))
                     .isInstanceOf(TaskCertification.Refused.class)
                     .hasMessageContaining("agent");
+
+            final KeyRelease release =
+                    new KeyRelease("nightly", "plan \u201cRound 13\u201d", List.of("app"), true);
+            final String stockKey =
+                    org.fuin.porelo.vault.SigningKey.generate("stock").authorizedKeysLine();
+            final String line =
+                    new AgentCertifier(person, socket, LimitFactors.DEFAULT, release)
+                            .certify(
+                                    stockKey.split(" ")[0] + " " + stockKey.split(" ")[1],
+                                    "task:demo:ahead-0123abcd",
+                                    "porelo task ahead-0123abcd by alice",
+                                    java.time.Instant.now().plusSeconds(3600));
+            assertThat(KeyRelease.of(org.fuin.porelo.vault.SshCertificate.read(line)))
+                    .as("a stock's key carries the release the person chose")
+                    .contains(release);
+            assertThat(issued.certificate().extensions())
+                    .as("a task's own key carries none")
+                    .doesNotContainKey(KeyRelease.EXTENSION);
         } finally {
             agents.close();
         }

@@ -171,6 +171,7 @@ final class TaskCertificatesMethods {
                                                     stock.keyStock(
                                                             request.project(),
                                                             request.purpose(),
+                                                            request.keyRelease(),
                                                             (int) request.count(),
                                                             request.validUntil());
                                             final List<Map<String, Object>> wanted =
@@ -220,20 +221,36 @@ final class TaskCertificatesMethods {
                                         () ->
                                                 Map.of(
                                                         "left",
-                                                        stock
-                                                                .left(
+                                                        left(
+                                                                stock.left(
                                                                         request.project(),
-                                                                        request.purpose())
-                                                                .stream()
-                                                                .map(
-                                                                        each ->
-                                                                                Map.of(
-                                                                                        "name",
-                                                                                        each.name(),
-                                                                                        "until",
-                                                                                        each.until()
-                                                                                                .toString()))
-                                                                .toList()))));
+                                                                        request.purpose()))))));
+    }
+
+    /**
+     * The keys {@code StockLeft} answers, each with its release, absent for a key certified before
+     * releases; a key whose certificate or release does not read starts nothing and is not among
+     * them.
+     */
+    static List<Map<String, Object>> left(final List<KeyStock.Left> left) {
+        final List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (final KeyStock.Left each : left) {
+            if (each.cover() instanceof KeyStock.Cover.Unreadable) {
+                continue;
+            }
+            final Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", each.name());
+            row.put("until", each.until().toString());
+            if (each.cover() instanceof KeyStock.Cover.Released released) {
+                final Map<String, Object> release = new LinkedHashMap<>();
+                release.put("work", released.release().work());
+                release.put("repositories", released.release().repositories());
+                release.put("wholeProject", released.release().projectReads());
+                row.put("release", release);
+            }
+            rows.add(row);
+        }
+        return rows;
     }
 
     private static Map<String, Object> row(final KeyStock.Wanted wanted) {

@@ -194,6 +194,15 @@ final class RemoteStart {
     private @Nullable StartAnswer answer;
 
     /**
+     * What the keys of a stock are released for, as the person typed it here, or {@code null}
+     * outside a stock's filling.
+     */
+    private @Nullable KeyRelease release;
+
+    /** Whether the sentence before the first signature of a stock's keys was printed. */
+    private boolean signingSaid;
+
+    /**
      * Constructor for a host no organization pins, the person's settings at their defaults.
      *
      * @param connection The command that reaches the host, the remote command left out.
@@ -263,8 +272,13 @@ final class RemoteStart {
      * Runs the filling of a key stock on the host: the host asks for a certificate of each key it
      * made, each for a name of a stock's form, and the person's own agent certifies them.
      *
+     * <p>The release each certificate carries is the one built here from what the person typed;
+     * nothing the host sends reaches the signature. The sentence of what the keys may start is
+     * printed before the first is signed.
+     *
      * @param arguments The host's Porelo arguments, {@code task certify --stock ...}.
      * @param project The stock's project, which every certificate must name.
+     * @param release What the keys are released for, or {@code null} when nothing is signed.
      * @param most The most certificates the host may ask for.
      * @param until The end the person chose: no certificate is asked to hold longer.
      * @param out Where the host's output goes.
@@ -275,11 +289,14 @@ final class RemoteStart {
     int runStock(
             List<String> arguments,
             String project,
+            @Nullable KeyRelease release,
             int most,
             Instant until,
             PrintWriter out,
             PrintWriter err)
             throws IOException {
+        this.release = release;
+        this.signingSaid = false;
         return run(arguments, project, null, most, until, out, err);
     }
 
@@ -315,7 +332,7 @@ final class RemoteStart {
                                                 verificationFailed.set(true);
                                             }
                                             synchronized (err) {
-                                                err.println(printable(line));
+                                                err.println(Printable.text(line));
                                                 err.flush();
                                             }
                                         }
@@ -337,14 +354,14 @@ final class RemoteStart {
             while ((line = line(lines)) != null) {
                 if (asked >= most || !line.startsWith(REQUEST)) {
                     if (this.answer == null) {
-                        out.println(printable(line));
+                        out.println(Printable.text(line));
                         out.flush();
                     } else if (kept.size() < 2) {
                         kept.add(line);
                     } else {
                         // Beyond what is read for the answer: shown to the person as it comes.
                         synchronized (err) {
-                            err.println(printable(line));
+                            err.println(Printable.text(line));
                             err.flush();
                         }
                     }
@@ -355,7 +372,7 @@ final class RemoteStart {
                 asked++;
                 String certificate = "";
                 try {
-                    certificate = certify(request(line), project, task, until);
+                    certificate = certify(request(line), project, task, most, until, out);
                 } catch (TaskCertification.Refused ex) {
                     refused = true;
                     final String said = "porelo: not certified: " + ex.getMessage();
@@ -433,7 +450,7 @@ final class RemoteStart {
                         + " cannot be told; it exited with "
                         + code;
         synchronized (err) {
-            kept.forEach(line -> err.println(printable(line)));
+            kept.forEach(line -> err.println(Printable.text(line)));
             err.println(said);
             err.flush();
         }
@@ -494,7 +511,12 @@ final class RemoteStart {
 
     /** Checks what the host asks to have certified, and has the agent certify it. */
     private String certify(
-            Map<?, ?> request, String project, @Nullable String task, @Nullable Instant until) {
+            Map<?, ?> request,
+            String project,
+            @Nullable String task,
+            int most,
+            @Nullable Instant until,
+            PrintWriter out) {
         final String key = String.valueOf(request.get("key"));
         final String principal = String.valueOf(request.get("principal"));
         final String keyId = String.valueOf(request.get("key_id"));
@@ -513,11 +535,11 @@ final class RemoteStart {
         if (!project.matches(PROJECT) || !named(project, task, principal)) {
             throw new TaskCertification.Refused(
                     "the host asked for "
-                            + printable(principal)
+                            + Printable.text(principal)
                             + ", not for "
                             + (task == null ? "a key of a stock" : "task " + task)
                             + " of "
-                            + printable(project));
+                            + Printable.text(project));
         }
         if (task == null) {
             // A key of a stock: only a project that names certifiers has a stock that takes the
@@ -531,12 +553,16 @@ final class RemoteStart {
             if (!stockKeyId(name, keyId)) {
                 throw new TaskCertification.Refused(
                         "the host asked for a key id other than 'porelo task "
-                                + printable(name)
+                                + Printable.text(name)
                                 + " by <login>'");
             }
             if (until != null && before.isAfter(until)) {
                 throw new TaskCertification.Refused(
                         "the host asked for a certificate longer than you chose, until " + until);
+            }
+            if (release == null) {
+                throw new TaskCertification.Refused(
+                        "the host asked for a key of a stock, and you chose no release for it");
             }
         }
         if (!before.isAfter(Instant.now())) {
@@ -572,8 +598,20 @@ final class RemoteStart {
             throw new TaskCertification.Refused(
                     "your agent holds no key the project's members may certify with (ssh-add it)");
         }
-        return new AgentCertifier(held, agent, limits)
-                .certify(key, principal, printable(keyId), before);
+        final KeyRelease released = task == null ? release : null;
+        if (released == null) {
+            return new AgentCertifier(held, agent, limits)
+                    .certify(key, principal, Printable.text(keyId), before);
+        }
+        if (!signingSaid) {
+            signingSaid = true;
+            out.println(
+                    TaskCertifyCommand.signingSentence(
+                            most, released, until == null ? before : until));
+            out.flush();
+        }
+        return new AgentCertifier(held, agent, limits, released)
+                .certify(key, principal, Printable.text(keyId), before);
     }
 
     /**
@@ -613,9 +651,5 @@ final class RemoteStart {
             command.append(" '").append(argument.replace("'", "'\\''")).append('\'');
         }
         return command.toString();
-    }
-
-    private static String printable(String text) {
-        return text.replaceAll("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}]", "?");
     }
 }

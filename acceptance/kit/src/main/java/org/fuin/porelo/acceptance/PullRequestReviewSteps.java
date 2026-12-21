@@ -780,7 +780,7 @@ public final class PullRequestReviewSteps {
                                         + " porelo task certify --stock \"$p\" --for acceptance"
                                         + " --count "
                                         + count
-                                        + " --until \"$until\" || exit 1;"
+                                        + " --until \"$until\" --repository \"$p\" || exit 1;"
                                         // A key of this run's own: a project's records keep
                                         // every key a start was given, and an account is
                                         // used again.
@@ -813,6 +813,136 @@ public final class PullRequestReviewSteps {
         assertThat(made)
                 .as("each start made a task of its own:%n%s", world.redact(output.all()))
                 .hasSize(count);
+    }
+
+    /**
+     * Certifies one key ahead for a project's stock, released only to read the whole project: a
+     * start that works on the project's repository is outside it.
+     *
+     * @param project The project, which names its repository.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("one key of {string} is certified ahead to read the whole project only")
+    public void oneKeyToReadTheWholeProject(String project) throws IOException {
+        placedProjects.add(project);
+        certifyOne(project, "--whole-project");
+    }
+
+    /**
+     * Certifies one key ahead for a project's stock, released for the project's repository, beside
+     * the keys already there.
+     *
+     * @param project The project, which names its repository.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("one key of {string} is certified ahead for its repository too")
+    public void oneKeyForItsRepository(String project) throws IOException {
+        placedProjects.add(project);
+        certifyOne(project, "--repository \"$p\"");
+    }
+
+    /**
+     * Starts a task from the project's stock that no key left is released for, and asserts that it
+     * is refused as not released before anything is made: no key leaves the stock and no container
+     * of a stock's key is there.
+     *
+     * @param project The project, which names its repository.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Then("a start in {string} from its stock is refused as not released, spending no key")
+    public void aStartOutsideTheRelease(String project) throws IOException {
+        final List<String> before = stockLeft(project);
+        assertThat(before).as("the stock holds the key to be kept").isNotEmpty();
+        final Ssh.Output output = world.run(certified(placed(project) + stockStart()));
+        world.output(output);
+        final JsonAnswer answer =
+                JsonAnswer.parse("porelo task start --json", output.out().strip(), world::redact);
+        assertThat(answer.text("refused"))
+                .as("refused as not released:%n%s", world.redact(output.all()))
+                .isEqualTo("NOT_RELEASED");
+        assertThat(answer.text("exit")).isEqualTo("69");
+        assertThat(answer.entries("detail").stream().map(JsonAnswer::asText).toList())
+                .as("the person reads why")
+                .containsExactly(
+                        project
+                                + " is not released for \"acceptance\": the keys left are for other"
+                                + " repositories. Certify keys for it first.");
+        assertThat(answer.has("task")).as("no task was made").isFalse();
+        assertThat(stockLeft(project)).as("no key left the stock").isEqualTo(before);
+        assertThat(stockContainers(project)).as("no container of a stock's key").isZero();
+    }
+
+    /**
+     * Starts a task from the project's stock that a key left is released for, and asserts that it
+     * made its task.
+     *
+     * @param project The project, which names its repository.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Then("a start in {string} from its stock makes its task")
+    public void aStartInsideTheRelease(String project) throws IOException {
+        final Ssh.Output output = world.run(certified(placed(project) + stockStart()));
+        world.output(output);
+        assertThat(output.status())
+                .as("the start drew the key released for it:%n%s", world.redact(output.all()))
+                .isZero();
+        final JsonAnswer answer =
+                JsonAnswer.parse("porelo task start --json", output.out().strip(), world::redact);
+        assertThat(answer.has("refused")).isFalse();
+        assertThat(answer.text("task")).contains("ahead-");
+        assertThat(stockContainers(project))
+                .as("the search a refused start is checked with finds this start's container")
+                .isPositive();
+    }
+
+    /** How many containers of the project's stock keys {@code podman ps -a} lists. */
+    private int stockContainers(String project) throws IOException {
+        final Ssh.Output containers =
+                world.run(
+                        "podman ps -a --format '{{.Names}}' | grep -c -- "
+                                + quote("porelo-" + project + "_ahead-")
+                                + " || true");
+        world.output(containers);
+        return Integer.parseInt(containers.out().strip());
+    }
+
+    /** Certifies one key of the stock {@code acceptance} with the release options given. */
+    private void certifyOne(String project, String release) throws IOException {
+        final Ssh.Output output =
+                world.run(
+                        certified(
+                                placed(project)
+                                        + "until=$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ) || exit 1;"
+                                        + " porelo task certify --stock \"$p\" --for acceptance"
+                                        + " --count 1 --until \"$until\" "
+                                        + release));
+        world.output(output);
+        assertThat(output.status())
+                .as("the key was not certified:%n%s", world.redact(output.all()))
+                .isZero();
+        assertThat(output.out())
+                .as("it says what the key may start before it signs")
+                .contains("The keys signed now may start at most 1 task for \"acceptance\"");
+    }
+
+    /** One start that draws from the stock {@code acceptance}, answering under {@code --json}. */
+    private static String stockStart() {
+        return "timeout 900 porelo task start --project \"$p\" --repository \"$p\" --agent stub"
+                + " --detach --clearance deny --certified-ahead acceptance"
+                + " --caller-key \"caller-$(date +%s%N)\" --json";
+    }
+
+    /**
+     * The names of the certified keys left in the project's stock {@code acceptance}, as its
+     * daemon's {@code StockLeft} answers them.
+     */
+    private List<String> stockLeft(String project) throws IOException {
+        final JsonAnswer left =
+                JsonAnswer.ask(
+                        world,
+                        SignInStartSteps.call(
+                                "StockLeft", Map.of("project", project, "purpose", "acceptance")));
+        return left.entries("left").stream().map(each -> each.text("name")).toList();
     }
 
     /**

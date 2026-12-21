@@ -11,7 +11,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Certifies a task's key with the person's key through their own agent, as {@code ssh-keygen -s
- * <their key>.pub -U} does: the private key stays in the agent, and no key file is read.
+ * <their key>.pub -U} does: the private key stays in the agent, and no key file is read. A key of a
+ * stock is certified with the release the person chose signed in, as the extension {@value
+ * KeyRelease#EXTENSION}.
  */
 final class AgentCertifier implements TaskCertification.Certifier {
 
@@ -25,6 +27,8 @@ final class AgentCertifier implements TaskCertification.Certifier {
     private final String program;
 
     private final org.fuin.porelo.wire.LimitFactors limits;
+
+    private final @org.jspecify.annotations.Nullable KeyRelease release;
 
     /**
      * How far back a certificate starts, for a clock a little behind on the side that checks. A
@@ -43,11 +47,27 @@ final class AgentCertifier implements TaskCertification.Certifier {
      * @param limits The account's time factors.
      */
     AgentCertifier(String personKey, Path agent, org.fuin.porelo.wire.LimitFactors limits) {
-        this(personKey, agent, "ssh-keygen", limits);
+        this(personKey, agent, "ssh-keygen", limits, null);
     }
 
     /**
-     * Constructor naming the program; a test has an older one stand in.
+     * Constructor for the keys of a stock, each certified with a release.
+     *
+     * @param personKey The person's public key, {@code ssh-ed25519 AAAA...}, which the agent holds.
+     * @param agent The agent's socket.
+     * @param limits The account's time factors.
+     * @param release What the keys are released for, signed into each certificate.
+     */
+    AgentCertifier(
+            String personKey,
+            Path agent,
+            org.fuin.porelo.wire.LimitFactors limits,
+            KeyRelease release) {
+        this(personKey, agent, "ssh-keygen", limits, release);
+    }
+
+    /**
+     * Constructor naming the program for a task's own key; a test has an older one stand in.
      *
      * @param personKey The person's public key, which certifies.
      * @param agent The agent's socket, which holds its private half.
@@ -59,10 +79,29 @@ final class AgentCertifier implements TaskCertification.Certifier {
             Path agent,
             String program,
             org.fuin.porelo.wire.LimitFactors limits) {
+        this(personKey, agent, program, limits, null);
+    }
+
+    /**
+     * Constructor naming the program; a test has an older one stand in.
+     *
+     * @param personKey The person's public key, which certifies.
+     * @param agent The agent's socket, which holds its private half.
+     * @param program What signs, as {@code ssh-keygen} does.
+     * @param limits The account's time factors.
+     * @param release What a stock's key is released for, or {@code null} for a task's own key.
+     */
+    AgentCertifier(
+            String personKey,
+            Path agent,
+            String program,
+            org.fuin.porelo.wire.LimitFactors limits,
+            @org.jspecify.annotations.Nullable KeyRelease release) {
         this.personKey = personKey;
         this.agent = agent;
         this.program = program;
         this.limits = limits;
+        this.release = release;
     }
 
     @Override
@@ -83,8 +122,9 @@ final class AgentCertifier implements TaskCertification.Certifier {
             // Both in UTC by the environment: a time ending in Z is refused before OpenSSH 9.1.
             final String window =
                     WHEN.format(Instant.now().minus(BACKDATE)) + ":" + WHEN.format(validBefore);
-            final ProcessBuilder builder =
-                    new ProcessBuilder(
+            final java.util.List<String> command =
+                    new java.util.ArrayList<>(
+                            java.util.List.of(
                                     program,
                                     "-q",
                                     "-s",
@@ -95,9 +135,13 @@ final class AgentCertifier implements TaskCertification.Certifier {
                                     "-n",
                                     principal,
                                     "-V",
-                                    window,
-                                    task.toString())
-                            .redirectErrorStream(true);
+                                    window));
+            if (release != null) {
+                command.add("-O");
+                command.add("extension:" + KeyRelease.EXTENSION + "=" + release.value());
+            }
+            command.add(task.toString());
+            final ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
             builder.environment().put("SSH_AUTH_SOCK", agent.toString());
             builder.environment().put("TZ", "UTC");
             final Process process = builder.start();
