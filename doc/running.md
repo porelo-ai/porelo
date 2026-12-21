@@ -317,13 +317,17 @@ under `/run/porelo/result/`. Its guide includes:
 ```
 # The file this task hands back
 
-When this task ends, Porelo takes **`NAME`** from `/run/porelo/result/` and hands it to whoever
-started the task: when you declare your work done, and when your run ends. Write it there,
-whole, as UTF-8 text of at most 1 MiB, readable by others (mode 644). A link, a directory,
-anything larger or anything that is not text is not taken. Only this one file is.
+Porelo takes **`NAME`** from `/run/porelo/result/` and hands it to whoever started the task: when
+you declare your work done, when your run ends, and whenever they ask while you work, so a
+newer file replaces the one taken before; the file taken when you declare your work done
+is the last. Write it whole under another name in `/run/porelo/result/` and rename it to `NAME`, so
+it is never taken half written, as UTF-8 text of at most 1 MiB, readable by others (mode
+644). A link, a directory, anything larger or anything that is not text is not taken. Only
+this one file is.
 ```
 
-After Porelo collects the file, read it with the daemon's `Result` method.
+Read it with the daemon's `Result` method: what Porelo took last, or with `now`, the newest file
+taken from the task's box first, while the task runs or after it ended.
 See [result collection](running-details.md#a-file-the-task-hands-back).
 
 ## A task that only reads, and files it is given
@@ -351,10 +355,13 @@ pushing does not apply here.
 
 # The file this task hands back
 
-When this task ends, Porelo takes **`NAME`** from `/run/porelo/result/` and hands it to whoever
-started the task: when you declare your work done, and when your run ends. Write it there,
-whole, as UTF-8 text of at most 1 MiB, readable by others (mode 644). A link, a directory,
-anything larger or anything that is not text is not taken. Only this one file is.
+Porelo takes **`NAME`** from `/run/porelo/result/` and hands it to whoever started the task: when
+you declare your work done, when your run ends, and whenever they ask while you work, so a
+newer file replaces the one taken before; the file taken when you declare your work done
+is the last. Write it whole under another name in `/run/porelo/result/` and rename it to `NAME`, so
+it is never taken half written, as UTF-8 text of at most 1 MiB, readable by others (mode
+644). A link, a directory, anything larger or anything that is not text is not taken. Only
+this one file is.
 
 **Your whole work is `NAME`.** This task's repositories are read only, and
 nothing in them is committed, pushed or reviewed: what you would change there is not

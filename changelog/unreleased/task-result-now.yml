@@ -1,0 +1,2 @@
+title: The daemon's Result takes a running task's newest result file on request with now, answering when it was taken; a newer file replaces the older one, and the file taken when the task declares itself done stays final
+type: changed

@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskInventory;
@@ -101,6 +102,8 @@ class TaskResultTest {
                                 idea.getBytes(StandardCharsets.UTF_8).length));
         assertThat(result.answer(TASK))
                 .as("the reader is answered its text")
+                .usingRecursiveComparison()
+                .ignoringFields("takenAt")
                 .isEqualTo(
                         new TaskResult.Answer(
                                 new TaskResult.Taken(
@@ -200,6 +203,8 @@ class TaskResultTest {
         final TaskResult result = task(context(), true);
         assertThat(result.answer(TASK))
                 .as("nothing was taken yet")
+                .usingRecursiveComparison()
+                .ignoringFields("takenAt")
                 .isEqualTo(
                         new TaskResult.Answer(
                                 new TaskResult.Taken(NAME, TaskResult.State.MISSING, 0), null));
@@ -214,7 +219,7 @@ class TaskResultTest {
         // The end a task declared is what it handed back; a later end must not overwrite it.
         final TaskResult result = task(context(), true);
         final Path file = written(result, "first".getBytes(StandardCharsets.UTF_8));
-        result.take(TASK);
+        result.takeFinal(TASK);
         Files.delete(file);
         assertThat(result.take(TASK).state()).isEqualTo(TaskResult.State.HANDED);
         written(result, "second".getBytes(StandardCharsets.UTF_8));
@@ -330,14 +335,16 @@ class TaskResultTest {
         }
         assertThat(result.answer(TASK))
                 .as("the kept answer retains the complete content")
+                .usingRecursiveComparison()
+                .ignoringFields("takenAt")
                 .isEqualTo(
                         new TaskResult.Answer(
                                 new TaskResult.Taken(NAME, TaskResult.State.HANDED, 4), "late"));
     }
 
     @Test
-    void aKeptMissingIsTakenAgainOnceAndAKeptHandedNever() throws IOException {
-        // A missing a listing took is provisional; only a file handed back is the task's answer.
+    void aListingTakesAgainUnlessTheKeptFileIsFinal() throws IOException {
+        // A listing's take is not final: only the file taken at Done is the task's last answer.
         final TaskResult result = task(context(), false);
         assertThat(result.takeOnce(TASK))
                 .isEqualTo(new TaskResult.Taken(NAME, TaskResult.State.MISSING, 0));
@@ -349,9 +356,15 @@ class TaskResultTest {
 
         Files.writeString(file, "changed");
         assertThat(result.takeOnce(TASK))
-                .as("a kept handed is never taken again")
-                .isEqualTo(new TaskResult.Taken(NAME, TaskResult.State.HANDED, 4));
-        assertThat(result.answer(TASK).content()).isEqualTo("late");
+                .as("a kept handed that is not final is taken again")
+                .isEqualTo(new TaskResult.Taken(NAME, TaskResult.State.HANDED, 7));
+
+        result.takeFinal(TASK);
+        Files.writeString(file, "after the end");
+        assertThat(result.takeOnce(TASK))
+                .as("a final one is never taken again")
+                .isEqualTo(new TaskResult.Taken(NAME, TaskResult.State.HANDED, 7));
+        assertThat(result.answer(TASK).content()).isEqualTo("changed");
     }
 
     @Test
@@ -369,6 +382,8 @@ class TaskResultTest {
         assertThat(result.box(TASK)).as("its box went with it").doesNotExist();
         assertThat(new TaskResult(context.paths()).answer(TASK))
                 .as("taken at the removal and answered after it")
+                .usingRecursiveComparison()
+                .ignoringFields("takenAt")
                 .isEqualTo(
                         new TaskResult.Answer(
                                 new TaskResult.Taken(NAME, TaskResult.State.HANDED, 4), "kept"));
@@ -447,5 +462,356 @@ class TaskResultTest {
 
         assertThat(file).hasContent("taken");
         assertThat(held).doesNotExist();
+    }
+
+    private TaskResult.Answer now(final TaskResult result) throws IOException {
+        final TaskResult.Answer answer = result.takeNow(TASK);
+        assertThat(answer).as("an answer to a take on request").isNotNull();
+        return answer;
+    }
+
+    @Test
+    void aRunningTasksNewestFileIsTakenOnRequestEachTimeWithItsOwnTime() throws IOException {
+        // A caller reads a lasting task's work while it runs; a newer file replaces the older one.
+        final TaskResult result = task(context(), true);
+        written(result, "first".getBytes(StandardCharsets.UTF_8));
+        final TaskResult.Answer first = now(result);
+        written(result, "second".getBytes(StandardCharsets.UTF_8));
+        final TaskResult.Answer second = now(result);
+
+        assertThat(first.content()).isEqualTo("first");
+        assertThat(first.takenAt()).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z");
+        assertThat(second.content()).isEqualTo("second");
+        assertThat(second.takenAt())
+                .as("a different file taken within the same second has a time of its own")
+                .isNotEqualTo(first.takenAt());
+        assertThat(java.time.Instant.parse(second.takenAt()))
+                .as("and a later one")
+                .isAfter(java.time.Instant.parse(first.takenAt()));
+        assertThat(second.found()).as("the take's own file is answered").isNull();
+        assertThat(result.answer(TASK).content())
+                .as("answered without a take after it")
+                .isEqualTo("second");
+    }
+
+    @Test
+    void aFileOfTheSameSizeWithOtherBytesReplacesTheKeptOne() throws IOException {
+        // Compared by the content: a size alone would keep the older file of four bytes.
+        final TaskResult result = task(context(), true);
+        written(result, "aaaa".getBytes(StandardCharsets.UTF_8));
+        now(result);
+        written(result, "bbbb".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(now(result).content()).isEqualTo("bbbb");
+    }
+
+    @Test
+    void twoTakesOfTheSameBytesLeaveTheKeptRecordAndItsTimeAlone() throws IOException {
+        // A caller polling with now sees no new result while the agent wrote nothing new.
+        final PoreloContext context = context();
+        final TaskResult result = task(context, true);
+        written(result, "same".getBytes(StandardCharsets.UTF_8));
+        final TaskResult.Answer first = now(result);
+        final Path record = context.paths().tasks().result(TASK).resolve("taken.json");
+        final FileTime old = FileTime.fromMillis(0);
+        Files.setLastModifiedTime(record, old);
+
+        final TaskResult.Answer second = now(result);
+
+        assertThat(second.takenAt()).isEqualTo(first.takenAt());
+        assertThat(Files.getLastModifiedTime(record))
+                .as("the record is not written")
+                .isEqualTo(old);
+    }
+
+    @Test
+    void aTakeOnRequestThatFindsNoFileAnswersTheEarlierOneAndWhatItFound() throws IOException {
+        final TaskResult result = task(context(), true);
+        final Path file = written(result, "kept".getBytes(StandardCharsets.UTF_8));
+        final TaskResult.Answer kept = now(result);
+        Files.delete(file);
+
+        final TaskResult.Answer missing = now(result);
+        assertThat(missing.content()).isEqualTo("kept");
+        assertThat(missing.takenAt()).isEqualTo(kept.takenAt());
+        assertThat(missing.found()).isEqualTo(TaskResult.State.MISSING);
+        assertThat(missing.asMap()).containsEntry("found", "missing");
+
+        Files.write(file, new byte[TaskResult.MOST + 1]);
+        final TaskResult.Answer large = now(result);
+        assertThat(large.content()).isEqualTo("kept");
+        assertThat(large.found()).isEqualTo(TaskResult.State.TOO_LARGE);
+        assertThat(result.answer(TASK).found()).as("a finding is never kept").isNull();
+    }
+
+    @Test
+    void aLinkSwappedInAfterAHandedFileIsUnreadableAndItsTargetNeverAppears() throws IOException {
+        final TaskResult result = task(context(), true);
+        final Path file = written(result, "kept".getBytes(StandardCharsets.UTF_8));
+        now(result);
+        Files.delete(file);
+        final Path secret = Files.writeString(dir.resolve("host-file"), "not the agent's");
+        Files.createSymbolicLink(file, secret);
+
+        final TaskResult.Answer answer = now(result);
+
+        assertThat(answer.content()).isEqualTo("kept");
+        assertThat(answer.found()).isEqualTo(TaskResult.State.UNREADABLE);
+        assertThat(answer.asMap().toString()).doesNotContain("not the agent's");
+    }
+
+    @Test
+    void theFileHandedAtTheDeclaredEndStaysFinalEvenWithTheSameBytes() throws IOException {
+        final TaskResult result = task(context(), true);
+        final Path file = written(result, "done".getBytes(StandardCharsets.UTF_8));
+        final String at = now(result).takenAt();
+        result.takeFinal(TASK);
+        Files.writeString(file, "after the end");
+
+        final TaskResult.Answer answer = now(result);
+        assertThat(answer.content()).isEqualTo("done");
+        assertThat(answer.takenAt()).as("the same bytes keep their time").isEqualTo(at);
+        result.take(TASK);
+        assertThat(result.answer(TASK).content()).as("a stop keeps it too").isEqualTo("done");
+    }
+
+    @Test
+    void aDeclaredEndAfterALiveTakeOfOtherBytesTakesTheNewerFileAsFinal() throws IOException {
+        final TaskResult result = task(context(), true);
+        final Path file = written(result, "draft".getBytes(StandardCharsets.UTF_8));
+        now(result);
+        Files.writeString(file, "final");
+        result.takeFinal(TASK);
+        Files.writeString(file, "later");
+
+        assertThat(now(result).content()).isEqualTo("final");
+    }
+
+    @Test
+    void aDeclaredEndThatFindsNoFileKeepsTheEarlierOneAsFinal() throws IOException {
+        final TaskResult result = task(context(), true);
+        final Path file = written(result, "draft".getBytes(StandardCharsets.UTF_8));
+        now(result);
+        Files.delete(file);
+        result.takeFinal(TASK);
+        Files.writeString(file, "later");
+
+        assertThat(now(result).content()).isEqualTo("draft");
+    }
+
+    @Test
+    void aStopAfterALiveTakeTakesTheNewerFile() throws IOException {
+        final TaskResult result = task(context(), true);
+        final Path file = written(result, "live".getBytes(StandardCharsets.UTF_8));
+        now(result);
+        Files.writeString(file, "at the stop");
+
+        result.take(TASK);
+
+        assertThat(result.answer(TASK).content()).isEqualTo("at the stop");
+    }
+
+    @Test
+    void afterRemovalATakeOnRequestTakesNothingAndAnswersTheKeptFile() throws IOException {
+        final TaskResult result = task(context(), true);
+        written(result, "kept".getBytes(StandardCharsets.UTF_8));
+        now(result);
+        result.ended(TASK);
+
+        final TaskResult.Answer answer = now(result);
+        assertThat(answer.content()).isEqualTo("kept");
+        assertThat(answer.found()).isNull();
+        assertThat(result.box(TASK)).doesNotExist();
+    }
+
+    @Test
+    void aTakeOnRequestOfANameWithADirectoryPartMakesNothing() throws IOException {
+        final TaskResult result = new TaskResult(context().paths());
+        assertThat(result.takeNow("../" + TASK)).isNull();
+        assertThat(result.takeNow(TASK)).as("no task of that name").isNull();
+        assertThat(context().paths().tasks().result(TASK)).doesNotExist();
+    }
+
+    @Test
+    void twoTakesOnRequestAtOnceEachAnswerAWholeFile() throws Exception {
+        final TaskResult result = task(context(), true);
+        written(result, "one".getBytes(StandardCharsets.UTF_8));
+        final var pool = Executors.newFixedThreadPool(2);
+        try {
+            final var a = pool.submit(() -> result.takeNow(TASK));
+            final var b = pool.submit(() -> result.takeNow(TASK));
+            final TaskResult.Answer first = a.get(30, TimeUnit.SECONDS);
+            final TaskResult.Answer second = b.get(30, TimeUnit.SECONDS);
+            assertThat(first.content()).isEqualTo("one");
+            assertThat(second.content()).isEqualTo("one");
+            assertThat(second.takenAt())
+                    .as("the same file taken twice keeps one time")
+                    .isNotNull()
+                    .isEqualTo(first.takenAt());
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(result.box(TASK).resolve(NAME)).as("put back into the box").hasContent("one");
+    }
+
+    /** Waits until a thread blocks, on the result lock here, or has ended. */
+    private static void blockedOrEnded(final Thread thread) {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (thread.getState() != Thread.State.WAITING
+                && thread.getState() != Thread.State.TERMINATED) {
+            assertThat(System.nanoTime() - until).as("the thread blocks or ends").isNegative();
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
+    void aTakeOnRequestRacingARemovalMakesNoResultFolderAgain() throws Exception {
+        // A take waiting on the lock while the result is forgotten would make the folder again.
+        final PoreloContext context = context();
+        final TaskResult result = task(context, true);
+        written(result, "kept".getBytes(StandardCharsets.UTF_8));
+        final Path directory = context.paths().tasks().result(TASK);
+        final java.util.concurrent.FutureTask<TaskResult.Answer> take =
+                new java.util.concurrent.FutureTask<>(() -> result.takeNow(TASK));
+
+        FileLocks.holding(
+                directory.resolve("result.lock"),
+                () -> {
+                    blockedOrEnded(Thread.ofPlatform().start(take));
+                    result.forget(TASK);
+                    return true;
+                });
+
+        assertThat(take.get(30, TimeUnit.SECONDS)).as("nothing taken, nothing kept").isNull();
+        assertThat(directory).as("the removed folder is not made again").doesNotExist();
+    }
+
+    @Test
+    void aClearRacingARemovalMakesNoResultFolderAgain() throws Exception {
+        final PoreloContext context = context();
+        final TaskResult result = task(context, true);
+        final Path directory = context.paths().tasks().result(TASK);
+        final java.util.concurrent.FutureTask<Boolean> clear =
+                new java.util.concurrent.FutureTask<>(
+                        () -> {
+                            result.clear(TASK);
+                            return true;
+                        });
+
+        FileLocks.holding(
+                directory.resolve("result.lock"),
+                () -> {
+                    blockedOrEnded(Thread.ofPlatform().start(clear));
+                    result.forget(TASK);
+                    return true;
+                });
+
+        assertThat(clear.get(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(directory).as("the removed folder is not made again").doesNotExist();
+    }
+
+    @Test
+    void anAnswerReadsTheRecordAndTheContentUnderTheLock() throws Exception {
+        // Read beside a take, a new content would be answered under the old record's size and time.
+        final PoreloContext context = context();
+        final TaskResult result = task(context, true);
+        written(result, "first".getBytes(StandardCharsets.UTF_8));
+        final TaskResult.Answer before = now(result);
+        final Path directory = context.paths().tasks().result(TASK);
+        final java.util.concurrent.FutureTask<TaskResult.Answer> reading =
+                new java.util.concurrent.FutureTask<>(() -> result.answer(TASK));
+
+        FileLocks.holding(
+                directory.resolve("result.lock"),
+                () -> {
+                    // A take halfway: its content written, its record not yet.
+                    Files.writeString(directory.resolve("taken"), "half of a take");
+                    blockedOrEnded(Thread.ofPlatform().start(reading));
+                    Files.writeString(directory.resolve("taken"), "first");
+                    return true;
+                });
+
+        assertThat(reading.get(30, TimeUnit.SECONDS))
+                .as("the record and the content of one take")
+                .usingRecursiveComparison()
+                .isEqualTo(before);
+    }
+
+    @Test
+    void aRecordThatCannotBeWrittenLeavesTheEarlierContentUnderItsRecord() throws IOException {
+        // The new content under the old record answers it with the old size and time.
+        final PoreloContext context = context();
+        final TaskResult result = task(context, true);
+        final Path file = written(result, "first".getBytes(StandardCharsets.UTF_8));
+        final TaskResult.Answer before = now(result);
+        final Path directory = context.paths().tasks().result(TASK);
+        final Path blocker =
+                Files.writeString(
+                        Files.createDirectory(directory.resolve("taken.json.new"))
+                                .resolve("in-the-way"),
+                        "x");
+        Files.writeString(file, "second");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> result.takeNow(TASK))
+                .as("the failed record write is said")
+                .isInstanceOf(IOException.class);
+        Files.delete(blocker);
+        Files.delete(blocker.getParent());
+
+        assertThat(result.answer(TASK))
+                .as("the earlier content under its own record")
+                .usingRecursiveComparison()
+                .isEqualTo(before);
+    }
+
+    @Test
+    void aFirstRecordThatCannotBeWrittenKeepsNoContent() throws IOException {
+        final PoreloContext context = context();
+        final TaskResult result = task(context, true);
+        written(result, "first".getBytes(StandardCharsets.UTF_8));
+        final Path directory = context.paths().tasks().result(TASK);
+        final Path blocker =
+                Files.writeString(
+                        Files.createDirectory(directory.resolve("taken.json.new"))
+                                .resolve("in-the-way"),
+                        "x");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> result.takeNow(TASK))
+                .isInstanceOf(IOException.class);
+        Files.delete(blocker);
+        Files.delete(blocker.getParent());
+
+        assertThat(directory.resolve("taken"))
+                .as("no content is kept without its record")
+                .doesNotExist();
+        assertThat(result.answer(TASK).content()).isNull();
+    }
+
+    @Test
+    void aPipeOrADirectoryInPlaceOfTheFileAfterAHandedOneIsUnreadableAndTheEarlierIsKept()
+            throws Exception {
+        // A pipe opened by the host would block the take; neither is a file handed back.
+        final TaskResult result = task(context(), true);
+        final Path file = written(result, "kept".getBytes(StandardCharsets.UTF_8));
+        final TaskResult.Answer kept = now(result);
+        Files.delete(file);
+        final Process mkfifo = new ProcessBuilder("mkfifo", file.toString()).start();
+        assertThat(mkfifo.waitFor(30, TimeUnit.SECONDS) && mkfifo.exitValue() == 0)
+                .as("a pipe is made in place of the file")
+                .isTrue();
+
+        final TaskResult.Answer pipe =
+                org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                        java.time.Duration.ofSeconds(30), () -> now(result));
+        assertThat(pipe.content()).isEqualTo("kept");
+        assertThat(pipe.takenAt()).isEqualTo(kept.takenAt());
+        assertThat(pipe.asMap()).containsEntry("found", "unreadable");
+
+        Files.delete(file);
+        Files.createDirectory(file);
+        final TaskResult.Answer directory = now(result);
+        assertThat(directory.content()).isEqualTo("kept");
+        assertThat(directory.takenAt()).isEqualTo(kept.takenAt());
+        assertThat(directory.asMap()).containsEntry("found", "unreadable");
     }
 }

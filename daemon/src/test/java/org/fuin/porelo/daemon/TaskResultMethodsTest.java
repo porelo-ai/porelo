@@ -73,9 +73,10 @@ class TaskResultMethodsTest {
         TaskReportsMethods.done(
                 context, org.fuin.porelo.app.task.DoneRequest.from(declared), Callers.task(TASK));
 
-        assertThat(TaskLifecycleMethods.result(context, TASK))
-                .as("the reply carries the content when it was handed back")
-                .isEqualTo(
+        final Map<String, Object> handed = TaskLifecycleMethods.result(context, TASK);
+        assertThat(handed)
+                .as("the reply carries the content when it was handed back, and when it was taken")
+                .containsExactlyInAnyOrderEntriesOf(
                         Map.of(
                                 "name",
                                 "idea.json",
@@ -84,7 +85,10 @@ class TaskResultMethodsTest {
                                 "bytes",
                                 10L,
                                 "content",
-                                "{\"idea\":1}"));
+                                "{\"idea\":1}",
+                                "takenAt",
+                                handed.get("takenAt")));
+        assertThat(handed.get("takenAt")).isInstanceOf(String.class);
         final Map<?, ?> listed =
                 (Map<?, ?>)
                         ((List<?>)
@@ -255,5 +259,52 @@ class TaskResultMethodsTest {
                                 .sessionEndRefusal())
                 .as("an agent session may end with its agent")
                 .isNull();
+    }
+
+    @Test
+    void resultWithNowTakesARunningTasksNewestFileAndWithoutNowAnswersTheKeptOne()
+            throws Exception {
+        final PoreloContext context = context();
+        final TaskResult result = new TaskResult(context.paths());
+        result.prepare(TASK, "idea.json");
+        final java.nio.file.Path file = result.box(TASK).resolve("idea.json");
+        Files.writeString(file, "first");
+
+        assertThat(TaskLifecycleMethods.result(context, TASK, true))
+                .containsEntry("content", "first")
+                .containsKey("takenAt")
+                .doesNotContainKey("found");
+        Files.writeString(file, "second");
+        assertThat(TaskLifecycleMethods.result(context, TASK))
+                .as("without now, the kept file")
+                .containsEntry("content", "first");
+        assertThat(TaskLifecycleMethods.result(context, TASK, true))
+                .containsEntry("content", "second");
+        Files.delete(file);
+        assertThat(TaskLifecycleMethods.result(context, TASK, true))
+                .containsEntry("content", "second")
+                .containsEntry("found", "missing");
+    }
+
+    @Test
+    void resultWithNowOnATaskStartedWithoutAResultIsTheSameRefusal() throws Exception {
+        final PoreloContext context = context();
+        assertThatThrownBy(() -> TaskLifecycleMethods.result(context, TASK, true))
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        ex ->
+                                assertThat(ex.getErrorName())
+                                        .isEqualTo(PoreloDaemon.INTERFACE + ".NoResultNamed"));
+    }
+
+    @Test
+    void theCallReadsNowAsAnOptionalFlag() {
+        assertThat(
+                        org.fuin.porelo.app.task.ResultRequest.from(
+                                        Map.of("task", TASK, "now", true))
+                                .takeFirst())
+                .isTrue();
+        assertThat(org.fuin.porelo.app.task.ResultRequest.from(Map.of("task", TASK)).takeFirst())
+                .isFalse();
     }
 }

@@ -57,7 +57,7 @@ public final class TaskFinishing {
                 request ->
                         new TaskDone(context.paths())
                                 .record(request.task(), request.outcome(), request.why()),
-                task -> new TaskResult(context.paths()).take(task));
+                task -> new TaskResult(context.paths()).takeFinal(task));
     }
 
     TaskFinishing(Predicate<String> known, Recorder recorder, Handback handback) {

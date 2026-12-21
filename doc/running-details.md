@@ -680,17 +680,25 @@ anything else is refused before anything is made (exit 64). A task brought back 
 ### Collecting a result
 
 - The host takes the file at the task's end: when the task declares `Done`, when a prompt run ends, when a
-  listing finds its agent ended or its container stopped, and when the task is removed.
+  listing finds its agent ended or its container stopped, at a stop and when the task is removed; and on
+  request, when the daemon's `Result` is called with `now`, while the task runs or after it ended, as long as
+  its box is there. A take on request is made on the host, never inside the container.
 - It moves the file out of the agent's reach before it looks at it, so a link or a pipe is never followed or
   opened, and puts it back afterwards by a hard link, which refuses to replace a file the agent wrote
-  meanwhile.
+  meanwhile; where the link is refused, as the kernel's `protected_hardlinks` refuses it for a file the agent's
+  subordinate id owns under rootless podman, by a move that does not replace one either.
 - What it took is kept on this machine, owner-only and outside every task mount, as one of four states:
   `handed` (with its text), `missing`, `too-large` (with the size the file's attributes give) or `unreadable`
   (a link, a directory, a file the host may not read, or one that is not UTF-8 text or holds a control
   character other than tab, line feed and carriage return).
-- A file handed back is kept as it was; another state is taken again at the next end. A file left in the box
-  by an earlier run of the task is that run's file at the next run's end: the box is not emptied between
-  runs.
+- A newer file handed back replaces the one kept, and the time it was taken (`takenAt`, RFC 3339 UTC) moves
+  only when its bytes differ. A take that finds no file to hand back keeps an earlier handed one; on request
+  it is answered with what that take found (`found`: `missing`, `too-large` or `unreadable`), which is never
+  kept. The file taken when the task declares `Done` is final for that run: no later take replaces it, and a
+  `Done` that finds no file keeps the earlier one as the final one. A file written in place, not under another
+  name and renamed, may be taken half written.
+- A file left in the box by an earlier run of the task is that run's file at the next run's end: the box is not
+  emptied between runs; each run's start forgets what was taken, its finality included.
 
 ### Result lifetime
 

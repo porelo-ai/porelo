@@ -556,8 +556,9 @@ checkout itself nowhere, and names the changed files that lie in no source's dir
 
 #### Result file selection
 
-`--result NAME` names the one file the task hands back at its end: its agent writes it into
-`/run/porelo/result/`, and the host keeps it, at most 1 MiB of UTF-8 text, until the next start of the task.
+`--result NAME` names the one file the task hands back: its agent writes it into `/run/porelo/result/`, and the
+host takes it at the task's end and whenever `Result` is called with `now`, and keeps the newest, at most 1 MiB of
+UTF-8 text, until the next start of the task; the file taken at `Done` is final.
 A name with a directory part, `.`, `..`, a control character or more than 255 bytes is refused (exit 64), and so
 is another name for a task brought back. See [a file the task hands back](running.md#a-file-the-task-hands-back).
 
@@ -861,8 +862,11 @@ the task's reader, never another agent's prompt; task endpoints without Logs or 
 A task started with `--result` carries `result`, with `name`, `state` and `bytes`, on its row of `List` and `Watch`
 and in `agentEnded`, once the host took the file. The daemon's `Result(task)` answers the same three and, when
 `state` is `handed`, `content`, the file's text, from this machine's files alone: also after the container is
-gone and the task removed, until the next start of its name. Before anything was taken it answers `missing`. A
-task started without `--result` answers `NoResultNamed`, a name no task holds `NoSuchTask`.
+gone and the task removed, until the next start of its name, with `takenAt`, when that text was taken. Before
+anything was taken it answers `missing`. `Result(task, now: true)` takes the newest file from the task's box
+first, while it runs or after it ended, as long as its box is there; when that take finds no usable file while an
+earlier one is answered, `found` says what it found (`missing`, `too-large` or `unreadable`). A task started
+without `--result` answers `NoResultNamed`, a name no task holds `NoSuchTask`.
 
 ### JSON task status
 

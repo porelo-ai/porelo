@@ -60,7 +60,11 @@ final class TaskRequests {
             new RequestType<>("Shown", ShownRequest.class, ShownRequest::from);
     static final RequestType<ShownContentRequest> SHOWN_CONTENT =
             new RequestType<>("ShownContent", ShownContentRequest.class, ShownContentRequest::from);
-    static final RequestType<TaskRequest> RESULT = task("Result");
+    static final RequestType<org.fuin.porelo.app.task.ResultRequest> RESULT =
+            new RequestType<>(
+                    "Result",
+                    org.fuin.porelo.app.task.ResultRequest.class,
+                    org.fuin.porelo.app.task.ResultRequest::from);
     static final RequestType<VerifySignatureRequest> VERIFY_SIGNATURE =
             new RequestType<>(
                     "VerifySignature", VerifySignatureRequest.class, VerifySignatureRequest::from);

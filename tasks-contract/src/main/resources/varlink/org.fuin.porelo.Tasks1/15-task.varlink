@@ -484,13 +484,33 @@ method Show(task: string, path: string) -> (number: int)
 # The file a task hands back, as the host took it, read from this machine's files alone: also after
 # its container is gone and after the task was removed, until the next start of its name, which
 # forgets it. The host takes the file at the task's end: at Done, at the end of a prompt run, when a
-# listing finds its agent ended or its container stopped, and at its removal. A file handed back once
-# is kept as it was; another state is taken again at the next end. content is the file's UTF-8 text,
-# only when state is "handed". Before anything was taken this answers state "missing" with bytes 0.
-# NoResultNamed for a task started without Start's result; NoSuchTask for a name no task holds and
-# nothing was kept for.
+# listing finds its agent ended or its container stopped, and at its removal; with now also on this
+# call, while the task runs or after it stopped, as long as its result folder is there. The file
+# taken at Done is final for that run and is kept as it was. Every other take replaces an earlier
+# file with a newer one, and a take that finds no usable file keeps the earlier one. content is the
+# file's UTF-8 text, only when state is "handed". Before anything was taken this answers state
+# "missing" with bytes 0. NoResultNamed for a task started without Start's result; NoSuchTask for a
+# name no task holds and nothing was kept for.
 # x-mcp: false what any task handed back, another project's too, for the person to read
-method Result(task: string) -> (name: string, state: string, bytes: int, content: ?string)
+method Result(
+  task: string,
+  # Take the file now before answering, as at an end that is not Done. Absent or false answers what
+  # was taken.
+  now: ?bool
+) -> (
+  name: string,
+  state: string,
+  bytes: int,
+  content: ?string,
+  # When the answered file was taken, RFC 3339 in UTC. It moves only when a take finds other bytes
+  # than the file kept, so asking again with now for the same file answers the same time. Absent
+  # before anything was taken.
+  takenAt: ?string,
+  # Only with now: what this take found when it found no usable file while an earlier one is
+  # answered: "missing", "too-large" or "unreadable". Absent when the answer is this take's own file
+  # or nothing was handed before.
+  found: ?string
+)
 
 # The same answer, again whenever it changes.
 #

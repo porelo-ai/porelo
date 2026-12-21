@@ -281,13 +281,26 @@ final class TaskLifecycleMethods {
     }
 
     /** Answers the file a task handed back, or why there is none; from the host's files alone. */
-    static Map<String, Object> result(final PoreloContext context, final String task) {
+    static Map<String, Object> result(final PoreloContext context, final String task)
+            throws java.io.IOException {
+        return result(context, task, false);
+    }
+
+    /**
+     * Answers the file a task handed back, or why there is none; with {@code now}, takes the newest
+     * file from the task's box first, while it runs or after it ended.
+     */
+    static Map<String, Object> result(
+            final PoreloContext context, final String task, final boolean now)
+            throws java.io.IOException {
         // A task's name and nothing else: one with a directory part would read beside the results.
         if (!org.fuin.porelo.app.taskstate.TaskResult.named(task)) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
+        final org.fuin.porelo.app.taskstate.TaskResult results =
+                new org.fuin.porelo.app.taskstate.TaskResult(context.paths());
         final org.fuin.porelo.app.taskstate.TaskResult.Answer answer =
-                new org.fuin.porelo.app.taskstate.TaskResult(context.paths()).answer(task);
+                now ? results.takeNow(task) : results.answer(task);
         if (answer != null) {
             return answer.asMap();
         }
@@ -457,7 +470,8 @@ final class TaskLifecycleMethods {
                 server,
                 TaskRequests.RESULT,
                 Allowed.OWNER,
-                (caller, request, replies) -> replies.last(result(context, request.task())));
+                (caller, request, replies) ->
+                        replies.last(result(context, request.task(), request.takeFirst())));
 
         TypedMethods.register(
                 server,

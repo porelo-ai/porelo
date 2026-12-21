@@ -167,6 +167,20 @@ class TaskGuideTest {
     }
 
     @Test
+    void aTaskHandingAFileBackIsToldToRenameItIntoPlaceAndThatItIsTakenWhileItWorks() {
+        // A take on request while the agent writes would read half a file written in place.
+        final String text = TaskGuideText.text(true, java.util.Map.of(), null, "idea.json");
+
+        assertThat(text)
+                .contains(
+                        "Write it whole under another name in `/run/porelo/result/` and rename it to")
+                .contains("`idea.json`, so\nit is never taken half written")
+                .contains("as UTF-8 text of at most 1 MiB")
+                .contains("whenever they ask while you work")
+                .contains("the file taken when you declare your work done\nis the last");
+    }
+
+    @Test
     void aTaskGivenFilesIsToldEachAndThatTheyAreNewerThanItsWorkspacesCopy() {
         final String text =
                 TaskGuideText.text(

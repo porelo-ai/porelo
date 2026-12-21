@@ -122,20 +122,46 @@ public record TaskResult(PoreloPaths paths) {
      *
      * @param taken What was taken, or {@code missing} while nothing was.
      * @param content The text, only when it was handed back.
+     * @param takenAt When the content answered was taken, RFC 3339 UTC; only with a content.
+     * @param found What a take on request found when it found no file to hand back and an earlier
+     *     handed file is answered; {@code null} otherwise. Never kept.
      */
-    public record Answer(Taken taken, @Nullable String content) {
+    public record Answer(
+            Taken taken,
+            @Nullable String content,
+            @Nullable String takenAt,
+            @Nullable State found) {
+
+        /**
+         * An answer with no take time and no finding of a take on request.
+         *
+         * @param taken What was taken.
+         * @param content The text, only when it was handed back.
+         */
+        public Answer(final Taken taken, final @Nullable String content) {
+            this(taken, content, null, null);
+        }
 
         /**
          * Returns it as an interface reads it.
          *
-         * @return Name, state, bytes and the content when there is one.
+         * @return Name, state, bytes, and the content, when it was taken and what a take on request
+         *     found, when there is one.
          */
         public Map<String, Object> asMap() {
             final Map<String, Object> map = new LinkedHashMap<>(taken.asMap());
             if (content != null) map.put("content", content);
+            if (takenAt != null) map.put("takenAt", takenAt);
+            if (found != null) map.put("found", found.wire());
             return map;
         }
     }
+
+    /**
+     * What the record keeps beside what was taken: when its content was taken, and whether the take
+     * was final, a declared end's, which no later take replaces.
+     */
+    private record Kept(Taken taken, @Nullable String takenAt, boolean last) {}
 
     /**
      * Says why a name cannot be a result file's, or {@code null} when it can.
@@ -253,8 +279,10 @@ public record TaskResult(PoreloPaths paths) {
     }
 
     /**
-     * Takes the file from the task's box, unless one was handed back already: taken again it would
-     * be what the agent made of it after it said it was done.
+     * Takes the file from the task's box, at an end that is not a declared one: a run's end, a
+     * stop, a removal or a listing that finds the agent ended. A newer file handed since replaces
+     * the one kept; a take that finds no file to hand back keeps an earlier handed one; nothing
+     * replaces the file taken when the task said it was done.
      *
      * <p>Moved out of the box first, into a directory the agent cannot reach, and only then looked
      * at: a file it swaps for a link or a pipe while the host reads it is never followed and never
@@ -265,44 +293,182 @@ public record TaskResult(PoreloPaths paths) {
      * @throws IOException Keeping what was taken failed.
      */
     public @Nullable Taken take(final String container) throws IOException {
-        final Path directory = directory(container);
-        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return null;
-        return FileLocks.holding(
-                        directory.resolve(LOCK),
-                        () -> {
-                            final String name = name(container);
-                            final Taken before = taken(container);
-                            if (name == null || before != null && before.state() == State.HANDED) {
-                                return java.util.Optional.ofNullable(before);
-                            }
-                            final Taken now = fromBox(directory, name);
-                            if (now.equals(before)) {
-                                return java.util.Optional.of(now);
-                            }
-                            if (now.state() != State.HANDED) {
-                                Files.deleteIfExists(directory.resolve(CONTENT));
-                            }
-                            staged(
-                                    directory,
-                                    RECORD,
-                                    Json.write(now.asMap()).getBytes(StandardCharsets.UTF_8));
-                            return java.util.Optional.of(now);
-                        })
-                .orElse(null);
+        final Answer answer = taking(container, false);
+        return answer == null ? null : answer.taken();
     }
 
     /**
-     * Takes the file once it is handed back: what a listing asks of a task whose agent ended. A
-     * kept record other than {@link State#HANDED} is provisional and taken again; only a file
-     * handed back is final.
+     * Takes the file as the task declares its end: final for this run, so no later take replaces
+     * it; with no file to hand back, the earlier handed one is kept as the final one.
+     *
+     * @param container The task.
+     * @return What was taken, or {@code null} when its start named no file.
+     * @throws IOException Keeping what was taken failed.
+     */
+    public @Nullable Taken takeFinal(final String container) throws IOException {
+        final Answer answer = taking(container, true);
+        return answer == null ? null : answer.taken();
+    }
+
+    /**
+     * Takes the file on a reader's request, while the task runs or after it ended, as long as its
+     * box is there, and answers what is kept then: the newest file handed back, unless the task
+     * declared its end. A take that finds no file to hand back while an earlier one is answered
+     * says what it found.
+     *
+     * @param container The task.
+     * @return The answer, as {@link #answer} gives it with what this take found; {@code null} when
+     *     its start named no file and nothing of it is kept.
+     * @throws IOException Keeping what was taken failed.
+     */
+    public @Nullable Answer takeNow(final String container) throws IOException {
+        if (!named(container)) return null;
+        final Answer taken = taking(container, false);
+        return taken != null ? taken : answer(container);
+    }
+
+    /**
+     * Takes the file as a listing does that finds a task's agent ended: a take that is not final,
+     * so it takes again unless the file kept is the final one, taken when the task declared its
+     * end.
      *
      * @param container The task.
      * @return What was taken, now or before, or {@code null} when its start named no file.
      * @throws IOException Keeping what was taken failed.
      */
     public @Nullable Taken takeOnce(final String container) throws IOException {
-        final Taken before = taken(container);
-        return before != null && before.state() == State.HANDED ? before : take(container);
+        final Kept before = kept(container);
+        return before != null && before.last() ? before.taken() : take(container);
+    }
+
+    private @Nullable Answer taking(final String container, final boolean last) throws IOException {
+        final Path directory = directory(container);
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return null;
+        return locked(
+                        directory,
+                        () -> {
+                            final String name = name(container);
+                            final Kept before = kept(container);
+                            if (name == null || before != null && before.last()) {
+                                return java.util.Optional.ofNullable(
+                                        before == null ? null : answered(container, before, null));
+                            }
+                            final Kept handed =
+                                    before != null && before.taken().state() == State.HANDED
+                                            ? before
+                                            : null;
+                            final byte[] earlier =
+                                    handed == null
+                                            ? null
+                                            : bounded(directory.resolve(CONTENT), MOST + 1);
+                            final Taken now = fromBox(directory, name);
+                            final Kept kept;
+                            final State found;
+                            if (now.state() != State.HANDED && handed != null) {
+                                // Nothing usable now: the earlier handed file stays, untouched.
+                                kept = new Kept(handed.taken(), handed.takenAt(), last);
+                                found = now.state();
+                            } else if (now.state() != State.HANDED) {
+                                Files.deleteIfExists(directory.resolve(CONTENT));
+                                kept = new Kept(now, null, last);
+                                found = null;
+                            } else {
+                                final byte[] content =
+                                        bounded(directory.resolve(CONTENT), MOST + 1);
+                                final String at =
+                                        handed != null
+                                                        && handed.takenAt() != null
+                                                        && earlier != null
+                                                        && content != null
+                                                        && java.util.Arrays.equals(earlier, content)
+                                                ? handed.takenAt()
+                                                : takenAfter(handed);
+                                kept = new Kept(now, at, last);
+                                found = null;
+                            }
+                            if (!kept.equals(before)) {
+                                try {
+                                    staged(
+                                            directory,
+                                            RECORD,
+                                            Json.write(recordOf(kept))
+                                                    .getBytes(StandardCharsets.UTF_8));
+                                } catch (IOException | RuntimeException ex) {
+                                    if (now.state() == State.HANDED) {
+                                        restore(directory, earlier, ex);
+                                    }
+                                    throw ex;
+                                }
+                            }
+                            return java.util.Optional.of(answered(container, kept, found));
+                        })
+                .orElse(null);
+    }
+
+    /**
+     * Holds the result lock in a task's result folder that must be there: a lock that made its
+     * folder made a removed task's result again when the removal came between a look and the lock.
+     *
+     * @param <T> What it answers.
+     * @param directory The task's result folder.
+     * @param locked What runs.
+     * @return Its answer; empty when the folder is gone.
+     * @throws IOException Locking, reading or writing failed.
+     */
+    private static <T> java.util.Optional<T> locked(
+            final Path directory, final FileLocks.Locked<java.util.Optional<T>> locked)
+            throws IOException {
+        try {
+            return FileLocks.holdingInside(directory.resolve(LOCK), locked);
+        } catch (NoSuchFileException ex) {
+            if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw ex;
+            return java.util.Optional.empty();
+        }
+    }
+
+    /**
+     * Puts back the content kept before a take whose record could not be written, so the content
+     * never goes under another take's record; with nothing handed before, there is none.
+     */
+    private static void restore(
+            final Path directory, final byte @Nullable [] earlier, final Exception failure) {
+        try {
+            if (earlier == null || earlier.length > MOST) {
+                Files.deleteIfExists(directory.resolve(CONTENT));
+            } else {
+                staged(directory, CONTENT, earlier);
+            }
+        } catch (IOException | RuntimeException ex) {
+            failure.addSuppressed(ex);
+        }
+    }
+
+    private static final java.time.format.DateTimeFormatter TAKEN_AT =
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
+                    .withZone(java.time.ZoneOffset.UTC);
+
+    /**
+     * Returns the time of a new take, in milliseconds, and later than the file kept: two different
+     * files taken within one millisecond, or under a clock set back, still have times of their own.
+     */
+    private static String takenAfter(final @Nullable Kept handed) {
+        java.time.Instant at =
+                java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        final String keptAt = handed == null ? null : handed.takenAt();
+        if (keptAt != null) {
+            final java.time.Instant kept = java.time.Instant.parse(keptAt);
+            if (!at.isAfter(kept)) {
+                at = kept.truncatedTo(java.time.temporal.ChronoUnit.MILLIS).plusMillis(1);
+            }
+        }
+        return TAKEN_AT.format(at);
+    }
+
+    private static Map<String, Object> recordOf(final Kept kept) {
+        final Map<String, Object> record = new LinkedHashMap<>(kept.taken().asMap());
+        if (kept.takenAt() != null) record.put("takenAt", kept.takenAt());
+        if (kept.last()) record.put("final", true);
+        return record;
     }
 
     private Taken fromBox(final Path directory, final String name) throws IOException {
@@ -337,6 +503,25 @@ public record TaskResult(PoreloPaths paths) {
      * @throws IOException What is held cannot be deleted.
      */
     public static void putBack(final Path held, final Path file) throws IOException {
+        putBack(held, file, Files::createLink);
+    }
+
+    /** Makes a hard link: the step a put-back tries first. */
+    @FunctionalInterface
+    interface Linking {
+
+        /**
+         * Links a file under a second name.
+         *
+         * @param link The new name.
+         * @param existing The file.
+         * @throws IOException The link was refused.
+         */
+        void link(Path link, Path existing) throws IOException;
+    }
+
+    static void putBack(final Path held, final Path file, final Linking linking)
+            throws IOException {
         try {
             if (Files.isDirectory(held, LinkOption.NOFOLLOW_LINKS)) {
                 // A directory cannot be linked; moved without replacing, it is refused by a name
@@ -344,11 +529,19 @@ public record TaskResult(PoreloPaths paths) {
                 Files.move(held, file);
                 return;
             }
-            Files.createLink(file, held);
+            linking.link(file, held);
         } catch (FileAlreadyExistsException | NoSuchFileException ex) {
             // The agent wrote another meanwhile; or there is nothing to put back.
         } catch (IOException | UnsupportedOperationException ex) {
-            // Not put back: the agent's box goes without it, the host keeps what it took.
+            // The link refused, as protected_hardlinks refuses the account a link to a file the
+            // agent's subordinate id owns: moved back without replacing, so a file the agent wrote
+            // meanwhile stays but for the moment between the look and the rename.
+            try {
+                Files.move(held, file);
+            } catch (IOException notMoved) {
+                // The agent wrote another meanwhile, or the box is gone: the host keeps what it
+                // took.
+            }
         }
         deleteTree(held);
     }
@@ -397,6 +590,11 @@ public record TaskResult(PoreloPaths paths) {
      * @return It, or {@code null} when nothing was taken since its start.
      */
     public @Nullable Taken taken(final String container) {
+        final Kept kept = kept(container);
+        return kept == null ? null : kept.taken();
+    }
+
+    private @Nullable Kept kept(final String container) {
         final Path directory = directory(container);
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return null;
         final byte[] bytes = bounded(directory.resolve(RECORD), MOST_RECORD + 1);
@@ -413,12 +611,26 @@ public record TaskResult(PoreloPaths paths) {
                             instanceof java.util.OptionalLong size
                     && size.isPresent()
                     && size.getAsLong() >= 0) {
-                return new Taken(name, state, size.getAsLong());
+                final String takenAt =
+                        fields.get("takenAt") instanceof String at && instant(at) ? at : null;
+                return new Kept(
+                        new Taken(name, state, size.getAsLong()),
+                        takenAt,
+                        Boolean.TRUE.equals(fields.get("final")));
             }
         } catch (JsonException ex) {
             return null;
         }
         return null;
+    }
+
+    private static boolean instant(final String text) {
+        try {
+            java.time.Instant.parse(text);
+            return text.endsWith("Z");
+        } catch (java.time.format.DateTimeParseException ex) {
+            return false;
+        }
     }
 
     /**
@@ -430,17 +642,40 @@ public record TaskResult(PoreloPaths paths) {
      */
     public @Nullable Answer answer(final String container) {
         if (!named(container)) return null;
-        final Taken taken = taken(container);
-        if (taken == null) {
-            final String name = name(container);
-            return name == null ? null : new Answer(new Taken(name, State.MISSING, 0), null);
+        final Path directory = directory(container);
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return null;
+        try {
+            // The record and the content under one lock: read beside a take, a new content would
+            // be answered under the old record's size and time.
+            return locked(
+                            directory,
+                            () -> {
+                                final Kept kept = kept(container);
+                                if (kept == null) {
+                                    final String name = name(container);
+                                    return java.util.Optional.ofNullable(
+                                            name == null
+                                                    ? null
+                                                    : new Answer(
+                                                            new Taken(name, State.MISSING, 0),
+                                                            null));
+                                }
+                                return java.util.Optional.of(answered(container, kept, null));
+                            })
+                    .orElse(null);
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException("could not read the result of " + container, ex);
         }
+    }
+
+    private Answer answered(final String container, final Kept kept, final @Nullable State found) {
+        final Taken taken = kept.taken();
         if (taken.state() != State.HANDED) return new Answer(taken, null);
         final byte[] bytes = bounded(directory(container).resolve(CONTENT), MOST + 1);
         final String text = bytes == null || bytes.length > MOST ? null : text(bytes);
         return text == null
                 ? new Answer(new Taken(taken.name(), State.UNREADABLE, taken.bytes()), null)
-                : new Answer(taken, text);
+                : new Answer(taken, text, kept.takenAt(), found);
     }
 
     /**
@@ -452,12 +687,12 @@ public record TaskResult(PoreloPaths paths) {
         final Path directory = directory(container);
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return;
         try {
-            FileLocks.holding(
-                    directory.resolve(LOCK),
+            locked(
+                    directory,
                     () -> {
                         Files.deleteIfExists(directory.resolve(RECORD));
                         Files.deleteIfExists(directory.resolve(CONTENT));
-                        return true;
+                        return java.util.Optional.of(true);
                     });
         } catch (IOException ex) {
             throw new java.io.UncheckedIOException(

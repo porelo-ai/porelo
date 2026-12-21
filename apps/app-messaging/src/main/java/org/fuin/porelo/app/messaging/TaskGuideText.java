@@ -142,10 +142,13 @@ public final class TaskGuideText {
 
                 # The file this task hands back
 
-                When this task ends, Porelo takes **`@FILE@`** from `@BOX@/` and hands it to whoever
-                started the task: when you declare your work done, and when your run ends. Write it there,
-                whole, as UTF-8 text of at most 1 MiB, readable by others (mode 644). A link, a directory,
-                anything larger or anything that is not text is not taken. Only this one file is.
+                Porelo takes **`@FILE@`** from `@BOX@/` and hands it to whoever started the task: when
+                you declare your work done, when your run ends, and whenever they ask while you work, so a
+                newer file replaces the one taken before; the file taken when you declare your work done
+                is the last. Write it whole under another name in `@BOX@/` and rename it to `@FILE@`, so
+                it is never taken half written, as UTF-8 text of at most 1 MiB, readable by others (mode
+                644). A link, a directory, anything larger or anything that is not text is not taken. Only
+                this one file is.
                 """
                 .replace("@FILE@", result)
                 .replace("@BOX@", TaskResult.MOUNT);
