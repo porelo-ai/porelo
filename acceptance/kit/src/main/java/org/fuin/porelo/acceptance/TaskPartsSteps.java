@@ -54,6 +54,12 @@ public final class TaskPartsSteps {
     private @Nullable String transport;
 
     /**
+     * Where a start the steps left in the background keeps its {@code .pid} and {@code .log}, or
+     * {@code null}.
+     */
+    private @Nullable String backgroundStart;
+
+    /**
      * Creates the steps over the scenario's world.
      *
      * @param world The scenario's world.
@@ -540,6 +546,150 @@ public final class TaskPartsSteps {
     }
 
     /**
+     * Starts an unattended task of the stub agent in the background, handing back a result file,
+     * and records it, so the task is removed after the scenario and the start stopped, whether the
+     * scenario passed or not. What the start says, and {@code start exit <code>} after it, go to
+     * {@code ~/porelo-<project>_<task>.start.log}.
+     *
+     * @param task The task's name.
+     * @param project The project, which is also its repository.
+     * @param result The name of the file the task hands back.
+     * @param prompt The prompt.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When(
+            "a task called {string} is started in {string} for the stub agent in the background,"
+                    + " handing back {string}, with the prompt:")
+    public void aBackgroundStart(String task, String project, String result, String prompt)
+            throws IOException {
+        final String container = "porelo-" + name(project) + "_" + name(task);
+        tasks.started(task, container);
+        backgroundStart = "~/" + container + ".start";
+        final Ssh.Output output = world.run(backgroundStartCommand(task, project, result, prompt));
+        world.output(output);
+        assertThat(output.status())
+                .as("the start of %s was not left running:%n%s", task, world.redact(output.all()))
+                .isZero();
+    }
+
+    /**
+     * Builds the command that starts an unattended task of the stub agent in a session of its own
+     * in the background, its output in {@code ~/<container>.start.log} and its process id in {@code
+     * ~/<container>.start.pid}.
+     *
+     * @param task The task's name.
+     * @param project The project, which is also its repository.
+     * @param result The name of the file the task hands back.
+     * @param prompt The prompt.
+     * @return The command.
+     */
+    static String backgroundStartCommand(
+            String task, String project, String result, String prompt) {
+        final String container = "porelo-" + name(project) + "_" + name(task);
+        return "rm -f ~/"
+                + container
+                + ".start.log; P="
+                + quote(prompt)
+                + " setsid nohup sh -c 'porelo task start \"$1\" --project \"$2\" --repository"
+                + " \"$2\" --agent stub -P \"$P\" --result \"$3\" --clearance deny; echo \"start exit"
+                + " $?\"' sh "
+                + quote(task)
+                + " "
+                + quote(project)
+                + " "
+                + quote(result)
+                + " > ~/"
+                + container
+                + ".start.log 2>&1 < /dev/null & echo $! > ~/"
+                + container
+                + ".start.pid";
+    }
+
+    /**
+     * Asks the daemon's {@code Result} with {@code now} for a task's file until its content is the
+     * text expected, for a task whose agent writes one result after another while it runs.
+     *
+     * @param seconds How long to ask.
+     * @param task The task's name within its project.
+     * @param project The project.
+     * @param expected The content expected, without the line end that closes its last line.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Then(
+            "within {int} seconds the daemon's Result with now for the task {string} of {string} reads:")
+    public void resultReads(int seconds, String task, String project, String expected)
+            throws IOException {
+        final String command =
+                "printf '%s\\0' "
+                        + quote(resultRequest(project, task))
+                        + " | timeout 60 porelo daemon connect | tr '\\0' '\\n'";
+        final long deadline =
+                System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(seconds);
+        while (true) {
+            final Ssh.Output output = world.run(command);
+            world.output(output);
+            final @Nullable String content = resultContent(output.out());
+            if ((expected + "\n").equals(content)) {
+                return;
+            }
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError(
+                        "the daemon's Result of "
+                                + task
+                                + " in "
+                                + project
+                                + " did not read the text expected within "
+                                + seconds
+                                + "s; it last answered:\n"
+                                + world.redact(output.all()));
+            }
+            try {
+                Thread.sleep(2_000);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("interrupted while asking for the result of " + task, ex);
+            }
+        }
+    }
+
+    /**
+     * Builds the daemon's {@code Result} of a task, taking its newest file first.
+     *
+     * @param project The task's project.
+     * @param task The task's name within it.
+     * @return The request, one line.
+     */
+    static String resultRequest(String project, String task) {
+        final Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("task", "porelo-" + name(project) + "_" + name(task));
+        parameters.put("now", Boolean.TRUE);
+        final Map<String, Object> request = new LinkedHashMap<>();
+        request.put("method", "org.fuin.porelo.Tasks1.Result");
+        request.put("parameters", parameters);
+        return Json.write(request);
+    }
+
+    /**
+     * Returns the content a {@code Result} reply carries.
+     *
+     * @param said What {@code porelo daemon connect} printed.
+     * @return The content, or {@code null} when there is no reply, it carries none or is an error.
+     */
+    static @Nullable String resultContent(String said) {
+        final Map<?, ?> reply;
+        try {
+            reply = lastReply(said);
+        } catch (AssertionError none) {
+            return null;
+        }
+        return reply.get("error") == null
+                        && reply.get("parameters") instanceof Map<?, ?> parameters
+                        && parameters.get("content") instanceof String content
+                ? content
+                : null;
+    }
+
+    /**
      * Returns the row of one task in the daemon's {@code List} reply.
      *
      * @param said The reply, one JSON message on its first line.
@@ -821,6 +971,32 @@ public final class TaskPartsSteps {
         message.put("parts", List.of(Map.of("text", text)));
         message.put("metadata", metadata);
         return Json.write(message);
+    }
+
+    /**
+     * Stops the start the steps left in the background, its whole session, whether the scenario
+     * passed or not, and its files; its task goes with {@link ScenarioTasks}. Best effort, logged.
+     *
+     * @param scenario The scenario that ended.
+     */
+    @After
+    public void stopTheBackgroundStart(Scenario scenario) {
+        final @Nullable String base = backgroundStart;
+        if (base != null) {
+            try {
+                world.run(
+                        "p=$(cat "
+                                + base
+                                + ".pid 2>/dev/null); [ -n \"$p\" ] && kill -- \"-$p\" 2>/dev/null; rm -f "
+                                + base
+                                + ".pid "
+                                + base
+                                + ".log; true");
+            } catch (final IOException | RuntimeException ex) {
+                scenario.log("could not stop the background start: " + ex.getMessage());
+            }
+            backgroundStart = null;
+        }
     }
 
     /**

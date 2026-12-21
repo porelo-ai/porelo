@@ -1,0 +1,2 @@
+title: The stub agent writes the sections of `.porelo-stub-analysis` in its workspace to its result file one by one, whatever its prompt says, the second after the pause its first line `seconds <n>` names and each further one after a delivered message
+type: added

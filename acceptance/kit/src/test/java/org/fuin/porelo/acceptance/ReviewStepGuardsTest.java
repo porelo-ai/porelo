@@ -66,6 +66,15 @@ class ReviewStepGuardsTest {
                                 "author", "parted", "some-agent", null, name, null));
         builders.put(
                 "TaskParts push", () -> TaskPartsSteps.pushCommand("porelo-parted_author", name));
+        builders.put(
+                "TaskParts background start, task",
+                () -> TaskPartsSteps.backgroundStartCommand(name, "analysed", "a.md", "go"));
+        builders.put(
+                "TaskParts background start, project",
+                () -> TaskPartsSteps.backgroundStartCommand("analyst", name, "a.md", "go"));
+        builders.put("TaskParts result, task", () -> TaskPartsSteps.resultRequest("parted", name));
+        builders.put(
+                "TaskParts result, project", () -> TaskPartsSteps.resultRequest(name, "author"));
         builders.put("TaskParts transport command", () -> TaskPartsSteps.transportCommand(name));
         builders.put("TaskParts transport script", () -> TaskPartsSteps.transportScript(name));
         builders.put(
@@ -123,6 +132,50 @@ class ReviewStepGuardsTest {
                 .contains("Bearer $PORELO_TOKEN_PORELO_MCP")
                 .contains("\"$PORELO_URL_PORELO_MCP\"")
                 .contains("--data-binary @-");
+    }
+
+    @Test
+    void aBackgroundStartHandsItsPromptAndResultInQuotedAndKeepsItsProcessIdForTheCleanup() {
+        final String command =
+                TaskPartsSteps.backgroundStartCommand(
+                        "analyst", "analysed", APOSTROPHE, "Work order:\n" + APOSTROPHE);
+
+        assertThat(command)
+                .as("the prompt and the result, each one word")
+                .contains("P='Work order:\n" + QUOTED.substring(1) + " setsid nohup sh -c ")
+                .contains(" sh 'analyst' 'analysed' " + QUOTED + " > ")
+                .contains("> ~/porelo-analysed_analyst.start.log 2>&1 < /dev/null &")
+                .endsWith("echo $! > ~/porelo-analysed_analyst.start.pid");
+    }
+
+    @Test
+    void aResultIsAskedOfTheTaskTakingItsNewestFileAndOnlyItsHandedContentIsRead() {
+        assertThat(Json.parse(TaskPartsSteps.resultRequest("analysed", "analyst")))
+                .as("the daemon's Result of the task, taking its newest file first")
+                .isEqualTo(
+                        Json.parse(
+                                "{\"method\":\"org.fuin.porelo.Tasks1.Result\",\"parameters\":"
+                                        + "{\"task\":\"porelo-analysed_analyst\",\"now\":true}}"));
+        assertThat(
+                        TaskPartsSteps.resultContent(
+                                "{\"parameters\":{\"name\":\"analysis.md\",\"state\":\"handed\","
+                                        + "\"bytes\":13,\"content\":\"first result\\n\"}}\n"))
+                .as("the content of a handed file")
+                .isEqualTo("first result\n");
+        assertThat(
+                        TaskPartsSteps.resultContent(
+                                "{\"parameters\":{\"name\":\"analysis.md\",\"state\":\"missing\","
+                                        + "\"bytes\":0}}\n"))
+                .as("a file not yet taken")
+                .isNull();
+        assertThat(
+                        TaskPartsSteps.resultContent(
+                                "{\"error\":\"org.fuin.porelo.Tasks1.NoSuchTask\"}"))
+                .as("an error")
+                .isNull();
+        assertThat(TaskPartsSteps.resultContent("porelo: the daemon is not running"))
+                .as("no reply at all")
+                .isNull();
     }
 
     @Test

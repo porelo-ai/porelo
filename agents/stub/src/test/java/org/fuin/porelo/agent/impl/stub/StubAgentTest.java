@@ -2,10 +2,15 @@ package org.fuin.porelo.agent.impl.stub;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Tests for {@link StubAgent}.
@@ -315,6 +320,49 @@ class StubAgentTest {
             final java.util.Map<String, String> environment,
             final String... arguments)
             throws Exception {
+        final Ran ran = runAnyExit(dir, environment, arguments);
+        assertThat(ran.code()).as("the run exited non-zero:%n%s", ran.said()).isZero();
+        return ran.said();
+    }
+
+    /** How a run ended and what it said. */
+    private record Ran(int code, String said) {}
+
+    /**
+     * As {@link #runUnattended(java.nio.file.Path, java.util.Map, String...)}, whatever it ends.
+     */
+    private Ran runAnyExit(
+            final java.nio.file.Path dir,
+            final java.util.Map<String, String> environment,
+            final String... arguments)
+            throws Exception {
+        final Process process = unattended(dir, environment, arguments).start();
+        final String said =
+                new String(
+                        process.getInputStream().readAllBytes(),
+                        java.nio.charset.StandardCharsets.UTF_8);
+        return new Ran(process.waitFor(), said);
+    }
+
+    /**
+     * Starts the script as {@link #runUnattended(java.nio.file.Path, java.util.Map, String...)}
+     * does, without waiting for it, what it says going to {@code said}.
+     */
+    private Process startUnattended(
+            final java.nio.file.Path dir,
+            final java.util.Map<String, String> environment,
+            final java.nio.file.Path said,
+            final String... arguments)
+            throws Exception {
+        return unattended(dir, environment, arguments).redirectOutput(said.toFile()).start();
+    }
+
+    /** The run of the script with nobody at a terminal, in a home of its own, not yet started. */
+    private ProcessBuilder unattended(
+            final java.nio.file.Path dir,
+            final java.util.Map<String, String> environment,
+            final String... arguments)
+            throws Exception {
         final java.nio.file.Path script = dir.resolve("porelo-stub-cli");
         java.nio.file.Files.writeString(script, renderedScript());
         final java.nio.file.Path bin = java.nio.file.Files.createDirectories(dir.resolve("bin"));
@@ -333,14 +381,11 @@ class StubAgentTest {
         run.environment().remove("PORELO_STUB_SOCKET");
         run.environment().remove("PORELO_STUB_WORKSPACE");
         run.environment().remove("PORELO_STUB_MAIL");
+        run.environment().remove("PORELO_STUB_GUIDE");
+        run.environment().remove("PORELO_STUB_RESULT_BOX");
+        run.environment().remove("PORELO_STUB_TELL_WAIT");
         run.environment().putAll(environment);
-        final Process process = run.start();
-        final String said =
-                new String(
-                        process.getInputStream().readAllBytes(),
-                        java.nio.charset.StandardCharsets.UTF_8);
-        assertThat(process.waitFor()).as("the run exited non-zero:%n%s", said).isZero();
-        return said;
+        return run;
     }
 
     /**
@@ -719,6 +764,456 @@ class StubAgentTest {
 
         assertThat(said).contains("stub: its push failed").doesNotContain("stub: pushed");
         assertThat(resultOf(said)).isEqualTo("stub: finished");
+    }
+
+    /** The name the guides of the analysis tests give their result file. */
+    private static final String RESULT = "analysis.md";
+
+    /** A guide as Porelo writes it, its part about the file handed back naming {@code name}. */
+    private static String guideNaming(final String name) {
+        // A line of the same shape before the part is not the part's: only the one after it counts.
+        return "# Your task\n\nPorelo takes **`decoy.md`** from nowhere: no part names this file.\n\n"
+                + "# The file this task hands back\n\n"
+                + "Porelo takes **`"
+                + name
+                + "`** from `/run/porelo/result/` and hands it to whoever started the task: when\n"
+                + "you declare your work done, when your run ends, and whenever they ask.\n\n"
+                + "# The files this task was given\n\nNone.\n";
+    }
+
+    /** An analysis agent's prompt: no work order, nothing the stub reads in it. */
+    private static final String PROMPT = "Analyse the repository and hand back what you find.\n";
+
+    /**
+     * Where an analysing run reads and writes outside a container: its result box, its mailbox's
+     * inbox, and the environment that names them, its workspace and its guide.
+     */
+    private record Analysing(Path box, Path inbox, Map<String, String> environment) {
+
+        /** The result file the guide names {@link #RESULT}. */
+        Path result() {
+            return box.resolve(RESULT);
+        }
+
+        /** The same, with the tell's wait set to {@code seconds}. */
+        Analysing waitingForATell(final int seconds) {
+            final Map<String, String> changed = new HashMap<>(environment);
+            changed.put("PORELO_STUB_TELL_WAIT", Integer.toString(seconds));
+            return new Analysing(box, inbox, changed);
+        }
+    }
+
+    /** A workspace holding {@code sections} as its analysis file, beside a guide. */
+    private static Analysing analysing(final Path dir, final String guide, final String sections)
+            throws Exception {
+        final Analysing at = analysing(dir, guide);
+        Files.writeString(dir.resolve("workspace/.porelo-stub-analysis"), sections);
+        return at;
+    }
+
+    /** A workspace without an analysis file, beside a guide, a result box and a mailbox. */
+    private static Analysing analysing(final Path dir, final String guide) throws Exception {
+        final Path workspace = Files.createDirectories(dir.resolve("workspace"));
+        final Path guideFile = Files.createDirectories(dir.resolve("guide")).resolve("README.md");
+        Files.writeString(guideFile, guide);
+        final Path box = Files.createDirectories(dir.resolve("result"));
+        final Path mail = dir.resolve("mail");
+        Files.createDirectories(mail.resolve("inbox/new"));
+        Files.createDirectories(mail.resolve("inbox/cur"));
+        return new Analysing(
+                box,
+                mail.resolve("inbox"),
+                Map.of(
+                        "PORELO_STUB_WORKSPACE", workspace.toString(),
+                        "PORELO_STUB_MAIL", mail.toString(),
+                        "PORELO_STUB_GUIDE", guideFile.toString(),
+                        "PORELO_STUB_RESULT_BOX", box.toString(),
+                        "PORELO_STUB_TELL_WAIT", "30"));
+    }
+
+    /** Whether {@code file} exists and holds exactly {@code text}. */
+    private static boolean holdsExactly(final Path file, final String text)
+            throws java.io.IOException {
+        return Files.exists(file) && Files.readString(file).equals(text);
+    }
+
+    /** The names in {@code box}, sorted. */
+    private static List<String> namesIn(final Path box) throws java.io.IOException {
+        try (var files = Files.list(box)) {
+            return files.map(file -> file.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    /** Waits for a started run to end and returns its exit code, or fails when it does not. */
+    private static int ended(final Process run, final Path said) throws Exception {
+        assertThat(run.waitFor(AT_WORK_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS))
+                .as("the run ended:%n%s", Files.readString(said))
+                .isTrue();
+        return run.exitValue();
+    }
+
+    @Test
+    void anAnalysisFileAloneMakesItWriteItsFirstResultAndThenItsSecondWhileItRuns(
+            @TempDir final Path dir) throws Exception {
+
+        // A planner reads an analysis while it is under way: the first result has to stand while
+        // the run goes on, and the second replace it. Its prompt says nothing the stub reads: the
+        // file alone starts it. Ten seconds between them, so a stall of a loaded machine cannot
+        // skip the first; the line that says so is no part of the first.
+        final Analysing at =
+                analysing(
+                        dir, guideNaming(RESULT), "seconds 10\nfirst result\n---\nsecond result\n");
+        final Path said = dir.resolve("said.txt");
+        final Process run = startUnattended(dir, at.environment(), said, PROMPT);
+        try {
+            awaitWork(() -> Files.exists(at.result()));
+            assertThat(at.result()).as("the result file of a run that analyses").exists();
+            assertThat(Files.readString(at.result()))
+                    .as("the result while the run still waits for its second")
+                    .isEqualTo("first result\n");
+            assertThat(run.isAlive()).as("the run is still at work").isTrue();
+
+            awaitWork(() -> holdsExactly(at.result(), "second result\n"));
+            assertThat(Files.readString(at.result()))
+                    .as("the result after the seconds its work order names")
+                    .isEqualTo("second result\n");
+            assertThat(ended(run, said)).as("the run's exit").isZero();
+        } finally {
+            run.destroyForcibly();
+        }
+        assertThat(Files.readString(said))
+                .contains("stub: result 1 written", "stub: result 2 written");
+        assertThat(Files.getPosixFilePermissions(at.result()))
+                .as("the result is readable by others, mode 644")
+                .isEqualTo(java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        assertThat(namesIn(at.box()))
+                .as("what the box holds: the result alone, no name it was written under")
+                .containsExactly(RESULT);
+    }
+
+    @Test
+    void theSleepOfAWorkOrderRunsBeforeItsFirstResult(@TempDir final Path dir) throws Exception {
+
+        final Analysing at =
+                analysing(dir, guideNaming(RESULT), "first result\n---\nsecond result\n");
+        final Path said = dir.resolve("said.txt");
+        final long begun = System.nanoTime();
+        final Process run = startUnattended(dir, at.environment(), said, "stub sleeps 2");
+        try {
+            awaitWork(() -> Files.exists(at.result()));
+            final long millis =
+                    java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begun);
+            assertThat(at.result()).as("the result file of a run that analyses").exists();
+            assertThat(millis)
+                    .as("milliseconds before its first result, after a sleep of 2 s")
+                    .isGreaterThanOrEqualTo(2_000);
+            assertThat(ended(run, said)).as("the run's exit").isZero();
+        } finally {
+            run.destroyForcibly();
+        }
+    }
+
+    @Test
+    void aMessageDeliveredAfterItsSecondResultMakesItWriteItsThirdAndThenItEnds(
+            @TempDir final Path dir) throws Exception {
+
+        final Analysing at =
+                analysing(
+                        dir,
+                        guideNaming(RESULT),
+                        "first result\n---\nsecond result\n---\nthird result\n");
+        final Path said = dir.resolve("said.txt");
+        final Process run = startUnattended(dir, at.environment(), said, PROMPT);
+        try {
+            awaitWork(() -> holdsExactly(at.result(), "second result\n"));
+            Thread.sleep(2_000);
+            assertThat(at.result()).as("the result file of a run that analyses").exists();
+            assertThat(Files.readString(at.result()))
+                    .as("the result while nobody told it anything")
+                    .isEqualTo("second result\n");
+            assertThat(run.isAlive()).as("the run waits for a tell").isTrue();
+
+            Files.writeString(
+                    at.inbox().resolve("new/m-tell.json"), "{\"parts\":[{\"text\":\"go on\"}]}\n");
+            awaitWork(() -> holdsExactly(at.result(), "third result\n"));
+            assertThat(Files.readString(at.result()))
+                    .as("the result after one message was delivered")
+                    .isEqualTo("third result\n");
+            assertThat(ended(run, said)).as("the run's exit after its last result").isZero();
+        } finally {
+            run.destroyForcibly();
+        }
+        assertThat(Files.readString(said))
+                .contains("stub: told, writing result 3", "stub: result 3 written");
+    }
+
+    @Test
+    void mailInItsInboxBeforeItStartedIsNoTell(@TempDir final Path dir) throws Exception {
+
+        final Analysing at =
+                analysing(
+                                dir,
+                                guideNaming(RESULT),
+                                "first result\n---\nsecond result\n---\nthird result\n")
+                        .waitingForATell(2);
+        Files.writeString(at.inbox().resolve("new/m-before.json"), "{\"parts\":[]}\n");
+        Files.writeString(at.inbox().resolve("cur/m-read.json"), "{\"parts\":[]}\n");
+
+        final Ran ran = runAnyExit(dir, at.environment(), PROMPT);
+
+        assertThat(ran.code()).as("the exit of a run no tell came to:%n%s", ran.said()).isNotZero();
+        assertThat(ran.said()).contains("stub: no tell came").doesNotContain("stub: told");
+        assertThat(at.result()).as("the result file of a run that analyses").exists();
+        assertThat(Files.readString(at.result()))
+                .as("the result it ends with")
+                .isEqualTo("second result\n");
+    }
+
+    @Test
+    void aMessageMovedFromNewToCurIsNoNewTell(@TempDir final Path dir) throws Exception {
+
+        // A maildir reader marks a message read by moving it to cur/ with ':2,' and its flags.
+        final Analysing at =
+                analysing(
+                                dir,
+                                guideNaming(RESULT),
+                                "first result\n---\nsecond result\n---\nthird result\n")
+                        .waitingForATell(4);
+        final Path before = at.inbox().resolve("new/m-before.json");
+        Files.writeString(before, "{\"parts\":[]}\n");
+        final Path said = dir.resolve("said.txt");
+        final Process run = startUnattended(dir, at.environment(), said, PROMPT);
+        final int code;
+        try {
+            awaitWork(() -> holdsExactly(at.result(), "second result\n"));
+            Files.move(before, at.inbox().resolve("cur/m-before.json:2,S"));
+            code = ended(run, said);
+        } finally {
+            run.destroyForcibly();
+        }
+
+        assertThat(code)
+                .as("the exit of a run no tell came to:%n%s", Files.readString(said))
+                .isNotZero();
+        assertThat(Files.readString(said))
+                .contains("stub: no tell came")
+                .doesNotContain("stub: told");
+        assertThat(Files.readString(at.result()))
+                .as("the result it ends with")
+                .isEqualTo("second result\n");
+    }
+
+    @Test
+    void aGuideWithoutThePartAboutTheFileHandedBackIsSaidAndNothingIsWritten(
+            @TempDir final Path dir) throws Exception {
+
+        final Analysing at =
+                analysing(
+                        dir,
+                        "# Your task\n\nPorelo takes **`decoy.md`** from nowhere.\n",
+                        "first result\n");
+
+        final Ran ran = runAnyExit(dir, at.environment(), PROMPT);
+
+        assertThat(ran.code()).as("the exit:%n%s", ran.said()).isNotZero();
+        assertThat(ran.said()).contains("stub: no result file named");
+        assertThat(namesIn(at.box())).as("what the box holds").isEmpty();
+    }
+
+    @Test
+    void aWorkspaceWithoutAnAnalysisFilePlaysNoAnalysisWhateverItsPromptSays(
+            @TempDir final Path dir) throws Exception {
+
+        // The work order's line that once started it starts nothing any more.
+        final Analysing at = analysing(dir, guideNaming(RESULT));
+
+        final String said =
+                runUnattended(dir, at.environment(), "Work order:\nstub analyses 1\n\nContext:\n");
+
+        assertThat(namesIn(at.box())).as("what the box holds").isEmpty();
+        assertThat(said).doesNotContain("stub: result");
+        assertThat(resultOf(said)).isEqualTo("stub: finished");
+    }
+
+    @Test
+    void itsSecondsLineSetsThePauseBetweenItsFirstTwoResults(@TempDir final Path dir)
+            throws Exception {
+
+        final Analysing at =
+                analysing(
+                        dir, guideNaming(RESULT), "seconds 3\nfirst result\n---\nsecond result\n");
+        final Path said = dir.resolve("said.txt");
+        final Process run = startUnattended(dir, at.environment(), said, PROMPT);
+        final long first;
+        final long second;
+        try {
+            awaitWork(() -> holdsExactly(at.result(), "first result\n"));
+            first = System.nanoTime();
+            awaitWork(() -> holdsExactly(at.result(), "second result\n"));
+            second = System.nanoTime();
+            assertThat(ended(run, said)).as("the run's exit").isZero();
+        } finally {
+            run.destroyForcibly();
+        }
+
+        assertThat(Files.readString(at.result())).isEqualTo("second result\n");
+        assertThat(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(second - first))
+                .as("milliseconds between the two results, of 'seconds 3' against 2 without it")
+                .isGreaterThanOrEqualTo(2_800);
+    }
+
+    @Test
+    void secondsThatAreNoWholeNumberAreRefusedAndNothingIsWritten(@TempDir final Path dir)
+            throws Exception {
+
+        final Analysing at = analysing(dir, guideNaming(RESULT), "seconds x\nfirst result\n");
+
+        final Ran ran = runAnyExit(dir, at.environment(), PROMPT);
+
+        assertThat(ran.code()).as("the exit:%n%s", ran.said()).isNotZero();
+        assertThat(ran.said()).contains("stub: seconds takes whole seconds, not x");
+        assertThat(namesIn(at.box())).as("what the box holds").isEmpty();
+    }
+
+    @Test
+    void secondsThatAreNoWholeNumberAreRefusedBeforeTheSleep(@TempDir final Path dir)
+            throws Exception {
+
+        final Analysing at = analysing(dir, guideNaming(RESULT), "seconds x\nfirst result\n");
+
+        final long begun = System.nanoTime();
+        final Ran ran = runAnyExit(dir, at.environment(), "stub sleeps 3");
+        final long millis =
+                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begun);
+
+        assertThat(ran.code()).as("the exit:%n%s", ran.said()).isNotZero();
+        assertThat(ran.said()).contains("stub: seconds takes whole seconds, not x");
+        assertThat(millis)
+                .as("milliseconds before the refusal, of a sleep of 3 s")
+                .isLessThan(3_000);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"../escaped.md", "sub/escaped.md", ".", ".."})
+    void aGuideNamingNoPlainFileNameIsRefusedAndNothingIsWritten(
+            final String name, @TempDir final Path dir) throws Exception {
+
+        final Analysing at = analysing(dir, guideNaming(name), "first result\n");
+        Files.createDirectories(at.box().resolve("sub"));
+
+        final Ran ran = runAnyExit(dir, at.environment(), PROMPT);
+
+        assertThat(ran.code()).as("the exit:%n%s", ran.said()).isNotZero();
+        assertThat(ran.said()).contains("stub: no result file named");
+        assertThat(namesIn(at.box())).as("what the box holds").containsExactly("sub");
+        assertThat(namesIn(at.box().resolve("sub"))).as("what its folder holds").isEmpty();
+        assertThat(dir.resolve("escaped.md")).as("a file beside the box").doesNotExist();
+    }
+
+    @Test
+    void aResultNameWithASpaceAndAStarIsWrittenUnderThatNameAlone(@TempDir final Path dir)
+            throws Exception {
+
+        // Unquoted, the name would split at its space and its star would match the other file.
+        final Analysing at = analysing(dir, guideNaming("a b*.md"), "first result\n");
+        Files.writeString(at.box().resolve("a b-kept.md"), "kept\n");
+
+        runUnattended(dir, at.environment(), PROMPT);
+
+        assertThat(namesIn(at.box())).containsExactly("a b*.md", "a b-kept.md");
+        assertThat(Files.readString(at.box().resolve("a b*.md"))).isEqualTo("first result\n");
+        assertThat(Files.readString(at.box().resolve("a b-kept.md"))).isEqualTo("kept\n");
+    }
+
+    @Test
+    void aLargeResultIsNeverSeenHalfWritten(@TempDir final Path dir) throws Exception {
+
+        // Porelo may take the file at any moment; a file written in place could be taken half.
+        final String first =
+                "first result line, long enough to fill a block or two\n".repeat(80_000);
+        final String second =
+                "second result line, long enough to fill a block or two\n".repeat(80_000);
+        final Analysing at = analysing(dir, guideNaming(RESULT), first + "---\n" + second);
+        final Path said = dir.resolve("said.txt");
+        final Process run = startUnattended(dir, at.environment(), said, PROMPT);
+        int partial = 0;
+        boolean sawFirst = false;
+        boolean sawSecond = false;
+        try {
+            while (run.isAlive()) {
+                if (Files.exists(at.result())) {
+                    final String seen = Files.readString(at.result());
+                    sawFirst |= seen.equals(first);
+                    sawSecond |= seen.equals(second);
+                    partial += seen.equals(first) || seen.equals(second) ? 0 : 1;
+                }
+                Thread.sleep(5);
+            }
+            assertThat(ended(run, said)).as("the run's exit").isZero();
+        } finally {
+            run.destroyForcibly();
+        }
+        // The last rename may come after the last pass of the loop.
+        final String last = Files.readString(at.result());
+        sawFirst |= last.equals(first);
+        sawSecond |= last.equals(second);
+        partial += last.equals(first) || last.equals(second) ? 0 : 1;
+        assertThat(partial).as("reads of the result that held neither whole result").isZero();
+        assertThat(sawFirst).as("the first result was read whole").isTrue();
+        assertThat(sawSecond).as("the second result was read whole").isTrue();
+        assertThat(namesIn(at.box())).as("what the box holds").containsExactly(RESULT);
+    }
+
+    @Test
+    void aSectionIsWrittenAsItStandsWithItsQuestionToThePerson(@TempDir final Path dir)
+            throws Exception {
+
+        final String second =
+                "  an indented line\n\n--- not a line that splits\n  ---\n"
+                        + "Question: which branch holds the release?\n"
+                        + "a tab\there, a dollar $HOME, a star *, a backslash \\n and spaces   \n";
+        final Analysing at = analysing(dir, guideNaming(RESULT), "first result\n---\n" + second);
+
+        runUnattended(dir, at.environment(), PROMPT);
+
+        assertThat(Files.readString(at.result()))
+                .as("the second section, question line and all")
+                .isEqualTo(second);
+    }
+
+    @Test
+    void anAttachedSessionWithAnAnalysisFilePlaysItBesideItsPrompt(@TempDir final Path dir)
+            throws Exception {
+
+        // With no prompt at a terminal, as tmux gives it in a task, the analysis goes on beside the
+        // session, which still reaches work.
+        final Analysing at = analysing(dir, guideNaming(RESULT), "first result\n");
+        final Path script = dir.resolve("porelo-stub-cli");
+        Files.writeString(script, renderedScript());
+        final Path screen = dir.resolve("screen.txt");
+        final ProcessBuilder attached =
+                new ProcessBuilder("script", "-qec", "sh " + script, "/dev/null")
+                        .redirectErrorStream(true)
+                        .redirectOutput(screen.toFile());
+        attached.environment().putAll(at.environment());
+        attached.environment().put("HOME", dir.resolve("home").toString());
+        final Process process = attached.start();
+        try {
+            awaitWork(
+                    () ->
+                            holdsExactly(at.result(), "first result\n")
+                                    && holds(screen, "stub: at work, nothing asked"));
+        } finally {
+            process.destroy();
+            process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+            process.destroyForcibly();
+        }
+
+        assertThat(at.result()).as("the result of an attached session").exists();
+        assertThat(Files.readString(at.result())).isEqualTo("first result\n");
+        assertThat(Files.readString(screen))
+                .contains("stub: at work, nothing asked", "stub: result 1 written");
     }
 
     /** The {@code said} value of the run's closing result line, parsed as JSON. */
