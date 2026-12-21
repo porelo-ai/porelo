@@ -60,7 +60,7 @@ import org.jspecify.annotations.Nullable;
 public final class KeyStock {
 
     /** The most characters a purpose may have. */
-    public static final int PURPOSE_MOST = 200;
+    public static final int PURPOSE_MOST = KeyRelease.PURPOSE_MOST;
 
     /** The most keys one call asks a stock to hold. */
     public static final int COUNT_MOST = 1000;
@@ -293,19 +293,7 @@ public final class KeyStock {
      * @return The reason, or {@code null}.
      */
     public static @Nullable String purposeRefusal(String purpose) {
-        if (purpose.isEmpty()) {
-            return "is empty";
-        }
-        if (purpose.codePointCount(0, purpose.length()) > PURPOSE_MOST) {
-            return "is longer than " + PURPOSE_MOST + " characters";
-        }
-        if (purpose.codePoints().anyMatch(Character::isISOControl)) {
-            return "holds a control character";
-        }
-        if (purpose.codePoints().anyMatch(cp -> Character.getType(cp) == Character.SURROGATE)) {
-            return "holds an unpaired surrogate";
-        }
-        return null;
+        return KeyRelease.purposeRefusal(purpose);
     }
 
     /**

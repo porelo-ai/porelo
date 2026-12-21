@@ -13,8 +13,10 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.StandardInput;
@@ -22,10 +24,15 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.vault.PersonCard;
+import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import picocli.CommandLine;
 
 /**
@@ -90,6 +97,165 @@ class TaskCheckCertificateCommandTest {
         assertThat(after).isBefore(Instant.now());
         assertThat(before).isAfter(Instant.now().plusSeconds(7 * 86_400 - 300));
         assertThat(dir.resolve("home")).as("no home is made or written").doesNotExist();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "v1:cmVsZWFzZS83:am9iIOKAnENDTkcgN-KAnQ:own:porelo,porelo-tools",
+                "v1:cmVsZWFzZS83:am9iIOKAnENDTkcgN-KAnQ:project:porelo"
+            })
+    void aCertificateWithAReleaseHasTheSameJsonAnswer(final String release) throws Exception {
+        final String plain = issued("task:demo:fix", "porelo task fix by alice");
+        assertThat(check(plain, "--json")).as(err::toString).isZero();
+        final String answer = out.toString();
+        final SshCertificate certificate = SshCertificate.read(plain);
+        final String released =
+                sign(
+                        "person",
+                        "task:demo:fix",
+                        "porelo task fix by alice",
+                        WHEN.format(certificate.validAfter())
+                                + "Z:"
+                                + WHEN.format(certificate.validBefore())
+                                + "Z",
+                        "-O",
+                        "extension:release@porelo=" + release);
+
+        assertThat(check(released, "--json")).as(err::toString).isZero();
+        assertThat(out.toString()).isEqualTo(answer);
+        assertThat(err.toString()).isEmpty();
+    }
+
+    static Stream<Arguments> unreadableReleases() {
+        return Stream.of(
+                Arguments.of("v2:cA::own:a", "version is not supported"),
+                Arguments.of("v1:cA::own", "value must have exactly five parts"),
+                Arguments.of("v1:cA::own:a:extra", "value must have exactly five parts"),
+                Arguments.of("v1:cA::own:z,a", "value is not canonical"),
+                Arguments.of("v1:cA::own:a,a", "a repository is named twice"),
+                Arguments.of("v1:cA::own:../a", "a repository name is not valid"),
+                Arguments.of("v1:cA::own:", "own reads need a repository"),
+                Arguments.of("v1:cA::all:a", "reads must be own or project"),
+                Arguments.of("v1:cB::own:a", "value is not canonical"),
+                Arguments.of("v1:cA==::own:a", "purpose is not base64url without padding"),
+                Arguments.of("v1:cA:ww:own:a", "work is not UTF-8"),
+                Arguments.of(
+                        releaseWithWork("x".repeat(301)), "work is longer than 300 code points"),
+                Arguments.of(releaseWithWork("line\nbreak"), "work holds a forbidden character"),
+                Arguments.of(releaseWithWork("hidden\u200b"), "work holds a forbidden character"),
+                Arguments.of(releaseWithWork("private\ue000"), "work holds a forbidden character"),
+                Arguments.of(
+                        releaseWithWork("unassigned\u0378"), "work holds a forbidden character"),
+                Arguments.of(
+                        releaseWithWork("line\u2028separator"), "work holds a forbidden character"),
+                Arguments.of(
+                        releaseWithWork("paragraph\u2029separator"),
+                        "work holds a forbidden character"),
+                Arguments.of(
+                        "v1:cA::own:" + "a".repeat(2048),
+                        "value is longer than 2048 ASCII characters"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unreadableReleases")
+    void anUnreadableReleaseNamesOnlyTheFailingRule(final String release, final String rule)
+            throws Exception {
+        final String line =
+                sign(
+                        "person",
+                        "task:demo:fix",
+                        "porelo task fix by alice",
+                        "-1m:+7d",
+                        "-O",
+                        "extension:release@porelo=" + release);
+
+        assertThat(check(line, "--json")).isEqualTo(65);
+        assertThat(out.toString()).isEmpty();
+        assertThat(err.toString())
+                .isEqualTo("porelo: the release cannot be read: release: " + rule + "\n");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "é", "😀"})
+    void aReleaseAcceptsEmptyWorkOrThreeHundredUnicodeCodePoints(final String character)
+            throws Exception {
+        final KeyRelease release =
+                new KeyRelease("release/7", character.repeat(300), List.of("porelo"), false);
+        final String line =
+                sign(
+                        "person",
+                        "task:demo:fix",
+                        "porelo task fix by alice",
+                        "-1m:+7d",
+                        "-O",
+                        "extension:release@porelo=" + release.value());
+
+        assertThat(check(line, "--json")).as(err::toString).isZero();
+        assertThat(KeyRelease.of(SshCertificate.read(line))).contains(release);
+    }
+
+    @Test
+    void aReleaseDoesNotExcuseAnExtraMissingOrNonemptyDefaultExtension() throws Exception {
+        final String release = "extension:release@porelo=v1:cA::own:a";
+        for (final String option : List.of("extension:unknown@example.org=x", "no-pty")) {
+            final String line =
+                    sign(
+                            "person",
+                            "task:demo:fix",
+                            "porelo task fix by alice",
+                            "-1m:+7d",
+                            "-O",
+                            release,
+                            "-O",
+                            option);
+            assertThat(check(line)).isEqualTo(65);
+            assertThat(err.toString()).contains("extensions");
+            assertThat(out.toString()).isEmpty();
+        }
+        final List<String> options = new ArrayList<>(List.of("-O", "clear", "-O", release));
+        for (final String name : TaskCheckCertificateCommand.EXTENSIONS.keySet()) {
+            options.add("-O");
+            options.add("extension:" + name + (name.equals("permit-pty") ? "=nonempty" : ""));
+        }
+        final String line =
+                sign(
+                        "person",
+                        "task:demo:fix",
+                        "porelo task fix by alice",
+                        "-1m:+7d",
+                        options.toArray(String[]::new));
+
+        assertThat(check(line)).isEqualTo(65);
+        assertThat(err.toString()).contains("extensions");
+        assertThat(out.toString()).isEmpty();
+    }
+
+    @Test
+    void aReleaseWithNoSshStringIsRefused() throws Exception {
+        final String line =
+                sign(
+                        "person",
+                        "task:demo:fix",
+                        "porelo task fix by alice",
+                        "-1m:+7d",
+                        "-O",
+                        "extension:release@porelo");
+
+        assertThat(check(line)).isEqualTo(65);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: the release cannot be read: release: extension data must be one"
+                                + " SSH string\n");
+        assertThat(out.toString()).isEmpty();
+    }
+
+    private static String releaseWithWork(final String work) {
+        return "v1:cA:"
+                + Base64.getUrlEncoder()
+                        .withoutPadding()
+                        .encodeToString(work.getBytes(StandardCharsets.UTF_8))
+                + ":own:a";
     }
 
     @Test

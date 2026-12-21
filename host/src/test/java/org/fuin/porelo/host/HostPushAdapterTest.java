@@ -16,6 +16,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.app.task.KeyRelease;
+import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.vault.PersonCard;
+import org.fuin.porelo.vault.SigningKey;
+import org.fuin.porelo.vault.SshCertificate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -887,6 +893,195 @@ class HostPushAdapterTest {
                 .as(
                         "an ended, future, undated or foreign task certificate cannot authorize this push")
                 .isEqualTo(ProjectRecords.pythonJson(current, true) + "\n");
+    }
+
+    @Test
+    void twoHundredCertificatesWithTheLongestReleaseStillFitThePushCredentials() throws Exception {
+        final var f = new Fixture();
+        final String project = "p".repeat(40);
+        final String login = "l".repeat(32);
+        final String repository =
+                "/var/lib/gitea/git/repositories/" + project + "/" + "r".repeat(100) + ".git";
+        final List<String> names = new ArrayList<>();
+        int room = KeyRelease.VALUE_MOST - "v1:cA::own:".length();
+        while (room > 64) {
+            final String prefix = "r" + names.size();
+            names.add(prefix + "x".repeat(63 - prefix.length()));
+            room -= 64;
+        }
+        if (room == 64) {
+            names.add("y".repeat(62));
+            room = 1;
+        }
+        names.add("z".repeat(room));
+        assertThat(names).allMatch(name -> name.matches(Repository.NAME_PATTERN));
+        assertThat(names.stream().mapToInt(String::length).max().orElseThrow()).isEqualTo(63);
+        final KeyRelease release = new KeyRelease("p", "", names, false);
+        assertThat(release.value()).hasSize(KeyRelease.VALUE_MOST);
+
+        final Path ca = directory.resolve("certifier");
+        sshKeygen("-q", "-t", "ed25519", "-N", "", "-f", ca.toString());
+        final String signer = Files.readString(directory.resolve("certifier.pub")).strip();
+        for (int index = 0; index < 200; index++) {
+            final String number = Integer.toString(index);
+            final String task = "t".repeat(64 - number.length()) + number;
+            final Path publicKey = directory.resolve("task.pub");
+            Files.writeString(publicKey, SigningKey.generate("").authorizedKeysLine());
+            sshKeygen(
+                    "-q",
+                    "-s",
+                    ca.toString(),
+                    "-I",
+                    "porelo task " + task + " by " + login,
+                    "-n",
+                    "task:" + project + ":" + task,
+                    "-V",
+                    "20261030000000Z:20261031000000Z",
+                    "-O",
+                    "extension:release@porelo=" + release.value(),
+                    publicKey.toString());
+            final SshCertificate certificate =
+                    SshCertificate.read(Files.readString(directory.resolve("task-cert.pub")));
+            assertThat(certificate.validAt(CLOCK.instant())).isTrue();
+            assertThat(KeyRelease.of(certificate)).contains(release);
+            final HostCertificate fields =
+                    new HostCertificate(
+                            HostCertificate.KIND + " user certificate",
+                            certificate.fingerprint(),
+                            PersonCard.fingerprint(certificate.signer()),
+                            certificate.keyId(),
+                            certificate.principals(),
+                            certificate.validAfter(),
+                            certificate.validBefore());
+            f.tree.put(
+                    "/var/lib/porelo-host/tasks/" + login + "/" + project + "/" + task + ".json",
+                    HostJson.write(fields.entry(login, task, certificate.line())));
+        }
+        final StringBuilder signers = new StringBuilder();
+        for (int index = 0; index < 20; index++) {
+            signers.append("person:workshop:person")
+                    .append(index)
+                    .append(" namespaces=\"git\" ")
+                    .append(SigningKey.generate("").authorizedKeysLine())
+                    .append('\n');
+        }
+        final StringBuilder certifiers = new StringBuilder();
+        certifiers
+                .append("task:")
+                .append(project)
+                .append(":* cert-authority,namespaces=\"git\" ")
+                .append(signer)
+                .append('\n');
+        for (int index = 0; index < 4; index++) {
+            certifiers
+                    .append("task:")
+                    .append(project)
+                    .append(":* cert-authority,namespaces=\"git\" ")
+                    .append(SigningKey.generate("").authorizedKeysLine())
+                    .append('\n');
+        }
+        final Path revoked = directory.resolve("revoked.pub");
+        final StringBuilder revokedKeys = new StringBuilder();
+        for (int index = 0; index < 5; index++) {
+            revokedKeys.append(SigningKey.generate("").authorizedKeysLine()).append('\n');
+        }
+        Files.writeString(revoked, revokedKeys);
+        final Path krl = directory.resolve("revoked.krl");
+        sshKeygen("-q", "-k", "-f", krl.toString(), revoked.toString());
+        Files.write(f.tree.path("/etc/ssh/porelo-revoked.krl"), Files.readAllBytes(krl));
+        f.tree.put("/etc/porelo-host/signers/" + project + ".allowed", signers.toString());
+        f.tree.put("/etc/porelo-host/signers/" + project + ".certifiers", certifiers.toString());
+        f.tree.put(
+                "/etc/porelo-host/projects/" + project + ".conf",
+                "admin="
+                        + login
+                        + "\nsigned_by="
+                        + HostReadFixture.KEY
+                        + "\npublisher=porelo-publisher-"
+                        + project
+                        + "\n");
+        f.tree.person(login, "member=" + project + " developer\n", "");
+        f.members.put(login, 1001L);
+        final var applied =
+                HostJson.object(
+                        HostJson.parse(
+                                f.tree.files()
+                                        .read(
+                                                f.tree.path(
+                                                        "/etc/porelo-host/organization/applied.json"))));
+        final var people = new ArrayList<Object>(HostJson.array(applied.get("persons")));
+        people.add(HostJson.fields("login", login, "revoked", false, "expires", null));
+        applied.put("persons", people);
+        final var projects = new ArrayList<Object>(HostJson.array(applied.get("projects")));
+        projects.add(
+                HostJson.fields(
+                        "project",
+                        project,
+                        "members",
+                        List.of(HostJson.fields("login", login, "locked", false))));
+        applied.put("projects", projects);
+        f.tree.put("/etc/porelo-host/organization/applied.json", HostJson.write(applied));
+        Files.createDirectories(
+                f.tree.path(
+                        f.home
+                                + "/.local/share/containers/storage/volumes/forgejo-data/_data/"
+                                + repository.substring("/var/lib/gitea/".length())
+                                + "/objects/tmp_objdir-incoming-AbC123"));
+
+        final long[] stagedBytes = {-1};
+        f.inspect =
+                () -> {
+                    long total = 0;
+                    int credentials = 0;
+                    for (final String argument : f.calls.getLast()) {
+                        if (!argument.startsWith("LoadCredential=")) continue;
+                        final String[] parts =
+                                argument.substring("LoadCredential=".length()).split(":", 2);
+                        final Path path = Path.of(parts[1]);
+                        try {
+                            total += Files.size(path);
+                            credentials++;
+                            if (parts[0].equals("certificates")) {
+                                assertThat(Files.readAllLines(path)).hasSize(200);
+                            }
+                        } catch (IOException ex) {
+                            throw new java.io.UncheckedIOException(ex);
+                        }
+                    }
+                    assertThat(credentials).isEqualTo(4);
+                    stagedBytes[0] = total;
+                    assertThat(total)
+                            .as("all of the unit's credentials share one MiB")
+                            .isLessThanOrEqualTo(PushRequest.MAXIMUM);
+                };
+
+        assertThat(
+                        f.serve(
+                                request(
+                                        BODY.replace(REPOSITORY, repository)
+                                                .replace("pusher alice", "pusher " + login)),
+                                f.uid))
+                .as(f.errors::toString)
+                .startsWith("HTTP/1.1 200 OK");
+        assertThat(stagedBytes[0]).isPositive();
+        assertThat(f.calls).hasSize(1);
+        assertThat(stagedBytes[0]).isLessThanOrEqualTo(PushRequest.MAXIMUM);
+    }
+
+    private static void sshKeygen(final String... arguments) throws Exception {
+        final List<String> command = new ArrayList<>(List.of("ssh-keygen"));
+        command.addAll(List.of(arguments));
+        final Process process =
+                new ProcessBuilder(command)
+                        .redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .start();
+        try {
+            assertThat(process.waitFor(10, TimeUnit.SECONDS)).as("ssh-keygen finishes").isTrue();
+            assertThat(process.exitValue()).as("ssh-keygen succeeds").isZero();
+        } finally {
+            process.destroyForcibly();
+        }
     }
 
     @Test

@@ -32,9 +32,10 @@ import picocli.CommandLine.Spec;
  * <p>Run by the host's helper for its persons as root at a task's start, with no home, vault or
  * network: the certificate on standard input, every file it reads named by a flag. It is accepted
  * only as {@code porelo task start} issues it - for exactly this task's principal and this login's
- * key id, valid as the start judges it, with no critical option and only the default extensions -
- * and only signed by one of the person's keys the host has in force, neither that key nor the
- * task's revoked. The answer is a contract for the host: its names are kept.
+ * key id, valid as the start judges it, with no critical option, the default extensions and an
+ * optional readable release - and only signed by one of the person's keys the host has in force,
+ * neither that key nor the task's revoked. The answer is a contract for the host: its names are
+ * kept.
  */
 @picocli.CommandLine.Command(
         name = "check-certificate",
@@ -227,7 +228,14 @@ public class TaskCheckCertificateCommand implements Callable<Integer>, PoreloFac
         // The host's own bound, named by the host: no setting of a person's account reaches it.
         TaskCertification.checkValidity(
                 certificate, Instant.now(), java.time.Duration.ofDays(mostDays));
-        if (!certificate.extensions().equals(EXTENSIONS)) {
+        final Map<String, String> extensions = new LinkedHashMap<>(certificate.extensions());
+        extensions.remove(KeyRelease.EXTENSION);
+        try {
+            KeyRelease.of(certificate);
+        } catch (final IllegalArgumentException ex) {
+            throw new TaskCertification.Refused("the release cannot be read: " + ex.getMessage());
+        }
+        if (!extensions.equals(EXTENSIONS)) {
             throw new TaskCertification.Refused(
                     "the certificate's extensions are not exactly "
                             + String.join(", ", new java.util.TreeSet<>(EXTENSIONS.keySet()))

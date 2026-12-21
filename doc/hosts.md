@@ -742,9 +742,22 @@ porelo task check-certificate --task <task> --login <login> --keys <file> [--krl
   signed by exactly one of `--keys`' lines, an Ed25519 key, neither that key nor the task's key revoked by the
   list; exactly one principal, `task:<project>:<task>`, of that task and a project name or `default`; the key id
   `porelo task <task> by <login>`; valid now or within five minutes from now, and valid before at most `--most-days`
-  days and five minutes from now, both by the host's clock, as the start judges it; no critical option, and exactly
+  days and five minutes from now, both by the host's clock, as the start judges it; no critical option, and
   the extensions `ssh-keygen` grants by default, each empty: `permit-agent-forwarding`, `permit-port-forwarding`,
   `permit-pty`, `permit-user-rc` and `permit-X11-forwarding`. <!-- not-a-citation: an OpenSSH extension -->
+  The optional extension `release@porelo` is also accepted; every other extension is refused.
+- **Release** is one SSH string with nothing after it, holding at most 2048 ASCII characters in the canonical form
+  `v1:<purpose>:<work>:<reads>:<repositories>`. Purpose and work are UTF-8 encoded as base64url without padding.
+  Purpose follows the stock's rule: nonempty, at most 200 Unicode code points, without controls or unpaired
+  surrogates. Work is the person's opaque description of what starts, may be empty, and has at most 300 Unicode
+  code points; categories Cc, Cf, Cs, Co, Cn, Zl and Zp (control, format, surrogate, private use, unassigned, line
+  separator and paragraph separator) are refused; whether a character is unassigned is judged by the Unicode
+  version of the Java that reads the release. Reads is `own` or `project`; repository names follow the
+  project's repository-name rule, are sorted by character code, occur once each and are joined by commas. An
+  empty list is accepted only with `project`. Malformed UTF-8, padding and every alternative spelling are refused.
+  The check reads the release without comparing it to the certificate's project or changing its JSON answer;
+  a refusal names the failing rule without printing any part of the field. Install this support on every host
+  before certifying the first key with a release: an older host refuses the extension.
 - **The answer** with `--json`, exit 0, alone on standard output; `fingerprint` is the task key's, `signed_by` the
   person's key that signed it, the times UTC:
 
